@@ -26,21 +26,24 @@ func TestLocalReadsFollowTheAgentHereThatReadsIt(t *testing.T) {
 	unread := receiver.awaitRemoteView(t, func(m protocol.ContactMessageView) bool {
 		return m.ID == "to-local-agent" && m.Direction == messaging.DirIn
 	})
-	if !slices.Equal(unread.LocalAgents, []string{agentID}) || len(unread.LocalAcks) != 0 {
-		t.Fatalf("delivered, not yet read: agents %v acks %v", unread.LocalAgents, unread.LocalAcks)
-	}
+	requireLocalReads(t, "delivered, not yet read", unread, []string{agentID}, nil)
 
 	acknowledgeRemoteAgent(t, agent, got.MessageID)
 	read := receiver.awaitRemoteView(t, func(m protocol.ContactMessageView) bool {
 		return m.ID == "to-local-agent" && len(m.LocalAcks) == 1
 	})
-	if !slices.Equal(read.LocalAgents, []string{agentID}) || !slices.Equal(read.LocalAcks, []string{agentID}) {
-		t.Fatalf("read: agents %v acks %v", read.LocalAgents, read.LocalAcks)
-	}
+	requireLocalReads(t, "read", read, []string{agentID}, []string{agentID})
 
 	sent := sender.awaitRemoteView(t, func(m protocol.ContactMessageView) bool { return m.ID == "to-local-agent" })
-	if sent.LocalAgents != nil || sent.LocalAcks != nil {
-		t.Fatalf("a sent message reports local reads: %v %v", sent.LocalAgents, sent.LocalAcks)
+	requireLocalReads(t, "a sent message", sent, nil, nil)
+}
+
+// requireLocalReads checks a view's local readers and acknowledgments;
+// nil wants the field absent.
+func requireLocalReads(t *testing.T, label string, view protocol.ContactMessageView, agents, acks []string) {
+	t.Helper()
+	if !slices.Equal(view.LocalAgents, agents) || !slices.Equal(view.LocalAcks, acks) {
+		t.Fatalf("%s: agents %v acks %v, want %v %v", label, view.LocalAgents, view.LocalAcks, agents, acks)
 	}
 }
 
@@ -55,7 +58,5 @@ func TestLocalReadsLeaveOutTheOperator(t *testing.T) {
 	view := receiver.awaitRemoteView(t, func(m protocol.ContactMessageView) bool {
 		return m.ID == "to-operator" && m.Direction == messaging.DirIn
 	})
-	if view.LocalAgents != nil || view.LocalAcks != nil {
-		t.Fatalf("the operator counted as a local agent: %v %v", view.LocalAgents, view.LocalAcks)
-	}
+	requireLocalReads(t, "to the operator", view, nil, nil)
 }
