@@ -10,8 +10,9 @@ import (
 )
 
 // TestEveryServerAsksForTheSkillFirst: each server's initialize
-// instructions, which clients keep in context across resume and compaction,
-// open with loading the pairtask skill before the first call.
+// instructions open with loading the pairtask skill before the first call,
+// and again after a resume or a context compaction. This checks the
+// handshake only, not what a client keeps in context.
 func TestEveryServerAsksForTheSkillFirst(t *testing.T) {
 	path, _ := startBroker(t)
 	for _, mode := range []string{"plain", "runtime", "manual channel", "automatic channel"} {
@@ -27,7 +28,7 @@ func TestEveryServerAsksForTheSkillFirst(t *testing.T) {
 			if !strings.HasPrefix(instructions, skillFirst) {
 				t.Fatalf("%s instructions do not open with the skill: %.120q", mode, instructions)
 			}
-			for _, want := range []string{"load the pairtask skill", "after a resume", "set_role and status"} {
+			for _, want := range []string{"load the pairtask skill", "after a resume", "context compaction", "set_role and status"} {
 				if !strings.Contains(instructions, want) {
 					t.Errorf("%s instructions omit %q", mode, want)
 				}
