@@ -419,20 +419,38 @@ func (m *Model) unreadIn(key viewKey) int {
 	return n
 }
 
-// markShown clears the unread flag of every entry with a line rendered while
-// the selected conversation follows the bottom. Entries above the window or
-// hidden by /clear stay unread.
+// markShown clears the unread flag of every entry with a line in the
+// window on screen, following the bottom or scrolled up to it. Entries
+// outside the window or hidden by /clear stay unread.
 func (m *Model) markShown() {
-	if !m.view.following || !m.transcriptVisible() {
-		return
+	if !m.transcriptVisible() || !m.anyUnread() {
+		return // nothing to clear: no transcript to build
 	}
 	lines := m.transcript()
-	start := max(0, len(lines)-m.layout().transcript)
-	for _, l := range lines[start:] {
+	height := m.layout().transcript
+	start := m.top(lines, height)
+	for _, l := range lines[start:min(len(lines), start+height)] {
 		if e := m.timeline.entries[l.id]; e != nil {
 			e.unread = false
 		}
 	}
+}
+
+// anyUnread reports an unread entry anywhere, without building lines.
+func (m *Model) anyUnread() bool {
+	for _, e := range m.timeline.order {
+		if e.unread {
+			return true
+		}
+	}
+	return false
+}
+
+// markAcknowledged records the operator's acknowledgment of e: it is read,
+// so it no longer counts as unread in any conversation.
+func markAcknowledged(e *entry) {
+	e.operatorStage = protocol.StageAgentAcknowledged
+	e.unread = false
 }
 
 // transcriptVisible reports whether transcript rows are on screen at all: not

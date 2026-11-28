@@ -142,9 +142,13 @@ func TestChatArrivalDoesNotMoveScrolledView(t *testing.T) {
 	h.reply(req, page)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	after := h.m.State()
-	if after.ScrollOffset <= before.ScrollOffset || after.Unread != before.Unread+1 {
-		t.Fatalf("arrival moved the view or lost unread count: before %d after %+v", before.ScrollOffset, after)
+	if after.ScrollOffset <= before.ScrollOffset {
+		t.Fatalf("arrival moved the view: before %d after %+v", before.ScrollOffset, after)
 	}
+	// The messages in the scrolled window are read; only the arrival below it is unread.
+	chatEqual(t, "only the arrival below the window is unread", after.Unread, 1)
+	h.input(chatKey(tea.KeyEnd, tea.ModCtrl))
+	chatEqual(t, "scrolling to the arrival reads it", h.m.State().Unread, 0)
 }
 
 func TestChatLatePageFromPreviousEpochCannotOverwriteNewBaseline(t *testing.T) {
