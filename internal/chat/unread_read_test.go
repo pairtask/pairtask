@@ -17,7 +17,7 @@ func TestChatScrollingUpThroughUnreadReadsIt(t *testing.T) {
 	if h.m.State().Unread == 0 {
 		t.Fatal("a short window left nothing unread above it")
 	}
-	_ = h.m.View() // the bottom window is drawn, as the app does after each update
+	_ = h.m.View()                                      // the bottom window is drawn, as the app does after each update
 	for i := 0; i < 60 && h.m.State().Unread > 0; i++ { // a short window pages two lines at a time
 		h.input(chatKey(tea.KeyPgUp, 0))
 		_ = h.m.View()
