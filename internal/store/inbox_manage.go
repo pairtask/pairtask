@@ -67,8 +67,30 @@ func (s *Store) OperatorInboxStatus(ctx context.Context) (protocol.InboxStatus, 
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
+	if out.Rooms, err = roomUsage(ctx, tx, pending); err != nil {
+		return out, err
+	}
 	err = tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(storage_bytes),0) FROM durable_messages`).Scan(&out.Retained.Messages, &out.Retained.Bytes)
 	return out, err
+}
+
+// roomUsage counts each room's unacknowledged operator rows; the Square and
+// direct messages have no room and are not listed.
+func roomUsage(ctx context.Context, tx *sql.Tx, pending string) ([]protocol.RoomUsage, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT mm.room, COUNT(*), MIN(mm.seq) `+pending+` AND mm.room IS NOT NULL AND mm.room != '' GROUP BY mm.room ORDER BY mm.room`, protocol.OperatorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []protocol.RoomUsage
+	for rows.Next() {
+		var u protocol.RoomUsage
+		if err := rows.Scan(&u.Room, &u.Unacknowledged, &u.OldestUnacknowledgedSeq); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }
 
 // AckManyReport is what one stable acknowledgment page did.
@@ -150,7 +172,7 @@ func (r *ackRun) checkCommitted(upper uint64) error {
 
 func (r *ackRun) detail(sel protocol.AckSelection) string {
 	res := r.report.Result
-	return fmt.Sprintf("after=%d upper=%d from=%q acknowledged=%d already=%d skipped=%d more=%t", sel.AfterSeq, sel.UpperSeq, sel.From, res.Acknowledged, res.AlreadyAcknowledged, res.Skipped, res.More)
+	return fmt.Sprintf("after=%d upper=%d from=%q room=%q acknowledged=%d already=%d skipped=%d more=%t", sel.AfterSeq, sel.UpperSeq, sel.From, sel.Room, res.Acknowledged, res.AlreadyAcknowledged, res.Skipped, res.More)
 }
 
 // ackSelected applies one row of the selection to the report.
@@ -207,6 +229,10 @@ func selectionRows(ctx context.Context, tx *sql.Tx, sel protocol.AckSelection, n
 	if sel.From != "" {
 		query += ` AND m.sender = ?`
 		args = append(args, sel.From)
+	}
+	if sel.Room != "" {
+		query += ` AND mm.room = ?`
+		args = append(args, sel.Room)
 	}
 	rows, err := tx.QueryContext(ctx, query+` ORDER BY mm.seq LIMIT ?`, append(args, n)...)
 	if err != nil {
