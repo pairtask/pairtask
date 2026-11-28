@@ -164,7 +164,7 @@ func (m *Model) ackManyResponse(req pendingRequest, resp protocol.Message) tea.C
 	}
 	for _, r := range resp.Receipts {
 		if e := m.timeline.entries[r.MessageID]; e != nil {
-			e.operatorStage = protocol.StageAgentAcknowledged
+			markAcknowledged(e)
 		}
 	}
 	b.result.Acknowledged += resp.AckMany.Acknowledged
