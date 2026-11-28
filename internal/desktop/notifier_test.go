@@ -53,3 +53,23 @@ func TestAnExtensionPreferenceChangedDuringTakeoverHoldsWhenGivenBack(t *testing
 		}
 	}
 }
+
+// TestWhoamiSaysWhoNotifiesAndWhetherThePersonWantsIt: the app starts from
+// the person's own choice, so an explicit opt-out stays off.
+func TestWhoamiSaysWhoNotifiesAndWhetherThePersonWantsIt(t *testing.T) {
+	dir := t.TempDir()
+	off := false
+	if _, _, err := storeSettings(dir, Settings{StartedName: "mac", Notify: &off}); err != nil {
+		t.Fatal(err)
+	}
+	n := &Node{cfg: Config{Dir: dir}}
+	if got := n.notifications(); got == nil || got.Wanted || got.ByApp {
+		t.Fatalf("opted out, node posting: %+v", got)
+	}
+	if _, err := n.setNotifier(SetNotifierArgs{App: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := n.notifications(); got == nil || got.Wanted || !got.ByApp {
+		t.Fatalf("opted out, app posting: %+v", got)
+	}
+}
