@@ -26,24 +26,26 @@ func TestLocalReadsFollowTheAgentHereThatReadsIt(t *testing.T) {
 	unread := receiver.awaitRemoteView(t, func(m protocol.ContactMessageView) bool {
 		return m.ID == "to-local-agent" && m.Direction == messaging.DirIn
 	})
-	requireLocalReads(t, "delivered, not yet read", unread, []string{agentID}, nil)
+	requireLocalReads(t, "delivered, not yet read", unread, localReadsWant{agents: []string{agentID}})
 
 	acknowledgeRemoteAgent(t, agent, got.MessageID)
 	read := receiver.awaitRemoteView(t, func(m protocol.ContactMessageView) bool {
 		return m.ID == "to-local-agent" && len(m.LocalAcks) == 1
 	})
-	requireLocalReads(t, "read", read, []string{agentID}, []string{agentID})
+	requireLocalReads(t, "read", read, localReadsWant{agents: []string{agentID}, acks: []string{agentID}})
 
 	sent := sender.awaitRemoteView(t, func(m protocol.ContactMessageView) bool { return m.ID == "to-local-agent" })
-	requireLocalReads(t, "a sent message", sent, nil, nil)
+	requireLocalReads(t, "a sent message", sent, localReadsWant{})
 }
 
-// requireLocalReads checks a view's local readers and acknowledgments;
+// localReadsWant is a view's expected local readers and acknowledgments;
 // nil wants the field absent.
-func requireLocalReads(t *testing.T, label string, view protocol.ContactMessageView, agents, acks []string) {
+type localReadsWant struct{ agents, acks []string }
+
+func requireLocalReads(t *testing.T, label string, view protocol.ContactMessageView, want localReadsWant) {
 	t.Helper()
-	if !slices.Equal(view.LocalAgents, agents) || !slices.Equal(view.LocalAcks, acks) {
-		t.Fatalf("%s: agents %v acks %v, want %v %v", label, view.LocalAgents, view.LocalAcks, agents, acks)
+	if !slices.Equal(view.LocalAgents, want.agents) || !slices.Equal(view.LocalAcks, want.acks) {
+		t.Fatalf("%s: agents %v acks %v, want %v %v", label, view.LocalAgents, view.LocalAcks, want.agents, want.acks)
 	}
 }
 
@@ -58,5 +60,5 @@ func TestLocalReadsLeaveOutTheOperator(t *testing.T) {
 	view := receiver.awaitRemoteView(t, func(m protocol.ContactMessageView) bool {
 		return m.ID == "to-operator" && m.Direction == messaging.DirIn
 	})
-	requireLocalReads(t, "to the operator", view, nil, nil)
+	requireLocalReads(t, "to the operator", view, localReadsWant{})
 }
