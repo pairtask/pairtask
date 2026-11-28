@@ -25,7 +25,8 @@ type WhoamiResult struct {
 	SettingsProblem string `json:"settings_problem,omitempty"`
 	// Notifications is who posts this Mac's notifications and whether the
 	// person wants them, so the app can start from their own choice.
-	Notifications *NotificationsState `json:"notifications,omitempty"`
+	// A value, so results compare; left out when unknown.
+	Notifications NotificationsState `json:"notifications,omitzero"`
 	InboxNotice
 }
 
