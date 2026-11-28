@@ -23,6 +23,9 @@ type WhoamiResult struct {
 	// SettingsProblem is a setting this copy was started with and didn't
 	// keep, and why: tell the person.
 	SettingsProblem string `json:"settings_problem,omitempty"`
+	// Notifications is who posts this Mac's notifications and whether the
+	// person wants them, so the app can start from their own choice.
+	Notifications *NotificationsState `json:"notifications,omitempty"`
 	InboxNotice
 }
 
@@ -164,7 +167,9 @@ func NewServer(n *Node, version string) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "whoami", Description: whoamiDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, WhoamiResult, error) {
 			snap, err := n.pairing(ctx)
-			return nil, WhoamiResult{Identity: snap.SelfIdentity, Name: snap.SelfName, SettingsProblem: n.settingsProblem(), InboxNotice: n.notice(ctx, snap.Contacts)}, err
+			out := WhoamiResult{Identity: snap.SelfIdentity, Name: snap.SelfName, SettingsProblem: n.settingsProblem(), InboxNotice: n.notice(ctx, snap.Contacts)}
+			out.Notifications = n.notifications()
+			return nil, out, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "pair_redeem", Description: redeemDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive, OpenWorldHint: &openWorld}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, args RedeemArgs) (*mcp.CallToolResult, RedeemResult, error) {
