@@ -20,6 +20,7 @@ const (
 type bulkAck struct {
 	token   string // ties the status read and the pages to this run
 	from    string
+	room    string // a room tab's /ack all: only that room's rows (#331)
 	sel     protocol.AckSelection
 	running bool
 	result  protocol.AckManyResult
@@ -47,9 +48,9 @@ func (m *Model) ackCommand(arg argument) tea.Cmd {
 		m.status = "pick what to acknowledge: /ack all, /ack #n or /ack from AGENT"
 		return nil
 	case arg == "all":
-		return m.startBulkAck("")
+		return m.startBulkAck("", m.conv.selected.room)
 	case strings.HasPrefix(string(arg), "from "):
-		return m.startBulkAck(strings.TrimSpace(strings.TrimPrefix(string(arg), "from ")))
+		return m.startBulkAck(strings.TrimSpace(strings.TrimPrefix(string(arg), "from ")), "")
 	}
 	e, reason := m.target(arg, noEntry)
 	if e == nil {
@@ -87,11 +88,20 @@ func (m *Model) ackLabel(id string) string {
 	return fmt.Sprintf("  #%d %s · %s", e.msg.Seq, agentStyle(e.msg.From).Render(safe(e.msg.From)), safeText(line))
 }
 
+// noRoomAcks: a broker without room_acks would ignore the room and
+// acknowledge the whole inbox, so nothing is sent to it.
+const noRoomAcks = "this broker can't acknowledge one room: update pairtask, or /chat all then /ack all, or /ack #n here"
+
 // startBulkAck reads the inbox status first, so the pages run under a frozen
-// upper bound and start just before the oldest unacknowledged row.
-func (m *Model) startBulkAck(from string) tea.Cmd {
+// upper bound and start just before the oldest unacknowledged row. A room
+// run covers only that room's rows.
+func (m *Model) startBulkAck(from, room string) tea.Cmd {
 	if !m.ready() {
 		m.status = "not connected"
+		return nil
+	}
+	if room != "" && !m.session.HasCapability(protocol.CapabilityRoomAcks) {
+		m.status = noRoomAcks
 		return nil
 	}
 	if m.bulk != nil && m.bulk.running {
@@ -99,7 +109,7 @@ func (m *Model) startBulkAck(from string) tea.Cmd {
 		return nil
 	}
 	m.bulkSeq++
-	m.bulk = &bulkAck{token: fmt.Sprintf("bulk-%d", m.bulkSeq), from: from, running: true}
+	m.bulk = &bulkAck{token: fmt.Sprintf("bulk-%d", m.bulkSeq), from: from, room: room, running: true}
 	return m.request(kindInboxStatus, protocol.Message{Type: protocol.TypeOperatorInboxStatus}, m.bulk.token)
 }
 
@@ -132,16 +142,39 @@ func (m *Model) startBulkPages(status protocol.InboxStatus) tea.Cmd {
 	if b.sel.UpperSeq != 0 {
 		return nil // already started
 	}
-	if status.Unacknowledged == 0 || status.HeadSeq == 0 {
+	pending, oldest := status.Unacknowledged, status.OldestUnacknowledgedSeq
+	if b.room != "" {
+		u := pendingIn(status, b.room)
+		pending, oldest = u.Unacknowledged, u.OldestUnacknowledgedSeq
+	}
+	if pending == 0 || status.HeadSeq == 0 {
 		m.bulk = nil
-		m.status = "nothing to acknowledge"
+		m.status = "nothing to acknowledge" + b.scope()
 		return nil
 	}
-	b.sel = protocol.AckSelection{From: b.from, UpperSeq: status.HeadSeq, Limit: protocol.AckManyDefault}
-	if status.OldestUnacknowledgedSeq > 0 {
-		b.sel.AfterSeq = status.OldestUnacknowledgedSeq - 1
+	b.sel = protocol.AckSelection{From: b.from, Room: b.room, UpperSeq: status.HeadSeq, Limit: protocol.AckManyDefault}
+	if oldest > 0 {
+		b.sel.AfterSeq = oldest - 1
 	}
 	return m.ackManyPage()
+}
+
+// pendingIn is room's line of the status; none means nothing pending there.
+func pendingIn(status protocol.InboxStatus, room string) protocol.RoomUsage {
+	for _, u := range status.Rooms {
+		if u.Room == room {
+			return u
+		}
+	}
+	return protocol.RoomUsage{Room: room}
+}
+
+// scope names a room run's room for its status line.
+func (b *bulkAck) scope() string {
+	if b.room == "" {
+		return ""
+	}
+	return " in #" + safe(b.room)
 }
 
 func (m *Model) ackManyPage() tea.Cmd {
@@ -175,7 +208,7 @@ func (m *Model) ackManyResponse(req pendingRequest, resp protocol.Message) tea.C
 		return m.ackManyPage()
 	}
 	b.running = false
-	m.status = fmt.Sprintf("acknowledged %d (%d already, %d not yet received)", b.result.Acknowledged, b.result.AlreadyAcknowledged, b.result.Skipped)
+	m.status = fmt.Sprintf("acknowledged %d%s (%d already, %d not yet received)", b.result.Acknowledged, b.scope(), b.result.AlreadyAcknowledged, b.result.Skipped)
 	return nil
 }
 
@@ -229,13 +262,44 @@ func (m *Model) usageChanged() tea.Cmd {
 // ackReminder is the header's call to action while anything needs
 // acknowledgment, and the warning when a sender is near its bound.
 func (m *Model) ackReminder() string {
-	if m.inbox.pending == 0 {
-		return ""
-	}
-	text := bandStyle.Render(fmt.Sprintf("%d need ack · /ack all", m.inbox.pending))
-	if m.usage == nil {
+	text := m.ackCount()
+	if text == "" || m.usage == nil {
 		return text
 	}
+	return text + m.boundWarnings()
+}
+
+// ackCount is the band's count, empty when nothing needs acknowledgment.
+// In a room tab it is that room's, and only once the broker counted it: the
+// whole inbox's number is never shown as the room's.
+func (m *Model) ackCount() string {
+	switch {
+	case m.inbox.pending == 0:
+		return ""
+	case !m.conv.selected.isRoom():
+		return bandStyle.Render(fmt.Sprintf("%d need ack · /ack all", m.inbox.pending))
+	case !m.session.HasCapability(protocol.CapabilityRoomAcks):
+		return bandStyle.Render(fmt.Sprintf("%d need ack in all conversations · /chat all, then /ack all", m.inbox.pending))
+	}
+	return m.roomCount()
+}
+
+// roomCount is the selected room's pending rows as the broker last counted
+// them; nothing before the first count.
+func (m *Model) roomCount() string {
+	if m.usage == nil {
+		return ""
+	}
+	room := m.conv.selected.room
+	if n := pendingIn(*m.usage, room).Unacknowledged; n > 0 {
+		return bandStyle.Render(fmt.Sprintf("%d need ack in #%s · /ack all", n, safe(room)))
+	}
+	return ""
+}
+
+// boundWarnings names each sender near or at its bound.
+func (m *Model) boundWarnings() string {
+	var text string
 	for _, u := range m.usage.Senders {
 		if u.Unacknowledged*4 >= m.usage.Limits.SenderMessages*3 || u.Bytes*4 >= m.usage.Limits.SenderBytes*3 {
 			state := "near bound"

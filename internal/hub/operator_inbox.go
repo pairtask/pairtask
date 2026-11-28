@@ -127,15 +127,32 @@ func ackSelection(sel *protocol.AckSelection) (protocol.AckSelection, *routingEr
 	if sel == nil {
 		return protocol.AckSelection{}, &routingError{protocol.ErrMalformedFrame, "ack_selection is required"}
 	}
-	if sel.From != "" {
-		if err := protocol.ValidateAgentID(sel.From); err != nil {
-			return protocol.AckSelection{}, &routingError{protocol.ErrMalformedFrame, "from: " + err.Error()}
-		}
+	if rerr := selectionScope(*sel); rerr != nil {
+		return protocol.AckSelection{}, rerr
 	}
 	if !selectionBounded(*sel) {
 		return protocol.AckSelection{}, &routingError{protocol.ErrMalformedFrame, store.ErrInvalidSelection.Error()}
 	}
 	return *sel, nil
+}
+
+// selectionScope checks the optional sender and room filters.
+func selectionScope(sel protocol.AckSelection) *routingError {
+	if err := validOptional(sel.From, protocol.ValidateAgentID); err != nil {
+		return &routingError{protocol.ErrMalformedFrame, "from: " + err.Error()}
+	}
+	if err := validOptional(sel.Room, protocol.ValidateRoomID); err != nil {
+		return &routingError{protocol.ErrMalformedFrame, "room: " + err.Error()}
+	}
+	return nil
+}
+
+// validOptional validates value when it is set.
+func validOptional(value string, validate func(string) error) error {
+	if value == "" {
+		return nil
+	}
+	return validate(value)
 }
 
 // selectionBounded requires an explicit upper bound above the start and a
