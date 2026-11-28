@@ -335,7 +335,7 @@ func (m *Model) acknowledged(req pendingRequest, resp protocol.Message) tea.Cmd 
 		return nil
 	}
 	if e := m.timeline.entries[id]; e != nil {
-		e.operatorStage = protocol.StageAgentAcknowledged
+		markAcknowledged(e)
 	}
 	if !quiet {
 		m.status = "acknowledged by operator (received, not approval)"
