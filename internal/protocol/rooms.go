@@ -60,6 +60,12 @@ type RoomInfo struct {
 
 var roomID = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 
+// CapabilityRoomAcks: the broker scopes operator_ack_many to one room
+// (AckSelection.Room) and counts each room's pending rows in InboxStatus.
+// A broker without it ignores Room and would acknowledge the whole inbox, so
+// a client must not send a room selection to it.
+const CapabilityRoomAcks = "room_acks"
+
 // ValidateRoomID checks a room name; square is the everyone scope, not a room.
 func ValidateRoomID(id string) error {
 	if !roomID.MatchString(id) {

@@ -132,6 +132,11 @@ func ackSelection(sel *protocol.AckSelection) (protocol.AckSelection, *routingEr
 			return protocol.AckSelection{}, &routingError{protocol.ErrMalformedFrame, "from: " + err.Error()}
 		}
 	}
+	if sel.Room != "" {
+		if err := protocol.ValidateRoomID(sel.Room); err != nil {
+			return protocol.AckSelection{}, &routingError{protocol.ErrMalformedFrame, "room: " + err.Error()}
+		}
+	}
 	if !selectionBounded(*sel) {
 		return protocol.AckSelection{}, &routingError{protocol.ErrMalformedFrame, store.ErrInvalidSelection.Error()}
 	}
