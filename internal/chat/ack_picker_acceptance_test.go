@@ -133,7 +133,11 @@ func TestAckPickerAcceptanceAllIsExplicitAndLabelsGlobalScope(t *testing.T) {
 			v2Command(h, "/ack")
 			ackPickerItems(t, h, "all", "from", "#3", "#2", "#1")
 			text := strings.ToLower(ansi.Strip(h.m.View().Content))
-			v3Contains(t, text, "all conversations")
+			scope := "all conversations"
+			if view == "room" {
+				scope = "in #alpha only" // #331: a room tab's /ack all covers that room
+			}
+			v3Contains(t, text, scope)
 			v3Contains(t, text, "not approval")
 			h.input(chatKey(tea.KeyTab, 0))
 			chatEqual(t, "Tab only fills all", h.m.State().CommandLine.Text, "ack all ")
@@ -141,10 +145,16 @@ func TestAckPickerAcceptanceAllIsExplicitAndLabelsGlobalScope(t *testing.T) {
 			h.input(chatKey(tea.KeyEnter, 0))
 			req := h.take(protocol.TypeOperatorInboxStatus)
 			usage := bulkUsage(3)
+			usage.Rooms = []protocol.RoomUsage{{Room: "alpha", Unacknowledged: 3, OldestUnacknowledgedSeq: 1}}
 			h.reply(req, protocol.Message{Type: protocol.TypeOperatorInboxStatus, Inbox: &usage})
 			write := h.take(protocol.TypeOperatorAckMany)
 			chatEqual(t, "all keeps global sender scope", write.AckSelection.From, "")
 			chatEqual(t, "all bounded by observed head", write.AckSelection.UpperSeq, uint64(3))
+			wantRoom := ""
+			if view == "room" {
+				wantRoom = "alpha"
+			}
+			chatEqual(t, "room scope only in a room tab", write.AckSelection.Room, wantRoom)
 		})
 	}
 }

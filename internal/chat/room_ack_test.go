@@ -28,6 +28,13 @@ func roomAckStatus() protocol.InboxStatus {
 // advertises room_acks.
 func roomAckHarness(t *testing.T, roomAcks bool) *chatHarness {
 	t.Helper()
+	return roomAckChat(t, roomAcks, true)
+}
+
+// roomAckChat is roomAckHarness; counted false leaves the broker's first
+// usage read unanswered.
+func roomAckChat(t *testing.T, roomAcks, counted bool) *chatHarness {
+	t.Helper()
 	s := newChatScript()
 	h := &chatHarness{t: t, wire: s, results: make(chan tea.Msg, 128), done: make(chan struct{}), dials: make(chan chatDialResult, 8)}
 	caps := slices.Clone(protocol.SessionCapabilities)
@@ -47,8 +54,11 @@ func roomAckHarness(t *testing.T, roomAcks bool) *chatHarness {
 	h.launch(h.m.Init())
 	h.input(tea.WindowSizeMsg{Width: 120, Height: 30})
 	h.reply(h.take(protocol.TypeOperatorSnapshot), roomChatJSON(t, `{"type":"operator_snapshot","snapshot":{"watermark":{"epoch":"epoch","revision":1},"rooms":[{"id":"alpha","members":["author"]},{"id":"beta","members":["author"]}],"rooms_total":2,"inbox_pending":4,"inbox_head_seq":4}}`))
-	usage := roomAckStatus()
-	h.reply(h.take(protocol.TypeOperatorInboxStatus), protocol.Message{Type: protocol.TypeOperatorInboxStatus, Inbox: &usage})
+	usageRead := h.take(protocol.TypeOperatorInboxStatus)
+	if counted {
+		usage := roomAckStatus()
+		h.reply(usageRead, protocol.Message{Type: protocol.TypeOperatorInboxStatus, Inbox: &usage})
+	}
 	inbox, history := h.take(protocol.TypeOperatorReceive), h.take(protocol.TypeOperatorHistory)
 	h.reply(history, chatHistory())
 	h.reply(inbox, chatInbox(
@@ -56,9 +66,16 @@ func roomAckHarness(t *testing.T, roomAcks bool) *chatHarness {
 		publicChatMessage("square-1", 3), roomChatScope(t, publicChatMessage("alpha-2", 4), "alpha")))
 	receipt := h.take(protocol.TypeOperatorReceived)
 	h.reply(receipt, chatReceipt(receipt.MessageIDs...))
-	h.await(func() bool { return h.m.State().InFlight == 0 })
+	h.await(func() bool { return h.m.State().InFlight == boolInt(!counted) })
 	roomChatOpen(h, "alpha")
 	return h
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func TestRoomAckAllInARoomTabAcknowledgesOnlyThatRoom(t *testing.T) {
@@ -96,7 +113,11 @@ func TestRoomAckAllOutsideARoomStaysWholeInbox(t *testing.T) {
 
 func TestRoomAckAllNeverFallsBackToTheWholeInboxOnAnOlderBroker(t *testing.T) {
 	h := roomAckHarness(t, false)
-	v3Contains(t, ansi.Strip(h.m.View().Content), "4 need ack · /ack all")
+	view := ansi.Strip(h.m.View().Content)
+	v3Contains(t, view, "4 need ack in all conversations · /chat all, then /ack all")
+	if strings.Contains(view, "4 need ack · /ack all") {
+		t.Fatal("an older broker's room tab offers /ack all")
+	}
 	v2Command(h, "/ack all")
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	v3Contains(t, h.m.State().Status, "can't acknowledge one room")
@@ -111,4 +132,18 @@ func TestRoomAckPickerSaysOnlyThisRoom(t *testing.T) {
 	h := roomAckHarness(t, true)
 	v2Command(h, "/ack")
 	v3Contains(t, ansi.Strip(h.m.View().Content), "every received message in #alpha only")
+}
+
+func TestRoomAckBandShowsNoCountBeforeTheBrokerCountedTheRoom(t *testing.T) {
+	h := roomAckChat(t, true, false)
+	view := ansi.Strip(h.m.View().Content)
+	if strings.Contains(view, "need ack") {
+		t.Fatalf("a room tab showed a count before the room was counted: %q", view)
+	}
+}
+
+func TestRoomAckPickerOnAnOlderBrokerSaysAllIsNotAvailableHere(t *testing.T) {
+	h := roomAckHarness(t, false)
+	v2Command(h, "/ack")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "not in a room tab on this broker")
 }

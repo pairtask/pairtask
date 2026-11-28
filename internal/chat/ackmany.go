@@ -90,7 +90,7 @@ func (m *Model) ackLabel(id string) string {
 
 // noRoomAcks: a broker without room_acks would ignore the room and
 // acknowledge the whole inbox, so nothing is sent to it.
-const noRoomAcks = "this broker can't acknowledge one room: update pairtask, or use /ack #n here"
+const noRoomAcks = "this broker can't acknowledge one room: update pairtask, or /chat all then /ack all, or /ack #n here"
 
 // startBulkAck reads the inbox status first, so the pages run under a frozen
 // upper bound and start just before the oldest unacknowledged row. A room
@@ -262,19 +262,44 @@ func (m *Model) usageChanged() tea.Cmd {
 // ackReminder is the header's call to action while anything needs
 // acknowledgment, and the warning when a sender is near its bound.
 func (m *Model) ackReminder() string {
-	if m.inbox.pending == 0 {
-		return ""
-	}
-	text := bandStyle.Render(fmt.Sprintf("%d need ack · /ack all", m.inbox.pending))
-	if n, ok := m.roomPending(); ok {
-		if n == 0 {
-			return ""
-		}
-		text = bandStyle.Render(fmt.Sprintf("%d need ack in #%s · /ack all", n, safe(m.conv.selected.room)))
-	}
-	if m.usage == nil {
+	text := m.ackCount()
+	if text == "" || m.usage == nil {
 		return text
 	}
+	return text + m.boundWarnings()
+}
+
+// ackCount is the band's count, empty when nothing needs acknowledgment.
+// In a room tab it is that room's, and only once the broker counted it: the
+// whole inbox's number is never shown as the room's.
+func (m *Model) ackCount() string {
+	switch {
+	case m.inbox.pending == 0:
+		return ""
+	case !m.conv.selected.isRoom():
+		return bandStyle.Render(fmt.Sprintf("%d need ack · /ack all", m.inbox.pending))
+	case !m.session.HasCapability(protocol.CapabilityRoomAcks):
+		return bandStyle.Render(fmt.Sprintf("%d need ack in all conversations · /chat all, then /ack all", m.inbox.pending))
+	}
+	return m.roomCount()
+}
+
+// roomCount is the selected room's pending rows as the broker last counted
+// them; nothing before the first count.
+func (m *Model) roomCount() string {
+	if m.usage == nil {
+		return ""
+	}
+	room := m.conv.selected.room
+	if n := pendingIn(*m.usage, room).Unacknowledged; n > 0 {
+		return bandStyle.Render(fmt.Sprintf("%d need ack in #%s · /ack all", n, safe(room)))
+	}
+	return ""
+}
+
+// boundWarnings names each sender near or at its bound.
+func (m *Model) boundWarnings() string {
+	var text string
 	for _, u := range m.usage.Senders {
 		if u.Unacknowledged*4 >= m.usage.Limits.SenderMessages*3 || u.Bytes*4 >= m.usage.Limits.SenderBytes*3 {
 			state := "near bound"
@@ -285,16 +310,6 @@ func (m *Model) ackReminder() string {
 		}
 	}
 	return text
-}
-
-// roomPending is the selected room's rows needing acknowledgment, when the
-// tab is a room and the broker counts rooms; otherwise ok is false and the
-// band counts the whole inbox.
-func (m *Model) roomPending() (int, bool) {
-	if !m.conv.selected.isRoom() || m.usage == nil || !m.session.HasCapability(protocol.CapabilityRoomAcks) {
-		return 0, false
-	}
-	return pendingIn(*m.usage, m.conv.selected.room).Unacknowledged, true
 }
 
 func (m *Model) bulkView() *BulkAckView {
