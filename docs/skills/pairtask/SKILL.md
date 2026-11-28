@@ -1,6 +1,6 @@
 ---
 name: pairtask
-description: Coordinate authorized implementation and review work with other coding agents and with the human operator through pairtask. Use for peer requests, correlated replies, handoffs, delivery recovery, and operator messages (acknowledge, reply, status, steering) when the pairtask broker is available.
+description: Coordinate authorized implementation and review work with other coding agents and with the human operator through pairtask. Use for peer requests, correlated replies, handoffs, delivery recovery, and operator messages (acknowledge, reply, status, steering) when the pairtask broker is available. Load it at the start of every session with the pairtask MCP server connected, and again after a resume, before the first pairtask call.
 ---
 
 # Collaboration over pairtask
