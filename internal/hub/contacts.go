@@ -432,7 +432,7 @@ func (h *Hub) routingViews(ctx context.Context, page *protocol.ContactMessagePag
 // side knows of it in the pairing it came under (#276), tagged with it.
 func (h *Hub) messageView(ctx context.Context, r messaging.Row) (protocol.ContactMessageView, error) {
 	view := contactMessageView(r)
-	for _, add := range []func(context.Context, *protocol.ContactMessageView, messaging.Row) error{h.agentAcks, h.reviewView, h.consentView, h.homeView} {
+	for _, add := range []func(context.Context, *protocol.ContactMessageView, messaging.Row) error{h.agentAcks, h.localReads, h.reviewView, h.consentView, h.homeView} {
 		if err := add(ctx, &view, r); err != nil {
 			return view, err
 		}
@@ -440,6 +440,17 @@ func (h *Hub) messageView(ctx context.Context, r messaging.Row) (protocol.Contac
 	claims, err := h.store.ContactClaims(ctx, r)
 	view.MessageClaims = protocol.ClaimsOf(claims)
 	return view, err
+}
+
+// localReads adds to a message received from the contact the agents here
+// it went to and those that acknowledged it (#488).
+func (h *Hub) localReads(ctx context.Context, view *protocol.ContactMessageView, r messaging.Row) error {
+	if r.Direction != messaging.DirIn {
+		return nil
+	}
+	agents, acks, err := h.store.PeerMessages().LocalReads(ctx, r.Contact, r.PairingEpoch, r.ID)
+	view.LocalAgents, view.LocalAcks = agents, acks
+	return err
 }
 
 // agentAcks adds to a message sent to the contact's agents those that
