@@ -360,11 +360,13 @@ const (
 )
 
 // AckSelection is a stable page of operator-inbox rows to acknowledge: every
-// row with AfterSeq < seq <= UpperSeq (from one sender when From is set),
+// row with AfterSeq < seq <= UpperSeq (from one sender when From is set, in
+// one room when Room is set: CapabilityRoomAcks),
 // acknowledged or not, in sequence order, at most Limit rows. Retrying the
 // same selection re-examines the same rows.
 type AckSelection struct {
 	From     string `json:"from,omitempty"`
+	Room     string `json:"room,omitempty"`
 	AfterSeq uint64 `json:"after_seq"`
 	UpperSeq uint64 `json:"upper_seq"`
 	Limit    int    `json:"limit,omitempty"` // omitted or 0 means AckManyDefault
@@ -391,7 +393,15 @@ type InboxStatus struct {
 	Bytes                   int           `json:"bytes"`
 	Limits                  InboxLimits   `json:"limits"`
 	Senders                 []SenderUsage `json:"senders"`
+	Rooms                   []RoomUsage   `json:"rooms,omitempty"` // CapabilityRoomAcks: rooms with unacknowledged rows
 	Retained                RetainedUsage `json:"retained"`
+}
+
+// RoomUsage is one room's unacknowledged rows in the operator inbox.
+type RoomUsage struct {
+	Room                    string `json:"room"`
+	Unacknowledged          int    `json:"unacknowledged"`
+	OldestUnacknowledgedSeq uint64 `json:"oldest_unacknowledged_seq"`
 }
 
 type InboxLimits struct {

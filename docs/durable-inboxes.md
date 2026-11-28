@@ -96,7 +96,9 @@ the operator also raises `send_refused` on the operator session. An
 acknowledgment frees pending capacity; it does not free retained-history
 capacity. The operator frees pending capacity in bulk with
 `pairtask operator inbox ack` or the chat's `/ack all`, which acknowledge a
-stable, explicitly bounded page (see `docs/operator-chat.md`, CLI) and never
+stable, explicitly bounded page (in a room tab, only that room's rows:
+`ack_selection.room`, advertised as `room_acks`; inbox status then counts each
+room's pending rows) (see `docs/operator-chat.md`, CLI) and never
 receipt what the operator client hasn't adopted. `pairtask operator inbox
 status` shows usage against the per-sender, operator-inbox and
 retained-history bounds; the global pending bounds across all inboxes are
