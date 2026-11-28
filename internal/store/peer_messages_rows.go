@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 const messageColumns = `cursor, pairing_epoch, contact, direction, message_id, n, created_at, COALESCE(text, ''), text_hash, hash,
@@ -123,4 +124,32 @@ func (p *PeerMessages) AgentAcksIn(ctx context.Context, contact string, epoch in
 	}
 	return queryStrings(ctx, tx, `SELECT agent FROM peer_agent_acks
 WHERE contact = ? AND pairing_epoch = ? AND message_id = ? ORDER BY agent`, k.contact, k.epoch, id)
+}
+
+// LocalReads is, for a message received from contact in the pairing epoch
+// and imported here, the agents here it was delivered to and those that
+// acknowledged it (#488). The operator is not an agent and is left out. A
+// message not imported, or imported for no agent, has neither. It only
+// reads.
+func (p *PeerMessages) LocalReads(ctx context.Context, contact string, epoch int64, id string) (agents, acks []string, err error) {
+	rows, err := p.db.QueryContext(ctx, `SELECT i.agent_id, i.acknowledged_at IS NOT NULL FROM remote_imports ri
+JOIN durable_inbox i ON i.message_id = ri.local_id
+WHERE ri.contact = ? AND ri.pairing_epoch = ? AND ri.remote_id = ? AND ri.state = 'imported' AND i.agent_id != ?
+ORDER BY i.agent_id`, contact, epoch, id, protocol.OperatorID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var agent string
+		var acked bool
+		if err := rows.Scan(&agent, &acked); err != nil {
+			return nil, nil, err
+		}
+		agents = append(agents, agent)
+		if acked {
+			acks = append(acks, agent)
+		}
+	}
+	return agents, acks, rows.Err()
 }

@@ -173,6 +173,11 @@ type ContactMessageView struct {
 	ReplyID   string   `json:"reply_id,omitempty"`
 	ReplySide string   `json:"reply_side,omitempty"`
 	AgentAcks []string `json:"agent_acks,omitempty"`
+	// Local reads (#488): for a message this side received and delivered
+	// to agents here, those agents and the ones that acknowledged it. Both
+	// absent when it went to no agent here (the operator, say); read-only.
+	LocalAgents []string `json:"local_agents,omitempty"`
+	LocalAcks   []string `json:"local_acks,omitempty"`
 	// Signing (#115): the sender's seal as stored (base64), whether an
 	// outbound one couldn't travel because the contact predates seals, and
 	// the operator client's own verdict on an inbound one (never the
