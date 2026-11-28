@@ -89,10 +89,14 @@ func (m *Model) ackPickLabel(item string) (string, bool) {
 // ackAllScope says what /ack all covers here: a room tab's room, when the
 // broker scopes rooms, else every conversation.
 func (m *Model) ackAllScope() string {
-	if room := m.conv.selected.room; room != "" && m.session.HasCapability(protocol.CapabilityRoomAcks) {
+	room := m.conv.selected.room
+	switch {
+	case room == "":
+		return "every received message, in all conversations"
+	case m.session.HasCapability(protocol.CapabilityRoomAcks):
 		return "every received message in #" + safe(room) + " only"
 	}
-	return "every received message, in all conversations"
+	return "not in a room tab on this broker: update pairtask, or /chat all then /ack all"
 }
 
 // ackRowLabeler labels the rows that aren't /ack's own words: an agent
