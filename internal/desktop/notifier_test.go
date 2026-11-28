@@ -27,3 +27,29 @@ func TestTheAppTakingNotificationsSilencesTheNodeAcrossExtensionStarts(t *testin
 		t.Fatal("given back, the node still doesn't notify")
 	}
 }
+
+// TestAnExtensionPreferenceChangedDuringTakeoverHoldsWhenGivenBack: the
+// extension restarts with the opposite notifications setting while the app
+// owns them; giving them back applies that latest preference.
+func TestAnExtensionPreferenceChangedDuringTakeoverHoldsWhenGivenBack(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		dir := t.TempDir()
+		start, flipped := first, !first
+		if _, _, err := storeSettings(dir, Settings{StartedName: "mac", Notify: &start}); err != nil {
+			t.Fatal(err)
+		}
+		n := &Node{cfg: Config{Dir: dir}}
+		if _, err := n.setNotifier(SetNotifierArgs{App: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := storeSettings(dir, Settings{StartedName: "mac", Notify: &flipped}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := n.setNotifier(SetNotifierArgs{App: false}); err != nil {
+			t.Fatal(err)
+		}
+		if s, _ := ReadSettings(dir); s.notifies() != flipped {
+			t.Errorf("started %t, restarted with %t during takeover: notifies %t after give-back", first, flipped, s.notifies())
+		}
+	}
+}

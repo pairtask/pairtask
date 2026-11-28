@@ -40,7 +40,13 @@ type Settings struct {
 // notifies: the node posts a notification per message, unless turned off
 // or the app has taken notifications over.
 func (s Settings) notifies() bool {
-	return (s.Notify == nil || *s.Notify) && !s.byApp()
+	return s.notifyWanted() && !s.byApp()
+}
+
+// notifyWanted is the person's own notifications preference, whoever posts
+// them now: kept while the app owns them, so giving them back restores it.
+func (s Settings) notifyWanted() bool {
+	return s.Notify == nil || *s.Notify
 }
 
 // byApp: the app posts this Mac's notifications.
@@ -132,9 +138,14 @@ func storeSettings(dir string, given Settings) (now Settings, problem, err error
 	return next, problem, writeSettings(dir, next)
 }
 
-// sameSettings compares two settings, notify by value.
+// sameSettings compares two settings, the notify preference and who posts
+// notifications each by value.
 func sameSettings(a, b Settings) bool {
-	return a.Name == b.Name && a.StartedName == b.StartedName && a.Pairbook == b.Pairbook && a.Address == b.Address && a.notifies() == b.notifies() && (a.Notify == nil) == (b.Notify == nil) && a.byApp() == b.byApp()
+	return a.Name == b.Name && a.StartedName == b.StartedName && a.Pairbook == b.Pairbook && a.Address == b.Address && sameNotify(a, b)
+}
+
+func sameNotify(a, b Settings) bool {
+	return a.notifyWanted() == b.notifyWanted() && (a.Notify == nil) == (b.Notify == nil) && a.byApp() == b.byApp()
 }
 
 // writeSettings replaces the stored settings: a synced temporary file,
