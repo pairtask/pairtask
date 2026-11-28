@@ -63,13 +63,16 @@ func TestWhoamiSaysWhoNotifiesAndWhetherThePersonWantsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := &Node{cfg: Config{Dir: dir}}
-	if got := n.notifications(); got == nil || got.Wanted || got.ByApp {
-		t.Fatalf("opted out, node posting: %+v", got)
-	}
+	requireNotifications(t, "opted out, node posting", n, NotificationsState{})
 	if _, err := n.setNotifier(SetNotifierArgs{App: true}); err != nil {
 		t.Fatal(err)
 	}
-	if got := n.notifications(); got == nil || got.Wanted || !got.ByApp {
-		t.Fatalf("opted out, app posting: %+v", got)
+	requireNotifications(t, "opted out, app posting", n, NotificationsState{ByApp: true})
+}
+
+func requireNotifications(t *testing.T, label string, n *Node, want NotificationsState) {
+	t.Helper()
+	if got := n.notifications(); got == nil || *got != want {
+		t.Fatalf("%s: %+v, want %+v", label, got, want)
 	}
 }
