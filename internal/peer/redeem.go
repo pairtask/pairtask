@@ -219,10 +219,22 @@ func admitRequest(req JoinRequest) ([]byte, error) {
 // linkCode is a link join's code: its secret, once the link is valid and
 // names the request's destination.
 func linkCode(req JoinRequest) ([]byte, error) {
-	if _, err := req.Link.Payload(); err != nil || req.Link.Destination != req.Destination || len(req.Code) != 0 {
+	if !linkMatches(req) {
 		return nil, ErrInvalidBinding
 	}
 	return bytes.Clone(req.Link.Secret), nil
+}
+
+// linkMatches: the link is valid, names the request's destination, and
+// comes without a typed code.
+func linkMatches(req JoinRequest) bool {
+	if _, err := req.Link.Payload(); err != nil {
+		return false
+	}
+	if req.Link.Destination != req.Destination {
+		return false
+	}
+	return len(req.Code) == 0
 }
 
 // PendingJoin is a recorded redemption waiting for its connection. It runs
@@ -435,6 +447,14 @@ func (j *Joiner) unknown(ctx context.Context, opID string, cause error) (JoinRec
 	return r, errors.Join(fmt.Errorf("%w: %w", ErrJoinOutcomeUnknown, cause), err)
 }
 
+// validHello: an operation ID and name, and a well-formed invite if any.
+func validHello(h JoinerHello) bool {
+	if !validPairingID(h.OperationID) || !validPairingName(h.Name) {
+		return false
+	}
+	return h.InviteID == "" || inviteIDPattern.MatchString(h.InviteID)
+}
+
 // Inviter answers joins of this workspace's open invitation.
 type Inviter struct {
 	ex   Exchanger
@@ -510,7 +530,7 @@ func readJoinerHello(f Frames) (JoinerHello, error) {
 	if err != nil {
 		return JoinerHello{}, err
 	}
-	if !validPairingID(hello.OperationID) || !validPairingName(hello.Name) || (hello.InviteID != "" && !inviteIDPattern.MatchString(hello.InviteID)) {
+	if !validHello(hello) {
 		return JoinerHello{}, fmt.Errorf("%w: invalid hello", ErrPairingProtocol)
 	}
 	return hello, nil

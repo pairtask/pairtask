@@ -241,13 +241,21 @@ func redeemFields(msg protocol.Message) *routingError {
 	if msg.PairingOp != protocol.PairingOpRedeem && slices.ContainsFunc(fields, func(f string) bool { return f != "" }) {
 		return &routingError{protocol.ErrMalformedFrame, "pairing_destination, pairing_code, pairing_link and pairing_name belong to redeem only"}
 	}
-	if msg.PairingLink != "" && (msg.PairingDestination != "" || msg.PairingCode != "") {
+	if linkWithAddress(msg) {
 		return &routingError{protocol.ErrMalformedFrame, "pairing_link replaces pairing_destination and pairing_code"}
 	}
 	if msg.PairingDiscoverable && msg.PairingOp != protocol.PairingOpOpen {
 		return &routingError{protocol.ErrMalformedFrame, "pairing_discoverable belongs to open only"}
 	}
 	return repairField(msg)
+}
+
+// linkWithAddress: a redeem names an invite link and an address or code too.
+func linkWithAddress(msg protocol.Message) bool {
+	if msg.PairingLink == "" {
+		return false
+	}
+	return msg.PairingDestination != "" || msg.PairingCode != ""
 }
 
 // repairOps are the operations that may declare a repair.

@@ -127,8 +127,10 @@ func inviteState(v peer.LinkInvite, now time.Time) string {
 // reach it is the caller's to check and say (the app and the CLI refuse a
 // loopback address before asking), since only they know the network.
 func reachableDestination(d string) error {
-	host, _, err := net.SplitHostPort(d)
-	if err != nil || host == "" || peer.CheckDestination(d) != nil {
+	if peer.CheckDestination(d) != nil {
+		return errors.New("invite_destination must be host:port")
+	}
+	if host, _, err := net.SplitHostPort(d); err != nil || host == "" {
 		return errors.New("invite_destination must be host:port")
 	}
 	return nil

@@ -50,16 +50,15 @@ func parseOperatorInvite(args []string, stderr io.Writer) (operatorCall, protoco
 		return call, req, 2
 	}
 	req.InviteOp = args[0]
-	var open bool
-	var people, days int
+	var opts inviteFlags
 	flags := flag.NewFlagSet("operator invite", flag.ContinueOnError)
 	call.register(flags)
 	flags.StringVar(&req.InviteDestination, "address", "", "where others reach this workspace, HOST:PORT")
-	flags.BoolVar(&open, "open", false, "an open invite: several people, each accepted on their own")
-	flags.IntVar(&people, "people", 5, "open invite: how many people, 1-20")
-	flags.IntVar(&days, "days", 3, "open invite: how many days, 1-7")
+	flags.BoolVar(&opts.open, "open", false, "an open invite: several people, each accepted on their own")
+	flags.IntVar(&opts.people, "people", 5, "open invite: how many people, 1-20")
+	flags.IntVar(&opts.days, "days", 3, "open invite: how many days, 1-7")
 	code := parseFlags(flags, args[1:], operatorInviteUsage, stderr, func(rest []string) error {
-		if err := inviteArgs(&req, rest, open, people, days); err != nil {
+		if err := inviteArgs(&req, rest, opts); err != nil {
 			return err
 		}
 		return call.validate()
@@ -67,55 +66,67 @@ func parseOperatorInvite(args []string, stderr io.Writer) (operatorCall, protoco
 	return call, req, code
 }
 
+// inviteFlags are create's choices.
+type inviteFlags struct {
+	open         bool
+	people, days int
+}
+
 // inviteArgs fills the request for its operation.
-func inviteArgs(req *protocol.Message, rest []string, open bool, people, days int) error {
-	switch req.InviteOp {
-	case protocol.InviteOpCreate:
-		req.InviteKind = "one"
-		if open {
-			req.InviteKind, req.InviteUses, req.InviteHours = "open", people, days*24
-		}
-		return reachableAddress(req.InviteDestination)
-	case protocol.InviteOpList:
-		return noMore(rest)
-	case protocol.InviteOpWithdraw:
-		return oneTarget(req, rest)
-	case protocol.InviteOpLink:
-		if err := oneTarget(req, rest); err != nil {
-			return err
-		}
-		return reachableAddress(req.InviteDestination)
+func inviteArgs(req *protocol.Message, rest []string, opts inviteFlags) error {
+	if req.InviteOp != protocol.InviteOpCreate {
+		return targetArgs(req, rest)
+	}
+	req.InviteKind = "one"
+	if opts.open {
+		req.InviteKind, req.InviteUses, req.InviteHours = "open", opts.people, opts.days*24
+	}
+	return reachableAddress(req)
+}
+
+// targetArgs reads list's nothing, or withdraw's and link's invite ID.
+func targetArgs(req *protocol.Message, rest []string) error {
+	switch {
+	case req.InviteOp == protocol.InviteOpList && len(rest) == 0:
+		return nil
+	case req.InviteOp == protocol.InviteOpList:
+		return errors.New("list takes no arguments")
+	case len(rest) != 1:
+		return errors.New("name one invite ID, after create, list, withdraw or link")
+	case req.InviteOp == protocol.InviteOpWithdraw:
+		req.InviteTarget = rest[0]
+		return nil
+	case req.InviteOp == protocol.InviteOpLink:
+		req.InviteTarget = rest[0]
+		return reachableAddress(req)
 	}
 	return errors.New("the operation is create, list, withdraw or link")
 }
 
-func oneTarget(req *protocol.Message, rest []string) error {
-	if len(rest) != 1 {
-		return errors.New("name one invite ID")
-	}
-	req.InviteTarget = rest[0]
-	return nil
-}
-
-func noMore(rest []string) error {
-	if len(rest) != 0 {
-		return errors.New("list takes no arguments")
-	}
-	return nil
-}
-
 // reachableAddress refuses an address only this machine can reach: an
 // invite to it could never connect.
-func reachableAddress(d string) error {
+func reachableAddress(req *protocol.Message) error {
+	d := req.InviteDestination
 	host, _, err := net.SplitHostPort(d)
 	if err != nil || host == "" {
 		return errors.New("--address is HOST:PORT, where others reach this workspace")
 	}
-	ip := net.ParseIP(host)
-	if strings.EqualFold(host, "localhost") || ip != nil && (ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast()) {
+	if thisMachineOnly(host) {
 		return fmt.Errorf("others can't reach this workspace at %s: it only works on this machine; use its Tailscale or network address", d)
 	}
 	return nil
+}
+
+// thisMachineOnly: a host only this machine reaches.
+func thisMachineOnly(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast()
 }
 
 // writeInvites prints each invite on a line, then the link when there is one.

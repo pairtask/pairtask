@@ -53,6 +53,13 @@ func (f *linkFixture) invite() peer.LinkInvite {
 
 func secret16(b byte) []byte { return bytes.Repeat([]byte{b}, peer.InviteSecretBytes) }
 
+// wantCounts checks an invite's uses and waiting joins.
+func wantCounts(t *testing.T, v peer.LinkInvite, uses, pending int) {
+	t.Helper()
+	pairEqual(t, v.Uses, uses)
+	pairEqual(t, v.Pending, pending)
+}
+
 func TestAOnePersonInviteIsUsedAtAcceptAndThenEnds(t *testing.T) {
 	f := newLinkFixture(t, linkInviteOf(peer.InviteForOne, 1, time.Hour, secret16(1)))
 	first, err := f.join(1)
@@ -60,14 +67,13 @@ func TestAOnePersonInviteIsUsedAtAcceptAndThenEnds(t *testing.T) {
 	if _, err := f.join(2); !errors.Is(err, peer.ErrInviteBusy) {
 		t.Fatalf("a second join while one waits: %v", err)
 	}
-	if v := f.invite(); v.Uses != 0 || v.Pending != 1 {
-		t.Fatalf("before Accept: %+v", v)
-	}
+	wantCounts(t, f.invite(), 0, 1)
 	_, err = f.db.Accept(context.Background(), first.IdentityKey)
 	pairOK(t, err)
 	v := f.invite()
-	if v.Uses != 1 || v.Secret != nil || !errors.Is(v.Refusal(time.Now()), peer.ErrInviteUsedUp) {
-		t.Fatalf("after Accept: uses %d, secret kept %v", v.Uses, v.Secret != nil)
+	wantCounts(t, v, 1, 0)
+	if v.Secret != nil {
+		t.Fatal("a used-up invite kept its secret")
 	}
 	if _, err := f.join(3); !errors.Is(err, peer.ErrInviteUsedUp) {
 		t.Fatalf("a join after the only use: %v", err)
@@ -83,9 +89,9 @@ func TestADeclineIsRecordedAndTheInviteStaysUsable(t *testing.T) {
 	n, err := f.db.LinkDeclinesSince(context.Background(), f.id, time.Now().Add(-time.Hour))
 	pairOK(t, err)
 	pairEqual(t, n, 1)
-	if v := f.invite(); v.Uses != 0 || v.Pending != 0 || v.Refusal(time.Now()) != nil {
-		t.Fatalf("after a decline: %+v", v)
-	}
+	v := f.invite()
+	wantCounts(t, v, 0, 0)
+	pairOK(t, v.Refusal(time.Now()))
 	if _, err := f.join(2); err != nil {
 		t.Fatalf("a new join after a decline: %v", err)
 	}
@@ -110,9 +116,9 @@ func TestWithdrawalDeclinesWaitingRequestsAndRefusesJoins(t *testing.T) {
 	}
 	list, err := f.db.LinkInvites(context.Background(), time.Now())
 	pairOK(t, err)
-	if len(list) != 1 || list[0].Secret != nil || list[0].WithdrawnAt.IsZero() {
-		t.Fatalf("listing: %+v", list)
-	}
+	pairEqual(t, len(list), 1)
+	pairEqual(t, list[0].Secret == nil, true)
+	pairEqual(t, list[0].WithdrawnAt.IsZero(), false)
 }
 
 func TestAcceptIsRefusedOnceTheInviteExpired(t *testing.T) {
