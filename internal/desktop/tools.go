@@ -176,22 +176,7 @@ func NewServer(n *Node, version string) *mcp.Server {
 			out.Paused = n.pausedSetting()
 			return nil, out, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "pair_redeem", Description: redeemDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive, OpenWorldHint: &openWorld}},
-		func(ctx context.Context, _ *mcp.CallToolRequest, args RedeemArgs) (*mcp.CallToolResult, RedeemResult, error) {
-			join, err := n.redeem(ctx, args)
-			return nil, RedeemResult{Join: join, InboxNotice: n.freshNotice(ctx)}, err
-		})
-	mcp.AddTool(s, &mcp.Tool{Name: "invite_preview", Description: invitePreviewDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
-		func(_ context.Context, _ *mcp.CallToolRequest, args InvitePreviewArgs) (*mcp.CallToolResult, InvitePreview, error) {
-			out, err := previewInvite(args)
-			return nil, out, err
-		})
-	mcp.AddTool(s, &mcp.Tool{Name: "pair_status", Description: statusDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
-		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, StatusResult, error) {
-			snap, err := n.pairing(ctx)
-			return nil, StatusResult{Identity: snap.SelfIdentity, Name: snap.SelfName, Joins: snap.Joins, Contacts: snap.Contacts,
-				AddressSetting: n.addresses.get(), SettingsProblem: n.settingsProblem(), InboxNotice: n.notice(ctx, snap.Contacts)}, err
-		})
+	addPairingTools(s, n)
 	mcp.AddTool(s, &mcp.Tool{Name: "send", Description: sendDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive, OpenWorldHint: &openWorld}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, args SendArgs) (*mcp.CallToolResult, SendResult, error) {
 			sent, err := n.send(ctx, args)
@@ -243,6 +228,28 @@ func NewServer(n *Node, version string) *mcp.Server {
 			return nil, ReadResult{Marked: marked}, err
 		})
 	return s
+}
+
+// addPairingTools registers joining a workspace: by code or invite link,
+// a link's preview, and where pairings stand.
+func addPairingTools(s *mcp.Server, n *Node) {
+	readOnly, additive, openWorld := true, false, true
+	mcp.AddTool(s, &mcp.Tool{Name: "pair_redeem", Description: redeemDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive, OpenWorldHint: &openWorld}},
+		func(ctx context.Context, _ *mcp.CallToolRequest, args RedeemArgs) (*mcp.CallToolResult, RedeemResult, error) {
+			join, err := n.redeem(ctx, args)
+			return nil, RedeemResult{Join: join, InboxNotice: n.freshNotice(ctx)}, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "invite_preview", Description: invitePreviewDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
+		func(_ context.Context, _ *mcp.CallToolRequest, args InvitePreviewArgs) (*mcp.CallToolResult, InvitePreview, error) {
+			out, err := previewInvite(args)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "pair_status", Description: statusDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, StatusResult, error) {
+			snap, err := n.pairing(ctx)
+			return nil, StatusResult{Identity: snap.SelfIdentity, Name: snap.SelfName, Joins: snap.Joins, Contacts: snap.Contacts,
+				AddressSetting: n.addresses.get(), SettingsProblem: n.settingsProblem(), InboxNotice: n.notice(ctx, snap.Contacts)}, err
+		})
 }
 
 // ask makes one operator request and returns its answer, or the broker's
