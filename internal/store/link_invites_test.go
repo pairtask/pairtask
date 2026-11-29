@@ -3,6 +3,7 @@ package store_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -42,6 +43,17 @@ func (f *linkFixture) join(n int) (peer.PairingRequest, error) {
 	o := peer.PairingOutcome{OperationID: fmt.Sprintf("%032x", n), InvitationID: peer.AttemptInvitationID(f.id, fmt.Sprintf("%032x", n+500)),
 		IdentityKey: "sha256:" + strings.Repeat(fmt.Sprintf("%x", n%16), 64), Name: fmt.Sprintf("Peer %d", n), TranscriptID: bytes.Repeat([]byte{byte(n)}, 64), At: time.Now().UTC()}
 	return f.db.Commit(context.Background(), o)
+}
+
+// expireNow ends the invite's lifetime a second ago, written straight to
+// the file: no test waits on a wall clock a slow runner can outlast.
+func (f *linkFixture) expireNow() {
+	f.t.Helper()
+	raw, err := sql.Open("sqlite", f.path)
+	pairOK(f.t, err)
+	defer raw.Close()
+	_, err = raw.Exec(`UPDATE link_invites SET expires_at = ? WHERE id = ?`, time.Now().Add(-time.Second).UnixMilli(), f.id)
+	pairOK(f.t, err)
 }
 
 // decide decides the request as listed, with its operation.
@@ -134,10 +146,10 @@ func TestWithdrawalDeclinesWaitingRequestsAndRefusesJoins(t *testing.T) {
 }
 
 func TestAcceptIsRefusedOnceTheInviteExpired(t *testing.T) {
-	f := newLinkFixture(t, linkInviteOf(peer.InviteOpen, 3, 1500*time.Millisecond, secret16(4)))
+	f := newLinkFixture(t, linkInviteOf(peer.InviteOpen, 3, time.Hour, secret16(4)))
 	first, err := f.join(1)
 	pairOK(t, err)
-	time.Sleep(1600 * time.Millisecond)
+	f.expireNow()
 	if err := f.decide(first, true); !errors.Is(err, peer.ErrInvitationExpired) {
 		t.Fatalf("Accept after expiry: %v", err)
 	}
