@@ -92,6 +92,7 @@ type invitation struct {
 	consumed     bool
 	repair       string // the declared repair, "" for none
 	discoverable bool
+	link         string // the invite a link join is through (#494), "" for a code
 }
 
 // Invitations holds at most one open invitation.
@@ -103,6 +104,10 @@ type Invitations struct {
 	store    PairingStore
 	current  *invitation
 	lastSeen time.Time
+	// links keeps invites for links (#494), when the store does; linkFlight
+	// is each invite's one attempt in flight.
+	links      LinkInviteStore
+	linkFlight map[string]*Attempt
 }
 
 // NewInvitations returns a manager with no open invitation.
@@ -113,7 +118,8 @@ func NewInvitations(policy InvitationPolicy, clock func() time.Time, random io.R
 	if missing := slices.Contains([]bool{clock != nil, random != nil, store != nil}, false); missing {
 		return nil, errors.New("peer: invitations need a clock, randomness and a pairing store")
 	}
-	return &Invitations{policy: policy, clock: clock, random: random, store: store}, nil
+	links, _ := store.(LinkInviteStore)
+	return &Invitations{policy: policy, clock: clock, random: random, store: store, links: links, linkFlight: map[string]*Attempt{}}, nil
 }
 
 // now reads the clock, failing closed if it went backwards: a rollback must
@@ -338,6 +344,9 @@ func (a *Attempt) end(state attemptState) {
 	if a.inv.inFlight == a {
 		a.inv.inFlight = nil
 	}
+	if a.inv.link != "" && a.iv.linkFlight[a.inv.link] == a {
+		delete(a.iv.linkFlight, a.inv.link)
+	}
 }
 
 // PairedPeer is what a confirmed exchange established about the peer.
@@ -393,7 +402,7 @@ func (a *Attempt) stillValid(now time.Time, clockOK bool) error {
 	switch {
 	case !clockOK, !now.Before(a.inv.expiresAt):
 		return ErrInvitationExpired
-	case a.iv.current != a.inv:
+	case a.inv.link == "" && a.iv.current != a.inv:
 		return ErrInvitationCancelled
 	case !now.Before(a.deadline):
 		return ErrAttemptDone

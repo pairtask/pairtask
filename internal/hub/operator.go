@@ -115,6 +115,7 @@ var operatorHandlers = map[string]operatorHandler{
 	protocol.TypeOperatorAttention:    (*Hub).operatorAttention,
 	protocol.TypeOperatorRoom:         (*Hub).operatorRoom,
 	protocol.TypeOperatorPairing:      (*Hub).operatorPairing,
+	protocol.TypeOperatorInvite:       (*Hub).operatorInvite,
 	protocol.TypeOperatorSpace:        (*Hub).operatorSpace,
 	protocol.TypeOperatorReview:       (*Hub).operatorReview,
 	protocol.TypeOperatorContact:      (*Hub).operatorContact,
