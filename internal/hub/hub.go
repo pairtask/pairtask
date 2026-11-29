@@ -684,6 +684,7 @@ func controlFamily(kind string) func(*Hub, context.Context, map[string]*Client, 
 var operatorOnly = map[string]string{
 	protocol.TypeOperatorReview:    "review requests are operator-only",
 	protocol.TypeOperatorPairing:   "pairing is operator-only",
+	protocol.TypeOperatorInvite:    "invites are operator-only",
 	protocol.TypeOperatorContact:   "contact messages are operator-only",
 	protocol.TypeOperatorSpace:     "spaces are operator-only",
 	protocol.TypeOperatorAttention: "do-not-disturb is set by the operator",
