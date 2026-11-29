@@ -16,7 +16,8 @@ import (
 // live link after a delivery that installed.
 type installedDelivery struct {
 	peer.PairingStore
-	installed func(contact string)
+	peer.LinkInviteStore // invites for links (#494), kept by the same store
+	installed            func(contact string)
 }
 
 func (s installedDelivery) DeliverExchange(ctx context.Context, d peer.ExchangeDelivery) (peer.InstallResult, error) {
@@ -77,7 +78,7 @@ func (h *Hub) pairingStore() peer.PairingStore {
 	if h.store == nil {
 		return h.store
 	}
-	return installedDelivery{PairingStore: h.store, installed: h.dropLive}
+	return installedDelivery{PairingStore: h.store, LinkInviteStore: h.store, installed: h.dropLive}
 }
 
 // joinStore is the joiner's store; without one it stays as it was.
