@@ -24,7 +24,7 @@ import (
 // the file changes, and the previous file is kept beside it as .bak.
 
 const clientsUsage = `usage: pairtask-desktop clients [--json]
-       pairtask-desktop connect CLIENT [--dry-run]
+       pairtask-desktop connect CLIENT [--shares-inbox] [--dry-run]
        pairtask-desktop disconnect CLIENT [--dry-run]
 CLIENT is one of: ` + "claude-desktop, claude-code, codex, cursor"
 
@@ -32,8 +32,9 @@ CLIENT is one of: ` + "claude-desktop, claude-code, codex, cursor"
 type action int
 
 const (
-	add    action = iota // connect
-	remove               // disconnect
+	add       action = iota // connect: the app gets its own inbox
+	remove                  // disconnect
+	addShared               // connect --shares-inbox: the app reads this Mac's messages (pairtask/desktop#45)
 )
 
 // clientID names a client on the command line.
@@ -261,9 +262,13 @@ func orEmpty(data []byte) []byte {
 
 // runConnect adds (or with remove, takes out) pairtask in one client.
 func runConnect(args []string, env clientEnv, out io.Writer, act action) error {
-	id, dry, err := connectArgs(args)
+	id, opts, err := connectArgs(args)
 	if err != nil {
 		return err
+	}
+	dry := opts.dry
+	if opts.sharesInbox && act == add {
+		act = addShared
 	}
 	c, err := env.client(id)
 	if err != nil {
@@ -281,15 +286,22 @@ func runConnect(args []string, env clientEnv, out io.Writer, act action) error {
 	return env.change(c, act, out)
 }
 
-// connectArgs is the client named and whether only to print the result.
-func connectArgs(args []string) (clientID, bool, error) {
+// connectOpts are connect's flags.
+type connectOpts struct {
+	dry, sharesInbox bool
+}
+
+// connectArgs is the client named and its flags.
+func connectArgs(args []string) (clientID, connectOpts, error) {
 	fs := flag.NewFlagSet("connect", flag.ContinueOnError)
-	dry := fs.Bool("dry-run", false, "print the new config instead of writing it")
+	var o connectOpts
+	fs.BoolVar(&o.dry, "dry-run", false, "print the new config instead of writing it")
+	fs.BoolVar(&o.sharesInbox, "shares-inbox", false, "the app reads this Mac's messages, with no inbox of its own")
 	ids, flags := splitArgs(args)
 	if err := fs.Parse(flags); err != nil || len(ids) != 1 {
-		return "", false, errors.New(clientsUsage)
+		return "", o, errors.New(clientsUsage)
 	}
-	return clientID(ids[0]), *dry, nil
+	return clientID(ids[0]), o, nil
 }
 
 // change edits the client's config; if something else changed it between
@@ -373,6 +385,9 @@ func errText(err error) string {
 // edited is the config with pairtask's entry set, or removed.
 func (e clientEnv) edited(c client, data []byte, act action) ([]byte, error) {
 	entry := e.entryFor(c)
+	if act == addShared {
+		entry.Args = []string{"mcp"} // no agent ID: the Mac's owner, as before apps had their own
+	}
 	if c.JSONKey == "" {
 		return editedTOML(string(data), act, entry)
 	}
@@ -399,7 +414,7 @@ func (e clientEnv) edited(c client, data []byte, act action) ([]byte, error) {
 func editedTOML(data string, act action, entry serverEntry) ([]byte, error) {
 	before := codexConfig{data}
 	after, want, err := before.without()
-	if act == add && err == nil {
+	if act != remove && err == nil {
 		after, err = before.with(entry)
 		want = entry.tomlValue()
 	}

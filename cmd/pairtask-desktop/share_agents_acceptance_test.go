@@ -1,0 +1,121 @@
+//go:build linux
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/pairtask/pairtask/internal/bridge"
+	"github.com/pairtask/pairtask/internal/desktop"
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+// #503: an app on a Mac with its own inbox talks with a paired workspace
+// once the Mac's owner shares it there, both ways, and not before or after.
+func TestAMacsOwnInboxAgentTalksWithAPeerOnlyWhileShared(t *testing.T) {
+	f := newDesktopMCPFixture(t)
+	f.redeem(t)
+	worker := f.b.connectAgent(t, "b-worker")
+	f.b.shareAgents(t, f.identity, "b-worker")
+	claude := connectMacAgent(t, f.dir, "claude-desktop")
+	heard := &heardTexts{agent: worker, texts: map[string]bool{}}
+
+	// A send is written first and refused after; what the peer's agent
+	// receives is the outcome.
+	mustSend(t, claude, bridge.SendRequest{Workspace: f.bIdentity, To: "b-worker", Text: "before sharing"})
+	f.setShared(t, true, []string{"claude-desktop"})
+	mustSend(t, claude, bridge.SendRequest{Workspace: f.bIdentity, To: "b-worker", Text: "hello from claude-desktop"})
+	awaitDesktop(t, "the shared agent's message reaches the peer", func() bool { return heard.has(t, "hello from claude-desktop") })
+	if heard.has(t, "before sharing") {
+		t.Fatal("a message sent before sharing reached the peer")
+	}
+	mustSend(t, worker, bridge.SendRequest{Workspace: f.identity, To: "claude-desktop", Text: "hello back"})
+	awaitAgentMessage(t, claude, "hello back")
+	if inbox := f.inbox(t); len(inbox.Conversations) != 1 || !slices.Equal(inbox.Conversations[0].Shared, []string{"claude-desktop"}) {
+		t.Fatalf("the inbox doesn't say what is shared: %+v", inbox.Conversations)
+	}
+
+	f.setShared(t, false, nil)
+	mustSend(t, claude, bridge.SendRequest{Workspace: f.bIdentity, To: "b-worker", Text: "after unsharing"})
+	time.Sleep(3 * time.Second) // a refused message never arrives; give a delivered one the time to
+	if heard.has(t, "after unsharing") {
+		t.Fatal("a message sent after unsharing reached the peer")
+	}
+}
+
+// heardTexts is every text an agent has received, kept across reads.
+type heardTexts struct {
+	agent *bridge.Client
+	texts map[string]bool
+}
+
+func (h *heardTexts) has(t *testing.T, text string) bool {
+	t.Helper()
+	inbox, err := h.agent.Receive(context.Background(), 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range inbox.Messages {
+		var p struct {
+			Text string `json:"text"`
+		}
+		if m.Type == protocol.TypeMsg && json.Unmarshal(m.Payload, &p) == nil {
+			h.texts[p.Text] = true
+		}
+	}
+	return h.texts[text]
+}
+
+func mustSend(t *testing.T, agent *bridge.Client, req bridge.SendRequest) {
+	t.Helper()
+	if err := tryAgentSend(agent, req); err != nil {
+		t.Fatalf("send %q: %v", req.Text, err)
+	}
+}
+
+func TestShareAgentsNeedsAnAgent(t *testing.T) {
+	f := newDesktopMCPFixture(t)
+	f.redeem(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	result, err := f.client.CallTool(ctx, &mcp.CallToolParams{Name: "share_agents", Arguments: map[string]any{"contact": f.bIdentity, "agents": []string{}, "share": true}})
+	if err == nil && !result.IsError {
+		t.Fatal("sharing no agent succeeded")
+	}
+}
+
+// setShared shares agents with B, or unshares claude-desktop, and checks
+// what the answer says is shared now.
+func (f *desktopMCPFixture) setShared(t *testing.T, share bool, want []string) {
+	t.Helper()
+	var out desktop.ShareAgentsResult
+	decodeDesktopMCP(t, desktopTool(t, f.client, "share_agents", map[string]any{"contact": f.bIdentity, "agents": []string{"claude-desktop"}, "share": share}), &out)
+	if out.Contact != f.bIdentity || !slices.Equal(out.Shared, want) {
+		t.Fatalf("share_agents(%v) answered %+v, want %v", share, out, want)
+	}
+}
+
+// connectMacAgent is an app connected to the Mac's node with its own inbox,
+// as pairtask-desktop mcp --agent-id does.
+func connectMacAgent(t *testing.T, dir, id string) *bridge.Client {
+	t.Helper()
+	agent, err := bridge.Dial(context.Background(), bridge.ClientConfig{SocketPath: desktop.AgentSocketPath(dir), AgentID: id, Harness: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	return agent
+}
+
+func tryAgentSend(agent *bridge.Client, req bridge.SendRequest) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := agent.SendMessage(ctx, req)
+	return err
+}
