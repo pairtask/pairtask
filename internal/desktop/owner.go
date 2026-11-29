@@ -139,6 +139,7 @@ func (o *owner) apply() {
 		return
 	}
 	o.notify.Store(s.notifies())
+	o.hub.SetPaused(s.paused())
 	if s.Name != "" {
 		o.hub.SetPairingName(s.Name)
 	}
@@ -163,6 +164,9 @@ func (o *owner) run(ctx, base context.Context, cfg Config) error {
 	h := hub.New(o.st, lastSeq, cfg.Log)
 	h.SetPairing(hub.PairingConfig{Dial: dialer(cfg.Dial), Exchanger: pake.New(), Name: cfg.Name})
 	h.SetSpaces(hub.SpaceConfig{})
+	if s, err := ReadSettings(cfg.Dir); err == nil {
+		h.SetPaused(s.paused()) // before anything dials or listens
+	}
 	if _, err := h.RecoverJoins(ctx); err != nil {
 		return fmt.Errorf("recover pairing redemptions: %w", err)
 	}

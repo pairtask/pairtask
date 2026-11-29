@@ -82,6 +82,9 @@ func (h *Hub) claimLive(contact string, serving bool) (*liveLink, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.ready()
+	if h.paused.Load() {
+		return nil, false // paused (#492); checked under the lock dropAllLive takes
+	}
 	old := w.links[contact]
 	if old != nil && !serving {
 		return nil, false

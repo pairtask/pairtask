@@ -35,6 +35,8 @@ type Settings struct {
 	// (when an agent falls behind), so the node posts none per message. Only
 	// the app sets it; the extension's --notify never changes it.
 	NotifyByApp *bool `json:"notify_by_app,omitempty"`
+	// Paused: the app's Off switch (#492). Only the app sets it.
+	Paused *bool `json:"paused,omitempty"`
 }
 
 // notifies: the node posts a notification per message, unless turned off
@@ -71,6 +73,9 @@ func (s Settings) over(given Settings) Settings {
 	}
 	if given.NotifyByApp != nil {
 		s.NotifyByApp = given.NotifyByApp
+	}
+	if given.Paused != nil {
+		s.Paused = given.Paused
 	}
 	return s
 }
@@ -141,7 +146,7 @@ func storeSettings(dir string, given Settings) (now Settings, problem, err error
 // sameSettings compares two settings, the notify preference and who posts
 // notifications each by value.
 func sameSettings(a, b Settings) bool {
-	return a.Name == b.Name && a.StartedName == b.StartedName && a.Pairbook == b.Pairbook && a.Address == b.Address && sameNotify(a, b)
+	return a.Name == b.Name && a.StartedName == b.StartedName && a.Pairbook == b.Pairbook && a.Address == b.Address && sameNotify(a, b) && a.paused() == b.paused()
 }
 
 func sameNotify(a, b Settings) bool {

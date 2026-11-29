@@ -51,9 +51,14 @@ func (n *Node) freshInbox(ctx context.Context, contacts []protocol.PairingContac
 }
 
 // requestSync asks for a session with contact; a refusal (a paused or
-// unpaired contact) is kept as the reason, not an error.
+// unpaired contact, or Pairtask off here) is kept as the reason, not an
+// error.
 func (n *Node) requestSync(ctx context.Context, contact string) pendingSync {
 	p := pendingSync{at: time.Now()}
+	if n.pausedSetting() {
+		p.refused = pausedReason // nothing to wait for (#492)
+		return p
+	}
 	out, err := n.ask(ctx, protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSync, ContactKey: contact},
 		protocol.TypeOperatorContactResult)
 	switch {
