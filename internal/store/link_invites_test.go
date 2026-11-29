@@ -44,6 +44,20 @@ func (f *linkFixture) join(n int) (peer.PairingRequest, error) {
 	return f.db.Commit(context.Background(), o)
 }
 
+// decide decides the request as listed, with its operation.
+func (f *linkFixture) decide(r peer.PairingRequest, accept bool) error {
+	f.t.Helper()
+	links, err := f.db.RequestLinks(context.Background())
+	pairOK(f.t, err)
+	op := links[r.IdentityKey].OperationID
+	if accept {
+		_, err = f.db.AcceptOperation(context.Background(), r.IdentityKey, op)
+	} else {
+		_, err = f.db.RejectOperation(context.Background(), r.IdentityKey, op)
+	}
+	return err
+}
+
 func (f *linkFixture) invite() peer.LinkInvite {
 	f.t.Helper()
 	v, err := f.db.LinkInvite(context.Background(), f.id, time.Now())
@@ -68,8 +82,7 @@ func TestAOnePersonInviteIsUsedAtAcceptAndThenEnds(t *testing.T) {
 		t.Fatalf("a second join while one waits: %v", err)
 	}
 	wantCounts(t, f.invite(), 0, 1)
-	_, err = f.db.Accept(context.Background(), first.IdentityKey)
-	pairOK(t, err)
+	pairOK(t, f.decide(first, true))
 	v := f.invite()
 	wantCounts(t, v, 1, 0)
 	if v.Secret != nil {
@@ -84,8 +97,7 @@ func TestADeclineIsRecordedAndTheInviteStaysUsable(t *testing.T) {
 	f := newLinkFixture(t, linkInviteOf(peer.InviteForOne, 1, time.Hour, secret16(2)))
 	first, err := f.join(1)
 	pairOK(t, err)
-	_, err = f.db.Reject(context.Background(), first.IdentityKey)
-	pairOK(t, err)
+	pairOK(t, f.decide(first, false))
 	n, err := f.db.LinkDeclinesSince(context.Background(), f.id, time.Now().Add(-time.Hour))
 	pairOK(t, err)
 	pairEqual(t, n, 1)
@@ -126,7 +138,7 @@ func TestAcceptIsRefusedOnceTheInviteExpired(t *testing.T) {
 	first, err := f.join(1)
 	pairOK(t, err)
 	time.Sleep(1600 * time.Millisecond)
-	if _, err := f.db.Accept(context.Background(), first.IdentityKey); !errors.Is(err, peer.ErrInvitationExpired) {
+	if err := f.decide(first, true); !errors.Is(err, peer.ErrInvitationExpired) {
 		t.Fatalf("Accept after expiry: %v", err)
 	}
 	if v := f.invite(); v.Uses != 0 {

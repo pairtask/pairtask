@@ -244,11 +244,17 @@ func redeemFields(msg protocol.Message) *routingError {
 	if linkWithAddress(msg) {
 		return &routingError{protocol.ErrMalformedFrame, "pairing_link replaces pairing_destination and pairing_code"}
 	}
+	if msg.PairingOperation != "" && !slices.Contains(decisionOps, msg.PairingOp) {
+		return &routingError{protocol.ErrMalformedFrame, "pairing_operation belongs to accept and reject only"}
+	}
 	if msg.PairingDiscoverable && msg.PairingOp != protocol.PairingOpOpen {
 		return &routingError{protocol.ErrMalformedFrame, "pairing_discoverable belongs to open only"}
 	}
 	return repairField(msg)
 }
+
+// decisionOps are the operations that decide a listed request.
+var decisionOps = []string{protocol.PairingOpAccept, protocol.PairingOpReject}
 
 // linkWithAddress: a redeem names an invite link and an address or code too.
 func linkWithAddress(msg protocol.Message) bool {
