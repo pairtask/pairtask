@@ -22,9 +22,9 @@ CREATE TABLE IF NOT EXISTS link_invites (
     kind         TEXT NOT NULL,
     max_uses     INTEGER NOT NULL,
     uses         INTEGER NOT NULL DEFAULT 0,
-    created_at   TEXT NOT NULL,
-    expires_at   TEXT NOT NULL,
-    withdrawn_at TEXT NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL,
+    withdrawn_at INTEGER NOT NULL DEFAULT 0,
     secret       BLOB
 );
 CREATE TABLE IF NOT EXISTS link_invite_joins (
@@ -33,8 +33,8 @@ CREATE TABLE IF NOT EXISTS link_invite_joins (
     identity_key TEXT NOT NULL,
     name         TEXT NOT NULL,
     state        TEXT NOT NULL,
-    at           TEXT NOT NULL,
-    decided_at   TEXT NOT NULL DEFAULT ''
+    at           INTEGER NOT NULL,
+    decided_at   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS link_invite_joins_by_invite ON link_invite_joins(invite_id, state);
 `
@@ -49,7 +49,9 @@ const (
 
 var _ peer.LinkInviteStore = (*Store)(nil)
 
-func storeTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+// storeTime is a time as the invite tables keep it: Unix milliseconds, so
+// SQL compares them in order.
+func storeTime(t time.Time) int64 { return t.UnixMilli() }
 
 // CreateLinkInvite keeps a new invite with its secret.
 func (s *Store) CreateLinkInvite(ctx context.Context, v peer.LinkInvite) error {
@@ -118,7 +120,7 @@ func linkInviteIDs(ctx context.Context, tx *sql.Tx) ([]string, error) {
 // waiting through it void, its request declined.
 func (s *Store) WithdrawLinkInvite(ctx context.Context, id string, at time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE link_invites SET withdrawn_at = ?, secret = NULL WHERE id = ? AND withdrawn_at = ''`, storeTime(at), id)
+		res, err := tx.ExecContext(ctx, `UPDATE link_invites SET withdrawn_at = ?, secret = NULL WHERE id = ? AND withdrawn_at = 0`, storeTime(at), id)
 		if err != nil {
 			return err
 		}
@@ -150,7 +152,7 @@ func (s *Store) PendingLinkRequests(ctx context.Context, now time.Time) (int, er
 // linkInvite reads one invite, its secret only when asked for.
 func linkInvite(ctx context.Context, q rowQuerier, id string, withSecret bool) (peer.LinkInvite, error) {
 	var v peer.LinkInvite
-	var created, expires, withdrawn string
+	var created, expires, withdrawn int64
 	var secret []byte
 	err := q.QueryRowContext(ctx, `SELECT id, kind, max_uses, uses, created_at, expires_at, withdrawn_at, secret,
         (SELECT COUNT(*) FROM link_invite_joins j WHERE j.invite_id = link_invites.id AND j.state = 'pending')
@@ -161,21 +163,20 @@ func linkInvite(ctx context.Context, q rowQuerier, id string, withSecret bool) (
 	if err != nil {
 		return v, err
 	}
-	if v.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
-		return v, err
-	}
-	if v.ExpiresAt, err = time.Parse(time.RFC3339Nano, expires); err != nil {
-		return v, err
-	}
-	if withdrawn != "" {
-		if v.WithdrawnAt, err = time.Parse(time.RFC3339Nano, withdrawn); err != nil {
-			return v, err
-		}
+	v.CreatedAt, v.ExpiresAt = time.UnixMilli(created).UTC(), time.UnixMilli(expires).UTC()
+	if withdrawn != 0 {
+		v.WithdrawnAt = time.UnixMilli(withdrawn).UTC()
 	}
 	if withSecret {
 		v.Secret = secret
 	}
 	return v, nil
+}
+
+// SettleLinkInvites ends what is due now: the broker runs it at start and
+// periodically, so an idle broker drops expired secrets too.
+func (s *Store) SettleLinkInvites(ctx context.Context, now time.Time) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error { return settleLinkInvites(ctx, tx, now) })
 }
 
 // settleLinkInvites ends what is due: secrets of expired and used-up
@@ -229,21 +230,36 @@ func pendingLinkJoins(ctx context.Context, tx *sql.Tx, where string, args ...any
 	return joins, rows.Err()
 }
 
-// declineVoidedRequest declines the identity's request a voided join
-// made, while it still waits.
-func declineVoidedRequest(ctx context.Context, tx *sql.Tx, identityKey, _ string) error {
+// declineVoidedRequest declines the identity's request when the voided
+// join is the very operation it waits on; any other request is left alone.
+func declineVoidedRequest(ctx context.Context, tx *sql.Tx, identityKey, op string) error {
 	request, err := pairingRequest(ctx, tx, identityKey)
 	if errors.Is(err, peer.ErrNoPairingRequest) {
 		return nil
 	}
-	if err != nil {
+	if err != nil || request.State != peer.PairingPending {
 		return err
 	}
-	if request.State != peer.PairingPending {
-		return nil
+	if current, err := requestOperation(ctx, tx, request); err != nil || current != op {
+		return err
 	}
 	_, err = decideRequest(ctx, tx, request, peer.PairingRejected)
 	return err
+}
+
+// requestOperation is the operation the request waits on: its own, or for
+// a request without one (an exchange from before epochs), the identity's
+// latest outcome, in commit order.
+func requestOperation(ctx context.Context, tx *sql.Tx, request peer.PairingRequest) (string, error) {
+	if request.OperationID != "" {
+		return request.OperationID, nil
+	}
+	var op string
+	err := tx.QueryRowContext(ctx, `SELECT operation_id FROM peer_pairing_outcomes WHERE identity_key = ? ORDER BY rowid DESC LIMIT 1`, request.IdentityKey).Scan(&op)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return op, err
 }
 
 // admitLinkJoinOf admits the outcome's join through an invite, if it is one.
@@ -286,30 +302,42 @@ func admitLinkJoin(ctx context.Context, tx *sql.Tx, inviteID string, o peer.Pair
 // takes one use and refuses when the invite no longer can give it;
 // declining is recorded for the invite's decline limit.
 func decideLinkJoin(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, decision peer.PairingState) error {
-	now := time.Now()
 	if request.State != peer.PairingPending {
 		return nil // decided already: the request's own decision rules apply
 	}
-	var inviteID, op string
-	err := tx.QueryRowContext(ctx, `SELECT invite_id, operation_id FROM link_invite_joins WHERE identity_key = ? AND state = 'pending' ORDER BY at DESC LIMIT 1`,
-		request.IdentityKey).Scan(&inviteID, &op)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil // not waiting through an invite
-	}
-	if err != nil {
-		return err
+	d, found, err := requestLinkJoin(ctx, tx, request)
+	if err != nil || !found {
+		return err // not waiting through an invite
 	}
 	if decision != peer.PairingAccepted {
-		_, err := tx.ExecContext(ctx, `UPDATE link_invite_joins SET state = ?, decided_at = ? WHERE operation_id = ?`, linkJoinDeclined, storeTime(now), op)
+		_, err := tx.ExecContext(ctx, `UPDATE link_invite_joins SET state = ?, decided_at = ? WHERE operation_id = ?`, linkJoinDeclined, storeTime(d.at), d.op)
 		return err
 	}
-	return acceptLinkJoin(ctx, tx, linkDecision{inviteID: inviteID, op: op, at: now})
+	return acceptLinkJoin(ctx, tx, d)
 }
 
-// linkDecision is the operator accepting one join through an invite.
+// linkDecision is the operator deciding one join through an invite: the
+// exact operation the request waits on.
 type linkDecision struct {
 	inviteID, op string
-	at           time.Time
+	joinedAt, at time.Time
+}
+
+// requestLinkJoin is the waiting link join the request's own operation
+// made, if it made one.
+func requestLinkJoin(ctx context.Context, tx *sql.Tx, request peer.PairingRequest) (linkDecision, bool, error) {
+	d := linkDecision{at: time.Now()}
+	op, err := requestOperation(ctx, tx, request)
+	if err != nil || op == "" {
+		return d, false, err
+	}
+	var joined int64
+	err = tx.QueryRowContext(ctx, `SELECT invite_id, operation_id, at FROM link_invite_joins WHERE operation_id = ? AND state = 'pending'`, op).Scan(&d.inviteID, &d.op, &joined)
+	if errors.Is(err, sql.ErrNoRows) {
+		return d, false, nil
+	}
+	d.joinedAt = time.UnixMilli(joined)
+	return d, err == nil, err
 }
 
 func acceptLinkJoin(ctx context.Context, tx *sql.Tx, d linkDecision) error {
@@ -319,6 +347,9 @@ func acceptLinkJoin(ctx context.Context, tx *sql.Tx, d linkDecision) error {
 	}
 	if err := inviteGives(v, d.at); err != nil {
 		return err
+	}
+	if !d.at.Before(d.joinedAt.Add(peer.LinkPendingTTL)) {
+		return peer.ErrLinkRequestExpired // checked here, whether or not a cleanup ran since
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE link_invites SET uses = uses + 1 WHERE id = ?`, d.inviteID); err != nil {
 		return err

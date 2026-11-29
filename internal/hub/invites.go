@@ -146,3 +146,31 @@ func inviteRefusal(err error) string {
 	}
 	return err.Error()
 }
+
+// inviteSettleEvery is how often an idle broker ends due invites.
+const inviteSettleEvery = 10 * time.Minute
+
+// startInviteSettler ends due invites at start and every inviteSettleEvery:
+// expired secrets are dropped and stale requests voided even when nobody
+// reads the invites.
+func (h *Hub) startInviteSettler(ctx context.Context) {
+	if h.store == nil {
+		return
+	}
+	h.inviteSettler.Add(1)
+	go func() {
+		defer h.inviteSettler.Done()
+		tick := time.NewTicker(inviteSettleEvery)
+		defer tick.Stop()
+		for {
+			if err := h.store.SettleLinkInvites(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				h.log.Warn("invites: settling due invites failed", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+}
