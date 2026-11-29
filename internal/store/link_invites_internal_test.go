@@ -142,3 +142,48 @@ func TestADecisionMustNameTheListedOperation(t *testing.T) {
 		t.Fatalf("uses %v: the listed request's invite didn't take the use", got)
 	}
 }
+
+// codeRequest commits a pairing through a code, not an invite.
+func codeRequest(t *testing.T, s *Store) peer.PairingRequest {
+	t.Helper()
+	o := peer.PairingOutcome{OperationID: fmt.Sprintf("%032x", 7), InvitationID: fmt.Sprintf("%032x", 700),
+		IdentityKey: "sha256:" + strings.Repeat("d", 64), Name: "Bob", TranscriptID: bytes.Repeat([]byte{7}, 64), At: time.Now().UTC()}
+	r, err := s.Commit(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestANamedOperationOnACodeRequestChangesNothing(t *testing.T) {
+	s, _, _ := linkStore(t)
+	r := codeRequest(t, s)
+	stray := fmt.Sprintf("%032x", 1)
+	if _, err := s.AcceptOperation(context.Background(), r.IdentityKey, stray); !errors.Is(err, peer.ErrStaleDecision) {
+		t.Fatalf("accept naming an operation the code request doesn't wait on: %v", err)
+	}
+	if _, err := s.RejectOperation(context.Background(), r.IdentityKey, stray); !errors.Is(err, peer.ErrStaleDecision) {
+		t.Fatalf("reject naming it: %v", err)
+	}
+	got, _, err := s.Request(context.Background(), r.IdentityKey)
+	if err != nil || got.State != peer.PairingPending {
+		t.Fatalf("after refused decisions: %v %v", got.State, err)
+	}
+	if _, err := s.AcceptOperation(context.Background(), r.IdentityKey, ""); err != nil {
+		t.Fatalf("a code request decided without an operation: %v", err)
+	}
+}
+
+func TestAnExactReplayOfARecordedDecisionStaysIdempotent(t *testing.T) {
+	s, a, _ := linkStore(t)
+	r := linkJoin(t, s, a, 1)
+	op := listedOp(t, s, r.IdentityKey)
+	for range 2 {
+		if _, err := s.AcceptOperation(context.Background(), r.IdentityKey, op); err != nil {
+			t.Fatalf("accept as listed, again: %v", err)
+		}
+	}
+	if uses(t, s, a) != 1 {
+		t.Fatalf("a replayed Accept took %d uses", uses(t, s, a))
+	}
+}

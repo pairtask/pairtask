@@ -456,19 +456,30 @@ func (s *Store) RejectOperation(ctx context.Context, identityKey, op string) (pe
 	return s.decideShown(ctx, shownDecision{identityKey, op, peer.PairingRejected})
 }
 
-// shownStill refuses a decision on a request through an invite unless it
-// names the very operation the request waits on now; a request from a
-// code keeps the decision by identity it always had.
+// shownStill refuses a decision that doesn't match the waiting request as
+// it is now: one through an invite needs its very operation; a named
+// operation needs a request waiting on it (a request from a code names
+// none, and keeps its decision by identity). A request already decided is
+// left to the decision's own replay rules.
 func shownStill(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, op string) error {
 	if request.State != peer.PairingPending {
 		return nil
 	}
 	link, found, err := requestLinkJoin(ctx, tx, request)
-	if err != nil || !found {
+	if err != nil {
 		return err
 	}
-	if op != link.op {
+	if !shownMatches(link.op, op, found) {
 		return peer.ErrStaleDecision
 	}
 	return nil
+}
+
+// shownMatches: the named operation is the one the request waits on, or
+// none was named for a request through no invite.
+func shownMatches(current, named string, throughInvite bool) bool {
+	if current == named {
+		return true
+	}
+	return !throughInvite && named == ""
 }
