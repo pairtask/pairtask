@@ -15,26 +15,29 @@ func sampleLink() InviteLink {
 
 func TestInviteLinkRoundTripsInEveryForm(t *testing.T) {
 	l := sampleLink()
-	web, err := l.Web()
-	if err != nil {
-		t.Fatal(err)
-	}
+	web, _ := l.Web()
 	app, _ := l.App()
 	payload, _ := l.Payload()
-	if !strings.HasPrefix(web, InviteWebBase+"v1.") || !strings.HasPrefix(app, InviteAppBase+"v1.") {
-		t.Fatalf("links: %s %s", web, app)
-	}
+	wantPrefix(t, web, InviteWebBase+"v1.")
+	wantPrefix(t, app, InviteAppBase+"v1.")
 	for _, s := range []string{web, app, payload, "  " + web + "\n"} {
 		got, err := ParseInviteLink(s)
 		if err != nil {
 			t.Fatalf("parse %q: %v", s, err)
 		}
-		if got.Destination != l.Destination || got.Inviter != l.Inviter || got.Name != l.Name || got.InviteID != l.InviteID || !bytes.Equal(got.Secret, l.Secret) {
+		if again, _ := got.Payload(); again != payload {
 			t.Fatalf("round trip changed the link: %v", got)
 		}
 	}
 	if len(web) > MaxInviteLinkBytes {
 		t.Fatalf("a typical link is %d bytes", len(web))
+	}
+}
+
+func wantPrefix(t *testing.T, s, prefix string) {
+	t.Helper()
+	if !strings.HasPrefix(s, prefix) {
+		t.Fatalf("%q doesn't start with %q", s, prefix)
 	}
 }
 
@@ -80,16 +83,22 @@ func TestLinkHelloNamesItsInviteAndOldHellosStayAsTheyWere(t *testing.T) {
 		t.Fatalf("a code join changed its frame: %d", kind)
 	}
 	got, err := DecodeJoinerHello(link)
-	if err != nil || got.InviteID != strings.Repeat("ab", 16) || got.Name != "Ann" {
-		t.Fatalf("link hello: %+v %v", got, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != (JoinerHello{OperationID: "op", Name: "Ann", InviteID: strings.Repeat("ab", 16)}) {
+		t.Fatalf("link hello: %+v", got)
 	}
 }
 
 func TestAttemptInvitationIDsNameTheirInvite(t *testing.T) {
 	invite, attempt := strings.Repeat("ab", 16), strings.Repeat("cd", 16)
 	id := AttemptInvitationID(invite, attempt)
-	if got, ok := LinkInviteOf(id); !ok || got != invite || len(id) > MaxPairingIDBytes {
-		t.Fatalf("%q: %q %v", id, got, ok)
+	if got, _ := LinkInviteOf(id); got != invite {
+		t.Fatalf("%q names %q", id, got)
+	}
+	if len(id) > MaxPairingIDBytes {
+		t.Fatalf("%q is too long", id)
 	}
 	if _, ok := LinkInviteOf(attempt); ok {
 		t.Fatal("a code invitation's ID read as a link's")
@@ -103,8 +112,11 @@ func TestOpenInviteLimits(t *testing.T) {
 		}
 	}
 	one, err := LinkInviteOptions{Kind: InviteForOne, MaxUses: 9, TTL: time.Minute}.normalized()
-	if err != nil || one.MaxUses != 1 || one.TTL != InviteForOneTTL {
-		t.Fatalf("one-person invite: %+v %v", one, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one != (LinkInviteOptions{Kind: InviteForOne, MaxUses: 1, TTL: InviteForOneTTL}) {
+		t.Fatalf("one-person invite: %+v", one)
 	}
 	v := LinkInvite{Kind: InviteForOne, MaxUses: 1}
 	if v.PendingLimit() != 1 {

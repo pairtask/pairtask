@@ -93,12 +93,20 @@ func (o LinkInviteOptions) normalized() (LinkInviteOptions, error) {
 	case InviteForOne:
 		return LinkInviteOptions{Kind: InviteForOne, MaxUses: 1, TTL: InviteForOneTTL}, nil
 	case InviteOpen:
-		if o.MaxUses < 1 || o.MaxUses > InviteOpenMaxUses || o.TTL < time.Hour || o.TTL > InviteOpenMaxTTL {
+		if !o.withinOpenLimits() {
 			return o, fmt.Errorf("%w: 1–%d people, 1 hour to 7 days", ErrInviteLimits, InviteOpenMaxUses)
 		}
 		return o, nil
 	}
 	return o, fmt.Errorf("%w: unknown kind %q", ErrInviteLimits, o.Kind)
+}
+
+// withinOpenLimits: 1–InviteOpenMaxUses people for an hour to a week.
+func (o LinkInviteOptions) withinOpenLimits() bool {
+	if o.MaxUses < 1 || o.MaxUses > InviteOpenMaxUses {
+		return false
+	}
+	return o.TTL >= time.Hour && o.TTL <= InviteOpenMaxTTL
 }
 
 // LinkInviteStore keeps invites. Every method that can change what an

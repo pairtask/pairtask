@@ -61,13 +61,10 @@ func runOperatorPairRedeem(ctx context.Context, args []string, stdout, stderr io
 
 func parseRedeem(args []string, stderr io.Writer) (redeemArgs, int) {
 	var a redeemArgs
-	if len(args) > 0 && args[0] == "--link" {
-		a.link = true
-	} else if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+	if !redeemTarget(args, &a) {
 		fmt.Fprintln(stderr, operatorRedeemUsage)
 		return a, 2
 	}
-	a.destination = args[0]
 	flags := flag.NewFlagSet("operator pair redeem", flag.ContinueOnError)
 	a.call.register(flags)
 	flags.StringVar(&a.name, "name", "", "the name to pair under (default: the broker's)")
@@ -83,6 +80,16 @@ func parseRedeem(args []string, stderr io.Writer) (redeemArgs, int) {
 		return a.call.validate()
 	})
 	return a, code
+}
+
+// redeemTarget reads the first argument: a destination, or --link.
+func redeemTarget(args []string, a *redeemArgs) bool {
+	if len(args) == 0 {
+		return false
+	}
+	a.link = args[0] == "--link"
+	a.destination = args[0]
+	return a.link || !strings.HasPrefix(args[0], "-")
 }
 
 // redeemSupported asks before any code is read: an older broker, one

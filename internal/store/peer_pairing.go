@@ -68,13 +68,6 @@ func commitPairing(ctx context.Context, tx *sql.Tx, o peer.PairingOutcome) (peer
 	if found {
 		return replayPairing(ctx, tx, known, o)
 	}
-	if inviteID, ok := peer.LinkInviteOf(o.InvitationID); ok {
-		// A join through an invite link (#494) waits on the operator only
-		// while its invite can take it; refused, nothing is kept.
-		if err := admitLinkJoin(ctx, tx, inviteID, o); err != nil {
-			return peer.PairingRequest{}, err
-		}
-	}
 	if err := admitPairing(ctx, tx, o); err != nil {
 		return peer.PairingRequest{}, err
 	}
@@ -193,6 +186,11 @@ func currentRequest(ctx context.Context, tx *sql.Tx, o peer.PairingOutcome) (pee
 // admitPairing refuses a reused invitation, an invalid new outcome or a full
 // store, reading the counts in the commit's transaction.
 func admitPairing(ctx context.Context, tx *sql.Tx, o peer.PairingOutcome) error {
+	// A join through an invite link (#494) waits on the operator only while
+	// its invite can take it; refused, nothing is kept.
+	if err := admitLinkJoinOf(ctx, tx, o); err != nil {
+		return err
+	}
 	if err := invitationUnused(ctx, tx, o.InvitationID); err != nil {
 		return err
 	}
@@ -402,7 +400,7 @@ func (s *Store) decidePairing(ctx context.Context, identityKey string, decision 
 	}
 	// A join through an invite link takes its use with the decision, or the
 	// decision is refused (#494).
-	if err := decideLinkJoin(ctx, tx, request, decision, time.Now()); err != nil {
+	if err := decideLinkJoin(ctx, tx, request, decision); err != nil {
 		return request, err
 	}
 	request, err = decideRequest(ctx, tx, request, decision)

@@ -18,21 +18,35 @@ func TestInviteCreateRefusesAnAddressOnlyThisMachineReaches(t *testing.T) {
 	}
 }
 
+// inviteFields are the invite fields a parsed request carries.
+type inviteFields struct {
+	op, kind, target, destination string
+	uses, hours                   int
+}
+
 func TestInviteArgumentsForEachOperation(t *testing.T) {
+	addr, id := "100.101.7.12:7445", strings.Repeat("ab", 16)
+	cases := map[string]struct {
+		args []string
+		want inviteFields
+	}{
+		"open":     {[]string{"create", "--address", addr, "--open", "--people", "5", "--days", "3"}, inviteFields{protocol.InviteOpCreate, "open", "", addr, 5, 72}},
+		"one":      {[]string{"create", "--address", addr}, inviteFields{protocol.InviteOpCreate, "one", "", addr, 0, 0}},
+		"withdraw": {[]string{"withdraw", id}, inviteFields{protocol.InviteOpWithdraw, "", id, "", 0, 0}},
+	}
+	for name, c := range cases {
+		var stderr bytes.Buffer
+		_, req, code := parseOperatorInvite(c.args, &stderr)
+		if code != -1 {
+			t.Fatalf("%s: exit %d: %s", name, code, stderr.String())
+		}
+		got := inviteFields{req.InviteOp, req.InviteKind, req.InviteTarget, req.InviteDestination, req.InviteUses, req.InviteHours}
+		if got != c.want {
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
+		}
+	}
 	var stderr bytes.Buffer
-	_, req, code := parseOperatorInvite([]string{"create", "--address", "100.101.7.12:7445", "--open", "--people", "5", "--days", "3"}, &stderr)
-	if code != -1 || req.InviteKind != "open" || req.InviteUses != 5 || req.InviteHours != 72 || req.InviteDestination != "100.101.7.12:7445" {
-		t.Fatalf("open invite: %d %+v %s", code, req, stderr.String())
-	}
-	_, req, code = parseOperatorInvite([]string{"create", "--address", "100.101.7.12:7445"}, &stderr)
-	if code != -1 || req.InviteKind != "one" || req.InviteUses != 0 {
-		t.Fatalf("one-person invite: %+v", req)
-	}
-	_, req, code = parseOperatorInvite([]string{"withdraw", strings.Repeat("ab", 16)}, &stderr)
-	if code != -1 || req.InviteOp != protocol.InviteOpWithdraw || req.InviteTarget != strings.Repeat("ab", 16) {
-		t.Fatalf("withdraw: %+v", req)
-	}
-	if _, _, code = parseOperatorInvite([]string{"forever"}, &stderr); code == -1 {
+	if _, _, code := parseOperatorInvite([]string{"forever"}, &stderr); code == -1 {
 		t.Fatal("an unknown operation parsed")
 	}
 }
