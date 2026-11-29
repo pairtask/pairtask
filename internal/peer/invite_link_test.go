@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func sampleLink() InviteLink {
@@ -69,5 +70,47 @@ func TestInviteLinkNeverFormatsItsSecret(t *testing.T) {
 		if strings.Contains(s, "CANARY") || strings.Contains(s, b64.EncodeToString(l.Secret)) {
 			t.Fatalf("secret formatted: %s", s)
 		}
+	}
+}
+
+func TestLinkHelloNamesItsInviteAndOldHellosStayAsTheyWere(t *testing.T) {
+	plain, _ := EncodeJoinerHello(JoinerHello{OperationID: "op", Name: "Ann"})
+	link, _ := EncodeJoinerHello(JoinerHello{OperationID: "op", Name: "Ann", InviteID: strings.Repeat("ab", 16)})
+	if kind, _ := FrameKind(plain); kind != FrameJoinerHello {
+		t.Fatalf("a code join changed its frame: %d", kind)
+	}
+	got, err := DecodeJoinerHello(link)
+	if err != nil || got.InviteID != strings.Repeat("ab", 16) || got.Name != "Ann" {
+		t.Fatalf("link hello: %+v %v", got, err)
+	}
+}
+
+func TestAttemptInvitationIDsNameTheirInvite(t *testing.T) {
+	invite, attempt := strings.Repeat("ab", 16), strings.Repeat("cd", 16)
+	id := AttemptInvitationID(invite, attempt)
+	if got, ok := LinkInviteOf(id); !ok || got != invite || len(id) > MaxPairingIDBytes {
+		t.Fatalf("%q: %q %v", id, got, ok)
+	}
+	if _, ok := LinkInviteOf(attempt); ok {
+		t.Fatal("a code invitation's ID read as a link's")
+	}
+}
+
+func TestOpenInviteLimits(t *testing.T) {
+	for _, o := range []LinkInviteOptions{{Kind: InviteOpen, MaxUses: 0, TTL: time.Hour}, {Kind: InviteOpen, MaxUses: 21, TTL: time.Hour}, {Kind: InviteOpen, MaxUses: 5, TTL: 8 * 24 * time.Hour}, {Kind: "forever"}} {
+		if _, err := o.normalized(); err == nil {
+			t.Errorf("accepted %+v", o)
+		}
+	}
+	one, err := LinkInviteOptions{Kind: InviteForOne, MaxUses: 9, TTL: time.Minute}.normalized()
+	if err != nil || one.MaxUses != 1 || one.TTL != InviteForOneTTL {
+		t.Fatalf("one-person invite: %+v %v", one, err)
+	}
+	v := LinkInvite{Kind: InviteForOne, MaxUses: 1}
+	if v.PendingLimit() != 1 {
+		t.Fatal("a one-person invite holds more than one waiting request")
+	}
+	if (LinkInvite{Kind: InviteOpen, MaxUses: 20, Uses: 18}).PendingLimit() != 2 {
+		t.Fatal("an open invite holds more waiting requests than uses left")
 	}
 }

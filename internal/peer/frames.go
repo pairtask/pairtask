@@ -30,6 +30,9 @@ const (
 	FrameSettleReply byte = 6
 	FrameAck         byte = 7
 	FrameAckReceipt  byte = 8
+	// FrameJoinerLinkHello opens a join through an invite link (#494). An
+	// inviter from before links refuses its type.
+	FrameJoinerLinkHello byte = 9
 )
 
 // SettleReceipt is whether the inviter holds the exact outcome of a join.
@@ -43,9 +46,11 @@ const (
 // ErrPairingProtocol is a malformed, unexpected or oversized frame.
 var ErrPairingProtocol = errors.New("peer: pairing protocol error")
 
-// JoinerHello opens a join: the joiner's own operation ID and display name.
+// JoinerHello opens a join: the joiner's own operation ID and display name,
+// and for a direct invite link (#494) the invite it redeems.
 type JoinerHello struct {
 	OperationID, Name string
+	InviteID          string // "" for a code; else the link's invite, its own frame type
 }
 
 // InviterHello answers with the invitation and the inviter's operation ID.
@@ -73,14 +78,24 @@ func FrameKind(frame Frame) (byte, error) {
 }
 
 func knownFrame(kind byte) bool {
-	return kind >= FrameJoinerHello && kind <= FrameAckReceipt
+	return kind >= FrameJoinerHello && kind <= FrameJoinerLinkHello
 }
 
 func EncodeJoinerHello(h JoinerHello) ([]byte, error) {
+	if h.InviteID != "" {
+		return encodeFrame(FrameJoinerLinkHello, []byte(h.OperationID), []byte(h.Name), []byte(h.InviteID))
+	}
 	return encodeFrame(FrameJoinerHello, []byte(h.OperationID), []byte(h.Name))
 }
 
 func DecodeJoinerHello(frame Frame) (JoinerHello, error) {
+	if kind, err := FrameKind(frame); err == nil && kind == FrameJoinerLinkHello {
+		f, err := decodeFrame(frame, frameShape{FrameJoinerLinkHello, 3})
+		if err != nil {
+			return JoinerHello{}, err
+		}
+		return JoinerHello{OperationID: string(f[0]), Name: string(f[1]), InviteID: string(f[2])}, nil
+	}
 	f, err := decodeFrame(frame, frameShape{FrameJoinerHello, 2})
 	if err != nil {
 		return JoinerHello{}, err
