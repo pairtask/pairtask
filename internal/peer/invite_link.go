@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"regexp"
 	"strconv"
@@ -111,6 +112,10 @@ func ParseInviteLink(s string) (InviteLink, error) {
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&w); err != nil {
+		return InviteLink{}, fmt.Errorf("%w: unreadable payload", ErrInviteLink)
+	}
+	// One object and nothing after it: trailing bytes are corruption.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return InviteLink{}, fmt.Errorf("%w: unreadable payload", ErrInviteLink)
 	}
 	secret, err := b64.DecodeString(w.S)
