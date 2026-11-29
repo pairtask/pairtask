@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/pairtask/pairtask/internal/desktop"
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -214,4 +215,28 @@ func TestADecisionAsShownIsRefusedOnceTheRequestChanged(t *testing.T) {
 func declinedJoins(t *testing.T, p *desktopPair) int {
 	t.Helper()
 	return joinsIn(t, p, "rejected", "declined")
+}
+
+func TestTheDesktopPreviewsALinkThenPairsThroughIt(t *testing.T) {
+	f := newDesktopMCPFixture(t)
+	made := f.b.invite(t, protocol.Message{InviteOp: protocol.InviteOpCreate, InviteKind: peer.InviteForOne, InviteDestination: f.b.destination})
+	link, err := peer.ParseInviteLink(made.WebLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewed := desktopTool(t, f.client, "invite_preview", map[string]any{"link": made.WebLink})
+	var preview desktop.InvitePreview
+	decodeDesktopMCP(t, previewed, &preview)
+	want := desktop.InvitePreview{Name: link.Name, Fingerprint: link.Inviter, Short: strings.TrimPrefix(link.Inviter, "sha256:")[:4], Destination: f.b.destination, InviteID: link.InviteID}
+	if preview != want {
+		t.Fatalf("preview: %+v, want %+v", preview, want)
+	}
+	assertCodeNotEchoed(t, previewed, made.WebLink[len(peer.InviteWebBase):])
+	if f.b.listedOperation(t, f.identity) != "" {
+		t.Fatal("previewing reached the inviter")
+	}
+	desktopTool(t, f.client, "pair_redeem", map[string]any{"link": made.WebLink})
+	awaitDesktop(t, "the inviter lists the request", func() bool { return f.b.listedOperation(t, f.identity) != "" })
+	f.b.decideShown(t, f.identity, protocol.PairingOpAccept)
+	awaitDesktop(t, "the Desktop pairs", func() bool { return confirmedContact(desktopPairStatus(t, f.a)) != "" })
 }

@@ -34,8 +34,9 @@ type WhoamiResult struct {
 
 // RedeemArgs are pair_redeem's arguments.
 type RedeemArgs struct {
-	Destination string `json:"destination" jsonschema:"The inviting workspace's HOST:PORT, as its operator gave it"`
-	Code        string `json:"code" jsonschema:"The invitation code, 4 to 18 digits, as its operator gave it"`
+	Destination string `json:"destination,omitempty" jsonschema:"The inviting workspace's HOST:PORT, as its operator gave it; empty with link"`
+	Code        string `json:"code,omitempty" jsonschema:"The invitation code, 4 to 18 digits, as its operator gave it; empty with link"`
+	Link        string `json:"link,omitempty" jsonschema:"An invite link (https://pairtask.ai/p#... or pairtask://pair#...), in place of destination and code"`
 	Name        string `json:"name,omitempty" jsonschema:"The name to pair under; this node's name if empty"`
 }
 
@@ -135,7 +136,7 @@ type ReadResult struct {
 
 const (
 	whoamiDescription = "This Desktop node's pairtask identity key and the name it pairs under. Read the key to the other operator when they ask to compare." + unreadNote
-	redeemDescription = "Join another pairtask workspace with the invitation its operator opened (/pair open): their HOST:PORT and code. " +
+	redeemDescription = "Join another pairtask workspace with the invitation its operator opened (/pair open): their HOST:PORT and code, or an invite link they shared. " +
 		"This only asks; their operator accepts or rejects. Watch pair_status until the join settles and the workspace is a confirmed contact. Never repeat the code back." + unreadNote
 	statusDescription = "This node's identity, its joins in progress and the workspaces it is paired with." + unreadNote
 	sendDescription   = "Send a message to a paired workspace: to its operator, or to its agents (to: AGENT@WORKSPACE, or agents). A name that fits nothing, or more than one workspace, is refused with the choices listed. files names files by label, size and SHA-256 as you state them; nothing is uploaded, opened or checked. It is delivered while this Desktop runs and they are reachable; check_inbox shows its state." + unreadNote
@@ -179,6 +180,11 @@ func NewServer(n *Node, version string) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, args RedeemArgs) (*mcp.CallToolResult, RedeemResult, error) {
 			join, err := n.redeem(ctx, args)
 			return nil, RedeemResult{Join: join, InboxNotice: n.freshNotice(ctx)}, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "invite_preview", Description: invitePreviewDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
+		func(_ context.Context, _ *mcp.CallToolRequest, args InvitePreviewArgs) (*mcp.CallToolResult, InvitePreview, error) {
+			out, err := previewInvite(args)
+			return nil, out, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "pair_status", Description: statusDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, StatusResult, error) {
@@ -280,8 +286,8 @@ func missing(absent bool) error {
 // redeem asks to join the inviter; the answer is the join as recorded.
 func (n *Node) redeem(ctx context.Context, args RedeemArgs) (protocol.PairingJoinView, error) {
 	out, err := n.ask(ctx, protocol.Message{Type: protocol.TypeOperatorPairing, PairingOp: protocol.PairingOpRedeem,
-		PairingDestination: strings.TrimSpace(args.Destination), PairingCode: strings.TrimSpace(args.Code), PairingName: args.Name},
-		protocol.TypeOperatorPairingResult)
+		PairingDestination: strings.TrimSpace(args.Destination), PairingCode: strings.TrimSpace(args.Code), PairingLink: strings.TrimSpace(args.Link),
+		PairingName: args.Name}, protocol.TypeOperatorPairingResult)
 	if err != nil || out.PairingJoin == nil {
 		return protocol.PairingJoinView{}, errors.Join(err, missing(out.PairingJoin == nil))
 	}
