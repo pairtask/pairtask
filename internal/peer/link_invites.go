@@ -41,6 +41,8 @@ var (
 	ErrInviteBusy      = errors.New("peer: invite has requests waiting for the inviter")
 	ErrInviteLimited   = errors.New("peer: invite paused after declined requests")
 	ErrInviteLimits    = errors.New("peer: invite limits out of range")
+	// ErrLinkRequestExpired: the request waited longer than LinkPendingTTL.
+	ErrLinkRequestExpired = errors.New("peer: the request waited too long; ask them to open the link again")
 )
 
 // LinkInvite is an invite as the store keeps it.
