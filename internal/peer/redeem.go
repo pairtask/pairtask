@@ -1,6 +1,7 @@
 package peer
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -42,6 +43,10 @@ var refusalReasons = map[error]string{
 	ErrInvitationExhausted: "invitation_exhausted",
 	ErrInvitationConsumed:  "invitation_consumed",
 	ErrInvitationCancelled: "invitation_cancelled",
+	ErrInviteWithdrawn:     "invite_withdrawn",
+	ErrInviteUsedUp:        "invite_used_up",
+	ErrInviteBusy:          "invite_busy",
+	ErrInviteLimited:       "invite_paused",
 }
 
 func refusalReason(err error) string {
@@ -122,6 +127,9 @@ type JoinRequest struct {
 
 	OperationID, Destination, Name string
 	Code                           []byte `json:"-"`
+	// Link, for a join through an invite link (#494): its secret is the
+	// code, its destination the request's, and its inviter is pinned.
+	Link *InviteLink `json:"-"`
 }
 
 func (r JoinRequest) String() string {
@@ -165,7 +173,11 @@ func (j *Joiner) begin(ctx context.Context, req JoinRequest) (*PendingJoin, Join
 		clear(digits)
 		return nil, JoinRecord{}, err
 	}
-	return &PendingJoin{j: j, start: start, digits: digits}, r, nil
+	pending := &PendingJoin{j: j, start: start, digits: digits}
+	if req.Link != nil {
+		pending.inviteID, pending.inviter = req.Link.InviteID, req.Link.Inviter
+	}
+	return pending, r, nil
 }
 
 func replayed(known JoinRecord, start JoinStart, err error) error {
@@ -198,7 +210,19 @@ func admitRequest(req JoinRequest) ([]byte, error) {
 	if err := validDestination(req.Destination); err != nil {
 		return nil, err
 	}
+	if req.Link != nil {
+		return linkCode(req)
+	}
 	return normalizeCode(req.Code)
+}
+
+// linkCode is a link join's code: its secret, once the link is valid and
+// names the request's destination.
+func linkCode(req JoinRequest) ([]byte, error) {
+	if _, err := req.Link.Payload(); err != nil || req.Link.Destination != req.Destination || len(req.Code) != 0 {
+		return nil, ErrInvalidBinding
+	}
+	return bytes.Clone(req.Link.Secret), nil
 }
 
 // PendingJoin is a recorded redemption waiting for its connection. It runs
@@ -210,6 +234,9 @@ type PendingJoin struct {
 	mu     sync.Mutex
 	digits []byte
 	done   bool
+	// inviteID and inviter, for a link join: the invite the hello names and
+	// the inviter's fingerprint the connection must have.
+	inviteID, inviter string
 }
 
 // take hands out the code once.
@@ -236,6 +263,9 @@ func (p *PendingJoin) Run(ctx context.Context, f Frames, c Connection) (JoinReco
 	if err := c.check(p.start.Joiner); err != nil {
 		return p.j.fail(ctx, p.start.OperationID, err)
 	}
+	if p.inviter != "" && c.PeerLeaf != p.inviter {
+		return p.j.fail(ctx, p.start.OperationID, ErrPeerMismatch) // not the machine the link names
+	}
 	return p.exchangeOn(ctx, boundedFrames{f}, c, digits)
 }
 
@@ -255,7 +285,7 @@ func (p *PendingJoin) Abandon(ctx context.Context, cause error) (JoinRecord, err
 func (p *PendingJoin) exchangeOn(ctx context.Context, f Frames, c Connection, digits []byte) (JoinRecord, error) {
 	j, start := p.j, p.start
 	opID := start.OperationID
-	hello, err := j.correlate(ctx, f, start)
+	hello, err := j.correlate(ctx, f, start, p.inviteID)
 	if err != nil {
 		return j.fail(ctx, opID, err)
 	}
@@ -317,8 +347,8 @@ func randomOperationID(random io.Reader) (string, error) {
 }
 
 // correlate sends our hello and records the inviter's answer.
-func (j *Joiner) correlate(ctx context.Context, f Frames, start JoinStart) (InviterHello, error) {
-	frame, err := EncodeJoinerHello(JoinerHello{OperationID: start.OperationID, Name: start.Name})
+func (j *Joiner) correlate(ctx context.Context, f Frames, start JoinStart, inviteID string) (InviterHello, error) {
+	frame, err := EncodeJoinerHello(JoinerHello{OperationID: start.OperationID, Name: start.Name, InviteID: inviteID})
 	if err != nil {
 		return InviterHello{}, err
 	}
@@ -328,6 +358,11 @@ func (j *Joiner) correlate(ctx context.Context, f Frames, start JoinStart) (Invi
 	hello, err := readInviterHello(f)
 	if err != nil {
 		return InviterHello{}, err
+	}
+	if inviteID != "" {
+		if through, ok := LinkInviteOf(hello.InvitationID); !ok || through != inviteID {
+			return InviterHello{}, fmt.Errorf("%w: the inviter answered for another invite", ErrPairingProtocol)
+		}
 	}
 	_, err = j.store.SetCorrelation(ctx, start.OperationID, hello, j.clock())
 	return hello, err
@@ -475,7 +510,7 @@ func readJoinerHello(f Frames) (JoinerHello, error) {
 	if err != nil {
 		return JoinerHello{}, err
 	}
-	if !validPairingID(hello.OperationID) || !validPairingName(hello.Name) {
+	if !validPairingID(hello.OperationID) || !validPairingName(hello.Name) || (hello.InviteID != "" && !inviteIDPattern.MatchString(hello.InviteID)) {
 		return JoinerHello{}, fmt.Errorf("%w: invalid hello", ErrPairingProtocol)
 	}
 	return hello, nil
@@ -485,20 +520,17 @@ func readJoinerHello(f Frames) (JoinerHello, error) {
 // refusal is sent with its reason and charges nothing. The attempt carries
 // the authority mark read before it began (#276).
 func (i *Inviter) begin(ctx context.Context, f Frames, hello JoinerHello) (*Attempt, string, error) {
-	status, ok := i.inv.Status()
-	if !ok {
-		return nil, "", i.refuse(f, ErrNoInvitation)
-	}
 	mark, err := i.inv.store.PairingMark(ctx)
 	if err != nil {
 		return nil, "", err
 	}
-	attempt, err := i.inv.Begin(status.ID)
+	attempt, err := i.attempt(ctx, hello)
 	if err != nil {
 		return nil, "", i.refuse(f, err)
 	}
 	attempt.begunMark = mark
-	frame, err := EncodeInviterHello(InviterHello{InvitationID: status.ID, OperationID: attempt.ID()})
+	invitationID := attempt.inv.id
+	frame, err := EncodeInviterHello(InviterHello{InvitationID: invitationID, OperationID: attempt.ID()})
 	if err == nil {
 		err = f.Send(frame)
 	}
@@ -506,7 +538,20 @@ func (i *Inviter) begin(ctx context.Context, f Frames, hello JoinerHello) (*Atte
 		_ = attempt.Fail()
 		return nil, "", err
 	}
-	return attempt, status.ID, nil
+	return attempt, invitationID, nil
+}
+
+// attempt starts the hello's join: through its invite link (#494), or on
+// the open invitation.
+func (i *Inviter) attempt(ctx context.Context, hello JoinerHello) (*Attempt, error) {
+	if hello.InviteID != "" {
+		return i.inv.BeginLink(ctx, hello.InviteID)
+	}
+	status, ok := i.inv.Status()
+	if !ok {
+		return nil, ErrNoInvitation
+	}
+	return i.inv.Begin(status.ID)
 }
 
 func (i *Inviter) refuse(f Frames, cause error) error {
