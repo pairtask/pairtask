@@ -59,6 +59,11 @@ var pairingCodes = []struct {
 	{peer.ErrPeerTooOld, routingError{protocol.ErrPairingPeerTooOld, "the other side must update to pair again"}},
 	{peer.ErrCrossedTransition, routingError{protocol.ErrPairingCrossed, "the pairing changed meanwhile; use a fresh code"}},
 	{peer.ErrAmbiguousPairing, routingError{protocol.ErrPairingAmbiguousCode, "two pairings crossed; start one fresh repair"}},
+	// Decisions on requests through an invite link (#494).
+	{peer.ErrStaleDecision, routingError{protocol.ErrPairing, peer.ErrStaleDecision.Error()}},
+	{peer.ErrLinkRequestExpired, routingError{protocol.ErrPairing, peer.ErrLinkRequestExpired.Error()}},
+	{peer.ErrInviteWithdrawn, routingError{protocol.ErrPairing, "the invite was withdrawn"}},
+	{peer.ErrInviteUsedUp, routingError{protocol.ErrPairing, "the invite is used up"}},
 }
 
 func pairingError(err error) *routingError {
@@ -111,6 +116,7 @@ type pairingOp struct {
 type pairingArgs struct {
 	target, repair string
 	discoverable   bool
+	operation      string // accept, reject: the operation as listed (#494)
 }
 
 var pairingOps = map[string]pairingOp{
@@ -124,11 +130,11 @@ var pairingOps = map[string]pairingOp{
 	protocol.PairingOpStatus: {false, false, noPairingChange},
 	protocol.PairingOpList:   {false, false, noPairingChange},
 	protocol.PairingOpAccept: {true, false, func(h *Hub, ctx context.Context, args pairingArgs) (string, error) {
-		_, err := h.store.Accept(ctx, args.target)
+		_, err := h.store.AcceptOperation(ctx, args.target, args.operation)
 		return "", err
 	}},
 	protocol.PairingOpReject: {true, false, func(h *Hub, ctx context.Context, args pairingArgs) (string, error) {
-		_, err := h.store.Reject(ctx, args.target)
+		_, err := h.store.RejectOperation(ctx, args.target, args.operation)
 		return "", err
 	}},
 }
@@ -233,7 +239,7 @@ func (h *Hub) pairingResponse(ctx context.Context, op pairingOp, msg protocol.Me
 	if rerr := h.discoverableRefusal(msg); rerr != nil {
 		return resp, rerr // nothing opened: the private invitation, if any, stays
 	}
-	snapshot, rerr := h.applyPairing(ctx, op, pairingArgs{msg.PairingTarget, msg.PairingRepair, msg.PairingDiscoverable})
+	snapshot, rerr := h.applyPairing(ctx, op, pairingArgs{msg.PairingTarget, msg.PairingRepair, msg.PairingDiscoverable, msg.PairingOperation})
 	resp.PairingResult = snapshot
 	return resp, rerr
 }
@@ -320,8 +326,14 @@ func (h *Hub) pairingSnapshot(ctx context.Context) (*protocol.PairingSnapshot, e
 		requests, snapshot.RequestsTruncated = requests[:protocol.ListedPairingRequests], true
 	}
 	unpaired := unpairedSince(snapshot.Contacts)
+	links, err := h.store.RequestLinks(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range requests {
-		snapshot.Requests = append(snapshot.Requests, requestView(r, unpaired))
+		view := requestView(r, unpaired)
+		view.OperationID, view.InviteID = links[r.IdentityKey].OperationID, links[r.IdentityKey].InviteID
+		snapshot.Requests = append(snapshot.Requests, view)
 	}
 	if err := h.joinsSnapshot(ctx, snapshot); err != nil {
 		return nil, err

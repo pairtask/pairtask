@@ -34,13 +34,27 @@ func linkStore(t *testing.T) (*Store, string, string) {
 
 func linkJoin(t *testing.T, s *Store, invite string, n int) peer.PairingRequest {
 	t.Helper()
-	o := peer.PairingOutcome{OperationID: fmt.Sprintf("%032x", n), InvitationID: peer.AttemptInvitationID(invite, fmt.Sprintf("%032x", n+500)),
-		IdentityKey: "sha256:" + strings.Repeat("c", 64), Name: "Ann", TranscriptID: bytes.Repeat([]byte{byte(n)}, 64), At: time.Now().UTC()}
-	r, err := s.Commit(context.Background(), o)
+	r, err := tryLinkJoin(s, invite, n)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r
+}
+
+func tryLinkJoin(s *Store, invite string, n int) (peer.PairingRequest, error) {
+	o := peer.PairingOutcome{OperationID: fmt.Sprintf("%032x", n), InvitationID: peer.AttemptInvitationID(invite, fmt.Sprintf("%032x", n+500)),
+		IdentityKey: "sha256:" + strings.Repeat("c", 64), Name: "Ann", TranscriptID: bytes.Repeat([]byte{byte(n)}, 64), At: time.Now().UTC()}
+	return s.Commit(context.Background(), o)
+}
+
+// listedOp is the operation the request is listed with.
+func listedOp(t *testing.T, s *Store, identity string) string {
+	t.Helper()
+	links, err := s.RequestLinks(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return links[identity].OperationID
 }
 
 func uses(t *testing.T, s *Store, id string) int {
@@ -61,7 +75,7 @@ func TestADecisionTakesTheUseOfTheRequestsOwnOperation(t *testing.T) {
 		fmt.Sprintf("%032x", 99), b, request.IdentityKey, "Ann", linkJoinPending, time.Now().Add(time.Minute).UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Accept(context.Background(), request.IdentityKey); err != nil {
+	if _, err := s.AcceptOperation(context.Background(), request.IdentityKey, fmt.Sprintf("%032x", 1)); err != nil {
 		t.Fatal(err)
 	}
 	if uses(t, s, a) != 1 || uses(t, s, b) != 0 {
@@ -75,7 +89,7 @@ func TestAcceptRefusesARequestThatWaitedTooLong(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE link_invite_joins SET at = ?`, time.Now().Add(-peer.LinkPendingTTL-time.Minute).UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Accept(context.Background(), request.IdentityKey); !errors.Is(err, peer.ErrLinkRequestExpired) {
+	if _, err := s.AcceptOperation(context.Background(), request.IdentityKey, fmt.Sprintf("%032x", 1)); !errors.Is(err, peer.ErrLinkRequestExpired) {
 		t.Fatalf("Accept of a stale request: %v", err)
 	}
 	if uses(t, s, a) != 0 {
@@ -97,5 +111,34 @@ func TestSettlingDropsAnExpiredInvitesSecretUnread(t *testing.T) {
 	}
 	if secret != nil {
 		t.Fatal("an expired invite kept its secret after settling")
+	}
+}
+
+func TestADecisionMustNameTheListedOperation(t *testing.T) {
+	s, a, b := linkStore(t)
+	shown := linkJoin(t, s, a, 1)
+	links, err := s.RequestLinks(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := links[shown.IdentityKey].OperationID
+	if links[shown.IdentityKey] != (RequestLink{OperationID: fmt.Sprintf("%032x", 1), InviteID: a}) {
+		t.Fatalf("listed: %+v", links)
+	}
+	// A decision without the listed operation, or with another, changes nothing.
+	for _, wrong := range []string{"", fmt.Sprintf("%032x", 42)} {
+		if _, err := s.AcceptOperation(context.Background(), shown.IdentityKey, wrong); !errors.Is(err, peer.ErrStaleDecision) {
+			t.Fatalf("accept with %q: %v", wrong, err)
+		}
+	}
+	if uses(t, s, a) != 0 {
+		t.Fatal("a refused decision took a use")
+	}
+	// As listed, it is decided and takes the use.
+	if _, err := s.AcceptOperation(context.Background(), shown.IdentityKey, op); err != nil {
+		t.Fatal(err)
+	}
+	if got := [2]int{uses(t, s, a), uses(t, s, b)}; got != [2]int{1, 0} {
+		t.Fatalf("uses %v: the listed request's invite didn't take the use", got)
 	}
 }

@@ -225,6 +225,11 @@ type PairingRequestView struct {
 	// identity it pairs with again, nil when it isn't unpaired.
 	Kind              string     `json:"kind,omitempty"`
 	RepairsUnpairedAt *time.Time `json:"repairs_unpaired_at,omitempty"`
+	// OperationID is the operation a request through an invite link waits
+	// on (#494), and InviteID that invite; a decision on it names the
+	// operation in pairing_operation, as listed.
+	OperationID string `json:"operation_id,omitempty"`
+	InviteID    string `json:"invite_id,omitempty"`
 }
 
 var (

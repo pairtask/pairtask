@@ -389,15 +389,31 @@ func (s *Store) Outcome(ctx context.Context, operationID string) (peer.PairingOu
 // decidePairing applies the operator's decision: to the open epoch-capable
 // candidate the request names, if any, else to the legacy request.
 func (s *Store) decidePairing(ctx context.Context, identityKey string, decision peer.PairingState) (peer.PairingRequest, error) {
+	return s.decideShown(ctx, shownDecision{identityKey: identityKey, decision: decision})
+}
+
+// shownDecision is the operator's decision on a request as it was shown:
+// op is the operation listed with it, "" from a caller that didn't list
+// one (refused for a request through an invite).
+type shownDecision struct {
+	identityKey, op string
+	decision        peer.PairingState
+}
+
+func (s *Store) decideShown(ctx context.Context, d shownDecision) (peer.PairingRequest, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return peer.PairingRequest{}, err
 	}
 	defer tx.Rollback()
-	request, err := pairingRequest(ctx, tx, identityKey)
+	request, err := pairingRequest(ctx, tx, d.identityKey)
 	if err != nil {
 		return peer.PairingRequest{}, err
 	}
+	if err := shownStill(ctx, tx, request, d.op); err != nil {
+		return request, err
+	}
+	decision := d.decision
 	// A join through an invite link takes its use with the decision, or the
 	// decision is refused (#494).
 	if err := decideLinkJoin(ctx, tx, request, decision); err != nil {

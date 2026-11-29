@@ -169,7 +169,8 @@ func (m *Model) pairCommand(arg argument) tea.Cmd {
 		return nil
 	}
 	m.status = "pairing " + fields[0] + "…"
-	return m.request(kindPairing, protocol.Message{Type: protocol.TypeOperatorPairing, PairingOp: fields[0], PairingTarget: target}, fields[0])
+	return m.request(kindPairing, protocol.Message{Type: protocol.TypeOperatorPairing, PairingOp: fields[0], PairingTarget: target,
+		PairingOperation: m.shownOperation(fields[0], target)}, fields[0])
 }
 
 // pairUnavailable says, in the status line, why /pair can't run now: a
@@ -359,3 +360,18 @@ func (m *Model) pairingRefused(req pendingRequest, resp protocol.Message) {
 // readsState are the /pair words that only read the state: a failed one
 // still shows the last state read, saying it is older.
 var readsState = map[string]bool{protocol.PairingOpList: true, protocol.PairingOpStatus: true}
+
+// shownOperation is, for a decision, the operation the displayed request
+// waits on when it came through an invite link (#494): the decision is the
+// one the operator saw, refused if the request changed since.
+func (m *Model) shownOperation(op, identity string) string {
+	if !slices.Contains([]string{protocol.PairingOpAccept, protocol.PairingOpReject}, op) || m.pairing.snapshot == nil {
+		return ""
+	}
+	for _, r := range m.pairing.snapshot.Requests {
+		if r.IdentityKey == identity {
+			return r.OperationID
+		}
+	}
+	return ""
+}

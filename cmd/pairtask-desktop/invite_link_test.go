@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +55,7 @@ func TestAnInviteLinkPairsOnlyOnceTheInviterAccepts(t *testing.T) {
 		return hasPairingRequest(status, p.identity)
 	})
 	p.wantInvite(t, inviteCounts{uses: 0, pending: 1, state: "active"})
-	p.b.accept(t, p.identity)
+	p.b.decideShown(t, p.identity, protocol.PairingOpAccept)
 	awaitDesktop(t, "both sides pair", func() bool {
 		p.bIdentity = confirmedContact(desktopPairStatus(t, p.a))
 		return p.bIdentity != ""
@@ -120,11 +123,95 @@ func TestAWithdrawnInviteAndAForgedInviterPairNobody(t *testing.T) {
 // failedJoins counts the Desktop node's failed joins.
 func failedJoins(t *testing.T, p *desktopPair) int {
 	t.Helper()
-	failed := 0
+	return joinsIn(t, p, "failed")
+}
+
+// joinsIn counts the Desktop node's joins in any of the states.
+func joinsIn(t *testing.T, p *desktopPair, states ...string) int {
+	t.Helper()
+	n := 0
 	for _, j := range desktopPairStatus(t, p.a).Joins {
-		if j.State == "failed" {
-			failed++
+		if slices.Contains(states, j.State) {
+			n++
 		}
 	}
-	return failed
+	return n
+}
+
+// listedOperation is the operation the inviter lists the identity's
+// request with.
+func (f *fullPeerFixture) listedOperation(t *testing.T, identity string) string {
+	t.Helper()
+	status := f.call(t, protocol.Message{Type: protocol.TypeOperatorPairing, PairingOp: protocol.PairingOpStatus})
+	for _, r := range status.PairingResult.Requests {
+		if r.IdentityKey == identity {
+			return r.OperationID
+		}
+	}
+	return ""
+}
+
+// decideShown decides the identity's request as listed, with its operation.
+func (f *fullPeerFixture) decideShown(t *testing.T, identity, op string) {
+	t.Helper()
+	f.call(t, protocol.Message{Type: protocol.TypeOperatorPairing, PairingOp: op, PairingTarget: identity, PairingOperation: f.listedOperation(t, identity)})
+}
+
+// tryDecide decides with the given operation and answers the error code.
+func (f *fullPeerFixture) tryDecide(t *testing.T, identity, operation string) string {
+	t.Helper()
+	resp := f.callAllowingErrors(t, protocol.Message{Type: protocol.TypeOperatorPairing, PairingOp: protocol.PairingOpAccept, PairingTarget: identity, PairingOperation: operation})
+	return resp.Detail
+}
+
+// callAllowingErrors is call, answering an error frame instead of failing.
+func (f *fullPeerFixture) callAllowingErrors(t *testing.T, req protocol.Message) protocol.Message {
+	t.Helper()
+	if req.MessageID == "" {
+		req.MessageID = uuid.NewString()
+	}
+	conn, err := net.DialTimeout("unix", f.operatorSocket, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if err := protocol.WriteFrame(conn, req); err != nil {
+		t.Fatal(err)
+	}
+	var resp protocol.Message
+	if err := protocol.ReadFrame(bufio.NewReader(conn), &resp); err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestADecisionAsShownIsRefusedOnceTheRequestChanged(t *testing.T) {
+	p := newDesktopPair(t)
+	open := p.b.invite(t, protocol.Message{InviteOp: protocol.InviteOpCreate, InviteKind: peer.InviteOpen, InviteUses: 5, InviteHours: 24, InviteDestination: p.b.destination})
+	p.redeemed(t, open.WebLink)
+	awaitDesktop(t, "the first request arrives", func() bool { return p.b.listedOperation(t, p.identity) != "" })
+	shown := p.b.listedOperation(t, p.identity)
+	if detail := p.b.tryDecide(t, p.identity, ""); !strings.Contains(detail, "changed since it was shown") {
+		t.Fatalf("accept without the listed operation: %q", detail)
+	}
+	p.b.decideShown(t, p.identity, protocol.PairingOpReject)
+	awaitDesktop(t, "the first join ends", func() bool { return failedJoins(t, p)+declinedJoins(t, p) >= 1 })
+	p.redeemed(t, open.WebLink)
+	awaitDesktop(t, "a new request arrives", func() bool {
+		op := p.b.listedOperation(t, p.identity)
+		return op != "" && op != shown
+	})
+	if detail := p.b.tryDecide(t, p.identity, shown); !strings.Contains(detail, "changed since it was shown") {
+		t.Fatalf("accept as first shown: %q", detail)
+	}
+	p.wantInvite(t, inviteCounts{uses: 0, pending: 1, state: "active"})
+	p.b.decideShown(t, p.identity, protocol.PairingOpAccept)
+	p.wantInvite(t, inviteCounts{uses: 1, pending: 0, state: "active"})
+}
+
+// declinedJoins counts the Desktop node's joins the inviter declined.
+func declinedJoins(t *testing.T, p *desktopPair) int {
+	t.Helper()
+	return joinsIn(t, p, "rejected", "declined")
 }

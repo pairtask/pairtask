@@ -43,6 +43,10 @@ var (
 	ErrInviteLimits    = errors.New("peer: invite limits out of range")
 	// ErrLinkRequestExpired: the request waited longer than LinkPendingTTL.
 	ErrLinkRequestExpired = errors.New("peer: the request waited too long; ask them to open the link again")
+	// ErrStaleDecision: the operator decided a request as it was shown, and
+	// it has changed since, or the decision named no operation for a
+	// request through an invite. Nothing was changed.
+	ErrStaleDecision = errors.New("peer: the request changed since it was shown; list the requests again")
 )
 
 // LinkInvite is an invite as the store keeps it.

@@ -397,3 +397,78 @@ func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	}
 	return tx.Commit()
 }
+
+// RequestLink is the invite a waiting request came through, and the exact
+// operation it waits on.
+type RequestLink struct {
+	OperationID, InviteID string
+}
+
+// RequestLinks are the waiting requests that came through an invite, by
+// identity: only a join that is its request's own operation counts.
+func (s *Store) RequestLinks(ctx context.Context) (map[string]RequestLink, error) {
+	out := map[string]RequestLink{}
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		joins, err := pendingLinkJoins(ctx, tx, `1 = 1`)
+		if err != nil {
+			return err
+		}
+		for _, j := range joins {
+			link, ok, err := requestLinkOf(ctx, tx, j)
+			if err != nil {
+				return err
+			}
+			if ok {
+				out[j.identity] = link
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// requestLinkOf is the join's link when it is the identity's waiting
+// request's own operation.
+func requestLinkOf(ctx context.Context, tx *sql.Tx, j pendingJoin) (RequestLink, bool, error) {
+	request, err := pairingRequest(ctx, tx, j.identity)
+	if errors.Is(err, peer.ErrNoPairingRequest) {
+		return RequestLink{}, false, nil
+	}
+	if err != nil || request.State != peer.PairingPending {
+		return RequestLink{}, false, err
+	}
+	d, found, err := requestLinkJoin(ctx, tx, request)
+	if err != nil || !found {
+		return RequestLink{}, false, err
+	}
+	return RequestLink{OperationID: d.op, InviteID: d.inviteID}, d.op == j.op, nil
+}
+
+// AcceptOperation accepts the identity's request as the operator saw it:
+// for a request through an invite, op must be the operation it waits on,
+// else nothing changes (peer.ErrStaleDecision).
+func (s *Store) AcceptOperation(ctx context.Context, identityKey, op string) (peer.PairingRequest, error) {
+	return s.decideShown(ctx, shownDecision{identityKey, op, peer.PairingAccepted})
+}
+
+// RejectOperation declines the identity's request as the operator saw it.
+func (s *Store) RejectOperation(ctx context.Context, identityKey, op string) (peer.PairingRequest, error) {
+	return s.decideShown(ctx, shownDecision{identityKey, op, peer.PairingRejected})
+}
+
+// shownStill refuses a decision on a request through an invite unless it
+// names the very operation the request waits on now; a request from a
+// code keeps the decision by identity it always had.
+func shownStill(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, op string) error {
+	if request.State != peer.PairingPending {
+		return nil
+	}
+	link, found, err := requestLinkJoin(ctx, tx, request)
+	if err != nil || !found {
+		return err
+	}
+	if op != link.op {
+		return peer.ErrStaleDecision
+	}
+	return nil
+}
