@@ -16,8 +16,8 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
-const operatorRedeemUsage = "usage: pairtask operator pair redeem DESTINATION [--name NAME] [--repair KEY] [--wait 45s] [--socket PATH] [--json] [--timeout 5s]\n" +
-	"       the code is read from the terminal, or from stdin when piped; never pass it as an argument"
+const operatorRedeemUsage = "usage: pairtask operator pair redeem (DESTINATION | --link) [--name NAME] [--repair KEY] [--wait 45s] [--socket PATH] [--json] [--timeout 5s]\n" +
+	"       the code (or with --link the invite link) is read from the terminal, or from stdin when piped; never pass it as an argument"
 
 // redeemPoll is how often redeem checks the redemption's state.
 const redeemPoll = 500 * time.Millisecond
@@ -27,6 +27,7 @@ const maxCodeLine = 128
 
 type redeemArgs struct {
 	call        operatorCall
+	link        bool // an invite link (#494) on stdin in place of a destination and code
 	destination string
 	name        string
 	repair      string // the contact's full identity key the pairing repairs (#276)
@@ -60,11 +61,10 @@ func runOperatorPairRedeem(ctx context.Context, args []string, stdout, stderr io
 
 func parseRedeem(args []string, stderr io.Writer) (redeemArgs, int) {
 	var a redeemArgs
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+	if !redeemTarget(args, &a) {
 		fmt.Fprintln(stderr, operatorRedeemUsage)
 		return a, 2
 	}
-	a.destination = args[0]
 	flags := flag.NewFlagSet("operator pair redeem", flag.ContinueOnError)
 	a.call.register(flags)
 	flags.StringVar(&a.name, "name", "", "the name to pair under (default: the broker's)")
@@ -72,7 +72,7 @@ func parseRedeem(args []string, stderr io.Writer) (redeemArgs, int) {
 	flags.StringVar(&a.repair, "repair", "", "the contact's full identity key this pairing repairs")
 	code := parseFlags(flags, args[1:], operatorRedeemUsage, stderr, func(rest []string) error {
 		if len(rest) != 0 {
-			return errors.New("pair redeem takes one destination; the code is read from stdin")
+			return errors.New("pair redeem takes one destination, or --link; the code or link is read from stdin")
 		}
 		if err := repairArgument(protocol.PairingOpRedeem, a.repair); err != nil {
 			return err
@@ -80,6 +80,16 @@ func parseRedeem(args []string, stderr io.Writer) (redeemArgs, int) {
 		return a.call.validate()
 	})
 	return a, code
+}
+
+// redeemTarget reads the first argument: a destination, or --link.
+func redeemTarget(args []string, a *redeemArgs) bool {
+	if len(args) == 0 {
+		return false
+	}
+	a.link = args[0] == "--link"
+	a.destination = args[0]
+	return a.link || !strings.HasPrefix(args[0], "-")
 }
 
 // redeemSupported asks before any code is read: an older broker, one
@@ -100,7 +110,10 @@ func redeemSupported(ctx context.Context, a redeemArgs, stderr io.Writer) bool {
 
 // redeemRequest reads the code and checks the whole request locally.
 func redeemRequest(a redeemArgs, stderr io.Writer) (protocol.Message, error) {
-	code, err := readCode(stderr)
+	if a.link {
+		return linkRedeemRequest(a, stderr)
+	}
+	code, err := readLine(stderr, "Code from the other operator: ", maxCodeLine)
 	if err != nil {
 		fmt.Fprintln(stderr, "operator pair redeem: no code read")
 		return protocol.Message{}, err
@@ -118,18 +131,37 @@ func redeemRequest(a redeemArgs, stderr io.Writer) (protocol.Message, error) {
 		PairingDestination: a.destination, PairingCode: code, PairingName: a.name, PairingRepair: a.repair}, nil
 }
 
-// readCode reads one line: prompting on a terminal, plainly from a pipe.
-func readCode(stderr io.Writer) (string, error) {
+// linkRedeemRequest reads an invite link (#494), shows whom it pairs with,
+// and asks the broker to redeem it. The link is never printed or passed
+// as an argument.
+func linkRedeemRequest(a redeemArgs, stderr io.Writer) (protocol.Message, error) {
+	line, err := readLine(stderr, "Invite link: ", peer.MaxInviteLinkBytes+64)
+	if err != nil {
+		fmt.Fprintln(stderr, "operator pair redeem: no link read")
+		return protocol.Message{}, err
+	}
+	link, err := peer.ParseInviteLink(line)
+	if err != nil {
+		fmt.Fprintln(stderr, "operator pair redeem: not a valid invite link; nothing sent")
+		return protocol.Message{}, err
+	}
+	fmt.Fprintf(stderr, "pairing with %s (%s) at %s; they accept on their side\n", link.Name, strings.TrimPrefix(link.Inviter, "sha256:")[:4], link.Destination)
+	return protocol.Message{Type: protocol.TypeOperatorPairing, MessageID: uuid.NewString(), PairingOp: protocol.PairingOpRedeem,
+		PairingLink: line, PairingName: a.name, PairingRepair: a.repair}, nil
+}
+
+// readLine reads one line: prompting on a terminal, plainly from a pipe.
+func readLine(stderr io.Writer, prompt string, limit int) (string, error) {
 	if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
-		fmt.Fprint(stderr, "Code from the other operator: ")
+		fmt.Fprint(stderr, prompt)
 	}
 	// One byte past the bound shows overlong input, refused rather than cut.
-	line, err := bufio.NewReader(io.LimitReader(os.Stdin, maxCodeLine+1)).ReadString('\n')
+	line, err := bufio.NewReader(io.LimitReader(os.Stdin, int64(limit)+1)).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
-	if len(line) > maxCodeLine {
-		return "", errors.New("code line too long")
+	if len(line) > limit {
+		return "", errors.New("line too long")
 	}
 	line = strings.TrimSpace(line)
 	if line == "" {

@@ -24,8 +24,8 @@ var pairVerbs = map[string]struct {
 	protocol.PairingOpOpen:   {[]int{0}, ""},
 	protocol.PairingOpStatus: {[]int{0, 1}, ""}, // optional: one redemption's operation ID
 	protocol.PairingOpCancel: {[]int{0, 1}, protocol.PairingOpStatus},
-	protocol.PairingOpAccept: {[]int{1}, protocol.PairingOpList},
-	protocol.PairingOpReject: {[]int{1}, protocol.PairingOpList},
+	protocol.PairingOpAccept: {[]int{1, 2}, protocol.PairingOpList}, // optional: the operation as listed (#494)
+	protocol.PairingOpReject: {[]int{1, 2}, protocol.PairingOpList},
 }
 
 // pairTargets resolve a read into the full target a mutation needs.
@@ -107,15 +107,28 @@ func parseOperatorPair(args []string, stderr io.Writer) (operatorCall, protocol.
 		if !slices.Contains(verb.args, len(rest)) {
 			return fmt.Errorf("pair %s: wrong number of arguments", op)
 		}
-		if len(rest) == 1 {
-			if strings.TrimSpace(rest[0]) == "" {
-				return fmt.Errorf("pair %s: the argument is empty", op)
-			}
-			req.PairingTarget = rest[0]
+		if err := pairPositionals(&req, rest); err != nil {
+			return err
 		}
 		return call.validate()
 	})
 	return call, req, code
+}
+
+// pairPositionals reads the target and, for a decision, the operation as
+// listed.
+func pairPositionals(req *protocol.Message, rest []string) error {
+	if len(rest) == 0 {
+		return nil
+	}
+	if strings.TrimSpace(rest[0]) == "" {
+		return fmt.Errorf("pair %s: the argument is empty", req.PairingOp)
+	}
+	req.PairingTarget = rest[0]
+	if len(rest) == 2 {
+		req.PairingOperation = rest[1]
+	}
+	return nil
 }
 
 // splitLeading separates the arguments before the first flag.
@@ -150,7 +163,21 @@ func resolvePairTarget(ctx context.Context, call operatorCall, req *protocol.Mes
 		return errReported
 	}
 	req.PairingTarget = target
+	if op := listedOperation(resp.PairingResult, target); op != "" && req.PairingOperation == "" {
+		fmt.Fprintf(stderr, "operator pair %s: this request came through an invite link; decide it as listed: pairtask operator pair %s KEY %s\n", req.PairingOp, req.PairingOp, op)
+		return errReported
+	}
 	return nil
+}
+
+// listedOperation is the operation a request through an invite is listed with.
+func listedOperation(s *protocol.PairingSnapshot, identity string) string {
+	for _, r := range s.Requests {
+		if r.IdentityKey == identity {
+			return r.OperationID
+		}
+	}
+	return ""
 }
 
 // pairRead is the read a request needs first, if any; a cancel naming its
@@ -172,7 +199,7 @@ func writePairing(w io.Writer, s *protocol.PairingSnapshot) {
 		fmt.Fprintln(w, "No pairing requests.")
 	}
 	for _, r := range s.Requests {
-		fmt.Fprintf(w, "%q  %q  %s\n", r.IdentityKey, r.Name, r.Label())
+		fmt.Fprintf(w, "%q  %q  %s%s\n", r.IdentityKey, r.Name, r.Label(), viaInvite(r))
 	}
 	if s.RequestsTruncated {
 		fmt.Fprintf(w, "(showing %d of %d requests; pending ones list first, so deciding these brings the rest into view)\n", len(s.Requests), s.RequestsTotal)
@@ -240,4 +267,13 @@ func writeInvitation(w io.Writer, inv *protocol.InvitationView) {
 		fmt.Fprintln(w, protocol.PairingPreview)
 	}
 	fmt.Fprintf(w, "Invitation %q: %s\n", inv.ID, inv.Summary())
+}
+
+// viaInvite names the invite a request came through and the operation to
+// decide it with, or nothing.
+func viaInvite(r protocol.PairingRequestView) string {
+	if r.OperationID == "" {
+		return ""
+	}
+	return "  via invite " + r.InviteID + ", operation " + r.OperationID
 }

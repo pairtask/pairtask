@@ -238,6 +238,15 @@ type Message struct {
 	SpaceResult         *SpaceResult        `json:"space_result,omitempty"`         // operator_space_result
 	PairingDestination  string              `json:"pairing_destination,omitempty"`  // operator_pairing redeem: host:port of the inviter
 	PairingCode         string              `json:"pairing_code,omitempty"`         // operator_pairing redeem: never stored, logged or echoed
+	PairingLink         string              `json:"pairing_link,omitempty"`
+	PairingOperation    string              `json:"pairing_operation,omitempty"`    // operator_pairing accept, reject: the operation decided, as listed (#494)         // operator_pairing redeem: an invite link (#494), in place of destination and code; never stored, logged or echoed
+	InviteOp            string              `json:"invite_op,omitempty"`            // operator_invite: what to do (#494)
+	InviteTarget        string              `json:"invite_target,omitempty"`        // operator_invite withdraw, link: the invite's ID
+	InviteKind          string              `json:"invite_kind,omitempty"`          // operator_invite create: one or open
+	InviteUses          int                 `json:"invite_uses,omitempty"`          // operator_invite create, open: 1–20 people
+	InviteHours         int                 `json:"invite_hours,omitempty"`         // operator_invite create, open: 1–168 hours
+	InviteDestination   string              `json:"invite_destination,omitempty"`   // operator_invite create, link: where others reach this workspace
+	Invite              *InviteResult       `json:"invite,omitempty"`               // operator_invite_result
 	PairingName         string              `json:"pairing_name,omitempty"`         // operator_pairing redeem: the name to pair under
 	PairingRepair       string              `json:"pairing_repair,omitempty"`       // operator_pairing open, redeem: the identity key the pairing repairs (#276)
 	PairingDiscoverable bool                `json:"pairing_discoverable,omitempty"` // operator_pairing open: announce the invitation by name on the local network (#284)

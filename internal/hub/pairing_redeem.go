@@ -237,14 +237,31 @@ func (h *Hub) settlePairing() {
 // its audit, so a code can never be carried into one; a declared repair
 // belongs to open and redeem only, and must be an identity key.
 func redeemFields(msg protocol.Message) *routingError {
-	fields := []string{msg.PairingDestination, msg.PairingCode, msg.PairingName}
+	fields := []string{msg.PairingDestination, msg.PairingCode, msg.PairingName, msg.PairingLink}
 	if msg.PairingOp != protocol.PairingOpRedeem && slices.ContainsFunc(fields, func(f string) bool { return f != "" }) {
-		return &routingError{protocol.ErrMalformedFrame, "pairing_destination, pairing_code and pairing_name belong to redeem only"}
+		return &routingError{protocol.ErrMalformedFrame, "pairing_destination, pairing_code, pairing_link and pairing_name belong to redeem only"}
+	}
+	if linkWithAddress(msg) {
+		return &routingError{protocol.ErrMalformedFrame, "pairing_link replaces pairing_destination and pairing_code"}
+	}
+	if msg.PairingOperation != "" && !slices.Contains(decisionOps, msg.PairingOp) {
+		return &routingError{protocol.ErrMalformedFrame, "pairing_operation belongs to accept and reject only"}
 	}
 	if msg.PairingDiscoverable && msg.PairingOp != protocol.PairingOpOpen {
 		return &routingError{protocol.ErrMalformedFrame, "pairing_discoverable belongs to open only"}
 	}
 	return repairField(msg)
+}
+
+// decisionOps are the operations that decide a listed request.
+var decisionOps = []string{protocol.PairingOpAccept, protocol.PairingOpReject}
+
+// linkWithAddress: a redeem names an invite link and an address or code too.
+func linkWithAddress(msg protocol.Message) bool {
+	if msg.PairingLink == "" {
+		return false
+	}
+	return msg.PairingDestination != "" || msg.PairingCode != ""
 }
 
 // repairOps are the operations that may declare a repair.
@@ -268,6 +285,15 @@ func repairField(msg protocol.Message) *routingError {
 func (h *Hub) redeemRequest(msg protocol.Message) (peer.JoinRequest, *routingError) {
 	req := peer.JoinRequest{OperationID: msg.MessageID, Destination: msg.PairingDestination, Name: msg.PairingName, Code: []byte(msg.PairingCode),
 		Repair: msg.PairingRepair}
+	if msg.PairingLink != "" {
+		// An invite link (#494): its destination, its secret as the code,
+		// and its inviter pinned. The link is never kept or echoed.
+		link, err := peer.ParseInviteLink(msg.PairingLink)
+		if err != nil {
+			return req, &routingError{protocol.ErrMalformedFrame, "invalid pairing_link: not a valid invite link"}
+		}
+		req.Destination, req.Code, req.Link = link.Destination, nil, &link
+	}
 	if req.Name == "" {
 		req.Name = h.pairingName()
 	}
@@ -278,7 +304,7 @@ func (h *Hub) redeemRequest(msg protocol.Message) (peer.JoinRequest, *routingErr
 		return req, &routingError{protocol.ErrMalformedFrame, "invalid_destination: want host:port"}
 	}
 	if err := peer.CheckJoinRequest(req); err != nil {
-		return req, &routingError{protocol.ErrMalformedFrame, "invalid redeem: the code must be 4 to 18 digits, the name at most 64 printable bytes"}
+		return req, &routingError{protocol.ErrMalformedFrame, "invalid redeem: the code must be 4 to 18 digits (or an invite link), the name at most 64 printable bytes"}
 	}
 	return req, nil
 }
