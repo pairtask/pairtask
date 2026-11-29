@@ -72,6 +72,9 @@ func (h *Hub) statuser(pin space.Pin) (space.Statuser, bool) {
 // presencePass sends a heartbeat for every space whose map binds this
 // workspace.
 func (h *Hub) presencePass(ctx context.Context) {
+	if h.paused.Load() {
+		return // paused: no heartbeat, so its Pairbooks show it offline (#492)
+	}
 	pins, err := h.store.SpacePins(ctx)
 	if err != nil {
 		return

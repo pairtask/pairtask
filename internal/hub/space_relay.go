@@ -157,6 +157,7 @@ func (h *Hub) ServeRelays(ctx context.Context, serve func(context.Context, net.C
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-h.relayKick: // resumed (#492)
 		}
 	}
 }
@@ -177,6 +178,10 @@ type relaySlot struct {
 func (s relaySlots) pass(ctx context.Context) {
 	if s.h.spaces == nil {
 		return // spaces aren't configured: nothing to listen for
+	}
+	if s.h.paused.Load() {
+		s.dropUnwanted(nil) // paused: peers see this workspace offline (#492)
+		return
 	}
 	wanted, err := s.wanted(ctx)
 	if err != nil {

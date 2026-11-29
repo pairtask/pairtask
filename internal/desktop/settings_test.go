@@ -95,3 +95,44 @@ func TestAConnectingClientIsNoted(t *testing.T) {
 		t.Fatalf("seen %v", seen)
 	}
 }
+
+func TestTheOffSwitchIsKept(t *testing.T) {
+	dir := t.TempDir()
+	n := &Node{cfg: Config{Dir: dir}}
+	wantOff(t, n, false)
+	keep(t, dir, Settings{Paused: ptr(true)})
+	wantOff(t, n, true)
+	// Another setting given later keeps the switch, as a restart does.
+	keep(t, dir, Settings{Name: "Mac"})
+	wantOff(t, n, true)
+	if s, _ := ReadSettings(dir); sameSettings(s, Settings{Name: "Mac"}) {
+		t.Fatal("settings that differ only by the switch compare equal")
+	}
+	keep(t, dir, Settings{Paused: ptr(false)})
+	wantOff(t, n, false)
+}
+
+func keep(t *testing.T, dir string, s Settings) {
+	t.Helper()
+	if _, _, err := storeSettings(dir, s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func ptr(b bool) *bool { return &b }
+
+func wantOff(t *testing.T, n *Node, off bool) {
+	t.Helper()
+	if n.pausedSetting() != off {
+		t.Fatalf("stored switch is %v, want %v", !off, off)
+	}
+}
+
+func TestAnInboxReadWhileOffDoesntWait(t *testing.T) {
+	dir := t.TempDir()
+	keep(t, dir, Settings{Paused: ptr(true)})
+	n := &Node{cfg: Config{Dir: dir}}
+	if p := n.requestSync(context.Background(), "sha256:peer"); p.refused != pausedReason {
+		t.Fatalf("a read while off asked for a session: %+v", p)
+	}
+}
