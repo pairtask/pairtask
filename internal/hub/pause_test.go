@@ -27,6 +27,12 @@ func TestPausedHubReachesNobody(t *testing.T) {
 	if !h.SetPaused(true) || h.SetPaused(true) {
 		t.Fatal("SetPaused should report only a change")
 	}
+	reachesNobody(t, h)
+}
+
+// reachesNobody checks every way a paused hub could reach, or be reached.
+func reachesNobody(t *testing.T, h *Hub) {
+	t.Helper()
 	if h.canDial() || !h.Paused() {
 		t.Fatal("a paused hub can still dial")
 	}

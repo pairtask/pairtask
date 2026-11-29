@@ -472,8 +472,8 @@ func addNodeTools(s *mcp.Server, n *Node) {
 			return nil, out, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "set_paused", Description: setPausedDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive}},
-		func(_ context.Context, _ *mcp.CallToolRequest, args SetPausedArgs) (*mcp.CallToolResult, SetPausedResult, error) {
-			out, err := n.setPaused(args)
+		func(ctx context.Context, _ *mcp.CallToolRequest, args SetPausedArgs) (*mcp.CallToolResult, SetPausedResult, error) {
+			out, err := n.setPaused(ctx, args)
 			return nil, out, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "agents_status", Description: agentsStatusDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},

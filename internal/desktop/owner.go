@@ -288,8 +288,12 @@ func writeLine(c net.Conn, msg protocol.Message) error {
 	return err
 }
 
-// call hands a request to the broker as this user.
+// call hands a request to the broker as this user; a copy's request to
+// apply the stored settings the owner answers itself.
 func (o *owner) call(ctx context.Context, msg protocol.Message) protocol.Message {
+	if msg.Type == applySettingsType {
+		return o.applied()
+	}
 	return o.hub.SubmitOperator(ctx, os.Getuid(), msg)
 }
 
