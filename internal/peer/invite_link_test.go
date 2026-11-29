@@ -59,6 +59,9 @@ func TestInviteLinkRefusesWhatItCannotTrust(t *testing.T) {
 			t.Errorf("%s: encoded", name)
 		}
 	}
+}
+
+func TestInviteLinkParsingRefusesCorruptText(t *testing.T) {
 	for _, s := range append(trailing(t), "", "v2.abc", "v1.%%%", "v1."+b64.EncodeToString([]byte(`{"d":"h:1","x":1}`)), strings.Repeat("a", MaxInviteLinkBytes+1)) {
 		if _, err := ParseInviteLink(s); err == nil {
 			t.Errorf("parsed %q", s)
