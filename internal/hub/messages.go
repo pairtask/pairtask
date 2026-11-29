@@ -134,6 +134,9 @@ func (h *Hub) announceMessages() {
 // messagePins admits a message session only from a confirmed contact this
 // side hasn't paused (#276).
 func (h *Hub) messagePins(fingerprint string) bool {
+	if h.paused.Load() {
+		return false // paused: nobody reaches this workspace (#492)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), PairingGrace)
 	defer cancel()
 	_, err := h.admit(ctx, fingerprint)
