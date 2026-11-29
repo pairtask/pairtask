@@ -218,6 +218,26 @@ func (n *Node) nameSetting() string {
 	return n.cfg.Name
 }
 
+// NotificationsState is the person's notification preference and who acts
+// on it: Wanted is their own choice (the extension's notifications setting,
+// on when unset); ByApp, that the Pairtask app posts them instead of this
+// node. Known is false, and the whole value zero, when the settings can't
+// be read, so an opt-out is never mistaken for an unknown.
+type NotificationsState struct {
+	Known  bool `json:"known"`
+	Wanted bool `json:"wanted"`
+	ByApp  bool `json:"by_app"`
+}
+
+// notifications reads the stored state; zero when the settings can't be read.
+func (n *Node) notifications() NotificationsState {
+	s, err := ReadSettings(n.cfg.Dir)
+	if err != nil {
+		return NotificationsState{}
+	}
+	return NotificationsState{Known: true, Wanted: s.notifyWanted(), ByApp: s.byApp()}
+}
+
 // SetNotifierArgs is set_notifier's argument.
 type SetNotifierArgs struct {
 	App bool `json:"app" jsonschema:"True when the Pairtask app posts this Mac's notifications (only when an agent falls behind), so this node posts none per message; false gives them back to the node"`
