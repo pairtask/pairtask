@@ -1,0 +1,325 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/pairtask/pairtask/internal/peer"
+)
+
+// Invites for links (#494). An invite keeps its secret only while it can
+// take joins; withdrawal, expiry and its last use drop it (the database
+// runs with secure_delete, so the old bytes are overwritten, not left in
+// free pages). Each join through an invite is a row here from the moment
+// its exchange committed: pending until the operator decides, then
+// accepted (one use), declined, or void (withdrawn, expired, or waiting
+// too long).
+const linkInvitesSchema = `
+CREATE TABLE IF NOT EXISTS link_invites (
+    id           TEXT PRIMARY KEY,
+    kind         TEXT NOT NULL,
+    max_uses     INTEGER NOT NULL,
+    uses         INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL,
+    expires_at   TEXT NOT NULL,
+    withdrawn_at TEXT NOT NULL DEFAULT '',
+    secret       BLOB
+);
+CREATE TABLE IF NOT EXISTS link_invite_joins (
+    operation_id TEXT PRIMARY KEY,
+    invite_id    TEXT NOT NULL REFERENCES link_invites(id),
+    identity_key TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    state        TEXT NOT NULL,
+    at           TEXT NOT NULL,
+    decided_at   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS link_invite_joins_by_invite ON link_invite_joins(invite_id, state);
+`
+
+// States of a join through an invite.
+const (
+	linkJoinPending  = "pending"
+	linkJoinAccepted = "accepted"
+	linkJoinDeclined = "declined"
+	linkJoinVoid     = "void"
+)
+
+var _ peer.LinkInviteStore = (*Store)(nil)
+
+func storeTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+// CreateLinkInvite keeps a new invite with its secret.
+func (s *Store) CreateLinkInvite(ctx context.Context, v peer.LinkInvite) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO link_invites(id, kind, max_uses, created_at, expires_at, secret) VALUES(?,?,?,?,?,?)`,
+		v.ID, v.Kind, v.MaxUses, storeTime(v.CreatedAt), storeTime(v.ExpiresAt), v.Secret)
+	return err
+}
+
+// LinkInvite is the invite with its secret, if it still has one, after
+// ending what is due; see peer.LinkInviteStore.
+func (s *Store) LinkInvite(ctx context.Context, id string, now time.Time) (peer.LinkInvite, error) {
+	var v peer.LinkInvite
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := settleLinkInvites(ctx, tx, now); err != nil {
+			return err
+		}
+		var err error
+		v, err = linkInvite(ctx, tx, id, true)
+		return err
+	})
+	return v, err
+}
+
+// LinkInvites lists every invite, newest first, without secrets.
+func (s *Store) LinkInvites(ctx context.Context, now time.Time) ([]peer.LinkInvite, error) {
+	var out []peer.LinkInvite
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := settleLinkInvites(ctx, tx, now); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM link_invites ORDER BY created_at DESC, id`)
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			v, err := linkInvite(ctx, tx, id, false)
+			if err != nil {
+				return err
+			}
+			out = append(out, v)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// WithdrawLinkInvite ends the invite now: no secret, and every join
+// waiting through it void, its request declined.
+func (s *Store) WithdrawLinkInvite(ctx context.Context, id string, at time.Time) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE link_invites SET withdrawn_at = ?, secret = NULL WHERE id = ? AND withdrawn_at = ''`, storeTime(at), id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			if _, err := linkInvite(ctx, tx, id, false); err != nil {
+				return err // unknown
+			}
+		}
+		return voidLinkJoins(ctx, tx, `invite_id = ?`, id)
+	})
+}
+
+// LinkDeclinesSince counts the invite's joins declined since then.
+func (s *Store) LinkDeclinesSince(ctx context.Context, id string, since time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM link_invite_joins WHERE invite_id = ? AND state = ? AND decided_at >= ?`,
+		id, linkJoinDeclined, storeTime(since)).Scan(&n)
+	return n, err
+}
+
+// PendingLinkRequests counts the joins waiting on the operator.
+func (s *Store) PendingLinkRequests(ctx context.Context, now time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM link_invite_joins WHERE state = ? AND at > ?`,
+		linkJoinPending, storeTime(now.Add(-peer.LinkPendingTTL))).Scan(&n)
+	return n, err
+}
+
+// linkInvite reads one invite, its secret only when asked for.
+func linkInvite(ctx context.Context, q rowQuerier, id string, withSecret bool) (peer.LinkInvite, error) {
+	var v peer.LinkInvite
+	var created, expires, withdrawn string
+	var secret []byte
+	err := q.QueryRowContext(ctx, `SELECT id, kind, max_uses, uses, created_at, expires_at, withdrawn_at, secret,
+        (SELECT COUNT(*) FROM link_invite_joins j WHERE j.invite_id = link_invites.id AND j.state = 'pending')
+        FROM link_invites WHERE id = ?`, id).Scan(&v.ID, &v.Kind, &v.MaxUses, &v.Uses, &created, &expires, &withdrawn, &secret, &v.Pending)
+	if errors.Is(err, sql.ErrNoRows) {
+		return v, peer.ErrNoInvitation
+	}
+	if err != nil {
+		return v, err
+	}
+	if v.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
+		return v, err
+	}
+	if v.ExpiresAt, err = time.Parse(time.RFC3339Nano, expires); err != nil {
+		return v, err
+	}
+	if withdrawn != "" {
+		if v.WithdrawnAt, err = time.Parse(time.RFC3339Nano, withdrawn); err != nil {
+			return v, err
+		}
+	}
+	if withSecret {
+		v.Secret = secret
+	}
+	return v, nil
+}
+
+// settleLinkInvites ends what is due: secrets of expired and used-up
+// invites, and joins that waited longer than peer.LinkPendingTTL or whose
+// invite expired.
+func settleLinkInvites(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE link_invites SET secret = NULL WHERE secret IS NOT NULL AND (expires_at <= ? OR uses >= max_uses)`,
+		storeTime(now)); err != nil {
+		return err
+	}
+	return voidLinkJoins(ctx, tx, `(at <= ? OR invite_id IN (SELECT id FROM link_invites WHERE expires_at <= ?))`,
+		storeTime(now.Add(-peer.LinkPendingTTL)), storeTime(now))
+}
+
+// voidLinkJoins voids the pending joins the condition selects and declines
+// their requests, so nothing accepts them later.
+func voidLinkJoins(ctx context.Context, tx *sql.Tx, where string, args ...any) error {
+	rows, err := tx.QueryContext(ctx, `SELECT operation_id, identity_key FROM link_invite_joins WHERE state = 'pending' AND `+where, args...)
+	if err != nil {
+		return err
+	}
+	type join struct{ op, identity string }
+	var joins []join
+	for rows.Next() {
+		var j join
+		if err := rows.Scan(&j.op, &j.identity); err != nil {
+			rows.Close()
+			return err
+		}
+		joins = append(joins, j)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, j := range joins {
+		if _, err := tx.ExecContext(ctx, `UPDATE link_invite_joins SET state = ? WHERE operation_id = ?`, linkJoinVoid, j.op); err != nil {
+			return err
+		}
+		if err := declineVoidedRequest(ctx, tx, j.identity, j.op); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// declineVoidedRequest declines the identity's request a voided join
+// made, while it still waits.
+func declineVoidedRequest(ctx context.Context, tx *sql.Tx, identityKey, _ string) error {
+	request, err := pairingRequest(ctx, tx, identityKey)
+	if errors.Is(err, peer.ErrNoPairingRequest) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if request.State != peer.PairingPending {
+		return nil
+	}
+	_, err = decideRequest(ctx, tx, request, peer.PairingRejected)
+	return err
+}
+
+// admitLinkJoin records a join through an invite as it commits, in the
+// commit's transaction: refused unless the invite still takes joins and
+// has room for one more waiting request, here and on this workspace.
+func admitLinkJoin(ctx context.Context, tx *sql.Tx, inviteID string, o peer.PairingOutcome) error {
+	if err := settleLinkInvites(ctx, tx, o.At); err != nil {
+		return err
+	}
+	v, err := linkInvite(ctx, tx, inviteID, true)
+	if err != nil {
+		return err
+	}
+	if err := v.Refusal(o.At); err != nil {
+		return err
+	}
+	var waiting int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM link_invite_joins WHERE state = 'pending'`).Scan(&waiting); err != nil {
+		return err
+	}
+	if v.Pending >= v.PendingLimit() || waiting >= peer.LinkPendingPerNode {
+		return peer.ErrInviteBusy
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO link_invite_joins(operation_id, invite_id, identity_key, name, state, at) VALUES(?,?,?,?,?,?)`,
+		o.OperationID, inviteID, o.IdentityKey, o.Name, linkJoinPending, storeTime(o.At))
+	return err
+}
+
+// decideLinkJoin applies the operator's decision to a request's join
+// through an invite, if it is one, in the decision's transaction. Accepting
+// takes one use and refuses when the invite no longer can give it;
+// declining is recorded for the invite's decline limit.
+func decideLinkJoin(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, decision peer.PairingState, now time.Time) error {
+	if request.State != peer.PairingPending {
+		return nil // decided already: the request's own decision rules apply
+	}
+	var inviteID, op string
+	err := tx.QueryRowContext(ctx, `SELECT invite_id, operation_id FROM link_invite_joins WHERE identity_key = ? AND state = 'pending' ORDER BY at DESC LIMIT 1`,
+		request.IdentityKey).Scan(&inviteID, &op)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // not waiting through an invite
+	}
+	if err != nil {
+		return err
+	}
+	if decision != peer.PairingAccepted {
+		_, err := tx.ExecContext(ctx, `UPDATE link_invite_joins SET state = ?, decided_at = ? WHERE operation_id = ?`, linkJoinDeclined, storeTime(now), op)
+		return err
+	}
+	return acceptLinkJoin(ctx, tx, inviteID, op, now)
+}
+
+func acceptLinkJoin(ctx context.Context, tx *sql.Tx, inviteID, op string, now time.Time) error {
+	v, err := linkInvite(ctx, tx, inviteID, false)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !v.WithdrawnAt.IsZero():
+		return peer.ErrInviteWithdrawn
+	case !now.Before(v.ExpiresAt):
+		return peer.ErrInvitationExpired
+	case v.Uses >= v.MaxUses:
+		return peer.ErrInviteUsedUp
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE link_invites SET uses = uses + 1 WHERE id = ?`, inviteID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE link_invite_joins SET state = ?, decided_at = ? WHERE operation_id = ?`, linkJoinAccepted, storeTime(now), op); err != nil {
+		return err
+	}
+	if v.Uses+1 < v.MaxUses {
+		return nil
+	}
+	// The last use: the secret goes, and every other join waiting through it is void.
+	if _, err := tx.ExecContext(ctx, `UPDATE link_invites SET secret = NULL WHERE id = ?`, inviteID); err != nil {
+		return err
+	}
+	return voidLinkJoins(ctx, tx, `invite_id = ? AND operation_id != ?`, inviteID, op)
+}
+
+// inTx runs fn in one transaction, committed when fn succeeds.
+func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

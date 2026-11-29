@@ -68,6 +68,13 @@ func commitPairing(ctx context.Context, tx *sql.Tx, o peer.PairingOutcome) (peer
 	if found {
 		return replayPairing(ctx, tx, known, o)
 	}
+	if inviteID, ok := peer.LinkInviteOf(o.InvitationID); ok {
+		// A join through an invite link (#494) waits on the operator only
+		// while its invite can take it; refused, nothing is kept.
+		if err := admitLinkJoin(ctx, tx, inviteID, o); err != nil {
+			return peer.PairingRequest{}, err
+		}
+	}
 	if err := admitPairing(ctx, tx, o); err != nil {
 		return peer.PairingRequest{}, err
 	}
@@ -392,6 +399,11 @@ func (s *Store) decidePairing(ctx context.Context, identityKey string, decision 
 	request, err := pairingRequest(ctx, tx, identityKey)
 	if err != nil {
 		return peer.PairingRequest{}, err
+	}
+	// A join through an invite link takes its use with the decision, or the
+	// decision is refused (#494).
+	if err := decideLinkJoin(ctx, tx, request, decision, time.Now()); err != nil {
+		return request, err
 	}
 	request, err = decideRequest(ctx, tx, request, decision)
 	if err != nil {
