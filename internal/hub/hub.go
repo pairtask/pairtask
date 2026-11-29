@@ -46,6 +46,8 @@ type Hub struct {
 	importAt    int64            // where the next import pass goes on; owned by Run
 	rescan      atomic.Bool      // an import pass was asked for since the scan began
 	importDue   atomic.Bool      // an import pass is due; signalled on pair.changed (#222)
+	paused      atomic.Bool      // the app's Off switch: reach no paired workspace (#492)
+	relayKick   chan struct{}    // asks ServeRelays for a pass now
 	consent     hubConsent       // held requests and session authority (#293)
 	classify    hubClassifier    // shadow predictions for untagged operator sends (#339)
 	notifier    hubNotifier      // decision requests told to the operator outside the chat (#352)
@@ -97,6 +99,7 @@ func New(st *store.Store, startSeq uint64, log *slog.Logger) *Hub {
 		startedAt:  time.Now().UTC(),
 		epoch:      uuid.NewString(),
 		authority:  newSpaceAuthority(),
+		relayKick:  make(chan struct{}, 1),
 	}
 	h.pair.cfg = defaultPairingConfig()
 	// The invitation manager does no I/O; it fails only on a missing store,

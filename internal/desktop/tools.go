@@ -27,6 +27,8 @@ type WhoamiResult struct {
 	// person wants them, so the app can start from their own choice.
 	// A value, so results compare; left out when unknown.
 	Notifications NotificationsState `json:"notifications,omitzero"`
+	// Paused: Pairtask is off on this machine (the app's switch, #492).
+	Paused bool `json:"paused,omitempty"`
 	InboxNotice
 }
 
@@ -170,6 +172,7 @@ func NewServer(n *Node, version string) *mcp.Server {
 			snap, err := n.pairing(ctx)
 			out := WhoamiResult{Identity: snap.SelfIdentity, Name: snap.SelfName, SettingsProblem: n.settingsProblem(), InboxNotice: n.notice(ctx, snap.Contacts)}
 			out.Notifications = n.notifications()
+			out.Paused = n.pausedSetting()
 			return nil, out, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "pair_redeem", Description: redeemDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive, OpenWorldHint: &openWorld}},
@@ -466,6 +469,11 @@ func addNodeTools(s *mcp.Server, n *Node) {
 	mcp.AddTool(s, &mcp.Tool{Name: "set_notifier", Description: setNotifierDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive}},
 		func(_ context.Context, _ *mcp.CallToolRequest, args SetNotifierArgs) (*mcp.CallToolResult, SetNotifierResult, error) {
 			out, err := n.setNotifier(args)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "set_paused", Description: setPausedDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive}},
+		func(ctx context.Context, _ *mcp.CallToolRequest, args SetPausedArgs) (*mcp.CallToolResult, SetPausedResult, error) {
+			out, err := n.setPaused(ctx, args)
 			return nil, out, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "agents_status", Description: agentsStatusDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},

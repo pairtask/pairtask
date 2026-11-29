@@ -174,6 +174,9 @@ func (s spaceDialer) knock(ctx context.Context, addrs []string, req space.Connec
 
 // ask sends req over a space connection pinned to the target at addr.
 func (s spaceDialer) ask(ctx context.Context, addr string, req space.ConnectRequest) (space.ConnectAnswer, error) {
+	if s.h.paused.Load() {
+		return space.ConnectAnswer{}, errPaused
+	}
 	raw, err := s.h.pair.cfg.Dial(ctx, addr)
 	if err != nil {
 		return space.ConnectAnswer{}, err

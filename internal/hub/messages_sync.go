@@ -201,9 +201,10 @@ func (h *Hub) dialedContact(ctx context.Context, contact string) (peer.Contact, 
 	return c, token, current
 }
 
-// canDial: an identity to present and a way to reach a destination.
+// canDial: an identity to present, a way to reach a destination, and not
+// paused (#492).
 func (h *Hub) canDial() bool {
-	return h.identity != nil && h.pair.cfg.Dial != nil
+	return h.identity != nil && h.pair.cfg.Dial != nil && !h.paused.Load()
 }
 
 // dialSession reaches the contact, pins its identity and runs the dialing
@@ -220,11 +221,7 @@ func (h *Hub) dialSession(ctx context.Context, c peer.Contact) (messaging.Result
 	if err != nil {
 		return messaging.Result{}, nil, err
 	}
-	raw, err := h.pair.cfg.Dial(netCtx, c.Destination)
-	if err != nil {
-		return messaging.Result{}, nil, errUnreachable{err}
-	}
-	conn, err := firstcontact.MessageClient(netCtx, raw, h.identity, h.pair.cfg.Clock, c.IdentityKey)
+	conn, err := h.openMessages(netCtx, c)
 	if err != nil {
 		return messaging.Result{}, nil, err
 	}
@@ -245,6 +242,24 @@ func (h *Hub) dialSession(ctx context.Context, c peer.Contact) (messaging.Result
 		d.first = FirstRound{Carried: counted, Version: version, Store: admitted}
 	}
 	return r, d, err
+}
+
+// openMessages dials the contact and pins its identity; a hub paused
+// meanwhile closes the connection (#492).
+func (h *Hub) openMessages(ctx context.Context, c peer.Contact) (*firstcontact.Conn, error) {
+	raw, err := h.pair.cfg.Dial(ctx, c.Destination)
+	if err != nil {
+		return nil, errUnreachable{err}
+	}
+	conn, err := firstcontact.MessageClient(ctx, raw, h.identity, h.pair.cfg.Clock, c.IdentityKey)
+	if err != nil {
+		return nil, err
+	}
+	if h.paused.Load() {
+		conn.Close()
+		return nil, errPaused
+	}
+	return conn, nil
 }
 
 // stayOpen agrees with the peer whether the connection stays open as a live

@@ -139,6 +139,7 @@ func (o *owner) apply() {
 		return
 	}
 	o.notify.Store(s.notifies())
+	o.hub.SetPaused(s.paused())
 	if s.Name != "" {
 		o.hub.SetPairingName(s.Name)
 	}
@@ -163,6 +164,9 @@ func (o *owner) run(ctx, base context.Context, cfg Config) error {
 	h := hub.New(o.st, lastSeq, cfg.Log)
 	h.SetPairing(hub.PairingConfig{Dial: dialer(cfg.Dial), Exchanger: pake.New(), Name: cfg.Name})
 	h.SetSpaces(hub.SpaceConfig{})
+	if s, err := ReadSettings(cfg.Dir); err == nil {
+		h.SetPaused(s.paused()) // before anything dials or listens
+	}
 	if _, err := h.RecoverJoins(ctx); err != nil {
 		return fmt.Errorf("recover pairing redemptions: %w", err)
 	}
@@ -284,8 +288,12 @@ func writeLine(c net.Conn, msg protocol.Message) error {
 	return err
 }
 
-// call hands a request to the broker as this user.
+// call hands a request to the broker as this user; a copy's request to
+// apply the stored settings the owner answers itself.
 func (o *owner) call(ctx context.Context, msg protocol.Message) protocol.Message {
+	if msg.Type == applySettingsType {
+		return o.applied()
+	}
 	return o.hub.SubmitOperator(ctx, os.Getuid(), msg)
 }
 
