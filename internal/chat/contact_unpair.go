@@ -93,7 +93,7 @@ func (m *Model) unpairTarget(named []string) (protocol.PairingContactView, strin
 func unpairProblem(c protocol.PairingContactView, inFlight bool) string {
 	switch {
 	case unpairedHere(c):
-		return "already unpaired: history kept; pairing again needs a fresh code"
+		return "already unpaired: history kept; pairing directly again needs a fresh code"
 	case c.PairingEpoch <= 0:
 		return "the broker listed no pairing for it; /pair status, then /pair unpair again"
 	case inFlight:
@@ -136,7 +136,7 @@ func (m *Model) unpairRows() []string {
 		titleStyle.Render("Unpair "+safe(contactDisplay(c))+" ("+protocol.ShortKey(c.IdentityKey)+")?") + mutedStyle.Render("  (Esc keeps it)"),
 		"  Revokes now: shares, review grants and consent end; queued messages expire; held requests end;",
 		"  reviews running here finish without sending results.",
-		"  History stays read-only. Pairing again needs a fresh code.",
+		"  History stays read-only. Pairing directly again needs a fresh code.",
 		m.unpairSpaces(),
 		"  Type " + titleStyle.Render("/pair unpair confirm "+unpairToken(c.IdentityKey)) + ", or Esc.",
 		mutedStyle.Render("  " + safe(c.IdentityKey) + " · pairing " + strconv.FormatInt(c.PairingEpoch, 10)),
@@ -278,7 +278,7 @@ func (m *Model) contactUnpairResult(req pendingRequest, resp protocol.Message) t
 		m.keepSnapshot(&snapshot)
 		m.refreshDirectory()
 	}
-	m.status = "unpaired: history kept read-only; pairing again needs a fresh code"
+	m.status = "unpaired: history kept read-only; pairing directly again needs a fresh code"
 	if !resp.ContactUnpaired.Changed {
 		m.status = "already unpaired: nothing changed"
 	}
