@@ -556,7 +556,8 @@ Pairing again needs a fresh code (steps 2 to 5). Its request shows
 
 An unpair ends the direct pairing and nothing else. If both workspaces are
 in a team space that lets them reach each other, the space connects them
-again on its own; a workspace you share no space with stays unpaired.
+again on its own, which can take a few minutes; a workspace you share no
+space with stays unpaired.
 
 To refuse a workspace everywhere, block it. A block ends the pairing as an
 unpair does and refuses the workspace in every team space, until you allow

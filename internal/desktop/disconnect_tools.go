@@ -25,11 +25,31 @@ func (n *Node) endPairing(ctx context.Context, op string, args UnpairArgs) (*mcp
 	if args.Operation == "" {
 		return nil, nil, errors.New("an operation ID is required")
 	}
+	if err := n.splitServed(ctx); err != nil {
+		return nil, nil, err
+	}
 	out, err := n.ask(ctx, protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: op, ContactKey: args.Contact, ContactConfirm: args.Confirm, ContactEpoch: args.Epoch, MessageID: args.Operation}, protocol.TypeOperatorContactResult)
 	if err != nil {
 		return nil, nil, err
 	}
 	return nil, out.ContactUnpaired, missing(out.ContactUnpaired == nil)
+}
+
+// errUnsplit refuses unpair, block and allow on an agent from before they
+// were split (#507): its unpair also blocks the machine in every team
+// space, which pair_unpair no longer says, so nothing is sent to it.
+var errUnsplit = errors.New("the running Pairtask agent is older than this app: its unpair also blocks the machine in every team space. Update or restart the agent, then try again; nothing was changed")
+
+// splitServed: the agent answering splits unpair from block.
+func (n *Node) splitServed(ctx context.Context) error {
+	snap, err := n.pairing(ctx)
+	if err != nil {
+		return err
+	}
+	if !snap.BlockAvailable {
+		return errUnsplit
+	}
+	return nil
 }
 
 type LeaveArgs struct {
@@ -52,6 +72,9 @@ func addDisconnectTools(s *mcp.Server, n *Node) {
 		func(ctx context.Context, _ *mcp.CallToolRequest, args AllowArgs) (*mcp.CallToolResult, *protocol.ContactAllowView, error) {
 			if args.Operation == "" {
 				return nil, nil, errors.New("an operation ID is required")
+			}
+			if err := n.splitServed(ctx); err != nil {
+				return nil, nil, err
 			}
 			out, err := n.ask(ctx, protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpAllow, ContactKey: args.Contact, MessageID: args.Operation}, protocol.TypeOperatorContactResult)
 			if err != nil {
