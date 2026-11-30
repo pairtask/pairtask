@@ -79,15 +79,59 @@ func mustSend(t *testing.T, agent *bridge.Client, req bridge.SendRequest) {
 	}
 }
 
-func TestShareAgentsNeedsAnAgent(t *testing.T) {
+func TestShareAgentsRefusesWildcardsAndStrangersBeforeAnyChange(t *testing.T) {
 	f := newDesktopMCPFixture(t)
 	f.redeem(t)
+	connectMacAgent(t, f.dir, "codex").Close() // registered, then offline: still this Mac's agent
+	for name, agents := range map[string][]string{"none": {}, "wildcard": {"*"}, "stranger": {"never-here"}, "mixed": {"codex", "never-here"}} {
+		if f.shareRefused(t, true, agents) == "" {
+			t.Fatalf("%s: sharing %v succeeded", name, agents)
+		}
+	}
+	if shared := f.inbox(t).Conversations[0].Shared; len(shared) != 0 {
+		t.Fatalf("a refused share changed what is shared: %v", shared)
+	}
+	f.shareOK(t, true, []string{"codex"}, []string{"codex"}) // an offline agent of this Mac can be shared
+}
+
+func TestAStaleGrantStaysRemovable(t *testing.T) {
+	f := newDesktopMCPFixture(t)
+	f.redeem(t)
+	// A grant to a name this Mac no longer knows, made the way a Box does.
+	resp := f.a.Call(context.Background(), protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpShare,
+		MessageID: "stale-grant", ContactKey: f.bIdentity, ContactAgents: []string{"gone-app"}})
+	if resp.ContactPage == nil || !slices.Equal(resp.ContactPage.Shared, []string{"gone-app"}) {
+		t.Fatalf("setup share: %+v", resp)
+	}
+	if f.shareRefused(t, true, []string{"gone-app"}) == "" {
+		t.Fatal("a new share of an unknown name succeeded")
+	}
+	f.shareOK(t, false, []string{"gone-app"}, nil)
+}
+
+// shareOK shares or unshares agents with B and checks what is shared now.
+func (f *desktopMCPFixture) shareOK(t *testing.T, share bool, agents, want []string) {
+	t.Helper()
+	var out desktop.ShareAgentsResult
+	decodeDesktopMCP(t, desktopTool(t, f.client, "share_agents", map[string]any{"contact": f.bIdentity, "agents": agents, "share": share}), &out)
+	if !slices.Equal(out.Shared, want) {
+		t.Fatalf("share_agents(%v, %v) left %v, want %v", share, agents, out.Shared, want)
+	}
+}
+
+// shareRefused is the refusal of a share_agents call, or "" if it worked.
+func (f *desktopMCPFixture) shareRefused(t *testing.T, share bool, agents []string) string {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	result, err := f.client.CallTool(ctx, &mcp.CallToolParams{Name: "share_agents", Arguments: map[string]any{"contact": f.bIdentity, "agents": []string{}, "share": true}})
-	if err == nil && !result.IsError {
-		t.Fatal("sharing no agent succeeded")
+	result, err := f.client.CallTool(ctx, &mcp.CallToolParams{Name: "share_agents", Arguments: map[string]any{"contact": f.bIdentity, "agents": agents, "share": share}})
+	if err != nil {
+		return err.Error()
 	}
+	if !result.IsError {
+		return ""
+	}
+	return "refused"
 }
 
 // setShared shares agents with B, or unshares claude-desktop, and checks
