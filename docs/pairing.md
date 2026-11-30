@@ -549,7 +549,7 @@ Without `--epoch N` the command reads the current pairing first and echoes
 it. `--message-id ID` repeats an unpair safely: the retry answers the first
 result.
 
-Pairing again needs a fresh code (steps 2 to 5). Its request shows
+Pairing directly again needs a fresh code (steps 2 to 5). Its request shows
 `re-pair`.
 
 ### Unpair or block
