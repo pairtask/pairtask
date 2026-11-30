@@ -129,7 +129,10 @@ func thisMachineOnly(host string) bool {
 	return ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast()
 }
 
-// writeInvites prints each invite on a line, then the link when there is one.
+// writeInvites prints each invite on a line, then the link when there is
+// one. The link is the pairtask:// one: it opens Pairtask directly, and
+// pasting it works too. The https link (web_link in --json) waits until
+// pairtask.ai/p is served; its page alone would lead nowhere today.
 func writeInvites(w io.Writer, r *protocol.InviteResult) {
 	if r == nil {
 		return
@@ -137,7 +140,11 @@ func writeInvites(w io.Writer, r *protocol.InviteResult) {
 	for _, v := range r.Invites {
 		fmt.Fprintf(w, "%s  %s  %d of %d used, %d waiting  until %s  %s\n", v.ID, v.Kind, v.Uses, v.MaxUses, v.Pending, v.ExpiresAt.Local().Format(time.DateTime), v.State)
 	}
-	if r.WebLink != "" {
-		fmt.Fprintf(w, "link: %s\napp link: %s\nAnyone with the link asks to pair; accept each with `pairtask operator pair accept KEY`.\n", r.WebLink, r.AppLink)
+	if r.AppLink != "" {
+		fmt.Fprintf(w, "link: %s\n%s\n", r.AppLink, inviteLinkHint)
 	}
 }
+
+// inviteLinkHint says what to do with the link, and with the requests it brings.
+const inviteLinkHint = "Send it privately to the person you invite: it opens Pairtask, or they paste it under Add a peer → Pair with an invite link.\n" +
+	"Each request waits for you: `pairtask operator pair list` shows it, then accept or reject it as listed."
