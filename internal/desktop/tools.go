@@ -52,6 +52,9 @@ type StatusResult struct {
 	Name     string                        `json:"name"`
 	Joins    []protocol.PairingJoinView    `json:"joins"`
 	Contacts []protocol.PairingContactView `json:"contacts"`
+	// Blocked are the machines the operator blocked (#507): refused in
+	// every team space until pair_allow.
+	Blocked []protocol.BlockedView `json:"blocked,omitempty"`
 	// AddressSetting is what the Workspace address setting did at start.
 	AddressSetting []AddressOutcome `json:"address_setting,omitempty"`
 	// SettingsProblem is a setting this copy was started with and didn't
@@ -248,7 +251,7 @@ func addPairingTools(s *mcp.Server, n *Node) {
 	mcp.AddTool(s, &mcp.Tool{Name: "pair_status", Description: statusDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, StatusResult, error) {
 			snap, err := n.pairing(ctx)
-			return nil, StatusResult{Identity: snap.SelfIdentity, Name: snap.SelfName, Joins: snap.Joins, Contacts: snap.Contacts,
+			return nil, StatusResult{Identity: snap.SelfIdentity, Name: snap.SelfName, Joins: snap.Joins, Contacts: snap.Contacts, Blocked: snap.Blocked,
 				AddressSetting: n.addresses.get(), SettingsProblem: n.settingsProblem(), InboxNotice: n.notice(ctx, snap.Contacts)}, err
 		})
 }

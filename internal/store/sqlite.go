@@ -101,7 +101,7 @@ func Open(path string) (*Store, error) {
 // refused transition leaves no new schema object behind; then the
 // one-time and every-open steps that need them.
 func afterTransition(db *sql.DB) error {
-	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema); err != nil {
+	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema); err != nil {
 		return fmt.Errorf("apply classifier schema: %w", err)
 	}
 	if err := resetAttentionEnforcement(db); err != nil {
@@ -109,6 +109,9 @@ func afterTransition(db *sql.DB) error {
 	}
 	if err := seedSpaceRefusals(db); err != nil {
 		return fmt.Errorf("seed space refusals: %w", err)
+	}
+	if err := classifyRefusals(db); err != nil {
+		return fmt.Errorf("classify space refusals: %w", err)
 	}
 	if err := clearConsentOwner(db); err != nil {
 		return fmt.Errorf("clear session consent: %w", err)

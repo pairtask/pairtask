@@ -304,7 +304,7 @@ func (h *Hub) applyPairing(ctx context.Context, op pairingOp, args pairingArgs) 
 	}
 	snapshot.IdentityError, snapshot.SelfName, snapshot.NamesAvailable = problem, h.pairingName(), true
 	snapshot.PauseAvailable, snapshot.AcksAvailable = true, true
-	snapshot.UnpairAvailable, snapshot.RepairAvailable = true, true
+	snapshot.UnpairAvailable, snapshot.RepairAvailable, snapshot.BlockAvailable = true, true, true
 	if h.identity != nil {
 		snapshot.SelfIdentity = h.identity.Fingerprint()
 	}

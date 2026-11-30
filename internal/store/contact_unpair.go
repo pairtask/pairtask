@@ -27,12 +27,23 @@ var errAuthorityExhausted = errors.New("unpair: the contact's generation or the 
 
 // ContactUnpair ends a contact's current pairing under the operator's
 // operation ID and audit row. Confirm must repeat the contact exactly and
-// SeenEpoch be the pairing epoch the operator was shown.
+// SeenEpoch be the pairing epoch the operator was shown. An unpair ends
+// the pairing alone: a space that grants the workspace may connect it
+// again. Block also refuses it in every space, until allowed (#507).
 type ContactUnpair struct {
 	OperationID, Contact, Confirm string
 	SeenEpoch                     int64
 	AuditID                       int64
 	At                            time.Time
+	Block                         bool
+}
+
+// action names the operation: an unpair's ID can't be reused for a block.
+func (r ContactUnpair) action() string {
+	if r.Block {
+		return "block"
+	}
+	return "unpair"
 }
 
 // ContactUnpairResult is what an unpair did: whether it changed the state,
@@ -46,7 +57,7 @@ type ContactUnpairResult struct {
 
 // fingerprint is what the unpair's operation ID stands for.
 func (r ContactUnpair) fingerprint() []byte {
-	return operationFingerprint("unpair", r.Contact, r.Confirm, strconv.FormatInt(r.SeenEpoch, 10))
+	return operationFingerprint(r.action(), r.Contact, r.Confirm, strconv.FormatInt(r.SeenEpoch, 10))
 }
 
 // UnpairContact ends the contact's current pairing in one transaction with
@@ -73,7 +84,7 @@ func (s *Store) UnpairContact(ctx context.Context, r ContactUnpair) (ContactUnpa
 // unpairIn is UnpairContact inside its transaction: the first result for a
 // retry, else the unpair, then the registry and the audit.
 func unpairIn(ctx context.Context, tx *sql.Tx, r ContactUnpair) (ContactUnpairResult, bool, error) {
-	op := operation{r.OperationID, "unpair", r.Contact, r.fingerprint(), r.AuditID, r.At}
+	op := operation{r.OperationID, r.action(), r.Contact, r.fingerprint(), r.AuditID, r.At}
 	if err := requireKnown(ctx, tx, contactKey(r.Contact)); err != nil {
 		return ContactUnpairResult{}, false, err
 	}
@@ -85,8 +96,8 @@ func unpairIn(ctx context.Context, tx *sql.Tx, r ContactUnpair) (ContactUnpairRe
 	if err != nil {
 		return out, replay, err
 	}
-	if !replay { // the operator's unpair holds in every space; a replay restores nothing lifted since
-		if err := refuseSpace(ctx, tx, r.Contact, r.At); err != nil {
+	if !replay { // a replay restores nothing lifted since
+		if err := spaceAfterUnpair(ctx, tx, r); err != nil {
 			return out, replay, err
 		}
 	}
@@ -96,12 +107,22 @@ func unpairIn(ctx context.Context, tx *sql.Tx, r ContactUnpair) (ContactUnpairRe
 	return out, replay, finishPauseAudit(ctx, tx, pauseAudit{r.AuditID, detail, replay})
 }
 
+// spaceAfterUnpair is what the operation leaves for spaces: a block
+// refuses the workspace in every one; an unpair refuses nothing, and ends
+// the pause the pairing had, so no old pause lingers as a block (#507).
+func spaceAfterUnpair(ctx context.Context, tx *sql.Tx, r ContactUnpair) error {
+	if r.Block {
+		return blockSpace(ctx, tx, r.Contact, r.At)
+	}
+	return unpauseSpace(ctx, tx, r.Contact)
+}
+
 // unpairOutcome is a retry's first result, or the unpair made now, with
 // what the audit records.
 func unpairOutcome(ctx context.Context, tx *sql.Tx, r ContactUnpair, replay bool) (ContactUnpairResult, string, error) {
 	if replay {
 		out, err := unpairResult(ctx, tx, r.OperationID)
-		return out, "unpair (replayed)", err
+		return out, r.action() + " (replayed)", err
 	}
 	c, err := readPairing(ctx, tx, r.Contact)
 	if err != nil {
@@ -117,6 +138,9 @@ func unpairOutcome(ctx context.Context, tx *sql.Tx, r ContactUnpair, replay bool
 		}
 	}
 	out, err := recordUnpair(ctx, tx, r.OperationID, c)
+	if r.Block {
+		detail = "blocked; " + detail
+	}
 	return out, detail, err
 }
 
