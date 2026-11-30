@@ -271,9 +271,13 @@ func (h *Hub) skipDial(ctx context.Context, target string) (bool, error) {
 	return h.paired(ctx, target)
 }
 
-// paired: a contact with key is paired now.
+// paired: a contact with key is paired now. One the other side unpaired
+// isn't (#507): its space may connect it again from here too.
 func (h *Hub) paired(ctx context.Context, key string) (bool, error) {
 	if _, found, err := h.store.Contact(ctx, key); err != nil || !found {
+		return false, err
+	}
+	if ended, err := h.store.EndedByPeer(ctx, key); err != nil || ended {
 		return false, err
 	}
 	return h.store.PeerMessages().Confirmed(ctx, key)

@@ -11,7 +11,7 @@ func unpairCLI(t *testing.T, supported bool) (string, <-chan map[string]any) {
 	t.Helper()
 	key := "sha256:" + strings.Repeat("a", 64)
 	return pairingCLISocket(t, func(req map[string]any) map[string]any {
-		snapshot := map[string]any{"unpair_available": supported, "contacts": []any{map[string]any{"identity_key": key, "name": "Peer", "confirmed": true, "pairing_epoch": 7}}}
+		snapshot := map[string]any{"unpair_available": supported, "block_available": supported, "contacts": []any{map[string]any{"identity_key": key, "name": "Peer", "confirmed": true, "pairing_epoch": 7}}}
 		if req["type"] == protocol.TypeOperatorPairing {
 			return map[string]any{"type": protocol.TypeOperatorPairingResult, "pairing_result": snapshot}
 		}

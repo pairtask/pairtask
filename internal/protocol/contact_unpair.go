@@ -17,6 +17,18 @@ const (
 	ContactOpUnpair = "unpair"
 	// CapabilityContactUnpair: the broker serves unpair.
 	CapabilityContactUnpair = "contact_unpair"
+	// ContactOpBlock ends contact_key's pairing as unpair does, with the
+	// same confirmation and epoch, and refuses the workspace in every
+	// space until allowed (#507). An unpair alone refuses nothing: a space
+	// that grants the workspace may connect it again.
+	ContactOpBlock = "block"
+	// ContactOpAllow lifts contact_key's block under message_id. It pairs
+	// nothing and leaves a pause; allowing an unblocked contact changes
+	// nothing.
+	ContactOpAllow = "allow"
+	// CapabilityContactBlock: the broker serves block and allow, and its
+	// unpair no longer blocks.
+	CapabilityContactBlock = "contact_block"
 	// CapabilityPairingRepair: the broker takes pairing_repair on open and
 	// redeem.
 	CapabilityPairingRepair = "pairing_repair"
@@ -40,6 +52,22 @@ type ContactUnpairView struct {
 	Generation int64     `json:"generation"`
 	Epoch      int64     `json:"epoch"`
 	UnpairedAt time.Time `json:"unpaired_at"`
+}
+
+// ContactAllowView is an allow's durable result: whether a block was
+// lifted. A retry answers the same.
+type ContactAllowView struct {
+	Lifted bool `json:"lifted"`
+}
+
+// BlockedView is a workspace the operator blocked: its key, the name it
+// is known by here, when, and whether the block was recorded as it
+// happened (operator) or carried over from an earlier unpair (seeded).
+type BlockedView struct {
+	IdentityKey string    `json:"identity_key"`
+	Name        string    `json:"name,omitempty"`
+	At          time.Time `json:"at"`
+	Source      string    `json:"source"`
 }
 
 // validContactUnpair requires an unpair's exact confirmation and the

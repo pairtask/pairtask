@@ -312,9 +312,9 @@ func pauseOutcome(ctx context.Context, tx *sql.Tx, r ContactPause, replay bool) 
 // and a resume lifts it.
 func spacePauseRefusal(ctx context.Context, tx *sql.Tx, r ContactPause) error {
 	if r.Paused {
-		return refuseSpace(ctx, tx, r.Contact, r.At)
+		return pauseSpace(ctx, tx, r.Contact, r.At)
 	}
-	return allowSpace(ctx, tx, r.Contact)
+	return unpauseSpace(ctx, tx, r.Contact)
 }
 
 // pauseAudit is the audit row an operation finishes, what it records, and

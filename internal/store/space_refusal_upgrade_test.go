@@ -14,6 +14,7 @@ func TestSpaceRefusalReplayAfterCodePairing(t *testing.T) {
 	f := installFixture(t)
 	f.installedEpoch(t, 101)
 	unpair := unpairRequest(t, f, "original-unpair")
+	unpair.Block = true // the block is what refuses (#507); an unpair alone no longer does
 	first, applied, err := f.db.UnpairContact(ctx, unpair)
 	pairOK(t, err)
 	pairEqual(t, applied, true)

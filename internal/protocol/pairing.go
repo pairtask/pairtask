@@ -85,6 +85,10 @@ type PairingSnapshot struct {
 	// pairing_repair on open and redeem (#276).
 	UnpairAvailable bool `json:"unpair_available,omitempty"`
 	RepairAvailable bool `json:"repair_available,omitempty"`
+	// BlockAvailable: the broker serves contact ops block and allow, and
+	// its unpair blocks nothing (#507). Blocked are the workspaces blocked.
+	BlockAvailable bool          `json:"block_available,omitempty"`
+	Blocked        []BlockedView `json:"blocked,omitempty"`
 	// AcksAvailable: the broker serves contact op ack (#287).
 	AcksAvailable     bool                 `json:"acks_available,omitempty"`
 	IdentityError     string               `json:"identity_error,omitempty"`

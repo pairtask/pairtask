@@ -38,6 +38,9 @@ var contactChanges = map[string]func(*Hub, context.Context, operatorRequest, int
 	protocol.ContactOpResume: (*Hub).contactPause,
 	// Unpairing a contact (#276).
 	protocol.ContactOpUnpair: (*Hub).contactUnpair,
+	// Blocking and allowing a workspace (#507).
+	protocol.ContactOpBlock: (*Hub).contactUnpair,
+	protocol.ContactOpAllow: (*Hub).contactAllow,
 	// The operator's acknowledgment (#287).
 	protocol.ContactOpAck: (*Hub).contactAck,
 	// Accepting a contact's person key (#115).
