@@ -93,3 +93,39 @@ func TestADialRefusedWhileBlockedIsTriedAgainAfterItsBackoff(t *testing.T) {
 	_, waiting := r.retry[target]
 	messageSyncEqual(t, waiting, false)
 }
+
+// A refused dial asks for a pass when its wait ends, one timer per target:
+// the next refusal replaces it, a success or a stop cancels it, and the
+// wake is only a poke, so the pass it brings checks the grant and the
+// operator's block again like any other.
+func TestARefusedDialWakesThePassWhenItsWaitEnds(t *testing.T) {
+	h := newTestHub(t)
+	t.Cleanup(h.authority.close)
+	type timer struct {
+		wait    time.Duration
+		fire    func()
+		stopped bool
+	}
+	var timers []*timer
+	h.SetSpaceTiming(SpaceTiming{Now: time.Now, After: func(d time.Duration, f func()) func() bool {
+		tm := &timer{wait: d, fire: f}
+		timers = append(timers, tm)
+		return func() bool { tm.stopped = true; return true }
+	}})
+	r := &spaceReconciler{kick: make(chan struct{}, 1), retry: map[string]dialWait{}, dialing: map[string]bool{}}
+	refused := errors.New("refused")
+	r.release(h, "a", refused)
+	r.release(h, "a", refused)
+	messageSyncEqual(t, len(timers), 2)
+	messageSyncEqual(t, timers[0].stopped, true) // one live timer per target
+	messageSyncEqual(t, timers[1].wait, 2*dialBackoffMin)
+	timers[1].fire()
+	timers[1].fire() // wakes coalesce: one pass is asked for
+	messageSyncEqual(t, len(r.kick), 1)
+
+	r.release(h, "a", nil)
+	messageSyncEqual(t, timers[1].stopped, true)
+	r.release(h, "b", refused)
+	r.stopRetries()
+	messageSyncEqual(t, timers[2].stopped, true)
+}
