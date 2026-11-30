@@ -198,7 +198,7 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
 	case !m.contactsAvailable():
 		lines = append(lines, m.contactDetailRows("this broker doesn't carry contact messages; upgrade it", mutedStyle)...)
 	case unpairedHere(c):
-		lines = append(lines, m.contactDetailRows("read-only: nothing is sent, acknowledged or shared; pairing again needs a fresh code", warnStyle)...)
+		lines = append(lines, m.contactDetailRows("read-only: nothing is sent, acknowledged or shared; pairing directly again needs a fresh code", warnStyle)...)
 	case !c.Confirmed:
 		lines = append(lines, m.contactDetailRows(contactConfirming, mutedStyle)...)
 	case pausedHere(c):

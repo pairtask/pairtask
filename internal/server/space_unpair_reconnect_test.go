@@ -1,0 +1,97 @@
+//go:build linux
+
+package server
+
+import (
+	"testing"
+	"time"
+
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+// Two running brokers in one space (#507): after either side unpairs, the
+// space connects them again, on both sides and whichever dials; after a
+// block it doesn't, until allowed; then a real message travels. The side
+// that didn't act learns of the unpair from its notice or its next
+// session, and a refused dial backs off, so a reconnect can take a while.
+
+// spaceContactEpoch is n's pairing epoch with other when the space manages
+// an active pairing neither side ended, else 0.
+func spaceContactEpoch(t *testing.T, n, other autoNode) int64 {
+	t.Helper()
+	var epoch int64
+	rows, err := n.db.Query(`SELECT p.pairing_epoch FROM space_contacts s JOIN peer_contacts p ON s.workspace = p.identity_key AND s.epoch = p.pairing_epoch
+WHERE s.workspace = ? AND p.unpaired_at = '' AND p.peer_state != 'unpaired'`, other.key)
+	operatorNoError(t, err)
+	defer rows.Close()
+	if rows.Next() {
+		operatorNoError(t, rows.Scan(&epoch))
+	}
+	return epoch
+}
+
+// awaitSpaceReconnect waits until both sides hold a space-managed pairing
+// newer than the epoch before.
+func awaitSpaceReconnect(t *testing.T, a, b autoNode, before int64) {
+	t.Helper()
+	start := time.Now()
+	deadline := start.Add(100 * time.Second)
+	for time.Now().Before(deadline) {
+		if spaceContactEpoch(t, a, b) > before && spaceContactEpoch(t, b, a) > before {
+			t.Logf("connected again after %s", time.Since(start).Round(time.Millisecond))
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("the space didn't connect them again: epochs %d and %d, were %d", spaceContactEpoch(t, a, b), spaceContactEpoch(t, b, a), before)
+}
+
+// contactChange sends n's operator op on other, with what an unpair or a
+// block must confirm.
+func contactChange(t *testing.T, n, other autoNode, op string) {
+	t.Helper()
+	m := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: op, ContactKey: other.key, MessageID: "reconnect-" + op}
+	if op != protocol.ContactOpAllow {
+		operatorNoError(t, n.db.QueryRow("SELECT pairing_epoch FROM peer_contacts WHERE identity_key = ?", other.key).Scan(&m.ContactEpoch))
+		m.ContactConfirm = other.key
+	}
+	if out := n.send(m); out.Type != protocol.TypeOperatorContactResult {
+		t.Fatalf("%s: %s %s", op, out.Code, out.Detail)
+	}
+}
+
+// eachSide runs check on a fresh pair twice: with the lower key acting,
+// which is the side that dials, and with the higher.
+func eachSide(t *testing.T, check func(t *testing.T, n, other autoNode)) {
+	for _, side := range []string{"the lower key acts", "the higher key acts"} {
+		t.Run(side, func(t *testing.T) {
+			t.Parallel()
+			p := newAutoPair(t)
+			n, other := p.low, p.high
+			if side == "the higher key acts" {
+				n, other = other, n
+			}
+			check(t, n, other)
+			remoteReplyRoundTrip(t, []instantSide{{n.redeemOperatorFixture, other.key}, {other.redeemOperatorFixture, n.key}})
+		})
+	}
+}
+
+func TestSpaceReconnectsAfterUnpair(t *testing.T) {
+	eachSide(t, func(t *testing.T, n, other autoNode) {
+		before := spaceContactEpoch(t, n, other)
+		contactChange(t, n, other, protocol.ContactOpUnpair)
+		awaitSpaceReconnect(t, n, other, before)
+	})
+}
+
+func TestSpaceStaysOutWhileBlockedAndReconnectsOnceAllowed(t *testing.T) {
+	eachSide(t, func(t *testing.T, n, other autoNode) {
+		before := spaceContactEpoch(t, n, other)
+		contactChange(t, n, other, protocol.ContactOpBlock)
+		time.Sleep(2 * time.Second) // passes run on every change: a blocked workspace stays out
+		operatorEqual(t, "pairing while blocked", spaceContactEpoch(t, n, other), int64(0))
+		contactChange(t, n, other, protocol.ContactOpAllow)
+		awaitSpaceReconnect(t, n, other, before)
+	})
+}

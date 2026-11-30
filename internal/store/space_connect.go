@@ -61,14 +61,32 @@ func installSpace(ctx context.Context, tx *sql.Tx, in peer.SpaceInstall, at time
 	if err != nil {
 		return peer.InstallResult{}, err
 	}
-	if c.active() {
+	if c.active() && !c.endedByPeer() {
 		return peer.InstallResult{}, peer.ErrSpaceConflict
 	}
 	x, err = recordSpace(ctx, tx, in, at)
 	if err != nil {
 		return peer.InstallResult{}, err
 	}
+	if err := retireEndedByPeer(ctx, tx, c, installing{x: x, at: at}); err != nil {
+		return peer.InstallResult{}, err
+	}
 	return install(ctx, tx, installing{x: x, decision: peer.PairingAccepted, at: at, contact: in.Contact}, c)
+}
+
+// retireEndedByPeer retires a pairing the other side unpaired and this
+// side still holds (#507), as a repair retires the one it replaces: the
+// space's connect is then the contact's next pairing. Any other contact
+// is left as it is.
+func retireEndedByPeer(ctx context.Context, tx *sql.Tx, c contactAuthority, in installing) error {
+	if !c.active() || !c.endedByPeer() {
+		return nil
+	}
+	r := retirement{contact: in.x.IdentityKey, at: msgStamp(in.at), epoch: c.epoch, reason: "replaced", except: in.x.OperationID}
+	if _, err := retireEpoch(ctx, tx, r); err != nil {
+		return err
+	}
+	return refuseAddressMoves(ctx, tx, r.contact)
 }
 
 // replaySpace answers an operation already in the ledger: the same tuple

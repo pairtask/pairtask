@@ -549,8 +549,33 @@ Without `--epoch N` the command reads the current pairing first and echoes
 it. `--message-id ID` repeats an unpair safely: the retry answers the first
 result.
 
-Pairing again needs a fresh code (steps 2 to 5). Its request shows
+Pairing directly again needs a fresh code (steps 2 to 5). Its request shows
 `re-pair`.
+
+### Unpair or block
+
+An unpair ends the direct pairing and nothing else. If both workspaces are
+in a team space that lets them reach each other, the space connects them
+again on its own, which can take a few minutes; a workspace you share no
+space with stays unpaired.
+
+To refuse a workspace everywhere, block it. A block ends the pairing as an
+unpair does and refuses the workspace in every team space, until you allow
+it:
+
+```sh
+pairtask operator peer block sha256:FULL --confirm sha256:FULL
+pairtask operator pair list                    # "Blocked (1): …"
+pairtask operator peer allow sha256:FULL
+```
+
+Allowing pairs nothing: a team space you share may connect the workspace
+again, and pairing by code lifts a block too. A paused workspace stays
+paused until you resume it; allow doesn't change a pause.
+
+A broker from before this split blocked a workspace whenever you unpaired
+it. Those workspaces are listed as blocked after the upgrade, and stay
+blocked until you allow them.
 
 ### What the other side sees
 

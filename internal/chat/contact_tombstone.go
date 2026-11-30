@@ -14,7 +14,7 @@ import (
 // what to do.
 
 const (
-	unpairedRefusal = "unpaired: history kept, read-only; pairing again needs a fresh code"
+	unpairedRefusal = "unpaired: history kept, read-only; pairing directly again needs a fresh code"
 	unpairedReason  = "unpaired" // why a message expired unsent
 )
 

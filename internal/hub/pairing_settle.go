@@ -558,7 +558,8 @@ func (h *Hub) contactsSnapshot(ctx context.Context, snapshot *protocol.PairingSn
 	for _, c := range contacts {
 		snapshot.Contacts = append(snapshot.Contacts, h.contactView(c, confirmed[c.IdentityKey], counts, own))
 	}
-	return nil
+	snapshot.Blocked, err = h.blockedViews(ctx, snapshot.Contacts)
+	return err
 }
 
 // contactView is one contact as the operator sees it, wherever it is

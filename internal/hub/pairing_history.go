@@ -36,7 +36,7 @@ func contactEpochRefused(msg protocol.Message) *routingError {
 
 // namesHistory: the request names a pairing to read or acknowledge.
 func namesHistory(msg protocol.Message) bool {
-	return msg.ContactEpoch != 0 && msg.ContactOp != protocol.ContactOpUnpair
+	return msg.ContactEpoch != 0 && msg.ContactOp != protocol.ContactOpUnpair && msg.ContactOp != protocol.ContactOpBlock
 }
 
 // refsEpochRefused refuses refs naming a pairing from a client at version

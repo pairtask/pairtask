@@ -26,12 +26,13 @@ CREATE TABLE IF NOT EXISTS space_contacts (
 CREATE TABLE IF NOT EXISTS space_refusals (
     workspace TEXT PRIMARY KEY,
     at        TEXT NOT NULL,
-    source    TEXT NOT NULL DEFAULT 'operator' -- operator: recorded when it happened; seeded: from before space connects existed
+    source    TEXT NOT NULL DEFAULT 'operator', -- operator: recorded when it happened; seeded: from before space connects existed
+    reason    TEXT -- pause or block (#507); NULL only until classifyRefusals reads it, at open
 );
 `
 
 // ErrSpaceRefused: the operator refused this workspace (paused or
-// unpaired it), so no space connects it.
+// blocked it), so no space connects it.
 var ErrSpaceRefused = errors.New("store: the operator refused this workspace")
 
 // SpaceRefused: the operator refused workspace.
@@ -93,16 +94,99 @@ func (s *Store) SpaceRefusals(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-// refuseSpace records the operator's refusal of workspace.
-func refuseSpace(ctx context.Context, tx *sql.Tx, workspace string, at time.Time) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO space_refusals (workspace, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, workspace, msgStamp(at))
+// A refusal is a pause, which a resume or an unpair ends, or a block,
+// which only Allow or pairing by code lifts (#507).
+const (
+	refusalPause = "pause"
+	refusalBlock = "block"
+)
+
+// pauseSpace records the operator's pause of workspace as a refusal; a
+// block already there stays a block.
+func pauseSpace(ctx context.Context, tx *sql.Tx, workspace string, at time.Time) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO space_refusals (workspace, at, reason) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+		workspace, msgStamp(at), refusalPause)
 	return err
 }
 
-// allowSpace lifts the operator's refusal of workspace.
+// unpauseSpace ends workspace's pause refusal and leaves a block.
+func unpauseSpace(ctx context.Context, tx *sql.Tx, workspace string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM space_refusals WHERE workspace = ? AND reason = ?`, workspace, refusalPause)
+	return err
+}
+
+// blockSpace records the operator's block of workspace, at the time of
+// the block: a pause becomes one, and an older block keeps its time.
+func blockSpace(ctx context.Context, tx *sql.Tx, workspace string, at time.Time) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO space_refusals (workspace, at, reason) VALUES (?1, ?2, ?3)
+ON CONFLICT (workspace) DO UPDATE SET at = ?2, reason = ?3, source = 'operator' WHERE reason != ?3`, workspace, msgStamp(at), refusalBlock)
+	return err
+}
+
+// unblockSpace lifts workspace's block and leaves a pause; lifted is
+// false when there was none.
+func unblockSpace(ctx context.Context, tx *sql.Tx, workspace string) (bool, error) {
+	res, err := tx.ExecContext(ctx, `DELETE FROM space_refusals WHERE workspace = ? AND reason = ?`, workspace, refusalBlock)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// allowSpace lifts every refusal of workspace: pairing by code does.
 func allowSpace(ctx context.Context, tx *sql.Tx, workspace string) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM space_refusals WHERE workspace = ?`, workspace)
 	return err
+}
+
+// classifyRefusals gives each refusal from before #507 its reason, at
+// open and so before any contact changes: a pause when its contact is
+// paused and paired, else a block, as the unpair that wrote it then
+// meant. Every later write names its reason, so this reads a row once.
+func classifyRefusals(db *sql.DB) error {
+	missing, err := columnMissing(db, "space_refusals", "reason")
+	if err != nil {
+		return err
+	}
+	if missing {
+		if err := addColumn(db, "space_refusals", "reason", "TEXT"); err != nil {
+			return err
+		}
+	}
+	_, err = db.Exec(`UPDATE space_refusals SET reason = CASE WHEN EXISTS (SELECT 1 FROM peer_contacts c
+    WHERE c.identity_key = space_refusals.workspace AND c.paused_at != '' AND c.unpaired_at = '') THEN ?1 ELSE ?2 END
+WHERE reason IS NULL`, refusalPause, refusalBlock)
+	return err
+}
+
+// SpaceBlock is a workspace the operator blocked, when, and whether the
+// block was recorded as it happened (operator) or carried over (seeded).
+type SpaceBlock struct {
+	Workspace, Source string
+	At                time.Time
+}
+
+// SpaceBlocks are the workspaces the operator blocked, sorted.
+func (s *Store) SpaceBlocks(ctx context.Context) ([]SpaceBlock, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT workspace, at, source FROM space_refusals WHERE reason = ? ORDER BY workspace`, refusalBlock)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SpaceBlock
+	for rows.Next() {
+		var b SpaceBlock
+		var at string
+		if err := rows.Scan(&b.Workspace, &at, &b.Source); err != nil {
+			return nil, err
+		}
+		if b.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
 }
 
 // markManaged records, in the install's transaction, that the contact's

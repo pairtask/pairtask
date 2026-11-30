@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -224,6 +225,18 @@ func writeContacts(w io.Writer, s *protocol.PairingSnapshot) {
 	}
 	if s.ContactsTruncated {
 		fmt.Fprintf(w, "(showing the newest %d of %d)\n", len(s.Contacts), s.ContactsTotal)
+	}
+	writeBlocked(w, s.Blocked)
+}
+
+// writeBlocked lists the workspaces blocked here, and how to lift one.
+func writeBlocked(w io.Writer, blocked []protocol.BlockedView) {
+	if len(blocked) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "Blocked (%d): refused in every team space; `pairtask operator peer allow KEY` lifts one.\n", len(blocked))
+	for _, b := range blocked {
+		fmt.Fprintf(w, "%q  %q  since %s\n", b.IdentityKey, b.Name, b.At.Local().Format(time.DateTime))
 	}
 }
 
