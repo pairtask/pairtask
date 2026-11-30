@@ -206,6 +206,7 @@ func (h *Hub) controlEnded(ctx context.Context, run controlRun, scheduled int64)
 	}
 	if run.result.Received {
 		h.PairingChanged()
+		h.spacesDue() // the other side unpaired or resumed: a space may connect it again now (#507)
 	}
 }
 

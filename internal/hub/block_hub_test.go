@@ -3,7 +3,9 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -65,4 +67,29 @@ func TestBlockRefusesTheContactUntilAllowed(t *testing.T) {
 	paired, err := w.h.paired(context.Background(), w.key)
 	messageWorkerOK(t, err)
 	messageSyncEqual(t, paired, false)
+}
+
+// A dialer refused for as long as its peer blocked it (#507) backs off to
+// the longest wait and no further, and dials again once that wait passed:
+// an allow needs nothing from the dialer to recover.
+func TestADialRefusedWhileBlockedIsTriedAgainAfterItsBackoff(t *testing.T) {
+	h := newTestHub(t)
+	t.Cleanup(h.authority.close)
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	h.SetSpaceTiming(SpaceTiming{Now: func() time.Time { return now }, After: func(time.Duration, func()) func() bool { return func() bool { return true } }})
+	r := &spaceReconciler{retry: map[string]dialWait{}, dialing: map[string]bool{}}
+	const target = "sha256:blocked-us"
+	refused := errors.New("refused: the operator there blocked this workspace")
+	for range 20 { // a block held for hours: every dial due is refused
+		now = now.Add(dialBackoffMax)
+		messageSyncEqual(t, r.claim(h, target), true)
+		r.release(h, target, refused)
+	}
+	messageSyncEqual(t, r.retry[target].wait, dialBackoffMax)
+	messageSyncEqual(t, r.claim(h, target), false) // not yet due
+	now = now.Add(dialBackoffMax)                  // the peer allowed meanwhile; the next dial due goes out
+	messageSyncEqual(t, r.claim(h, target), true)
+	r.release(h, target, nil)
+	_, waiting := r.retry[target]
+	messageSyncEqual(t, waiting, false)
 }

@@ -199,6 +199,19 @@ type contactAuthority struct {
 // active: a contact whose pairing wasn't ended.
 func (c contactAuthority) active() bool { return c.found && c.unpairedAt == "" }
 
+// endedByPeer: the other side unpaired the contact's pairing.
+func (c contactAuthority) endedByPeer() bool { return c.found && c.peerState == remoteUnpaired }
+
+// EndedByPeer: the other side unpaired the contact's current pairing and
+// this side still holds it, so nothing travels until they pair again.
+func (s *Store) EndedByPeer(ctx context.Context, identity string) (bool, error) {
+	c, err := readAuthority(ctx, s.db, identity)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && c.active() && c.endedByPeer(), err
+}
+
 func readAuthority(ctx context.Context, q rowQuerier, identity string) (contactAuthority, error) {
 	c := contactAuthority{found: true}
 	err := q.QueryRowContext(ctx, `SELECT unpaired_at, pairing_op, peer_state, pairing_epoch, generation, authority_mark, retired_xseq, pairing_id

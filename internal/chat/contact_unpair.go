@@ -111,6 +111,16 @@ func (m *Model) openUnpairCard(c protocol.PairingContactView) {
 	m.status = "type /pair unpair confirm " + unpairToken(c.IdentityKey) + " to unpair, or Esc"
 }
 
+// unpairSpaces says what the unpair means for team spaces, as this
+// broker does it (#507): one that splits unpair from block leaves the
+// spaces free to connect the workspace again; an older one blocks it.
+func (m *Model) unpairSpaces() string {
+	if m.session.HasCapability(protocol.CapabilityContactBlock) {
+		return "  Team spaces: one you share may connect it again. To refuse it there too: pairtask operator peer block."
+	}
+	return "  Team spaces: this broker's unpair also blocks it in every team space, until you pair again."
+}
+
 // unpairRows are the card, contract (f)'s words; drawing it with the
 // composer cleared arms it.
 func (m *Model) unpairRows() []string {
@@ -127,6 +137,7 @@ func (m *Model) unpairRows() []string {
 		"  Revokes now: shares, review grants and consent end; queued messages expire; held requests end;",
 		"  reviews running here finish without sending results.",
 		"  History stays read-only. Pairing again needs a fresh code.",
+		m.unpairSpaces(),
 		"  Type " + titleStyle.Render("/pair unpair confirm "+unpairToken(c.IdentityKey)) + ", or Esc.",
 		mutedStyle.Render("  " + safe(c.IdentityKey) + " · pairing " + strconv.FormatInt(c.PairingEpoch, 10)),
 	}

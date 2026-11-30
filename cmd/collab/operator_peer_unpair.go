@@ -18,9 +18,11 @@ import (
 // takes the same arguments and also refuses the workspace in every space,
 // until allow lifts it.
 
-// blockOps are the operations only a broker that splits unpair from block
-// serves (#507).
-var blockOps = map[string]bool{protocol.ContactOpBlock: true, protocol.ContactOpAllow: true}
+// splitOps go only to a broker that splits unpair from block (#507). An
+// unpair is one of them: an older broker's unpair also blocks the
+// workspace in every space, which this command no longer promises, so it
+// is never sent there.
+var splitOps = map[string]bool{protocol.ContactOpUnpair: true, protocol.ContactOpBlock: true, protocol.ContactOpAllow: true}
 
 // endsPairing are the operations that end a pairing: unpair and block.
 var endsPairing = map[string]bool{protocol.ContactOpUnpair: true, protocol.ContactOpBlock: true}
@@ -83,8 +85,8 @@ func unpairServed(req protocol.Message, snapshot *protocol.PairingSnapshot, stde
 		fmt.Fprintln(stderr, "operator peer unpair: this broker can't unpair a workspace; upgrade it; nothing sent")
 		return false
 	}
-	if blockOps[req.ContactOp] && !snapshot.BlockAvailable {
-		fmt.Fprintf(stderr, "operator peer %s: this broker can't block or allow a workspace (its unpair blocks it; pair again to lift that); upgrade it; nothing sent\n", req.ContactOp)
+	if splitOps[req.ContactOp] && !snapshot.BlockAvailable {
+		fmt.Fprintf(stderr, "operator peer %s: this broker is from before unpair and block were split: its unpair also blocks the workspace in every team space, and only pairing again lifts that. Upgrade the broker; nothing sent\n", req.ContactOp)
 		return false
 	}
 	return true
@@ -120,7 +122,7 @@ func writeContactUnpair(w io.Writer, resp protocol.Message) {
 		fmt.Fprintf(w, "Already unpaired %s (epoch %d); nothing changed\n", resp.ContactKey, u.Epoch)
 		return
 	}
-	fmt.Fprintf(w, "Unpaired %s, epoch %d: the direct pairing ended and its history is kept here. A team space you share may connect it again; `pairtask operator peer block` refuses it there too.\n", resp.ContactKey, u.Epoch)
+	fmt.Fprintf(w, "Unpaired %s, epoch %d: the direct pairing ended and its history is kept here. A team space you share can reconnect it automatically, which can take a few minutes; `pairtask operator peer block` refuses it there too.\n", resp.ContactKey, u.Epoch)
 }
 
 // writeContactAllow says what the allow did.
@@ -133,5 +135,5 @@ func writeContactAllow(w io.Writer, resp protocol.Message) {
 		fmt.Fprintf(w, "%s wasn't blocked; nothing changed\n", resp.ContactKey)
 		return
 	}
-	fmt.Fprintf(w, "Allowed %s: a team space you share may connect it again. Nothing was paired directly.\n", resp.ContactKey)
+	fmt.Fprintf(w, "Allowed %s. A shared team space can reconnect it automatically, which can take a few minutes. Nothing was paired directly.\n", resp.ContactKey)
 }
