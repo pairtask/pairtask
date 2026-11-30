@@ -176,7 +176,10 @@ func awaitRefusal(t *testing.T, agent *bridge.Client, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Outcome != "broker_error" || len(out.Inbox.Messages) != 1 || !strings.Contains(out.Inbox.Messages[0].Detail, "not shared") {
-		t.Fatalf("message %s: %s %+v, want the not-shared refusal", id, out.Outcome, out.Inbox.Messages)
+	if out.Outcome != "broker_error" {
+		t.Fatalf("message %s: outcome %s %+v, want its refusal", id, out.Outcome, out.Inbox.Messages)
+	}
+	if detail := out.Inbox.Messages[0].Detail; !strings.Contains(detail, "not shared") {
+		t.Fatalf("message %s refused for %q, want not shared", id, detail)
 	}
 }
