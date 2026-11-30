@@ -289,7 +289,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             arch: arm64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # Reuse one prepared operator image within this job; see scripts/sandbox_operator_prepared.py.
       PAIRTASK_OPERATOR_PREPARED: run-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}
