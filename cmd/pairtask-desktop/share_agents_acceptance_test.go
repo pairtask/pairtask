@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,9 +27,10 @@ func TestAMacsOwnInboxAgentTalksWithAPeerOnlyWhileShared(t *testing.T) {
 	claude := connectMacAgent(t, f.dir, "claude-desktop")
 	heard := &heardTexts{agent: worker, texts: map[string]bool{}}
 
-	// A send is written first and refused after; what the peer's agent
-	// receives is the outcome.
-	mustSend(t, claude, bridge.SendRequest{Workspace: f.bIdentity, To: "b-worker", Text: "before sharing"})
+	// A send is written first and refused after: wait for its own refusal
+	// before sharing, so the share can't overtake it.
+	mustSend(t, claude, bridge.SendRequest{Workspace: f.bIdentity, To: "b-worker", Text: "before sharing", MessageID: "pre-share"})
+	awaitRefusal(t, claude, "pre-share")
 	f.setShared(t, true, []string{"claude-desktop"})
 	mustSend(t, claude, bridge.SendRequest{Workspace: f.bIdentity, To: "b-worker", Text: "hello from claude-desktop"})
 	awaitDesktop(t, "the shared agent's message reaches the peer", func() bool { return heard.has(t, "hello from claude-desktop") })
@@ -42,8 +44,8 @@ func TestAMacsOwnInboxAgentTalksWithAPeerOnlyWhileShared(t *testing.T) {
 	}
 
 	f.setShared(t, false, nil)
-	mustSend(t, claude, bridge.SendRequest{Workspace: f.bIdentity, To: "b-worker", Text: "after unsharing"})
-	time.Sleep(3 * time.Second) // a refused message never arrives; give a delivered one the time to
+	mustSend(t, claude, bridge.SendRequest{Workspace: f.bIdentity, To: "b-worker", Text: "after unsharing", MessageID: "post-unshare"})
+	awaitRefusal(t, claude, "post-unshare")
 	if heard.has(t, "after unsharing") {
 		t.Fatal("a message sent after unsharing reached the peer")
 	}
@@ -162,4 +164,19 @@ func tryAgentSend(agent *bridge.Client, req bridge.SendRequest) error {
 	defer cancel()
 	_, err := agent.SendMessage(ctx, req)
 	return err
+}
+
+// awaitRefusal waits for the broker's refusal of the agent's message id: a
+// message from an agent not shared with that workspace.
+func awaitRefusal(t *testing.T, agent *bridge.Client, id string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := agent.WaitReply(ctx, id, "b-worker", 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Outcome != "broker_error" || len(out.Inbox.Messages) != 1 || !strings.Contains(out.Inbox.Messages[0].Detail, "not shared") {
+		t.Fatalf("message %s: %s %+v, want the not-shared refusal", id, out.Outcome, out.Inbox.Messages)
+	}
 }
