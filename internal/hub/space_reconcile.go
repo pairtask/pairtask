@@ -45,6 +45,7 @@ type spaceReconciler struct {
 type dialWait struct {
 	next time.Time
 	wait time.Duration
+	stop func() bool // cancels the pass asked for when the wait ends
 }
 
 const maxDials = 4
@@ -69,6 +70,19 @@ func (h *Hub) stopSpaceReconciler() {
 	if r := h.reconciler; r != nil {
 		r.cancel()
 		r.wg.Wait()
+		r.stopRetries()
+	}
+}
+
+// stopRetries cancels every pass a backoff asked for. One already firing
+// only pokes a loop that has ended, which starts nothing.
+func (r *spaceReconciler) stopRetries() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, w := range r.retry {
+		if w.stop != nil {
+			w.stop()
+		}
 	}
 }
 
@@ -244,18 +258,24 @@ func (r *spaceReconciler) claim(h *Hub, target string) bool {
 	return true
 }
 
-// release ends target's dial: a failure doubles its wait, within bounds.
+// release ends target's dial: a failure doubles its wait, within bounds,
+// and asks for a pass when the wait ends, so the retry doesn't sit until
+// the next tick or change (#507).
 func (r *spaceReconciler) release(h *Hub, target string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.dialing, target)
+	w := r.retry[target]
+	if w.stop != nil {
+		w.stop()
+	}
 	if err == nil {
 		delete(r.retry, target)
 		return
 	}
-	w := r.retry[target]
 	w.wait = min(max(2*w.wait, dialBackoffMin), dialBackoffMax)
 	w.next = h.authority.now().Add(w.wait)
+	w.stop = h.authority.after(w.wait, r.poke)
 	r.retry[target] = w
 }
 
