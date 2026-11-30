@@ -59,7 +59,10 @@ func TestInviteLinkRefusesWhatItCannotTrust(t *testing.T) {
 			t.Errorf("%s: encoded", name)
 		}
 	}
-	for _, s := range []string{"", "v2.abc", "v1.%%%", "v1." + b64.EncodeToString([]byte(`{"d":"h:1","x":1}`)), strings.Repeat("a", MaxInviteLinkBytes+1)} {
+}
+
+func TestInviteLinkParsingRefusesCorruptText(t *testing.T) {
+	for _, s := range append(trailing(t), "", "v2.abc", "v1.%%%", "v1."+b64.EncodeToString([]byte(`{"d":"h:1","x":1}`)), strings.Repeat("a", MaxInviteLinkBytes+1)) {
 		if _, err := ParseInviteLink(s); err == nil {
 			t.Errorf("parsed %q", s)
 		}
@@ -125,4 +128,22 @@ func TestOpenInviteLimits(t *testing.T) {
 	if (LinkInvite{Kind: InviteOpen, MaxUses: 20, Uses: 18}).PendingLimit() != 2 {
 		t.Fatal("an open invite holds more waiting requests than uses left")
 	}
+}
+
+// trailing are valid payloads with something after the object.
+func trailing(t *testing.T) []string {
+	t.Helper()
+	p, err := sampleLink().Payload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := b64.DecodeString(strings.TrimPrefix(p, InviteLinkVersion+"."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, tail := range []string{"{}", "x", ` {"d":"h:1"}`} {
+		out = append(out, InviteLinkVersion+"."+b64.EncodeToString(append(bytes.Clone(raw), tail...)))
+	}
+	return out
 }
