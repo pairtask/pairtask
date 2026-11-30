@@ -97,6 +97,7 @@ type Conversation struct {
 	Contact          string                        `json:"contact"`
 	Name             string                        `json:"name"`
 	Directory        []string                      `json:"directory,omitempty"`
+	Shared           []string                      `json:"shared,omitempty"` // this Mac's agents shared with it (#503)
 	Unread           int                           `json:"unread"`
 	UnreadIncomplete bool                          `json:"unread_incomplete,omitempty"`
 	Messages         []protocol.ContactMessageView `json:"messages"`
@@ -386,7 +387,7 @@ func (n *Node) conversation(ctx context.Context, c protocol.PairingContactView, 
 	if err != nil {
 		return Conversation{}, protocol.ContactSyncView{}, err
 	}
-	conv := Conversation{Contact: c.IdentityKey, Name: contactName(c), Directory: page.Directory, More: page.More}
+	conv := Conversation{Contact: c.IdentityKey, Name: contactName(c), Directory: page.Directory, Shared: page.Shared, More: page.More}
 	n.setConversationUnread(ctx, &conv, page)
 	for _, m := range page.Messages {
 		if sel.wants(m) {
@@ -469,6 +470,7 @@ func quoted(s string) string { return `"` + s + `"` }
 func addNodeTools(s *mcp.Server, n *Node) {
 	readOnly, additive := true, false
 	addDisconnectTools(s, n)
+	addShareTools(s, n)
 	mcp.AddTool(s, &mcp.Tool{Name: "set_name", Description: setNameDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive}},
 		func(_ context.Context, _ *mcp.CallToolRequest, args SetNameArgs) (*mcp.CallToolResult, SetNameResult, error) {
 			out, err := n.setName(args)

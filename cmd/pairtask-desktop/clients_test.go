@@ -333,3 +333,59 @@ func TestAnEntrysAgentIsReadEitherWay(t *testing.T) {
 		}
 	}
 }
+
+// pairtask/desktop#45: an app given its own inbox can be set back to read
+// this Mac's messages, in JSON and TOML configs alike, keeping the other
+// servers; connecting plainly afterwards gives it its own inbox again.
+func TestAnAppCanShareTheMacsInboxAgain(t *testing.T) {
+	env := testEnv(t)
+	for _, id := range []string{"claude-desktop", "codex"} {
+		c, err := env.client(clientID(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		connect(t, env, id, false)
+		if agent := entryAgent(t, c); agent != id {
+			t.Fatalf("%s: connect gave agent %q, want its own %q", id, agent, id)
+		}
+		if err := runConnect([]string{id, "--shares-inbox"}, env, &bytes.Buffer{}, add); err != nil {
+			t.Fatal(err)
+		}
+		if agent := entryAgent(t, c); agent != "" {
+			t.Fatalf("%s: --shares-inbox left agent %q", id, agent)
+		}
+		connect(t, env, id, false)
+		if agent := entryAgent(t, c); agent != id {
+			t.Fatalf("%s: connecting again gave agent %q", id, agent)
+		}
+	}
+}
+
+func TestSharingTheInboxKeepsTheOtherServers(t *testing.T) {
+	env := testEnv(t)
+	c, err := env.client("claude-desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, c.Config, claudeConfig)
+	if err := runConnect([]string{"claude-desktop", "--shares-inbox"}, env, &bytes.Buffer{}, add); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, c.Config); !strings.Contains(got, "@modelcontextprotocol/server-filesystem") || !strings.Contains(got, `"globalShortcut"`) {
+		t.Fatalf("sharing the inbox lost the other settings:\n%s", got)
+	}
+}
+
+// entryAgent is the agent the client's pairtask entry runs as.
+func entryAgent(t *testing.T, c client) string {
+	t.Helper()
+	data, err := c.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, ok, err := configured(c, data)
+	if err != nil || !ok {
+		t.Fatalf("%s: no pairtask entry (%v)", c.ID, err)
+	}
+	return entry.agent()
+}
