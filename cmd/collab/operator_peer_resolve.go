@@ -43,7 +43,8 @@ type contactQuery struct {
 }
 
 // retainedOps are the contact operations an unpaired contact still takes.
-var retainedOps = map[string]bool{protocol.ContactOpList: true, protocol.ContactOpUnpair: true}
+var retainedOps = map[string]bool{protocol.ContactOpList: true, protocol.ContactOpUnpair: true,
+	protocol.ContactOpBlock: true, protocol.ContactOpAllow: true}
 
 func queryFor(typed, op string) contactQuery {
 	return contactQuery{typed: typed, retained: retainedOps[op]}

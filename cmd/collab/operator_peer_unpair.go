@@ -14,7 +14,16 @@ import (
 // Unpairing a contact (#276) from the CLI: the exact full key, repeated
 // with --confirm, and the pairing epoch the operator saw, from --epoch or
 // else from the snapshot read just before. A prefix or a name never
-// unpairs anything.
+// unpairs anything. An unpair ends the direct pairing alone; block (#507)
+// takes the same arguments and also refuses the workspace in every space,
+// until allow lifts it.
+
+// blockOps are the operations only a broker that splits unpair from block
+// serves (#507).
+var blockOps = map[string]bool{protocol.ContactOpBlock: true, protocol.ContactOpAllow: true}
+
+// endsPairing are the operations that end a pairing: unpair and block.
+var endsPairing = map[string]bool{protocol.ContactOpUnpair: true, protocol.ContactOpBlock: true}
 
 // unpairFlags are what only unpair takes.
 type unpairFlags struct {
@@ -25,8 +34,8 @@ type unpairFlags struct {
 
 // register adds --confirm and --epoch to the verb's flags.
 func (u *unpairFlags) register(flags *flag.FlagSet) {
-	flags.StringVar(&u.confirm, "confirm", "", "unpair: the contact's full identity key again, exactly")
-	flags.Func("epoch", "unpair: the pairing epoch shown (default: the current one, read first)", u.setEpoch)
+	flags.StringVar(&u.confirm, "confirm", "", "unpair, block: the contact's full identity key again, exactly")
+	flags.Func("epoch", "unpair, block: the pairing epoch shown (default: the current one, read first)", u.setEpoch)
 }
 
 // setEpoch takes --epoch: a pairing epoch, 1 or more.
@@ -42,23 +51,27 @@ func (u *unpairFlags) setEpoch(value string) error {
 // apply checks unpair's arguments and puts them on the request: CONTACT
 // is the full key, --confirm repeats it exactly. Other verbs take none.
 func (u *unpairFlags) apply(contact string, req *protocol.Message) error {
-	if req.ContactOp != protocol.ContactOpUnpair {
-		return u.unused()
+	if !endsPairing[req.ContactOp] {
+		return u.unused(contact, req.ContactOp)
 	}
 	if peer.ValidIdentityKey(contact) != nil {
-		return errors.New("peer unpair: CONTACT must be the full identity key, never a prefix or a name")
+		return fmt.Errorf("peer %s: CONTACT must be the full identity key, never a prefix or a name", req.ContactOp)
 	}
 	if u.confirm != contact {
-		return errors.New("peer unpair: --confirm must repeat the full identity key exactly")
+		return fmt.Errorf("peer %s: --confirm must repeat the full identity key exactly", req.ContactOp)
 	}
 	req.ContactConfirm, req.ContactEpoch = u.confirm, u.epoch
 	return nil
 }
 
-// unused refuses unpair's flags on another verb.
-func (u *unpairFlags) unused() error {
+// unused refuses unpair's flags on another verb; allow names the full key
+// too, since it reaches a workspace that is no longer paired.
+func (u *unpairFlags) unused(contact, op string) error {
 	if u.confirm != "" || u.epochSet {
-		return errors.New("--confirm and --epoch are only for peer unpair")
+		return errors.New("--confirm and --epoch are only for peer unpair and block")
+	}
+	if op == protocol.ContactOpAllow && peer.ValidIdentityKey(contact) != nil {
+		return errors.New("peer allow: CONTACT must be the full identity key, never a prefix or a name")
 	}
 	return nil
 }
@@ -66,17 +79,21 @@ func (u *unpairFlags) unused() error {
 // unpairServed: an unpair goes only to a broker that serves it; an older
 // one is refused here, before anything is sent.
 func unpairServed(req protocol.Message, snapshot *protocol.PairingSnapshot, stderr io.Writer) bool {
-	if req.ContactOp != protocol.ContactOpUnpair || snapshot.UnpairAvailable {
-		return true
+	if req.ContactOp == protocol.ContactOpUnpair && !snapshot.UnpairAvailable {
+		fmt.Fprintln(stderr, "operator peer unpair: this broker can't unpair a workspace; upgrade it; nothing sent")
+		return false
 	}
-	fmt.Fprintln(stderr, "operator peer unpair: this broker can't unpair a workspace; upgrade it; nothing sent")
-	return false
+	if blockOps[req.ContactOp] && !snapshot.BlockAvailable {
+		fmt.Fprintf(stderr, "operator peer %s: this broker can't block or allow a workspace (its unpair blocks it; pair again to lift that); upgrade it; nothing sent\n", req.ContactOp)
+		return false
+	}
+	return true
 }
 
 // unpairEpoch fills an unpair's epoch, when none was given, from the
 // snapshot just read; a contact listed without one is refused.
 func unpairEpoch(req *protocol.Message, snapshot *protocol.PairingSnapshot, stderr io.Writer) bool {
-	if req.ContactOp != protocol.ContactOpUnpair || req.ContactEpoch > 0 {
+	if !endsPairing[req.ContactOp] || req.ContactEpoch > 0 {
 		return true
 	}
 	for _, c := range snapshot.Contacts {
@@ -85,7 +102,7 @@ func unpairEpoch(req *protocol.Message, snapshot *protocol.PairingSnapshot, stde
 			return true
 		}
 	}
-	fmt.Fprintln(stderr, "operator peer unpair: the broker listed no pairing epoch for it; pass --epoch; nothing sent")
+	fmt.Fprintf(stderr, "operator peer %s: the broker listed no pairing epoch for it; pass --epoch; nothing sent\n", req.ContactOp)
 	return false
 }
 
@@ -95,9 +112,26 @@ func writeContactUnpair(w io.Writer, resp protocol.Message) {
 	if u == nil {
 		return
 	}
+	if resp.ContactOp == protocol.ContactOpBlock {
+		fmt.Fprintf(w, "Blocked %s (epoch %d): unpaired, and refused in every team space until `pairtask operator peer allow`. History kept here.\n", resp.ContactKey, u.Epoch)
+		return
+	}
 	if !u.Changed {
 		fmt.Fprintf(w, "Already unpaired %s (epoch %d); nothing changed\n", resp.ContactKey, u.Epoch)
 		return
 	}
-	fmt.Fprintf(w, "Unpaired %s, epoch %d: history kept here; nothing more is sent or taken\n", resp.ContactKey, u.Epoch)
+	fmt.Fprintf(w, "Unpaired %s, epoch %d: the direct pairing ended and its history is kept here. A team space you share may connect it again; `pairtask operator peer block` refuses it there too.\n", resp.ContactKey, u.Epoch)
+}
+
+// writeContactAllow says what the allow did.
+func writeContactAllow(w io.Writer, resp protocol.Message) {
+	a := resp.ContactAllowed
+	if a == nil {
+		return
+	}
+	if !a.Lifted {
+		fmt.Fprintf(w, "%s wasn't blocked; nothing changed\n", resp.ContactKey)
+		return
+	}
+	fmt.Fprintf(w, "Allowed %s: a team space you share may connect it again. Nothing was paired directly.\n", resp.ContactKey)
 }

@@ -37,11 +37,26 @@ func TestManagedContactRetirementAndDurableRefusal(t *testing.T) {
 	in.PairingID[0]++
 	_, err = f.db.InstallSpaceContact(ctx, in)
 	pairOK(t, err)
+	// An unpair ends the pairing and refuses nothing (#507): another
+	// space connects the workspace again, also after a restart.
 	_, _, err = f.db.UnpairContact(ctx, unpairRequest(t, f, "operator-unpair"))
 	pairOK(t, err)
 	pairOK(t, f.db.Close())
 	f.db = pairSQLite(t, f.path)
 	in.Space = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	in.ConnectID[0]++
+	in.PairingID[0]++
+	_, err = f.db.InstallSpaceContact(ctx, in)
+	pairOK(t, err)
+	// A block is the durable refusal: no space connects it, after a
+	// restart either.
+	block := unpairRequest(t, f, "operator-block")
+	block.Block = true
+	_, _, err = f.db.UnpairContact(ctx, block)
+	pairOK(t, err)
+	pairOK(t, f.db.Close())
+	f.db = pairSQLite(t, f.path)
+	in.Space = "cccccccccccccccccccccccccccccccc"
 	in.ConnectID[0]++
 	in.PairingID[0]++
 	_, err = f.db.InstallSpaceContact(ctx, in)
