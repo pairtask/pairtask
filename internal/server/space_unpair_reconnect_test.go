@@ -31,9 +31,16 @@ WHERE s.workspace = ? AND p.unpaired_at = '' AND p.peer_state != 'unpaired'`, ot
 }
 
 // awaitSpaceReconnect waits until both sides hold a space-managed pairing
-// newer than the epoch before.
+// newer than the epoch before. When b, the side that didn't act, is the
+// one that dials (the lower key), it asks for a session first, as its
+// operator's sync does: it learns of the unpair then, where waiting for
+// its own next session would take half a minute. When a dials, its notice
+// reaches b at once, and a sync would only delay that notice.
 func awaitSpaceReconnect(t *testing.T, a, b autoNode, before int64) {
 	t.Helper()
+	if b.key < a.key {
+		b.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSync, ContactKey: a.key, MessageID: "learn-" + a.key[:15]})
+	}
 	start := time.Now()
 	deadline := start.Add(100 * time.Second)
 	for time.Now().Before(deadline) {
