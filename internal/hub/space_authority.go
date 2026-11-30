@@ -155,6 +155,13 @@ func (a *spaceAuthority) now() time.Time {
 	return a.timing.Now()
 }
 
+// after runs f once d has passed, by the authority's timing.
+func (a *spaceAuthority) after(d time.Duration, f func()) (stop func() bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.timing.After(d, f)
+}
+
 // lockSpace serializes refreshes of one space.
 func (a *spaceAuthority) lockSpace(k spaceKey) func() {
 	a.mu.Lock()
