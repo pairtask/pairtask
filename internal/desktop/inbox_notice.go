@@ -137,8 +137,25 @@ func (c *Conversation) inboxState(page *protocol.ContactMessagePage) {
 	if page == nil {
 		return
 	}
-	c.Held, c.Inbox = page.Held, page.Inbox
+	c.Held, c.Inbox, c.HeldFrom = page.Held, page.Inbox, page.HeldFrom
 	c.Warning = inboxWarning(c.Name, page.Inbox)
+}
+
+// inboxResult is check_inbox's answer: the conversations, and a warning
+// naming every workspace whose new messages this Mac refuses now.
+func inboxResult(convs []Conversation) InboxResult {
+	out := InboxResult{Conversations: convs}
+	var names []string
+	for _, c := range convs {
+		if c.HeldFrom != nil {
+			out.HeldFrom = append(out.HeldFrom, c.Contact)
+			names = append(names, c.Name)
+		}
+	}
+	if len(names) > 0 {
+		out.Warning = "Inbox full: new messages from " + strings.Join(names, ", ") + " are refused and wait on their side. Read them, then call mark_read; the held ones arrive by themselves."
+	}
+	return out
 }
 
 // inboxWarning is the warning for an inbox at or past the warning mark,
