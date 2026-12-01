@@ -64,6 +64,12 @@ var (
 // Begin picks up the enrollment kept for the link's space, or starts one
 // as name, and sends the join; it returns the state to follow from.
 func (f *Flow) Begin(ctx context.Context, name string) (protocol.SpaceEnrollState, error) {
+	return f.BeginNamed(ctx, func(context.Context) (string, error) { return name, nil })
+}
+
+// BeginNamed is Begin with the name looked up only when a fresh enrollment
+// starts: a kept one resumes under its own name, decided by one read.
+func (f *Flow) BeginNamed(ctx context.Context, name func(context.Context) (string, error)) (protocol.SpaceEnrollState, error) {
 	l, err := space.ParseOrgLink(f.Link)
 	if err != nil {
 		return protocol.SpaceEnrollState{}, err
@@ -72,18 +78,11 @@ func (f *Flow) Begin(ctx context.Context, name string) (protocol.SpaceEnrollStat
 	if kept, ok := f.Saves.Load(l.Space); ok && kept.Link == f.Link {
 		return f.resume(ctx, kept)
 	}
-	return f.start(ctx, name)
-}
-
-// Kept: Begin will resume an enrollment this host kept for the link, under
-// its kept name, so no name is needed.
-func (f *Flow) Kept() bool {
-	l, err := space.ParseOrgLink(f.Link)
+	fresh, err := name(ctx)
 	if err != nil {
-		return false
+		return protocol.SpaceEnrollState{}, err
 	}
-	kept, ok := f.Saves.Load(l.Space)
-	return ok && kept.Link == f.Link
+	return f.start(ctx, fresh)
 }
 
 func (f *Flow) start(ctx context.Context, name string) (protocol.SpaceEnrollState, error) {

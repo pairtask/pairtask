@@ -32,11 +32,7 @@ var (
 // enrollment this host left waiting for an admin, or starts one.
 func pairbookEnroll(ctx context.Context, s *pairbookSession, a pairbookArgs, link string) (any, error) {
 	f := &enroll.Flow{Call: s.space, Person: s.person, Link: link, Saves: enroll.Saves(s.enrollSaves()), Poll: enrollPoll, Wait: enrollWait}
-	name, err := s.enrollName(ctx, f, a.name)
-	if err != nil {
-		return nil, err
-	}
-	st, err := f.Begin(ctx, name)
+	st, err := f.BeginNamed(ctx, func(ctx context.Context) (string, error) { return s.nameFor(ctx, a.name) })
 	if err != nil {
 		return nil, err
 	}
@@ -52,15 +48,6 @@ func pairbookEnroll(ctx context.Context, s *pairbookSession, a pairbookArgs, lin
 	}
 	out, err := f.Follow(ctx, st)
 	return enrollAnswer(f, out, err)
-}
-
-// enrollName is the name a fresh enrollment carries; a kept one resumes
-// under its own name, so rerunning the join never needs one.
-func (s *pairbookSession) enrollName(ctx context.Context, f *enroll.Flow, given string) (string, error) {
-	if f.Kept() {
-		return given, nil
-	}
-	return s.nameFor(ctx, given)
 }
 
 // announce tells the person where to confirm, and which machine.
