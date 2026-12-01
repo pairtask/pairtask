@@ -3,6 +3,7 @@ package enroll
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,8 +40,14 @@ func TestBeginNamedResumesAKeptEnrollmentWithoutLookingUpAName(t *testing.T) {
 		t.Fatal("a kept enrollment looked up a fresh name")
 		return "", nil
 	})
-	if !f.Resume || f.Name != "My Mac" || len(*ops) != 1 || (*ops)[0] != protocol.SpaceOpMapEnrollState {
-		t.Fatalf("resume %v as %q, ops %v", f.Resume, f.Name, *ops)
+	if !f.Resume {
+		t.Fatal("the kept enrollment wasn't resumed")
+	}
+	if f.Name != "My Mac" {
+		t.Fatalf("resumed as %q, not its kept name", f.Name)
+	}
+	if !slices.Equal(*ops, []string{protocol.SpaceOpMapEnrollState}) {
+		t.Fatalf("ops %v, want only the enrollment state", *ops)
 	}
 }
 
@@ -48,7 +55,10 @@ func TestBeginNamedLooksUpTheNameForAFreshEnrollmentFirst(t *testing.T) {
 	f, ops := namedFlow(t, namedLink("https://other.example"))
 	refused := errors.New("no name")
 	_, err := f.BeginNamed(context.Background(), func(context.Context) (string, error) { return "", refused })
-	if !errors.Is(err, refused) || len(*ops) != 0 {
-		t.Fatalf("err %v, ops %v: a fresh enrollment went out without its name", err, *ops)
+	if !errors.Is(err, refused) {
+		t.Fatalf("err %v, want the name lookup's", err)
+	}
+	if len(*ops) != 0 {
+		t.Fatalf("ops %v: a fresh enrollment went out without its name", *ops)
 	}
 }
