@@ -13,8 +13,14 @@ import subprocess
 import sys
 import termios
 
-# Mouse reporting (1000, 1002, 1003, SGR 1006), bracketed paste, alternate screen.
-RESTORE_SEQUENCE = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1049l"
+# Mouse reporting (1000, 1002, 1003, SGR 1006) and bracketed paste: modes
+# whose reset never moves the cursor.
+MODE_RESET = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l"
+# Leaving the alternate screen also restores the saved cursor (DECRC). After
+# a one-shot command that never entered it, the cursor could jump back over
+# the command's output (#502), so only full-screen sessions send it.
+SCREEN_RESET = "\x1b[?1049l"
+RESTORE_SEQUENCE = MODE_RESET + SCREEN_RESET
 FORWARDED = (signal.SIGINT, signal.SIGTERM)
 
 
@@ -42,13 +48,14 @@ def saved_state(fd):
         return None
 
 
-def restore(state, fd, stdout):
+def restore(state, fd, stdout, screen=True):
     """Put the terminal back: the saved attributes exactly, else `stty sane`
-    on a terminal, then the mode resets when stdout is a terminal. Piped,
-    scp or tunnel use gets nothing."""
+    on a terminal, then the mode resets when stdout is a terminal, and the
+    alternate-screen reset after a full-screen session. Piped, scp or tunnel
+    use gets nothing."""
     restore_attributes(state, fd)
     if is_tty(stdout):
-        emit(stdout, RESTORE_SEQUENCE)
+        emit(stdout, RESTORE_SEQUENCE if screen else MODE_RESET)
 
 
 def restore_attributes(state, fd):
@@ -78,8 +85,10 @@ def exit_status(returncode):
     return returncode
 
 
-def run_session(argv, stdin=None, stdout=None, popen=subprocess.Popen):
-    """Run argv on this terminal and restore the terminal afterwards.
+def run_session(argv, stdin=None, stdout=None, popen=subprocess.Popen, screen=True):
+    """Run argv on this terminal and restore the terminal afterwards;
+    screen=False for a one-shot command, which never used the alternate
+    screen.
 
     SIGINT and SIGTERM sent to the wrapper are forwarded to the child (one
     arriving before the spawn is forwarded right after it); the wrapper waits
@@ -110,7 +119,7 @@ def run_session(argv, stdin=None, stdout=None, popen=subprocess.Popen):
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, signal.SIG_DFL if handler is None else handler)
-        restore(state, fd, stdout)
+        restore(state, fd, stdout, screen)
 
 
 def deliver(child, signum):

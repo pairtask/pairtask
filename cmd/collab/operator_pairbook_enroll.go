@@ -76,7 +76,7 @@ func enrollAnswer(f *enroll.Flow, out enroll.Outcome, err error) (any, error) {
 	case out == enroll.Waiting:
 		return done("Confirmed; an admin hasn't approved yet. After they do, run this same pairtask space join command again to finish."), nil
 	}
-	return done("Joined " + f.Enroll.Space + " as " + f.Name + ". Members connect within minutes: pairtask space status shows it."), nil
+	return done("Joined " + f.Enroll.Space + " as " + f.Name + ". Members connect within minutes: pairtask space status shows it. " + shareHint), nil
 }
 
 // openBrowser opens the enrollment's URL on a desktop, best effort; the
