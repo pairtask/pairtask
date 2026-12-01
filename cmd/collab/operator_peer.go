@@ -147,6 +147,7 @@ func writeContactResult(w io.Writer, resp protocol.Message) {
 
 func writeContactPage(w io.Writer, p *protocol.ContactMessagePage) {
 	writeContactSync(w, p.Sync)
+	writeInboxState(w, p)
 	if len(p.Messages) == 0 {
 		fmt.Fprintln(w, "No messages.")
 	}
@@ -178,5 +179,18 @@ func writeContactSync(w io.Writer, s protocol.ContactSyncView) {
 	}
 	if s.LastSuccess != nil {
 		fmt.Fprintf(w, "Last sync: %s\n", s.LastSuccess.UTC().Format(time.RFC3339))
+	}
+}
+
+// writeInboxState says when either inbox is in the way (#511): theirs
+// holding this side's messages, or this one nearly full.
+func writeInboxState(w io.Writer, p *protocol.ContactMessagePage) {
+	if h := p.Held; h != nil {
+		fmt.Fprintf(w, "Held: their inbox is full. %d of your messages wait since %s; they are offered again and arrive once it has room.\n",
+			h.Queued, h.Since.Local().Format(time.DateTime))
+	}
+	if in := p.Inbox; in != nil && in.Waiting >= protocol.InboxWarnAt {
+		fmt.Fprintf(w, "Inbox: %d of %d messages from them are neither read nor acknowledged; at %d their new messages are held on their side.\n",
+			in.Waiting, in.Limit, in.Limit)
 	}
 }

@@ -14,10 +14,12 @@ import (
 // completed a round or failed, within one budget for them all: what it shows
 // is what they hold now, or it says it isn't.
 
-const (
-	syncBudget = 5 * time.Second
-	syncPoll   = 100 * time.Millisecond
-)
+const syncPoll = 100 * time.Millisecond
+
+// syncBudget is how long a check_inbox waits for the sessions it asked
+// for. A variable only so a test of what a read returns needn't wait out
+// sessions its fixture can never have.
+var syncBudget = 5 * time.Second
 
 // pendingSync is one requested session: when it was asked for, the failures
 // counted then, and why none could be asked for.

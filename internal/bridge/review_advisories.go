@@ -105,28 +105,32 @@ func (w replyWatch) stop() {
 	}
 }
 
-// mayShareConversation: an acknowledged reply, to a broker that tells a
-// shared conversation's peer copy.
+// mayShareConversation: an acknowledged message that may leave for a
+// paired workspace (a reply, or one naming a workspace), to a broker that
+// tells a shared conversation's peer copy. Its accepted stage says what
+// became of the peer copy, and whether that workspace's inbox holds off
+// this side's messages (#511).
 func (c *Client) mayShareConversation(msg protocol.Message) bool {
 	if c.protocolVersion < protocol.PairedMentionsVersion {
 		return false
 	}
-	return msg.InReplyTo != "" && msg.AckRequested
+	return (msg.InReplyTo != "" || msg.Workspace != "") && msg.AckRequested
 }
 
-// delivery is what the reply's accepted stage says of its peer copy, if it
-// comes in time; nil when nothing is watched.
-func (w replyWatch) delivery(ctx context.Context) *protocol.PeerDelivery {
+// answer is what the message's accepted stage says of its peer copy and
+// of that workspace's inbox, if it comes in time; both nil when nothing is
+// watched or it doesn't come.
+func (w replyWatch) answer(ctx context.Context) (*protocol.PeerDelivery, *protocol.HeldView) {
 	if w.accepted == nil {
-		return nil
+		return nil, nil
 	}
 	select {
 	case ack := <-w.accepted:
-		return ack.PeerDelivery
+		return ack.PeerDelivery, ack.ContactHeld
 	case <-time.After(acceptedWait):
 	case <-ctx.Done():
 	}
-	return nil
+	return nil, nil
 }
 
 // brokerAdvice is the advice on the request's accepted stage, if it comes

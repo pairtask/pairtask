@@ -318,17 +318,64 @@ func replayFloor(ctx context.Context, q rowQuerier, contact string) (int64, erro
 	return floor, err
 }
 
-// peerInboxFull: the unread messages of the contact's current pairing, or
-// the remembered identities, are at their bounds.
+// waiting is a received message nobody here has handled: not read, and
+// not acknowledged by the operator. An acknowledgment counts as read for
+// the inbox's bound (#511), though it marks nothing read and sends no
+// receipt.
+const waiting = `state = 'received' AND acked_at IS NULL`
+
+// peerInboxFull: the waiting messages of the contact's current pairing,
+// or the remembered identities, are at their bounds.
 func peerInboxFull(ctx context.Context, tx *sql.Tx, contact string, size int) (bool, error) {
-	var unread, unreadBytes int
-	err := tx.QueryRowContext(ctx, `SELECT
-    COALESCE(SUM(state = 'received'), 0), COALESCE(SUM(CASE WHEN state = 'received' THEN text_bytes END), 0)
-FROM peer_messages WHERE `+currentInbound, contact).Scan(&unread, &unreadBytes)
+	unread, unreadBytes, err := inboxWaiting(ctx, tx, contact)
 	if err != nil || !unreadBudget.holds(budget{unread, unreadBytes + size}) {
 		return true, err
 	}
 	return identitiesFull(ctx, tx, contact)
+}
+
+// inboxWaiting counts the waiting messages of the contact's current
+// pairing, and their bytes.
+func inboxWaiting(ctx context.Context, q rowQuerier, contact string) (count, bytes int, err error) {
+	err = q.QueryRowContext(ctx, `SELECT COALESCE(SUM(`+waiting+`), 0), COALESCE(SUM(CASE WHEN `+waiting+` THEN text_bytes END), 0)
+FROM peer_messages WHERE `+currentInbound, contact).Scan(&count, &bytes)
+	return count, bytes, err
+}
+
+// InboxLoad is how full the contact's inbox is here: the waiting messages
+// of its current pairing against the bound past which new ones are held
+// on the other side.
+type InboxLoad struct {
+	Waiting, Limit int
+}
+
+// InboxLoad reads the contact's inbox load. It only reads.
+func (p *PeerMessages) InboxLoad(ctx context.Context, contact string) (InboxLoad, error) {
+	count, _, err := inboxWaiting(ctx, p.db, contact)
+	return InboxLoad{Waiting: count, Limit: messaging.UnreadMessages}, err
+}
+
+// OutboxHold is this side's messages to a contact that its inbox turned
+// away for now: how many are queued so, and since when. They are offered
+// again every session; nothing is lost.
+type OutboxHold struct {
+	Queued int
+	Since  time.Time
+}
+
+// InboxFullHold reads the messages queued for the contact because its
+// inbox was full the last time they were offered; Queued is 0 for none.
+func (p *PeerMessages) InboxFullHold(ctx context.Context, contact string) (OutboxHold, error) {
+	var h OutboxHold
+	var since sql.NullString
+	err := p.db.QueryRowContext(ctx, `SELECT COUNT(*), MIN(created_at) FROM peer_messages
+WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out' AND state = ?2 AND class = ?3 AND reason = ?4`,
+		contact, messaging.StateQueued, messaging.Transient, messaging.ReasonInboxFull).Scan(&h.Queued, &since)
+	if err != nil || !since.Valid {
+		return h, err
+	}
+	h.Since, err = time.Parse(time.RFC3339Nano, since.String)
+	return h, err
 }
 
 // MarkRead marks inbound messages of the contact's current pairing read as

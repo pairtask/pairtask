@@ -269,6 +269,9 @@ func (h *Hub) contactListPage(ctx context.Context, msg protocol.Message, c conta
 		return (&routingError{protocol.ErrInternal, "contact unread count unavailable"}).frame(msg.MessageID)
 	}
 	page.Unread = &count
+	if page.Inbox, page.Held, err = h.inboxState(ctx, msg.ContactKey); err != nil {
+		return (&routingError{protocol.ErrInternal, "contact inbox state unavailable"}).frame(msg.MessageID)
+	}
 	if err := h.routingViews(ctx, &page, c); err != nil {
 		return (&routingError{protocol.ErrInternal, "contact messages unavailable"}).frame(msg.MessageID)
 	}
@@ -465,4 +468,36 @@ func (h *Hub) agentAcks(ctx context.Context, view *protocol.ContactMessageView, 
 	acks, err := h.store.PeerMessages().AgentAcksIn(ctx, r.Contact, r.PairingEpoch, r.ID)
 	view.AgentAcks = acks
 	return err
+}
+
+// inboxState is how full this side's inbox from the contact is, and what
+// of this side's messages its inbox holds off (#511).
+func (h *Hub) inboxState(ctx context.Context, contact string) (*protocol.InboxLoadView, *protocol.HeldView, error) {
+	load, err := h.store.PeerMessages().InboxLoad(ctx, contact)
+	if err != nil {
+		return nil, nil, err
+	}
+	held, err := h.heldBy(ctx, contact)
+	return &protocol.InboxLoadView{Waiting: load.Waiting, Limit: load.Limit}, held, err
+}
+
+// heldBy is the messages queued for the contact because its inbox is
+// full, nil when none are.
+func (h *Hub) heldBy(ctx context.Context, contact string) (*protocol.HeldView, error) {
+	hold, err := h.store.PeerMessages().InboxFullHold(ctx, contact)
+	if err != nil || hold.Queued == 0 {
+		return nil, err
+	}
+	return &protocol.HeldView{Reason: protocol.HeldInboxFull, Queued: hold.Queued, Since: hold.Since}, nil
+}
+
+// heldFor is heldBy for a send's accepted stage: what the sender should
+// know now, nil when it can't be read. The message is queued either way.
+func (h *Hub) heldFor(ctx context.Context, contact string) *protocol.HeldView {
+	held, err := h.heldBy(ctx, contact)
+	if err != nil {
+		h.log.Warn("held messages unreadable", "err", err)
+		return nil
+	}
+	return held
 }
