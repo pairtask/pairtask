@@ -238,6 +238,13 @@ func (h *Hub) pinView(p space.Pin) protocol.SpacePin {
 	return protocol.SpacePin{Space: p.Space, Owner: p.Owner, Directory: p.Base, JoinedAt: p.JoinedAt, Owned: p.Owner == h.identity.Fingerprint()}
 }
 
+// labelledPinView is pinView with the space's kept label.
+func (h *Hub) labelledPinView(p space.Pin, labels map[string]string) protocol.SpacePin {
+	v := h.pinView(p)
+	v.Name = labels[p.Space]
+	return v
+}
+
 // spaceName is the name this workspace uses in a space: the asked one, or
 // its pairing name.
 func (h *Hub) spaceName(name string) string {
