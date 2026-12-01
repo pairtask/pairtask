@@ -175,6 +175,7 @@ func (h *Hub) present(clients map[string]*Client, st *protocol.AgentStatus) {
 	}
 	c := clients[st.AgentID]
 	st.Connected = c != nil && c.SessionID == st.SessionID
+	st.Stale = st.MayBeStale(time.Now())
 	st.Activity = nil
 	if a, ok := h.statuses.activity[st.AgentID]; ok && a.session == st.SessionID {
 		seen := a.seen

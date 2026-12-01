@@ -51,6 +51,19 @@ type AgentStatus struct {
 	DeclaredAt time.Time `json:"declared_at"`
 	Activity   *Activity `json:"activity"`  // observed for the declaring session; null when unavailable
 	Connected  bool      `json:"connected"` // the declaring session is the agent's current one
+	// Stale: an active or waiting declaration older than StatusStaleAfter
+	// (#481), as of when the broker answered; it may no longer hold.
+	Stale bool `json:"stale,omitempty"`
+}
+
+// StatusStaleAfter is how old an active or waiting declaration gets before
+// it is shown as possibly stale: an agent declares at each step change.
+const StatusStaleAfter = 2 * time.Hour
+
+// MayBeStale: the declaration says the agent is working or waiting, and
+// it is older than StatusStaleAfter at now.
+func (s AgentStatus) MayBeStale(now time.Time) bool {
+	return (s.State == "active" || s.State == "waiting") && now.Sub(s.DeclaredAt) > StatusStaleAfter
 }
 
 // Activity is when the broker last saw activity reported for a session, and
