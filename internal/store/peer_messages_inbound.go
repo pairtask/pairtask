@@ -44,9 +44,14 @@ func (p *PeerMessages) AcceptVersion(ctx context.Context, contact string, a mess
 		if err := expireUnacked(ctx, tx, contact, now); err != nil {
 			return err
 		}
+		if err := endHoldIfRoom(ctx, tx, contact); err != nil {
+			return err
+		}
 		return admissionStage("before-commit")
 	})
 	switch {
+	case errors.Is(err, errNothingStored) && answer.Reason == messaging.ReasonInboxFull:
+		return answer, p.noteInboxRefusal(ctx, contact, now)
 	case errors.Is(err, errNothingStored):
 		return answer, nil
 	case err != nil:
@@ -467,7 +472,7 @@ func markReadIn(ctx context.Context, tx *sql.Tx, r ReadMark) (int, error) {
 	if err := dropReceiptsOver(ctx, tx, r.Contact); err != nil {
 		return 0, err
 	}
-	return marked, nil
+	return marked, endHoldIfRoom(ctx, tx, r.Contact)
 }
 
 // readReceipt is the receipt a read in pairing k owes the peer: pending in

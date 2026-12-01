@@ -117,7 +117,10 @@ func ackIn(ctx context.Context, tx *sql.Tx, r ackRequest) (int, error) {
 		return 0, err
 	}
 	n, err := res.RowsAffected()
-	return int(n), err
+	if err != nil {
+		return 0, err
+	}
+	return int(n), endHoldIfRoom(ctx, tx, k.contact)
 }
 
 // ackSelection is the selector as a condition, after checking a cursor
