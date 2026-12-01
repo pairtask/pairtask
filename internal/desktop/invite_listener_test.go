@@ -162,3 +162,17 @@ func TestInviteListenerRefusesANewInviteAtABusyPort(t *testing.T) {
 		t.Fatalf("an address already listened at: %v", err)
 	}
 }
+
+func TestInviteListenerMakesNoInviteAndBindsNothingWhileOff(t *testing.T) {
+	u := newListenerUnderTest(t)
+	bound := 0
+	listen := u.listen
+	u.listen = func(d string) (net.Listener, error) { bound++; return listen(d) }
+	u.off.Store(true)
+	if err := u.canListen("127.0.0.1:0"); !errors.Is(err, errOffNoInvites) {
+		t.Fatalf("Off: %v", err)
+	}
+	if bound != 0 {
+		t.Fatal("a port was bound while Off")
+	}
+}
