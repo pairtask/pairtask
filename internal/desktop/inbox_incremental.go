@@ -197,7 +197,9 @@ func (n *Node) shown(convs []Conversation, sel inboxSelection, marks map[string]
 
 // present shapes one conversation for its consumer: seals are left out
 // unless asked for, and a sync failure already reported isn't repeated.
-// It says whether the conversation is worth returning.
+// It says whether the conversation is worth returning: a new_only poll
+// with nothing new still returns one whose inbox is nearly full, or whose
+// inbox holds this node's messages off, every time (#511).
 func (n *Node) present(conv *Conversation, sel inboxSelection) bool {
 	if !sel.seals {
 		conv.Messages = withoutSeals(conv.Messages)
@@ -206,7 +208,7 @@ func (n *Node) present(conv *Conversation, sel inboxSelection) bool {
 	if !sel.newOnly {
 		return true
 	}
-	return len(conv.Messages) > 0 || conv.SyncFailure != ""
+	return len(conv.Messages) > 0 || conv.SyncFailure != "" || conv.Warning != "" || conv.Held != nil
 }
 
 // moves is where a new_only read takes the seen marks: for each
