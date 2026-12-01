@@ -75,6 +75,17 @@ func (f *Flow) Begin(ctx context.Context, name string) (protocol.SpaceEnrollStat
 	return f.start(ctx, name)
 }
 
+// Kept: Begin will resume an enrollment this host kept for the link, under
+// its kept name, so no name is needed.
+func (f *Flow) Kept() bool {
+	l, err := space.ParseOrgLink(f.Link)
+	if err != nil {
+		return false
+	}
+	kept, ok := f.Saves.Load(l.Space)
+	return ok && kept.Link == f.Link
+}
+
 func (f *Flow) start(ctx context.Context, name string) (protocol.SpaceEnrollState, error) {
 	res, err := f.Call(ctx, protocol.SpaceRequest{Op: protocol.SpaceOpMapEnroll, Link: f.Link, Name: name})
 	if err != nil {
