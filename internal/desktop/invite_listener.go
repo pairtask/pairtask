@@ -74,12 +74,23 @@ func (l *inviteListener) reconcile(ctx context.Context) {
 	want := l.wanted(ctx)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.closeOthers(want)
+	l.openMissing(ctx, want)
+}
+
+// closeOthers closes the listeners at addresses not wanted; mu held.
+func (l *inviteListener) closeOthers(want []string) {
 	for d, b := range l.binds {
-		if !slices.Contains(want, d) {
-			b.close()
-			delete(l.binds, d)
+		if slices.Contains(want, d) {
+			continue
 		}
+		b.close()
+		delete(l.binds, d)
 	}
+}
+
+// openMissing listens at the wanted addresses not yet listened at; mu held.
+func (l *inviteListener) openMissing(ctx context.Context, want []string) {
 	for _, d := range want {
 		if l.binds[d] == nil {
 			l.open(ctx, d)

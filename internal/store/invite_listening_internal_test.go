@@ -64,8 +64,14 @@ func TestInviteListeningIsTheValidInvitesAddresses(t *testing.T) {
 	if !slices.Equal(l.Destinations, []string{tailnet}) {
 		t.Fatalf("listening at %v, want only the valid invite's address", l.Destinations)
 	}
-	if !l.Invite(tailnet, valid) || l.Invite(lan, valid) || l.Invite(tailnet, strings.Repeat("c3", 16)) {
-		t.Fatal("an invite is admitted only at its own address, and only while valid")
+	if !l.Invite(tailnet, valid) {
+		t.Fatal("a valid invite is admitted at its address")
+	}
+	if l.Invite(lan, valid) {
+		t.Fatal("an invite is admitted only at its own address")
+	}
+	if l.Invite(lan, strings.Repeat("c3", 16)) {
+		t.Fatal("a withdrawn invite is not admitted")
 	}
 	if got := listeningAt(t, s, time.Now().Add(2*time.Hour)).Destinations; len(got) != 0 {
 		t.Fatalf("still listening at %v after every invite expired", got)
