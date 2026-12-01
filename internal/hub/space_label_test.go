@@ -52,3 +52,24 @@ func TestSpaceRefreshKeepsTheLastLabel(t *testing.T) {
 		t.Fatalf("named %q after an outage, want the last label", got)
 	}
 }
+
+// A rename shows on the next roster read (#515): a cached old name, then
+// one read that returns the new one; an outage answers the cached one.
+func TestRosterReadAnswersTheRenamedLabel(t *testing.T) {
+	h := newTestHub(t)
+	h.identity = addressPeer(t)
+	ctx := context.Background()
+	pin := space.Pin{Space: "0123456789abcdef0123456789abcdef", Owner: "sha256:aa", Base: "https://pairbook.example", JoinedAt: time.Now()}
+	if err := h.store.PinSpace(ctx, pin); err != nil {
+		t.Fatal(err)
+	}
+	h.refreshLabel(ctx, labelPairbook{label: "Engineering"}, pin)
+	h.refreshLabel(ctx, labelPairbook{label: "Design"}, pin) // the roster read after the rename
+	if got := h.keptLabel(ctx, pin.Space); got != "Design" {
+		t.Fatalf("after one read the name is %q", got)
+	}
+	h.refreshLabel(ctx, labelPairbook{err: errors.New("unreachable")}, pin)
+	if got := h.keptLabel(ctx, pin.Space); got != "Design" {
+		t.Fatalf("an outage answers %q", got)
+	}
+}

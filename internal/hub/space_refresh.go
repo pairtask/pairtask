@@ -51,6 +51,24 @@ func (h *Hub) refreshSpace(ctx context.Context, id string) error {
 	return nil
 }
 
+// rosterLabel reads the space's label with its roster and answers the one
+// kept after: the Pairbook's now, or the last one when it can't say.
+func (h *Hub) rosterLabel(net, local context.Context, pin space.Pin) string {
+	if d, err := h.mapDirectory(pin.Base); err == nil {
+		h.refreshLabel(net, d, pin)
+	}
+	return h.keptLabel(local, pin.Space)
+}
+
+// keptLabel is id's kept label, or "".
+func (h *Hub) keptLabel(ctx context.Context, id string) string {
+	labels, err := h.store.SpaceLabels(ctx)
+	if err != nil {
+		return ""
+	}
+	return labels[id]
+}
+
 // refreshLabel keeps the space's label as its Pairbook gives it now (#515).
 // A caption only: a Pairbook that can't answer leaves the kept one, and
 // the refresh succeeds.
