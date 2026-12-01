@@ -101,10 +101,18 @@ func oldPolicy(t *testing.T, e agentEnv) {
 	}
 }
 
+// migration is one refresh of an old-policy install: its data folder, the
+// answer and the launchctl calls.
+type migration struct {
+	dir, out string
+	calls    []string
+}
+
 // requireMigrated: the agent was put back with a plist that always restarts
 // it, for the same data folder.
-func requireMigrated(t *testing.T, e agentEnv, dir, out string, calls []string) {
+func requireMigrated(t *testing.T, e agentEnv, m migration) {
 	t.Helper()
+	dir, out, calls := m.dir, m.out, m.calls
 	b, err := os.ReadFile(e.plistPath())
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +136,8 @@ func TestRefreshMigratesAStoppedAgentWithTheOldRestartPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldPolicy(t, e)
-	requireMigrated(t, e, dir, refresh(t, e), s.calls)
+	out := refresh(t, e)
+	requireMigrated(t, e, migration{dir: dir, out: out, calls: s.calls})
 }
 
 func TestRefreshMigratesACurrentRunningAgentWithTheOldRestartPolicy(t *testing.T) {
@@ -136,7 +145,8 @@ func TestRefreshMigratesACurrentRunningAgentWithTheOldRestartPolicy(t *testing.T
 	e, dir := refreshEnv(t, r, "v0.0.0-new")
 	recordOwner(t, dir, 42, "v0.0.0-new")
 	oldPolicy(t, e)
-	requireMigrated(t, e, dir, refresh(t, e), r.calls)
+	out := refresh(t, e)
+	requireMigrated(t, e, migration{dir: dir, out: out, calls: r.calls})
 }
 
 func TestRefreshLeavesACurrentAgentAlone(t *testing.T) {
