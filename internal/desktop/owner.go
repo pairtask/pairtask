@@ -162,7 +162,8 @@ func (o *owner) run(ctx, base context.Context, cfg Config) error {
 		return err
 	}
 	h := hub.New(o.st, lastSeq, cfg.Log)
-	h.SetPairing(hub.PairingConfig{Dial: dialer(cfg.Dial), Exchanger: pake.New(), Name: cfg.Name})
+	invites := newInviteListener(o.st, h, cfg.Log)
+	h.SetPairing(hub.PairingConfig{Dial: dialer(cfg.Dial), Exchanger: pake.New(), Name: cfg.Name, InviteBind: invites.canListen})
 	h.SetSpaces(hub.SpaceConfig{})
 	if s, err := ReadSettings(cfg.Dir); err == nil {
 		h.SetPaused(s.paused()) // before anything dials or listens
@@ -182,7 +183,23 @@ func (o *owner) run(ctx, base context.Context, cfg Config) error {
 		defer o.wg.Done()
 		h.ServeRelays(o.ctx, relayed.ServeConn)
 	}()
+	invites.serve = func(ctx context.Context, c net.Conn, destination string, admit *store.InviteListening) {
+		relayed.ServeInvite(ctx, c, destination, admit)
+	}
+	o.wg.Add(1)
+	go func() {
+		defer o.wg.Done()
+		invites.run(o.ctx)
+	}()
 	return nil
+}
+
+// newInviteListener is the invite listener (#494) of the broker h over st;
+// its connections are served once serve is set, as the relayed ones are,
+// within that server's bounds.
+func newInviteListener(st *store.Store, h *hub.Hub, log *slog.Logger) *inviteListener {
+	return &inviteListener{read: st.InviteListening, off: h.Paused, listen: listenHere(net.InterfaceAddrs), log: log,
+		binds: map[string]*inviteBind{}}
 }
 
 // dialer is dial, or a direct TCP dial without one.
