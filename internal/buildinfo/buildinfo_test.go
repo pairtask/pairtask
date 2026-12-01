@@ -10,8 +10,11 @@ func TestTheReleaseNamesTheVersionAndTheBuildStaysBeside(t *testing.T) {
 	was := release
 	t.Cleanup(func() { release = was })
 	release = ""
-	if Version() != Build() || BuildBeside() != "" {
-		t.Fatalf("outside a release: version %q, build %q, beside %q", Version(), Build(), BuildBeside())
+	if Version() != "dev" {
+		t.Fatalf("outside a release: version %q, want dev", Version())
+	}
+	if b := Build(); b != "dev" && BuildBeside() != b {
+		t.Fatalf("outside a release the exact build stays beside: %q", BuildBeside())
 	}
 	release = "v1254"
 	if Version() != "v1254" {
@@ -29,6 +32,7 @@ func TestTheAppVersionComesFromTheBundleTheAgentShipsIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	plist := `<?xml version="1.0"?><plist version="1.0"><dict>
+	<key>CFBundleIdentifier</key><string>ai.pairtask.app</string>
 	<key>CFBundleName</key><string>Pairtask</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.1254.0</string>
@@ -41,6 +45,17 @@ func TestTheAppVersionComesFromTheBundleTheAgentShipsIn(t *testing.T) {
 	}
 	if got := AppVersion(filepath.Join(t.TempDir(), "bin", "pairtask-desktop")); got != "" {
 		t.Fatalf("outside a bundle: %q", got)
+	}
+	other := filepath.Join(t.TempDir(), "Other.app", "Contents")
+	if err := os.MkdirAll(filepath.Join(other, "MacOS"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	foreign := `<plist><dict><key>CFBundleIdentifier</key><string>com.example.other</string><key>CFBundleShortVersionString</key><string>9.9</string></dict></plist>`
+	if err := os.WriteFile(filepath.Join(other, "Info.plist"), []byte(foreign), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := AppVersion(filepath.Join(other, "MacOS", "pairtask-desktop")); got != "" {
+		t.Fatalf("another app's bundle: %q", got)
 	}
 }
 
