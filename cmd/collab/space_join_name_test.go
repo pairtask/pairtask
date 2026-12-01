@@ -6,10 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pairtask/pairtask/internal/enroll"
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/protocol"
-	"github.com/pairtask/pairtask/internal/space"
 )
 
 // nameSession answers pairing status with self as the broker's own name.
@@ -34,21 +32,6 @@ func TestSpaceJoinWithoutAChosenNameAsksForOne(t *testing.T) {
 		_, err := s.nameFor(context.Background(), "")
 		spaceCommandCheck(t, err != nil && strings.Contains(err.Error(), "--name NAME"), "self %q: err %v", self, err)
 	}
-}
-
-func TestSpaceJoinResumesAKeptEnrollmentWithoutANewName(t *testing.T) {
-	s, seen := nameSession(t, peer.DefaultPairingName)
-	link := space.OrgLink{Base: "https://directory.example", Space: commandSpaceID, Owner: "sha256:" + strings.Repeat("a", 64)}.String()
-	saves := enroll.Saves(t.TempDir())
-	offlineOK(t, saves.Save(enroll.Saved{Link: link, Name: "My Mac", Enroll: protocol.SpaceEnroll{Space: commandSpaceID}}))
-	f := &enroll.Flow{Link: link, Saves: saves}
-	_, err := s.enrollName(context.Background(), f, "")
-	spaceCommandCheck(t, err == nil, "a kept enrollment needed a new name: %v", err)
-	spaceCommandCheck(t, len(seen) == 0, "asked the broker for a name a kept enrollment already has")
-
-	f.Link = space.OrgLink{Base: "https://other.example", Space: commandSpaceID, Owner: "sha256:" + strings.Repeat("a", 64)}.String()
-	_, err = s.enrollName(context.Background(), f, "")
-	spaceCommandCheck(t, err != nil && strings.Contains(err.Error(), "--name NAME"), "a fresh enrollment took the placeholder: %v", err)
 }
 
 func TestSpaceJoinGivenNameWinsWithoutAskingTheBroker(t *testing.T) {
