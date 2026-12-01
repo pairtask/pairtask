@@ -74,3 +74,65 @@ func endHoldIfRoom(ctx context.Context, tx *sql.Tx, contact string) error {
 	_, err = tx.ExecContext(ctx, `DELETE FROM inbound_holds WHERE contact = ?`, contact)
 	return err
 }
+
+// Holds are every contact's holds now, either way, by contact: this side's
+// messages that a full inbox there holds off, and the holds on theirs here.
+type Holds struct {
+	Out map[string]OutboxHold
+	In  map[string]InboundHold
+}
+
+// HoldsNow reads every contact's holds. It only reads.
+func (p *PeerMessages) HoldsNow(ctx context.Context) (Holds, error) {
+	out, err := p.outboxHolds(ctx)
+	if err != nil {
+		return Holds{}, err
+	}
+	in, err := p.inboundHolds(ctx)
+	return Holds{Out: out, In: in}, err
+}
+
+func (p *PeerMessages) outboxHolds(ctx context.Context) (map[string]OutboxHold, error) {
+	rows, err := p.db.QueryContext(ctx, `SELECT m.contact, COUNT(*), MIN(m.created_at) FROM peer_messages m
+WHERE m.direction = 'out' AND m.state = ?1 AND m.class = ?2 AND m.reason = ?3
+  AND m.pairing_epoch = COALESCE((SELECT ce.pairing_epoch FROM peer_contacts ce WHERE ce.identity_key = m.contact), 1)
+GROUP BY m.contact`, messaging.StateQueued, messaging.Transient, messaging.ReasonInboxFull)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]OutboxHold{}
+	for rows.Next() {
+		var contact, since string
+		var h OutboxHold
+		if err := rows.Scan(&contact, &h.Queued, &since); err != nil {
+			return nil, err
+		}
+		if h.Since, err = time.Parse(time.RFC3339Nano, since); err != nil {
+			return nil, err
+		}
+		out[contact] = h
+	}
+	return out, rows.Err()
+}
+
+func (p *PeerMessages) inboundHolds(ctx context.Context) (map[string]InboundHold, error) {
+	rows, err := p.db.QueryContext(ctx, `SELECT contact, since, refused FROM inbound_holds`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	in := map[string]InboundHold{}
+	for rows.Next() {
+		var contact, since string
+		var h InboundHold
+		if err := rows.Scan(&contact, &since, &h.Refused); err != nil {
+			return nil, err
+		}
+		if h.Since, err = time.Parse(time.RFC3339Nano, since); err != nil {
+			return nil, err
+		}
+		in[contact] = h
+	}
+	return in, rows.Err()
+}
