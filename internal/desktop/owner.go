@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/buildinfo"
 	"github.com/pairtask/pairtask/internal/hub"
 	"github.com/pairtask/pairtask/internal/peer/pake"
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -163,6 +164,9 @@ func (o *owner) run(ctx, base context.Context, cfg Config) error {
 	}
 	h := hub.New(o.st, lastSeq, cfg.Log)
 	h.SetPairing(hub.PairingConfig{Dial: dialer(cfg.Dial), Exchanger: pake.New(), Name: cfg.Name})
+	if exe, err := os.Executable(); err == nil {
+		h.SetAppVersion(buildinfo.AppVersion(exe)) // the app this agent ships in, for the Pairbook
+	}
 	h.SetSpaces(hub.SpaceConfig{})
 	if s, err := ReadSettings(cfg.Dir); err == nil {
 		h.SetPaused(s.paused()) // before anything dials or listens

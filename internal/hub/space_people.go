@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/buildinfo"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/space"
 	"github.com/pairtask/pairtask/pairbook"
@@ -95,6 +96,10 @@ func (h *Hub) presencePass(ctx context.Context) {
 	}
 }
 
+// SetAppVersion names the Desktop app this broker ships in, for its
+// heartbeats; call it before Run.
+func (h *Hub) SetAppVersion(v string) { h.appVersion = v }
+
 // heartbeat tells pin's Pairbook this workspace is online, with its
 // version and the map it holds; when the Pairbook asks for a proof (to
 // carry this workspace over to an account-based map), it answers at once.
@@ -103,7 +108,7 @@ func (h *Hub) heartbeat(ctx context.Context, pin space.Pin, st space.Statuser) e
 	if !ok {
 		return st.Heartbeat(ctx, pin)
 	}
-	presence := space.Presence{ClientVersion: space.ClientVersion()}
+	presence := space.Presence{ClientVersion: space.ClientVersion(), Build: buildinfo.BuildBeside(), OS: buildinfo.OS(), AppVersion: h.appVersion}
 	if mark, kept := h.keptMark(ctx, pin.Space); kept {
 		presence.Mark = &space.MarkView{Version: mark.Version, Digest: hex.EncodeToString(mark.Digest[:])}
 	}
