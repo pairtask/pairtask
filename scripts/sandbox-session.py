@@ -48,9 +48,14 @@ def identity_command(action):
     return build
 
 
+def given_command(args):
+    """The command after `secured`, without an explicit `--` boundary."""
+    return args.command[1:] if args.command[:1] == ["--"] else args.command
+
+
 def secured_command(args):
     """A login shell in the secured runtime, or one command there."""
-    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    command = given_command(args)
     if not command:
         return secured_exec(args, ["/bin/bash", "-l"])
     return secured_exec(args, command, tty=args.tty)
@@ -92,8 +97,9 @@ def parser():
 def full_screen(args):
     """Everything but a one-shot secured command without --tty may leave
     the alternate screen behind."""
-    one_shot = args.session == "secured" and args.command and not args.tty
-    return not one_shot
+    if args.session != "secured" or args.tty:
+        return True
+    return not given_command(args)
 
 
 def update_refusal(project="pairtask"):
