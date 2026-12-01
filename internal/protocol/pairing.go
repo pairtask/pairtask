@@ -129,7 +129,9 @@ type PairingContactView struct {
 	// SpaceManaged: a team space made this pairing and manages it; false
 	// for one made by hand, by code or by link, even when a space also
 	// lists the workspace. What a client names the route by (desktop#57).
-	SpaceManaged bool `json:"space_managed,omitempty"`
+	// Always sent: a client takes a missing value for a broker that
+	// doesn't know, and an explicit false for a pairing made by hand.
+	SpaceManaged bool `json:"space_managed"`
 	// PausedAt is when this side's operator paused it (#276): no traffic
 	// either way until resumed; nil while active.
 	PausedAt *time.Time `json:"paused_at,omitempty"`
