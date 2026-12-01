@@ -23,13 +23,14 @@ import (
 // "" for any other build.
 var release string
 
-// Version is the release as people name it, or for a build outside a
-// release, its exact build (Build).
+// Version is the release as people name it ("v1254"), or "dev" for a
+// build outside a release: a line people read never shows Go's build
+// label. Build keeps the exact build for bug reports.
 func Version() string {
 	if release != "" {
 		return release
 	}
-	return Build()
+	return "dev"
 }
 
 // Build is the exact module version this binary was built from (Go's
@@ -47,7 +48,8 @@ func Build() string {
 	return info.Main.Version
 }
 
-// BuildBeside is Build when it says more than Version, else "".
+// BuildBeside is Build when it says more than Version, else "": always the
+// exact label of an unstamped build, beside its "dev".
 func BuildBeside() string {
 	if b := Build(); b != Version() {
 		return b
@@ -105,13 +107,16 @@ var majorMinorRe = regexp.MustCompile(`^\d+\.\d+`)
 
 func majorMinor(v string) string { return majorMinorRe.FindString(v) }
 
-// AppVersion is the version of the Desktop app whose bundle holds exe
-// (Pairtask.app/Contents/MacOS/pairtask-desktop → Contents/Info.plist), ""
-// when exe isn't in one: the agent ships inside the app, so this is the app
-// it came with.
+// appBundleID is the Pairtask Desktop app's bundle identifier.
+const appBundleID = "ai.pairtask.app"
+
+// AppVersion is the version of the Pairtask Desktop app whose bundle holds
+// exe (Pairtask.app/Contents/MacOS/pairtask-desktop → Contents/Info.plist),
+// "" when exe isn't in one, or the bundle is another app's: the agent ships
+// inside the app, so this is the app it came with.
 func AppVersion(exe string) string {
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(exe)), "Info.plist"))
-	if err != nil {
+	if err != nil || plistString(data, "CFBundleIdentifier") != appBundleID {
 		return ""
 	}
 	return plistString(data, "CFBundleShortVersionString")
