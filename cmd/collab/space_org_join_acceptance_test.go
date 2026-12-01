@@ -101,7 +101,7 @@ func TestOrgJoinCLIResignsStaleEnrollmentThroughBroker(t *testing.T) {
 	d, node := newEnrollmentFlow(t)
 	d.states = []space.EnrollState{{State: space.EnrollStale, Base: &d.newer}, {State: space.EnrollAdmitted}}
 	result := node.command(t, "join", d.link.String(), "--name", "Ada")
-	if !strings.Contains(result, "Joined") {
+	if !strings.Contains(result, "Joined") || !strings.Contains(result, "pairtask space share AGENT") {
 		t.Fatal(result)
 	}
 	d.verifyRetry(t, node)

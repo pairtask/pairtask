@@ -28,7 +28,9 @@ func TestSpaceCLIApprovalConnectsTwoWorkspaces(t *testing.T) {
 	for _, n := range []*flowNode{owner, member} {
 		offlineOK(t, d.addAddress(inv.Space, n.id, n.address))
 	}
-	member.command(t, "join", link.Link)
+	if joined := member.command(t, "join", link.Link); !strings.Contains(joined, "pairtask space share AGENT") {
+		t.Fatal("join did not point to space share:", joined)
+	}
 	var requests []string
 	offlineOK(t, json.Unmarshal([]byte(owner.command(t, "requests")), &requests))
 	if len(requests) != 1 {

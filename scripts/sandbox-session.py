@@ -30,9 +30,11 @@ def shell_command(args):
 
 
 def secured_exec(args, command, tty=True):
-    """incus exec of command in the secured runtime, with a terminal or not."""
+    """incus exec of command in the secured runtime, with a terminal or
+    never one: a one-shot command's output stays plain bytes on a pipe,
+    drained in full before incus exits (#502)."""
     target = "%s:%s" % (args.remote, args.secured)
-    return ["incus", "--project", args.project, "exec"] + (["-t"] if tty else []) + [target, "--"] + command
+    return ["incus", "--project", args.project, "exec", "-t" if tty else "-T", target, "--"] + command
 
 
 def chat_command(args):
@@ -87,6 +89,13 @@ def parser():
     return p
 
 
+def full_screen(args):
+    """Everything but a one-shot secured command without --tty may leave
+    the alternate screen behind."""
+    one_shot = args.session == "secured" and args.command and not args.tty
+    return not one_shot
+
+
 def update_refusal(project="pairtask"):
     """Check the same locked journal the updater uses, without creating a
     deployment during a session command. Invalid state refuses admission."""
@@ -113,9 +122,10 @@ def main(argv=None):
         directory = update_refusal(project)
         if args.session == "chat" and args.secured == "secured":
             sandbox_version.announce(args.project, args.remote)  # bounded; never waits on GitHub
+        kind = {} if full_screen(args) else {"screen": False}
         if directory is None:
-            return run_session(args.build(args))
-        return run_session(args.build(args), popen=session_spawn(project))
+            return run_session(args.build(args), **kind)
+        return run_session(args.build(args), popen=session_spawn(project), **kind)
     except (ValueError, OSError) as error:
         print("pairtask {}: {}".format(args.session, error), file=sys.stderr)
         return 75
