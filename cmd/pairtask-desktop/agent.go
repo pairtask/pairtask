@@ -21,8 +21,10 @@ import (
 
 // The always-on agent as a macOS login item: a per-user LaunchAgent that
 // runs `pairtask-desktop daemon`. ProcessType Standard keeps macOS from
-// throttling it the way it naps background apps; KeepAlive restarts it if
-// it fails.
+// throttling it the way it naps background apps; KeepAlive restarts it
+// whenever it exits, cleanly too: a SIGTERM the app didn't send must not
+// leave this Mac without its agent (desktop#51). Turning it off unloads the
+// job (bootout), which KeepAlive never undoes.
 
 const agentLabel = "ai.pairtask.desktop"
 
@@ -224,8 +226,11 @@ func (e agentEnv) state() string {
 	case bytes.Contains(b, []byte("state = running")):
 		return "running"
 	}
-	return "installed, not running"
+	return stoppedState
 }
+
+// stoppedState: the job is loaded, but its process isn't running.
+const stoppedState = "installed, not running"
 
 // agentSpec is what the LaunchAgent runs: this program as the agent for
 // a data directory, logging to a file.
@@ -249,10 +254,7 @@ var plistTemplate = template.Must(template.New("plist").Parse(`<?xml version="1.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
-	<dict>
-		<key>SuccessfulExit</key>
-		<false/>
-	</dict>
+	<true/>
 	<key>ProcessType</key>
 	<string>Standard</string>
 	<key>StandardOutPath</key>
