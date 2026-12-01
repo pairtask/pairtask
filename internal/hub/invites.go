@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"time"
 
@@ -47,6 +48,9 @@ func (h *Hub) createInvite(ctx context.Context, msg protocol.Message) (protocol.
 	if err := reachableDestination(msg.InviteDestination); err != nil {
 		return protocol.InviteResult{}, err
 	}
+	if err := h.canListenAt(msg.InviteDestination); err != nil {
+		return protocol.InviteResult{}, err
+	}
 	if problem := h.loadIdentity(ctx); problem != "" {
 		return protocol.InviteResult{}, errors.New(problem)
 	}
@@ -77,6 +81,19 @@ func (h *Hub) inviteLinks(ctx context.Context, msg protocol.Message, now time.Ti
 		return protocol.InviteResult{}, err
 	}
 	return h.withLinks(v, msg.InviteDestination, now)
+}
+
+// canListenAt refuses an invite whose address this workspace can't listen
+// at, with the reason, before any link is made.
+func (h *Hub) canListenAt(destination string) error {
+	check := h.pair.cfg.InviteBind
+	if check == nil {
+		return nil
+	}
+	if err := check(destination); err != nil {
+		return fmt.Errorf("can't listen for this invite at %s: %w", destination, err)
+	}
+	return nil
 }
 
 // errOtherDestination refuses an invite's links for another address than
