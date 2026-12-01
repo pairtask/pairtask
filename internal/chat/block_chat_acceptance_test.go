@@ -102,3 +102,46 @@ func TestBlockAndAllowChatRefuseOnABrokerThatDoesntSplitThem(t *testing.T) {
 		v3Contains(t, h.m.State().Status, "upgrade it")
 	}
 }
+
+// blockChatEnded is a chat whose Office was unpaired directly already,
+// its pairing epoch kept, and isn't blocked.
+func blockChatEnded(t *testing.T) (*chatHarness, protocol.PairingContactView) {
+	t.Helper()
+	caps := append(slices.Clone(protocol.SessionCapabilitiesFor(25)), "contact_unpair", "pairing_repair", "contact_block")
+	h := pairingChatCapabilities(t, caps)
+	h.input(tea.WindowSizeMsg{Width: 180, Height: 60})
+	c := unpairChatContact(t, unpairChatOptions{supported: true, ended: true})
+	v2Command(h, "/pair status")
+	h.reply(pairingChatRequest(h, "status"), blockChatSnapshot(t, c))
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	h.input(chatKey(tea.KeyEscape, 0))
+	return h, c
+}
+
+func TestBlockChatBlocksAWorkspaceUnpairedAlready(t *testing.T) {
+	h, c := blockChatEnded(t)
+	v2Command(h, "/pair unpair Office")
+	unpairChatNoRequest(t, h)
+	v3Contains(t, h.m.State().Status, "/pair block also refuses it in team spaces")
+	v2Command(h, "/pair block Office")
+	view := strings.ToLower(ansi.Strip(h.m.View().Content))
+	v3Contains(t, view, "already unpaired: its history stays read-only")
+	v2Command(h, "/pair block confirm aaaaaaaa")
+	req := h.take(protocol.TypeOperatorContact)
+	chatEqual(t, "block operation", req.ContactOp, "block")
+	chatEqual(t, "full key", req.ContactKey, c.IdentityKey)
+	chatEqual(t, "kept epoch", req.ContactEpoch, int64(7))
+}
+
+func TestBlockChatStaleCardSaysBlockDiscarded(t *testing.T) {
+	h, c := blockChatHarness(t, true)
+	v2Command(h, "/pair block")
+	h.m.View()
+	changed := c
+	changed.PairingEpoch = 8
+	v2Command(h, "/pair status")
+	h.reply(pairingChatRequest(h, "status"), blockChatSnapshot(t, changed))
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	v3Contains(t, h.m.State().Status, "block discarded")
+	unpairChatNoRequest(t, h)
+}

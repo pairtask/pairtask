@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -82,6 +83,9 @@ func (m *Model) endCommand(op string, fields pairWords) tea.Cmd {
 	if problem == "" {
 		problem = unpairProblem(op, c, m.unpair.sent != nil)
 	}
+	if problem == "" && op == pairBlock && m.blockedNow(c.IdentityKey) {
+		problem = "already blocked; /pair allow lifts it"
+	}
 	if problem != "" {
 		m.status = problem
 		return nil
@@ -106,12 +110,13 @@ func (m *Model) unpairTarget(op string, named []string) (protocol.PairingContact
 	return c, ""
 }
 
-// unpairProblem is why a contact's card can't open: it is unpaired
-// already, has no pairing epoch listed, or an unpair is still in flight.
+// unpairProblem is why a contact's card can't open: an unpair of one
+// unpaired already, no pairing epoch listed, or a request still in flight.
+// Blocking one unpaired already is how its team spaces are refused too.
 func unpairProblem(op string, c protocol.PairingContactView, inFlight bool) string {
 	switch {
-	case unpairedHere(c):
-		return "already unpaired: history kept; pairing directly again needs a fresh code"
+	case op == pairUnpair && unpairedHere(c):
+		return "already unpaired: history kept; pairing directly again needs a fresh code; /pair block also refuses it in team spaces"
 	case c.PairingEpoch <= 0:
 		return "the broker listed no pairing for it; /pair status, then /pair " + op + " again"
 	case inFlight:
@@ -150,15 +155,32 @@ func (m *Model) unpairRows() []string {
 		card.armed = true
 	}
 	c := card.contact
+	return slices.Concat([]string{
+		titleStyle.Render(cardVerb[card.op]+" "+safe(contactDisplay(c))+" ("+protocol.ShortKey(c.IdentityKey)+")?") + mutedStyle.Render("  (Esc keeps it)")},
+		cardEnds(card.op, c), []string{
+			m.cardSpaces(card.op),
+			"  Type " + titleStyle.Render("/pair "+card.op+" confirm "+unpairToken(c.IdentityKey)) + ", or Esc.",
+			mutedStyle.Render("  " + safe(c.IdentityKey) + " · pairing " + strconv.FormatInt(c.PairingEpoch, 10)),
+		})
+}
+
+// cardEnds is what the card's request ends: the pairing, or nothing more
+// for a block of a workspace unpaired already.
+func cardEnds(op string, c protocol.PairingContactView) []string {
+	if op == pairBlock && unpairedHere(c) {
+		return []string{"  Already unpaired: its history stays read-only."}
+	}
 	return []string{
-		titleStyle.Render(cardVerb[card.op]+" "+safe(contactDisplay(c))+" ("+protocol.ShortKey(c.IdentityKey)+")?") + mutedStyle.Render("  (Esc keeps it)"),
 		"  Revokes now: shares, review grants and consent end; queued messages expire; held requests end;",
 		"  reviews running here finish without sending results.",
 		"  History stays read-only. Pairing directly again needs a fresh code.",
-		m.cardSpaces(card.op),
-		"  Type " + titleStyle.Render("/pair "+card.op+" confirm "+unpairToken(c.IdentityKey)) + ", or Esc.",
-		mutedStyle.Render("  " + safe(c.IdentityKey) + " · pairing " + strconv.FormatInt(c.PairingEpoch, 10)),
 	}
+}
+
+// blockedNow: the snapshot lists key as blocked.
+func (m *Model) blockedNow(key string) bool {
+	s := m.pairing.snapshot
+	return s != nil && slices.ContainsFunc(s.Blocked, func(b protocol.BlockedView) bool { return b.IdentityKey == key })
 }
 
 // cardVerb is each card's title verb.
@@ -268,8 +290,9 @@ func (m *Model) checkUnpairCard() {
 	if card == nil || !m.cardStale(card) {
 		return
 	}
+	op := card.op
 	m.discardUnpairCard()
-	m.status = "unpair discarded: the pairing state changed; nothing sent"
+	m.status = op + " discarded: the pairing state changed; nothing sent"
 }
 
 func (m *Model) cardStale(card *unpairCard) bool {
