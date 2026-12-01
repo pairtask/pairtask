@@ -31,12 +31,8 @@ var (
 // pairbookEnroll joins the organization space link names: it picks up an
 // enrollment this host left waiting for an admin, or starts one.
 func pairbookEnroll(ctx context.Context, s *pairbookSession, a pairbookArgs, link string) (any, error) {
-	name, err := joinName(a.name) // a kept enrollment keeps its own name
-	if err != nil {
-		return nil, err
-	}
 	f := &enroll.Flow{Call: s.space, Person: s.person, Link: link, Saves: enroll.Saves(s.enrollSaves()), Poll: enrollPoll, Wait: enrollWait}
-	st, err := f.Begin(ctx, name)
+	st, err := f.BeginNamed(ctx, func(ctx context.Context) (string, error) { return s.nameFor(ctx, a.name) })
 	if err != nil {
 		return nil, err
 	}
