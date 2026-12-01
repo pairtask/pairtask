@@ -111,17 +111,25 @@ type PairingSnapshot struct {
 // durably hold the decision: this side's delivery as inviter, or a confirmed
 // join as joiner; until then it is still confirming.
 type PairingContactView struct {
-	IdentityKey   string    `json:"identity_key"`
-	Name          string    `json:"name"`
-	Destination   string    `json:"destination"`
-	EstablishedAt time.Time `json:"established_at"`
-	Joined        bool      `json:"joined"`
-	Invited       bool      `json:"invited"`
-	Confirmed     bool      `json:"confirmed"`
+	IdentityKey string `json:"identity_key"`
+	Name        string `json:"name"`
+	Destination string `json:"destination"`
+	// DestinationAt is when this side took the destination it holds now;
+	// nil when it never recorded one. A sync success older than it was on
+	// another route, and says nothing of this one (desktop#57).
+	DestinationAt *time.Time `json:"destination_at,omitempty"`
+	EstablishedAt time.Time  `json:"established_at"`
+	Joined        bool       `json:"joined"`
+	Invited       bool       `json:"invited"`
+	Confirmed     bool       `json:"confirmed"`
 	// LocalName is what this side's operator calls it; Dials, that this
 	// side opens the sessions with it.
 	LocalName string `json:"local_name,omitempty"`
 	Dials     bool   `json:"dials,omitempty"`
+	// SpaceManaged: a team space made this pairing and manages it; false
+	// for one made by hand, by code or by link, even when a space also
+	// lists the workspace. What a client names the route by (desktop#57).
+	SpaceManaged bool `json:"space_managed,omitempty"`
 	// PausedAt is when this side's operator paused it (#276): no traffic
 	// either way until resumed; nil while active.
 	PausedAt *time.Time `json:"paused_at,omitempty"`
