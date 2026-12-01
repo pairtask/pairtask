@@ -187,6 +187,9 @@ type SpacePin struct {
 	Directory string    `json:"directory"` // https://HOST[:PORT]
 	JoinedAt  time.Time `json:"joined_at"`
 	Owned     bool      `json:"owned,omitempty"` // this workspace is the owner
+	// Name is the space's label as its Pairbook last gave it (#515): a
+	// caption only, never identity; absent until one was read.
+	Name string `json:"name,omitempty"`
 }
 
 // SpaceMember is a member or a pending request.

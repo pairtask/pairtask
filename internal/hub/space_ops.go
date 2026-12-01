@@ -47,9 +47,13 @@ func (h *Hub) spaceList(ctx context.Context, _ protocol.SpaceRequest) (spaceStep
 	if err != nil {
 		return spaceStep{}, spaceRefusal("space pins unavailable")
 	}
+	labels, err := h.store.SpaceLabels(ctx)
+	if err != nil {
+		h.log.Warn("spaces: labels unavailable", "err", err) // captions only: list without them
+	}
 	out := &protocol.SpaceResult{Pins: []protocol.SpacePin{}}
 	for _, p := range pins {
-		out.Pins = append(out.Pins, h.pinView(p))
+		out.Pins = append(out.Pins, h.labelledPinView(p, labels))
 	}
 	return spaceStep{now: out}, nil
 }
