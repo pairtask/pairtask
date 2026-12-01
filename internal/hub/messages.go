@@ -82,6 +82,7 @@ type messageWiring struct {
 	// either role (#276); notices asks the worker for a notice pass.
 	lastControl map[string]time.Time
 	notices     chan struct{}
+	holds       string // the holds last announced, as holdsMark writes them (#511)
 }
 
 // init readies the wiring with the hub's announcement signal; New calls it.
@@ -166,6 +167,7 @@ func (h *Hub) beginMessages(contact string) (end func(moved bool), ok bool) {
 			h.importsDue() // it may have staged messages for agents
 			h.consentDue() // or held one for the operator (#293)
 		}
+		h.checkHolds() // a refusal moves nothing, yet may start a hold (#511)
 	}, true
 }
 
