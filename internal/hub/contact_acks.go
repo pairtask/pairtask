@@ -89,6 +89,7 @@ type contactCounts struct {
 	acks     map[string]protocol.ContactAckSummary
 	notices  map[string]store.ContactNoticeState
 	managed  map[string]bool // contacts whose current pairing a space manages
+	holds    store.Holds     // every contact's holds, either way (#511)
 }
 
 func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
@@ -103,6 +104,9 @@ func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
 	if c.notices, err = h.store.ContactNoticeStates(ctx); err != nil {
 		return c, err
 	}
-	c.managed, err = h.store.SpaceManagedNow(ctx)
+	if c.managed, err = h.store.SpaceManagedNow(ctx); err != nil {
+		return c, err
+	}
+	c.holds, err = h.store.PeerMessages().HoldsNow(ctx)
 	return c, err
 }

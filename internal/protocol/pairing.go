@@ -178,6 +178,10 @@ const (
 type PairingContactSummary struct {
 	Sync            ContactSyncView `json:"sync"`
 	ReviewsAwaiting int             `json:"reviews_awaiting"`
+	// Held and HeldFrom are its holds now (#511): this side's messages its
+	// full inbox holds off, and its messages this side refuses.
+	Held     *HeldView     `json:"held,omitempty"`
+	HeldFrom *HeldFromView `json:"held_from,omitempty"`
 }
 
 // PairingSettleView is what a settle request scheduled locally; nothing in

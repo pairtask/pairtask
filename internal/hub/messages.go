@@ -82,6 +82,7 @@ type messageWiring struct {
 	// either role (#276); notices asks the worker for a notice pass.
 	lastControl map[string]time.Time
 	notices     chan struct{}
+	holds       string // the holds last announced, as holdsMark writes them (#511)
 }
 
 // init readies the wiring with the hub's announcement signal; New calls it.
@@ -128,6 +129,9 @@ func (h *Hub) announceMessages() {
 	slices.Sort(contacts)
 	for _, c := range contacts {
 		h.emit(protocol.SessionEvent{Kind: protocol.EventContactMessagesChanged, ContactKey: c})
+	}
+	if len(contacts) > 0 && h.holdsMoved() {
+		h.emit(protocol.SessionEvent{Kind: protocol.EventPairingChanged}) // the snapshot carries the holds
 	}
 }
 
