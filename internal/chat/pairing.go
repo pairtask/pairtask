@@ -24,7 +24,7 @@ import (
 const (
 	kindPairing  = "pairing"
 	panelPairing = "pairing"
-	pairUsage    = "usage: /pair [open [--discoverable] | find | status | cancel | accept KEY | reject KEY | redeem HOST:PORT CODE [NAME] | settle [OPERATION_ID] | share AGENT...|* | unshare AGENT...|* | pause | resume | unpair [NAME|KEY] | invite --repair NAME | redeem --repair NAME CODE@HOST:PORT | consent [ID | contact:NAME | on NAME | off NAME | reset NAME [AGENT [OPERATION]]] | accept-key [KEY] | require-seals on|off]"
+	pairUsage    = "usage: /pair [open [--discoverable] | find | status | cancel | accept KEY | reject KEY | redeem HOST:PORT CODE [NAME] | settle [OPERATION_ID] | share AGENT...|* | unshare AGENT...|* | pause | resume | unpair [NAME|KEY] | block [NAME|KEY] | allow NAME|KEY | invite --repair NAME | redeem --repair NAME CODE@HOST:PORT | consent [ID | contact:NAME | on NAME | off NAME | reset NAME [AGENT [OPERATION]]] | accept-key [KEY] | require-seals on|off]"
 )
 
 // pairingView is the last pairing snapshot, its code removed.
@@ -49,6 +49,11 @@ var pairVerbArgs = map[string][]int{
 	pairPause: {1}, pairResume: {1}, pairConsent: {1, 2, 3, 4, 5}, pairAcceptKey: {1, 2}, pairRequireSeals: {2},
 }
 
+// anyArity are the verbs that check their own words: unpair and block take
+// the open tab's, NAME|KEY, or confirm TOKEN; allow NAME|KEY (a name may
+// have spaces); review only says what replaced it.
+var anyArity = map[string]bool{pairUnpair: true, pairBlock: true, pairAllow: true, pairReview: true}
+
 // pairWords are a /pair command's words, the verb first.
 type pairWords []string
 
@@ -60,8 +65,8 @@ func pairArity(fields pairWords) bool {
 	if repair, ok := fields.repairShape(); repair {
 		return ok
 	}
-	if fields[0] == pairUnpair || fields[0] == pairReview {
-		return true // the open tab's, NAME|KEY, or confirm TOKEN; review only says what replaced it
+	if anyArity[fields[0]] {
+		return true
 	}
 	if review, ok := fields.reviewArity(); review {
 		return ok
@@ -130,6 +135,8 @@ var pairCommands = map[string]func(*Model, pairWords) tea.Cmd{
 	pairResume:               (*Model).pauseCommand,
 	pairConsent:              (*Model).consentCommand,
 	pairUnpair:               (*Model).unpairCommand,
+	pairBlock:                (*Model).blockCommand,
+	pairAllow:                (*Model).allowCommand,
 	pairAcceptKey:            (*Model).acceptKeyCommand,
 	pairRequireSeals:         (*Model).requireSealsCommand,
 }
