@@ -31,7 +31,7 @@ var (
 // pairbookEnroll joins the organization space link names: it picks up an
 // enrollment this host left waiting for an admin, or starts one.
 func pairbookEnroll(ctx context.Context, s *pairbookSession, a pairbookArgs, link string) (any, error) {
-	name, err := joinName(a.name) // a kept enrollment keeps its own name
+	name, err := s.nameFor(ctx, a.name) // a kept enrollment keeps its own name
 	if err != nil {
 		return nil, err
 	}
