@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,8 +50,9 @@ func TestCheckInboxWarnsBeforeTheInboxIsFull(t *testing.T) {
 	for i := protocol.InboxWarnAt + 1; i <= messaging.UnreadMessages; i++ {
 		f.incoming(t, i)
 	}
-	full := inboxConversation(t, f, InboxArgs{}).Warning
-	desktopSpaceCheck(t, strings.HasPrefix(full, "Inbox full: 256 messages from Inbox Contact"), "warning: %q", full)
+	conv := inboxConversation(t, f, InboxArgs{})
+	desktopSpaceCheck(t, strings.HasPrefix(conv.Warning, "Inbox full: 256 messages from Inbox Contact"), "warning: %q", conv.Warning)
+	desktopSpaceCheck(t, conv.Inbox != nil && conv.Inbox.Waiting == 256 && conv.Inbox.Limit == 256, "inbox load: %+v", conv.Inbox)
 }
 
 func TestCheckInboxAndSendSayWhenTheirInboxHoldsOurMessages(t *testing.T) {
@@ -113,4 +116,99 @@ func TestAPollWithNothingNewStillSaysWhatIsHeld(t *testing.T) {
 		convs := polled(t, f)
 		desktopSpaceCheck(t, len(convs) == 1 && convs[0].Held != nil && convs[0].Held.Queued == 1 && len(convs[0].Messages) == 0, "poll: %+v", convs)
 	}
+}
+
+// newestCursor is the cursor of the newest message with the contact: what
+// a client that was shown everything passes as upto.
+func newestCursor(t *testing.T, f *incrementalFixture) int64 {
+	t.Helper()
+	page, err := f.node.contactPage(context.Background(), f.contact, 0)
+	incrementalOK(t, err)
+	var newest int64
+	for _, m := range page.Messages {
+		newest = max(newest, m.Cursor)
+	}
+	return newest
+}
+
+// unreadIDs are the received messages with the contact still unread, by ID.
+func unreadIDs(t *testing.T, f *incrementalFixture) map[string]bool {
+	t.Helper()
+	rows, _, err := f.node.own.st.PeerMessages().Page(context.Background(), f.contact, 0, 1000)
+	incrementalOK(t, err)
+	ids := map[string]bool{}
+	for _, r := range rows {
+		if r.Direction == messaging.DirIn && r.ReadAt == nil {
+			ids[r.ID] = true
+		}
+	}
+	return ids
+}
+
+// mark_read with all clears a full inbox in one call (#511), across the
+// pages of its history, and their held messages then have room.
+func TestMarkReadAllClearsAFullInbox(t *testing.T) {
+	f := newIncrementalFixture(t)
+	for i := 1; i <= messaging.UnreadMessages; i++ {
+		f.incoming(t, i)
+	}
+	ctx := context.Background()
+	s := f.node.own.st.PeerMessages()
+	full, err := s.Accept(ctx, f.contact, messaging.Message{ID: "held", N: 257, CreatedAt: f.at, Text: "incoming"}, f.at)
+	incrementalOK(t, err)
+	desktopSpaceCheck(t, full.Refusal.Reason == messaging.ReasonInboxFull, "the 257th message: %+v", full)
+
+	upto := newestCursor(t, f)
+	for _, bad := range []ReadArgs{{From: f.contact, All: true, Upto: upto, IDs: []string{"in-1"}}, {From: f.contact, All: true}, {From: f.contact, Upto: upto, IDs: []string{"in-1"}}} {
+		_, err = f.node.markReadTool(ctx, bad)
+		desktopSpaceCheck(t, err != nil, "taken: %+v", bad)
+	}
+	out, err := f.node.markReadTool(ctx, ReadArgs{From: f.contact, All: true, Upto: upto})
+	incrementalOK(t, err)
+	desktopSpaceCheck(t, out.Marked == messaging.UnreadMessages && out.Remaining == 0 && !out.RemainingUnknown, "marked: %+v", out)
+	again, err := f.node.markReadTool(ctx, ReadArgs{From: f.contact, All: true, Upto: upto})
+	incrementalOK(t, err)
+	desktopSpaceCheck(t, again.Marked == 0, "marked again: %+v", again)
+
+	room, err := s.Accept(ctx, f.contact, messaging.Message{ID: "held", N: 257, CreatedAt: f.at, Text: "incoming"}, f.at)
+	incrementalOK(t, err)
+	desktopSpaceCheck(t, room.Stored, "no room after marking all read: %+v", room)
+}
+
+// A message that arrives after the person looked, before the tool reads
+// its first page, isn't marked read: upto bounds page one too.
+func TestMarkReadAllLeavesWhatArrivedAfterThePersonLooked(t *testing.T) {
+	f := newIncrementalFixture(t)
+	for i := 1; i <= 70; i++ {
+		f.incoming(t, i)
+	}
+	upto := newestCursor(t, f) // what the person was shown
+	f.incoming(t, 71)          // arrives before the click is handled
+	out, err := f.node.markReadTool(context.Background(), ReadArgs{From: f.contact, All: true, Upto: upto})
+	incrementalOK(t, err)
+	desktopSpaceCheck(t, out.Marked == 70 && out.Remaining == 1, "marked: %+v", out)
+	left := unreadIDs(t, f)
+	desktopSpaceCheck(t, len(left) == 1 && left["in-71"], "still unread: %v", left)
+}
+
+// An unread message under pages of read ones is reached: the walk goes to
+// the oldest page, and isn't stopped by a page with nothing unread on it.
+func TestMarkReadAllReachesAnOldUnreadMessage(t *testing.T) {
+	f := newIncrementalFixture(t)
+	ctx := context.Background()
+	s := f.node.own.st.PeerMessages()
+	f.incoming(t, 1) // stays unread, and ends up three pages down
+	var read []string
+	for i := 2; i <= 200; i++ {
+		f.incoming(t, i)
+		read = append(read, fmt.Sprintf("in-%d", i))
+	}
+	for chunk := range slices.Chunk(read, 64) {
+		_, err := s.MarkRead(ctx, f.contact, chunk, f.at)
+		incrementalOK(t, err)
+	}
+	out, err := f.node.markReadTool(ctx, ReadArgs{From: f.contact, All: true, Upto: newestCursor(t, f)})
+	incrementalOK(t, err)
+	desktopSpaceCheck(t, out.Marked == 1 && out.Remaining == 0, "marked: %+v", out)
+	desktopSpaceCheck(t, len(unreadIDs(t, f)) == 0, "the old message is still unread")
 }
