@@ -24,6 +24,7 @@ func (h *Hub) contactAck(ctx context.Context, req operatorRequest, auditID int64
 	}
 	if acked > 0 {
 		h.MessagesChanged(msg.ContactKey)
+		h.holdsDue() // an acknowledgment may have ended a hold (#511)
 	}
 	return protocol.Message{Type: protocol.TypeOperatorContactResult, MessageID: msg.MessageID, ContactKey: msg.ContactKey,
 		ContactOp: msg.ContactOp, ContactAcked: &acked, ContactAcks: &summary}, nil

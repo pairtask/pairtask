@@ -62,3 +62,13 @@ func TestHoldChatTellsWhenTheirInboxHoldsOurs(t *testing.T) {
 	v3Contains(t, h.m.State().Status, "remote's inbox is full: 12 of your messages wait since "+holdStart.Local().Format("15:04"))
 	v3Contains(t, holdTab(h, key), " •")
 }
+
+func TestHoldChatSaysBothHoldsWhenTheyStartTogether(t *testing.T) {
+	h, key := holdChat(t)
+	holdChanged(t, h, key, protocol.PairingContactSummary{
+		Held:     &protocol.HeldView{Reason: protocol.HeldInboxFull, Queued: 2, Since: holdStart},
+		HeldFrom: &protocol.HeldFromView{Since: holdStart, Refused: 1}})
+	status := h.m.State().Status
+	v3Contains(t, status, "Inbox from remote is full")
+	v3Contains(t, status, "remote's inbox is full: 2 of your messages wait")
+}

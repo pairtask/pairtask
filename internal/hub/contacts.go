@@ -216,6 +216,7 @@ func (h *Hub) contactRead(ctx context.Context, req operatorRequest, auditID int6
 	if marked > 0 {
 		h.SyncMessages(msg.ContactKey) // the receipts travel at the next session
 		h.MessagesChanged(msg.ContactKey)
+		h.holdsDue() // reading may have ended a hold (#511)
 	}
 	out := h.contactList(ctx, protocol.Message{MessageID: msg.MessageID, RequestID: msg.RequestID, ProtocolVersion: msg.ProtocolVersion,
 		ContactKey: msg.ContactKey, ContactOp: msg.ContactOp, ContactMarked: &marked})

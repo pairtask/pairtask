@@ -130,9 +130,6 @@ func (h *Hub) announceMessages() {
 	for _, c := range contacts {
 		h.emit(protocol.SessionEvent{Kind: protocol.EventContactMessagesChanged, ContactKey: c})
 	}
-	if len(contacts) > 0 && h.holdsMoved() {
-		h.emit(protocol.SessionEvent{Kind: protocol.EventPairingChanged}) // the snapshot carries the holds
-	}
 }
 
 // messagePins admits a message session only from a confirmed contact this
@@ -170,6 +167,7 @@ func (h *Hub) beginMessages(contact string) (end func(moved bool), ok bool) {
 			h.importsDue() // it may have staged messages for agents
 			h.consentDue() // or held one for the operator (#293)
 		}
+		h.checkHolds() // a refusal moves nothing, yet may start a hold (#511)
 	}, true
 }
 

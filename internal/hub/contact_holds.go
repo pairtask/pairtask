@@ -14,7 +14,7 @@ import (
 // holds, either way, and a change of any hold is announced as a pairing
 // change, so the operator chat reads them without a request per contact.
 
-// holdsRead bounds the read that checks the holds on the Run goroutine.
+// holdsRead bounds the read that checks the holds.
 const holdsRead = 2 * time.Second
 
 // contactSummary is a contact's sync, reviews waiting and holds.
@@ -29,19 +29,37 @@ func contactSummary(sync protocol.ContactSyncView, counts contactCounts, contact
 	return s
 }
 
-// holdsMoved: a hold started or ended since the last announcement. It runs
-// on the Run goroutine; a hold that can't be read now is checked next time.
-func (h *Hub) holdsMoved() bool {
+// checkHolds reads the holds and, when one started or ended since the
+// last check, marks the pairing state changed, so the operator session
+// reads the snapshot again. It runs off the Run goroutine: after each
+// message session, and after a read or acknowledgment; a hold that can't
+// be read now is checked next time.
+func (h *Hub) checkHolds() {
 	ctx, cancel := context.WithTimeout(context.Background(), holdsRead)
 	defer cancel()
 	holds, err := h.store.PeerMessages().HoldsNow(ctx)
 	if err != nil {
-		return false
+		return
 	}
 	mark := holdsMark(holds)
-	moved := mark != h.msgs.holds
-	h.msgs.holds = mark
-	return moved
+	w := &h.msgs
+	w.mu.Lock()
+	moved := mark != w.holds
+	w.holds = mark
+	w.mu.Unlock()
+	if moved {
+		h.pairingSeen()
+	}
+}
+
+// holdsDue checks the holds on a worker, after an operator's read or
+// acknowledgment may have ended one.
+func (h *Hub) holdsDue() {
+	h.pair.workers.Add(1)
+	go func() {
+		defer h.pair.workers.Done()
+		h.checkHolds()
+	}()
 }
 
 // holdsMark names every hold by its contact, way and start.
