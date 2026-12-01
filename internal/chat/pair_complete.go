@@ -18,7 +18,7 @@ var pairVerbs = []string{"open", "find", "status", "cancel", "accept", "reject",
 
 // contactPairVerbs are offered too in a contact's tab, where they act.
 var contactPairVerbs = []string{pairShare, pairUnshare, pairReviews, pairApprove, pairDecline, pairName, pairAddress, pairPause, pairResume, pairUnpair,
-	pairAcceptKey, pairRequireSeals}
+	pairBlock, pairAcceptKey, pairRequireSeals}
 
 // pairVerbsHere are the /pair words that act in the open tab.
 func (m *Model) pairVerbsHere() []string {
@@ -47,7 +47,9 @@ var pairUsages = map[string]string{
 	"name":           "name NAME|--clear: in a ⇄ tab, what this side calls that workspace",
 	"pause":          "pause: in a ⇄ tab, block new traffic with that workspace, both ways, until resume",
 	"resume":         "resume: in a ⇄ tab, let queued messages flow with that workspace again",
-	"unpair":         "unpair [NAME|KEY]: end that workspace's pairing for good, its history kept; a card asks you to confirm",
+	"unpair":         "unpair [NAME|KEY]: end the direct pairing, its history kept; a team space you share may connect it again; a card asks you to confirm",
+	"block":          "block [NAME|KEY]: unpair, and refuse it in every team space until /pair allow; a card asks you to confirm",
+	"allow":          "allow NAME|KEY: lift a block; a shared team space may connect it again",
 	pairAcceptKey:    "accept-key [KEY]: in a ⇄ tab, approve that operator's person key after comparing its full fingerprint with them; KEY is needed when several await; Tab lists them",
 	pairRequireSeals: "require-seals on|off: in a ⇄ tab, refuse that workspace's unsigned messages, or take them again marked unsigned",
 	"consent":        "consent [ID | contact:NAME | on NAME | off NAME | reset NAME AGENT OPERATION]: what paired workspaces wait for you to decide",
