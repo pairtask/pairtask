@@ -36,7 +36,7 @@ func (p *PeerMessages) AcceptVersion(ctx context.Context, contact string, a mess
 		a, inserted, err := acceptIn(ctx, tx, inboundRow{row, version, p.gate})
 		answer = a
 		if err == nil && !inserted {
-			return errNothingStored // answered without a row: roll back
+			return refusedIn(ctx, tx, row, a)
 		}
 		if err != nil {
 			return err
@@ -50,8 +50,6 @@ func (p *PeerMessages) AcceptVersion(ctx context.Context, contact string, a mess
 		return admissionStage("before-commit")
 	})
 	switch {
-	case errors.Is(err, errNothingStored) && answer.Reason == messaging.ReasonInboxFull:
-		return answer, p.noteInboxRefusal(ctx, contact, now)
 	case errors.Is(err, errNothingStored):
 		return answer, nil
 	case err != nil:
@@ -62,6 +60,27 @@ func (p *PeerMessages) AcceptVersion(ctx context.Context, contact string, a mess
 
 // errNothingStored ends a transaction that answered without storing.
 var errNothingStored = errors.New("nothing stored")
+
+// refusedIn ends the transaction of a message answered without a row: it
+// rolls back, unless the contact's unread bound refused it, which starts
+// or extends a hold in that same transaction (#511), so no read can come
+// between the refusal and its hold.
+func refusedIn(ctx context.Context, tx *sql.Tx, r newRow, a messaging.Answer) error {
+	if a.Reason != messaging.ReasonInboxFull {
+		return errNothingStored
+	}
+	bound, err := unreadRefusal(ctx, tx, r.key.contact, r.m)
+	if err != nil {
+		return err
+	}
+	if !bound {
+		return errNothingStored
+	}
+	if err := noteInboxRefusal(ctx, tx, r.key.contact, r.now); err != nil {
+		return err
+	}
+	return admissionStage("before-commit")
+}
 
 // inboundRow is an inbound message and the version of its session.
 type inboundRow struct {

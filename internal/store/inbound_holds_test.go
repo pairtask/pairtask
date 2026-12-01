@@ -71,3 +71,15 @@ func TestAnAcknowledgmentEndsAHold(t *testing.T) {
 	_, on := holdOn(t, s, contact)
 	pairEqual(t, on, false)
 }
+
+// A review request over the shared review byte budget is refused as
+// inbox_full too, but reading frees nothing of it: no hold, so nobody is
+// told to mark read with nothing unread.
+func TestAReviewBudgetRefusalStartsNoHold(t *testing.T) {
+	f := consentAskByteFixture(t, true)
+	a, err := f.consentAccept(t, 7, consentSizedAsk(t, 1), messageAt.Add(20*time.Minute))
+	pairOK(t, err)
+	pairEqual(t, a.Reason, messaging.ReasonInboxFull)
+	_, on := holdOn(t, f.db.PeerMessages(), f.key)
+	pairEqual(t, on, false)
+}
