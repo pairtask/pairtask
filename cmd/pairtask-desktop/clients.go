@@ -24,7 +24,7 @@ import (
 // the file changes, and the previous file is kept beside it as .bak.
 
 const clientsUsage = `usage: pairtask-desktop clients [--json]
-       pairtask-desktop connect CLIENT [--shares-inbox] [--dry-run]
+       pairtask-desktop connect CLIENT [--shares-inbox | --claude-channel] [--dry-run]
        pairtask-desktop disconnect CLIENT [--dry-run]
 CLIENT is one of: ` + "claude-desktop, claude-code, codex, cursor"
 
@@ -32,10 +32,17 @@ CLIENT is one of: ` + "claude-desktop, claude-code, codex, cursor"
 type action int
 
 const (
-	add       action = iota // connect: the app gets its own inbox
-	remove                  // disconnect
-	addShared               // connect --shares-inbox: the app reads this Mac's messages (pairtask/desktop#45)
+	add        action = iota // connect: the app gets its own inbox
+	remove                   // disconnect
+	addShared                // connect --shares-inbox: the app reads this Mac's messages (pairtask/desktop#45)
+	addChannel               // connect claude-code --claude-channel: new messages wake the session
 )
+
+// channelClient is the one client whose sessions a channel can wake.
+const channelClient = "claude-code"
+
+// channelNote is what a channel connection still needs from Claude Code.
+const channelNote = "New messages wake a Claude Code session once Claude Code allows this channel. Until it is allowlisted, start it with: claude --dangerously-load-development-channels server:pairtask. Without that, messages still arrive when Claude checks its inbox.\n"
 
 // clientID names a client on the command line.
 type clientID string
@@ -73,6 +80,20 @@ const agentFlag = "--agent-id"
 // the agent named after the client, so each app has its own inbox.
 func (e clientEnv) entryFor(c client) serverEntry {
 	return serverEntry{Command: e.exe, Args: []string{"mcp", agentFlag, c.ID}}
+}
+
+// entryWith is pairtask's server for c as act connects it: a shared inbox
+// runs as the Mac's owner, as before apps had their own agents; a channel
+// connection adds Claude Code's channel.
+func (e clientEnv) entryWith(c client, act action) serverEntry {
+	entry := e.entryFor(c)
+	switch act {
+	case addShared:
+		entry.Args = []string{"mcp"}
+	case addChannel:
+		entry.Args = append(entry.Args, "--claude-channel")
+	}
+	return entry
 }
 
 // agent is the agent ID the entry runs as; "" runs as the Mac's owner, as
@@ -267,8 +288,8 @@ func runConnect(args []string, env clientEnv, out io.Writer, act action) error {
 		return err
 	}
 	dry := opts.dry
-	if opts.sharesInbox && act == add {
-		act = addShared
+	if act, err = connectAction(act, opts, id); err != nil {
+		return err
 	}
 	c, err := env.client(id)
 	if err != nil {
@@ -283,12 +304,54 @@ func runConnect(args []string, env clientEnv, out io.Writer, act action) error {
 		edit, err := env.prepare(c, act)
 		return dryRun(edit, err, out)
 	}
-	return env.change(c, act, out)
+	if err := env.change(c, act, out); err != nil {
+		return err
+	}
+	if act == addChannel {
+		fmt.Fprint(out, channelNote)
+	}
+	return nil
 }
 
 // connectOpts are connect's flags.
 type connectOpts struct {
-	dry, sharesInbox bool
+	dry, sharesInbox, channel bool
+}
+
+// connectAction is what connect does with its flags: a channel only for
+// Claude Code, and never with a shared inbox, which has no agent to wake.
+func connectAction(act action, opts connectOpts, id clientID) (action, error) {
+	if act != add {
+		return act, disconnectFlags(opts)
+	}
+	if opts.sharesInbox {
+		return channelRefused(opts, addShared)
+	}
+	if !opts.channel {
+		return add, nil
+	}
+	if id != channelClient {
+		return add, errors.New("--claude-channel is for claude-code only")
+	}
+	return addChannel, nil
+}
+
+// disconnectFlags refuses connect's own flags on disconnect, before any
+// file is read: --claude-channel there could mean "the channel only", and
+// disconnect takes the whole entry out.
+func disconnectFlags(opts connectOpts) error {
+	if opts.channel {
+		return errors.New("--claude-channel is for connect: disconnect takes pairtask out entirely; to keep it without the channel, connect claude-code again")
+	}
+	return nil
+}
+
+// channelRefused refuses a channel on a shared inbox.
+func channelRefused(opts connectOpts, act action) (action, error) {
+	if opts.channel {
+		return act, errors.New("--claude-channel and --shares-inbox don't go together: a shared inbox has no agent of its own to wake")
+	}
+	return act, nil
 }
 
 // connectArgs is the client named and its flags.
@@ -297,6 +360,7 @@ func connectArgs(args []string) (clientID, connectOpts, error) {
 	var o connectOpts
 	fs.BoolVar(&o.dry, "dry-run", false, "print the new config instead of writing it")
 	fs.BoolVar(&o.sharesInbox, "shares-inbox", false, "the app reads this Mac's messages, with no inbox of its own")
+	fs.BoolVar(&o.channel, "claude-channel", false, "claude-code: new messages wake the session (needs Claude Code's channel opt-in)")
 	ids, flags := splitArgs(args)
 	if err := fs.Parse(flags); err != nil || len(ids) != 1 {
 		return "", o, errors.New(clientsUsage)
@@ -384,10 +448,7 @@ func errText(err error) string {
 
 // edited is the config with pairtask's entry set, or removed.
 func (e clientEnv) edited(c client, data []byte, act action) ([]byte, error) {
-	entry := e.entryFor(c)
-	if act == addShared {
-		entry.Args = []string{"mcp"} // no agent ID: the Mac's owner, as before apps had their own
-	}
+	entry := e.entryWith(c, act)
 	if c.JSONKey == "" {
 		return editedTOML(string(data), act, entry)
 	}
@@ -441,7 +502,7 @@ type configEdit struct {
 // it did.
 func (e configEdit) apply(out io.Writer) error {
 	c := e.client
-	verb := map[action]string{add: "Connected", remove: "Disconnected"}[e.act]
+	verb := map[action]string{add: "Connected", addShared: "Connected", addChannel: "Connected", remove: "Disconnected"}[e.act]
 	if bytes.Equal(e.before, e.after) {
 		fmt.Fprintf(out, "%s: already %s.\n", c.Label, strings.ToLower(verb))
 		return nil
