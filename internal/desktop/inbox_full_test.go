@@ -114,3 +114,30 @@ func TestAPollWithNothingNewStillSaysWhatIsHeld(t *testing.T) {
 		desktopSpaceCheck(t, len(convs) == 1 && convs[0].Held != nil && convs[0].Held.Queued == 1 && len(convs[0].Messages) == 0, "poll: %+v", convs)
 	}
 }
+
+// mark_read with all clears a full inbox in one call (#511), across the
+// pages of its history, and their held messages then have room.
+func TestMarkReadAllClearsAFullInbox(t *testing.T) {
+	f := newIncrementalFixture(t)
+	for i := 1; i <= messaging.UnreadMessages; i++ {
+		f.incoming(t, i)
+	}
+	ctx := context.Background()
+	s := f.node.own.st.PeerMessages()
+	full, err := s.Accept(ctx, f.contact, messaging.Message{ID: "held", N: 257, CreatedAt: f.at, Text: "incoming"}, f.at)
+	incrementalOK(t, err)
+	desktopSpaceCheck(t, full.Refusal.Reason == messaging.ReasonInboxFull, "the 257th message: %+v", full)
+
+	_, err = f.node.markReadTool(ctx, ReadArgs{From: f.contact, All: true, IDs: []string{"in-1"}})
+	desktopSpaceCheck(t, err != nil, "ids and all together were taken")
+	out, err := f.node.markReadTool(ctx, ReadArgs{From: f.contact, All: true})
+	incrementalOK(t, err)
+	desktopSpaceCheck(t, out.Marked == messaging.UnreadMessages && out.Remaining == 0, "marked: %+v", out)
+	again, err := f.node.markReadTool(ctx, ReadArgs{From: f.contact, All: true})
+	incrementalOK(t, err)
+	desktopSpaceCheck(t, again.Marked == 0, "marked again: %+v", again)
+
+	room, err := s.Accept(ctx, f.contact, messaging.Message{ID: "held", N: 257, CreatedAt: f.at, Text: "incoming"}, f.at)
+	incrementalOK(t, err)
+	desktopSpaceCheck(t, room.Stored, "no room after marking all read: %+v", room)
+}
