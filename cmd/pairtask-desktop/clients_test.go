@@ -426,6 +426,37 @@ func TestConnectClaudeCodeWithItsChannelIsOptIn(t *testing.T) {
 	}
 }
 
+func TestConnectingAgainWithTheChannelStillSaysClaudesStep(t *testing.T) {
+	env := testEnv(t)
+	for range 2 {
+		var out bytes.Buffer
+		if err := runConnect([]string{channelClient, "--claude-channel"}, env, &out, add); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "--dangerously-load-development-channels") {
+			t.Fatalf("no opt-in note: %q", out.String())
+		}
+	}
+}
+
+func TestDisconnectRefusesTheChannelFlagAndChangesNothing(t *testing.T) {
+	env := testEnv(t)
+	for _, id := range []string{"codex", channelClient} {
+		c, err := env.client(clientID(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		connect(t, env, id, false)
+		before := readFile(t, c.Config)
+		if err := runConnect([]string{id, "--claude-channel"}, env, &bytes.Buffer{}, remove); err == nil {
+			t.Fatalf("%s: disconnect --claude-channel was accepted", id)
+		}
+		if readFile(t, c.Config) != before {
+			t.Fatalf("%s: a refused disconnect changed the config", id)
+		}
+	}
+}
+
 func TestConnectRefusesAChannelElsewhere(t *testing.T) {
 	env := testEnv(t)
 	for _, args := range [][]string{{"codex", "--claude-channel"}, {channelClient, "--claude-channel", "--shares-inbox"}} {
