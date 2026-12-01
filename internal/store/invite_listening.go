@@ -72,34 +72,50 @@ WHERE destination != '' AND withdrawn_at = 0 AND expires_at > ? AND uses < max_u
 }
 
 // addSettlements notes each join still owed its decision, or delivered it
-// within the grace, at its invite's address.
+// within the grace, at its invite's address. Delivery is the join's own
+// operation's (pairing_exchanges), never the machine's latest pairing: a
+// later pairing of the same machine, through another invite or address,
+// neither restarts nor ends this join's grace.
 func (l *InviteListening) addSettlements(ctx context.Context, q rowsQuerier, now time.Time) error {
-	rows, err := q.QueryContext(ctx, `SELECT i.destination, j.identity_key, COALESCE(r.delivered_at, '')
+	rows, err := q.QueryContext(ctx, `SELECT i.destination, j.identity_key, j.state, x.operation_id IS NOT NULL, COALESCE(x.delivered_at, '')
 FROM link_invite_joins j JOIN link_invites i ON i.id = j.invite_id
-LEFT JOIN peer_pairing_requests r ON r.identity_key = j.identity_key
+LEFT JOIN pairing_exchanges x ON x.operation_id = j.operation_id
 WHERE i.destination != '' AND j.state != ? AND j.at > ?`, linkJoinVoid, storeTime(now.Add(-InviteSettleMax)))
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var destination, identity, delivered string
-		if err := rows.Scan(&destination, &identity, &delivered); err != nil {
+		var destination, identity string
+		var join joinDelivery
+		if err := rows.Scan(&destination, &identity, &join.state, &join.recorded, &join.delivered); err != nil {
 			return err
 		}
-		if settleOpen(delivered, now) {
+		if join.settleOpen(now) {
 			note(l.settles, destination, identity)
 		}
 	}
 	return rows.Err()
 }
 
-// settleOpen: the decision hasn't reached the joiner, or did within the grace.
-func settleOpen(delivered string, now time.Time) bool {
-	if delivered == "" {
+// joinDelivery is where a join's decision stands on its way to the joiner.
+type joinDelivery struct {
+	state     string
+	recorded  bool   // the operation has an exchange record
+	delivered string // when its decision reached the joiner, or ""
+}
+
+// settleOpen: the decision hasn't reached the joiner, or did within the
+// grace. A join with no exchange record (none is expected: link joins are
+// newer than exchange records) settles only while it is undecided.
+func (j joinDelivery) settleOpen(now time.Time) bool {
+	if !j.recorded {
+		return j.state == linkJoinPending
+	}
+	if j.delivered == "" {
 		return true
 	}
-	at, err := time.Parse(time.RFC3339Nano, delivered)
+	at, err := time.Parse(time.RFC3339Nano, j.delivered)
 	return err == nil && now.Sub(at) < InviteSettleGrace
 }
 

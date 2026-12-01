@@ -33,6 +33,10 @@ const inviteConns = 16
 // errNotHere: an invite's address isn't one of this machine's.
 var errNotHere = errors.New("not an address of this machine")
 
+// errOffNoInvites: while Off this Mac listens on nothing, so it makes no
+// invite either, and never binds a port to check one.
+var errOffNoInvites = errors.New("Pairtask is Off on this Mac; turn it On to invite")
+
 // inviteListener keeps the invite addresses' listeners as the store says.
 type inviteListener struct {
 	read   func(ctx context.Context, now time.Time) (store.InviteListening, error)
@@ -181,9 +185,12 @@ func (l *inviteListener) closeAll() {
 	}
 }
 
-// canListen checks that a new invite's address can be listened at: one
-// already listened at can, else it is bound and closed again.
+// canListen checks that a new invite's address can be listened at: never
+// while Off; one already listened at can; else it is bound and closed again.
 func (l *inviteListener) canListen(destination string) error {
+	if l.off() {
+		return errOffNoInvites
+	}
 	l.mu.Lock()
 	_, bound := l.binds[destination]
 	l.mu.Unlock()
