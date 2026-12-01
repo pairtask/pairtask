@@ -84,6 +84,61 @@ func TestRefreshStartsAnAgentThatStopped(t *testing.T) {
 	}
 }
 
+// oldPolicy rewrites the installed plist as installs before desktop#51 had
+// it: restarted only after a failure.
+func oldPolicy(t *testing.T, e agentEnv) {
+	t.Helper()
+	b, err := os.ReadFile(e.plistPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := bytes.Replace(b, []byte("<key>KeepAlive</key>\n\t<true/>"), []byte("<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>"), 1)
+	if bytes.Equal(old, b) || alwaysRestarts(old) {
+		t.Fatal("fixture: the plist's KeepAlive wasn't rewritten")
+	}
+	if err := os.WriteFile(e.plistPath(), old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// requireMigrated: the agent was put back with a plist that always restarts
+// it, for the same data folder.
+func requireMigrated(t *testing.T, e agentEnv, dir, out string, calls []string) {
+	t.Helper()
+	b, err := os.ReadFile(e.plistPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "restarted: its login item restarted it only after a failure") {
+		t.Fatalf("answer %q", out)
+	}
+	if !alwaysRestarts(b) || installedDir(b) != dir {
+		t.Fatalf("plist not migrated for %s:\n%s", dir, b)
+	}
+	if !slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "bootstrap ") }) {
+		t.Fatalf("not loaded again: %v", calls)
+	}
+}
+
+func TestRefreshMigratesAStoppedAgentWithTheOldRestartPolicy(t *testing.T) {
+	s := &stoppedAgent{}
+	e := agentEnv{goos: "darwin", uid: 501, home: t.TempDir(), exe: "/Applications/Pairtask.app/Contents/MacOS/pairtask-desktop", version: "v0.0.0-new", launchctl: s.run}
+	dir := t.TempDir()
+	if err := e.writePlist(dir); err != nil {
+		t.Fatal(err)
+	}
+	oldPolicy(t, e)
+	requireMigrated(t, e, dir, refresh(t, e), s.calls)
+}
+
+func TestRefreshMigratesACurrentRunningAgentWithTheOldRestartPolicy(t *testing.T) {
+	r := &runningAgent{pid: "42"}
+	e, dir := refreshEnv(t, r, "v0.0.0-new")
+	recordOwner(t, dir, 42, "v0.0.0-new")
+	oldPolicy(t, e)
+	requireMigrated(t, e, dir, refresh(t, e), r.calls)
+}
+
 func TestRefreshLeavesACurrentAgentAlone(t *testing.T) {
 	r := &runningAgent{pid: "42"}
 	e, dir := refreshEnv(t, r, "v0.0.0-new")
