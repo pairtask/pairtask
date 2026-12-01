@@ -43,11 +43,14 @@ func syncReplies(t *testing.T, format uint8) func(map[string]any) map[string]any
 	}
 }
 
-func runSync(t *testing.T, format uint8) (int, string, string, []protocol.SpaceRequest) {
+func runSync(t *testing.T, format uint8, args ...string) (int, string, string, []protocol.SpaceRequest) {
 	t.Helper()
+	if len(args) == 0 {
+		args = []string{"sync"}
+	}
 	path, seen := pairingCLISocket(t, syncReplies(t, format))
 	var out, stderr bytes.Buffer
-	code := run(context.Background(), []string{"space", "sync", "--space", commandSpaceID, "--socket", path}, &out, &stderr)
+	code := run(context.Background(), append(append([]string{"space"}, args...), "--space", commandSpaceID, "--socket", path), &out, &stderr)
 	var ops []protocol.SpaceRequest
 	for len(seen) > 0 {
 		ops = append(ops, decodeSpaceCLI(t, <-seen))
@@ -65,10 +68,35 @@ func TestSpaceSyncOnPairbookManagedSpaceSaysSoAndSendsNothing(t *testing.T) {
 	}
 }
 
+func TestSpaceSyncJSONOnPairbookManagedSpaceKeepsTheReportObject(t *testing.T) {
+	chatSyncIdentity(t)
+	code, out, stderr, _ := runSync(t, pairbook.MapFormatOrg, "sync", "--json")
+	spaceCommandCheck(t, code == 0, "exit %d, stderr %q", code, stderr)
+	var rep struct {
+		Space   string
+		Managed bool
+		Changed bool
+	}
+	spaceCommandCheck(t, json.Unmarshal([]byte(out), &rep) == nil, "not a report object: %q", out)
+	spaceCommandCheck(t, rep.Managed && rep.Space == commandSpaceID && !rep.Changed, "report %+v", rep)
+}
+
+func TestSpaceApproveOnPairbookManagedSpaceFailsAndPointsToTheAdmin(t *testing.T) {
+	chatSyncIdentity(t)
+	code, out, stderr, ops := runSync(t, pairbook.MapFormatOrg, "approve", "bogus")
+	spaceCommandCheck(t, code != 0, "approve on a managed space exited 0: %q", out)
+	spaceCommandCheck(t, strings.Contains(stderr, "an admin approves joins in its admin pages"), "stderr %q", stderr)
+	for _, r := range ops {
+		spaceCommandCheck(t, r.Op == protocol.SpaceOpList || r.Op == protocol.SpaceOpMapCurrent, "managed approve sent %s", r.Op)
+	}
+}
+
 func TestSpaceSyncNeverShowsTheDirectorysRaw403(t *testing.T) {
 	chatSyncIdentity(t)
-	code, out, stderr, _ := runSync(t, pairbook.MapFormatKey)
-	spaceCommandCheck(t, code != 0, "a refused sync exited 0: %q", out)
-	spaceCommandCheck(t, !strings.Contains(stderr, "403"), "raw 403 shown: %q", stderr)
-	spaceCommandCheck(t, strings.Contains(stderr, "only the space's owner can sync it"), "stderr %q", stderr)
+	for _, args := range [][]string{{"sync"}, {"approve", "bogus"}} {
+		code, out, stderr, _ := runSync(t, pairbook.MapFormatKey, args...)
+		spaceCommandCheck(t, code != 0, "%v: a refused fold exited 0: %q", args, out)
+		spaceCommandCheck(t, !strings.Contains(stderr, "403"), "%v: raw 403 shown: %q", args, stderr)
+		spaceCommandCheck(t, strings.Contains(stderr, "only the space's owner can sync it"), "%v: stderr %q", args, stderr)
+	}
 }
