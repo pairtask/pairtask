@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -127,4 +128,40 @@ func (n *Node) setConversationUnread(ctx context.Context, conv *Conversation, pa
 		return loadUnreadPage(ctx, n.Call, conv.Contact, before)
 	})
 	conv.Unread, conv.UnreadIncomplete = count, !complete
+}
+
+// inboxState notes what the page says of the two inboxes (#511): a
+// warning once this one is nearly full of messages nobody marked read or
+// acknowledged, and what of this node's messages theirs holds off.
+func (c *Conversation) inboxState(page *protocol.ContactMessagePage) {
+	if page == nil {
+		return
+	}
+	c.Held = page.Held
+	c.Warning = inboxWarning(c.Name, page.Inbox)
+}
+
+// inboxWarning is the warning for an inbox at or past the warning mark,
+// "" below it.
+func inboxWarning(name string, load *protocol.InboxLoadView) string {
+	switch {
+	case load == nil || load.Waiting < protocol.InboxWarnAt:
+		return ""
+	case load.Waiting >= load.Limit:
+		return fmt.Sprintf("Inbox full: %d messages from %s aren't marked read, so its new messages are held on its side. Read them, then call mark_read; the held ones arrive by themselves.", load.Waiting, name)
+	}
+	return fmt.Sprintf("%d messages from %s aren't marked read. At %d its new messages are held on its side. Read them, then call mark_read.", load.Waiting, name, load.Limit)
+}
+
+// heldBy is what of this node's messages to contact its inbox holds off,
+// nil when nothing is held or it can't be read.
+func (n *Node) heldBy(ctx context.Context, contact string) *protocol.HeldView {
+	if contact == "" {
+		return nil
+	}
+	page := loadUnreadPage(ctx, n.Call, contact, 0)
+	if page == nil {
+		return nil
+	}
+	return page.Held
 }

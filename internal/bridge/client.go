@@ -227,6 +227,10 @@ type SendResult struct {
 	// PeerDelivery is whether a reply in a shared conversation also went
 	// to the other workspace (#278); the broker's answer, as it gave it.
 	PeerDelivery *protocol.PeerDelivery `json:"peer_delivery,omitempty"`
+	// Held: earlier messages to that workspace wait because its inbox is
+	// full, so this one waits behind them (#511). They stay queued and
+	// arrive once it has room; resending adds nothing.
+	Held *protocol.HeldView `json:"held,omitempty"`
 }
 
 // SendMessage assigns an ID before writing. Acceptance and receipt events arrive
@@ -283,7 +287,7 @@ func (c *Client) SendMessage(ctx context.Context, request SendRequest) (SendResu
 		out.Status = "unconfirmed"
 		return out, fmt.Errorf("message %s: %w; broker acceptance is unconfirmed", msg.MessageID, err)
 	}
-	out.PeerDelivery = reply.delivery(ctx)
+	out.PeerDelivery, out.Held = reply.answer(ctx)
 	return out, nil
 }
 

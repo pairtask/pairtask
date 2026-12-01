@@ -163,6 +163,7 @@ func (n *Node) continued(ctx context.Context, c protocol.PairingContactView, aft
 	rows, page := walk.rows, walk.newest
 	conv := Conversation{Contact: c.IdentityKey, Name: contactName(c), Directory: page.Directory, Shared: page.Shared,
 		Messages: rows, Next: after}
+	conv.inboxState(page)
 	n.setConversationUnread(ctx, &conv, page)
 	if len(conv.Messages) > sel.limit {
 		conv.Messages, conv.More = conv.Messages[:sel.limit], true

@@ -351,7 +351,7 @@ func (h *Hub) sendRemote(ctx context.Context, clients map[string]*Client, in Inb
 	}
 	if out.AckRequested {
 		h.enqueue(clients, in.From, protocol.Message{Type: protocol.TypeAck, MessageID: out.MessageID, Stage: protocol.StageAccepted,
-			Seq: out.Seq, Durable: out.Durable, Repeated: out.Repeated, ReviewAdvisories: result.Advisories})
+			Seq: out.Seq, Durable: out.Durable, Repeated: out.Repeated, ReviewAdvisories: result.Advisories, ContactHeld: h.heldFor(ctx, route.contact)})
 	}
 	h.SyncMessages(route.contact)
 	h.MessagesChanged(route.contact)
