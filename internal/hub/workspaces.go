@@ -37,7 +37,11 @@ func (h *Hub) workspaces(ctx context.Context, in Inbound) protocol.Message {
 		if err != nil {
 			return statusError(msg.RequestID, protocol.ErrInternal, "paired workspaces unavailable")
 		}
-		views = append(views, protocol.WorkspaceView{Name: c.Name, LocalName: c.LocalName, Key: c.IdentityKey, Live: h.Live(c.IdentityKey), Agents: agents})
+		held, err := h.heldBy(ctx, c.IdentityKey)
+		if err != nil {
+			return statusError(msg.RequestID, protocol.ErrInternal, "paired workspaces unavailable")
+		}
+		views = append(views, protocol.WorkspaceView{Name: c.Name, LocalName: c.LocalName, Key: c.IdentityKey, Live: h.Live(c.IdentityKey), Agents: agents, Held: held})
 	}
 	return protocol.Message{Type: protocol.TypeWorkspacesResult, RequestID: msg.RequestID, Workspaces: views}
 }

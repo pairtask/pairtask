@@ -302,6 +302,7 @@ type Message struct {
 	ContactOperatorHere bool                     `json:"contact_operator_here,omitempty"` // operator_contact send: this side's operator tagged @operator
 	Conversation        *ConversationRef         `json:"conversation,omitempty"`          // output only: the shared conversation a delivery belongs to
 	PeerDelivery        *PeerDelivery            `json:"peer_delivery,omitempty"`         // output only: whether a reply's peer copy was queued
+	ContactHeld         *HeldView                `json:"contact_held,omitempty"`          // output only, on an accepted stage: earlier messages to that workspace wait because its inbox is full (#511)
 	ReviewAwaiting      *ReviewAwaitingPage      `json:"review_awaiting,omitempty"`       // operator_review_result for awaiting
 	ReviewAsked         *ReviewAskedPage         `json:"review_asked,omitempty"`          // operator_review_result for asked
 	ReviewCounts        *ReviewCounts            `json:"review_counts,omitempty"`         // operator_review_result for counts
