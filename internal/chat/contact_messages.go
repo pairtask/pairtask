@@ -185,6 +185,7 @@ func (m *Model) newestResult(req pendingRequest, page *protocol.ContactMessagePa
 	t.newestPage(page, current)
 	if current {
 		m.cardsSeePage(contact, page)
+		m.noteHolds(contact, page.Held, page.HeldFrom)
 	}
 	m.directoryChanged(contact)
 	if t.stale {
