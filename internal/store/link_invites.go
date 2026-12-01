@@ -55,9 +55,23 @@ func storeTime(t time.Time) int64 { return t.UnixMilli() }
 
 // CreateLinkInvite keeps a new invite with its secret.
 func (s *Store) CreateLinkInvite(ctx context.Context, v peer.LinkInvite) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO link_invites(id, kind, max_uses, created_at, expires_at, secret) VALUES(?,?,?,?,?,?)`,
-		v.ID, v.Kind, v.MaxUses, storeTime(v.CreatedAt), storeTime(v.ExpiresAt), v.Secret)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO link_invites(id, kind, max_uses, created_at, expires_at, destination, secret) VALUES(?,?,?,?,?,?,?)`,
+		v.ID, v.Kind, v.MaxUses, storeTime(v.CreatedAt), storeTime(v.ExpiresAt), v.Destination, v.Secret)
 	return err
+}
+
+// inviteDestination is the address an invite's links point to, kept at its
+// creation (#494): what a Desktop listens on while the invite is valid; ''
+// for an invite made before.
+var inviteDestination = struct{ table, column, decl string }{"link_invites", "destination", "TEXT NOT NULL DEFAULT ''"}
+
+// applyInviteSchema creates the invite tables, and adds what later
+// versions keep to a file made before them.
+func applyInviteSchema(db *sql.DB) error {
+	if _, err := db.Exec(linkInvitesSchema); err != nil {
+		return err
+	}
+	return addMissingColumn(db, inviteDestination)
 }
 
 // LinkInvite is the invite with its secret, if it still has one, after
@@ -154,9 +168,9 @@ func linkInvite(ctx context.Context, q rowQuerier, id string, withSecret bool) (
 	var v peer.LinkInvite
 	var created, expires, withdrawn int64
 	var secret []byte
-	err := q.QueryRowContext(ctx, `SELECT id, kind, max_uses, uses, created_at, expires_at, withdrawn_at, secret,
+	err := q.QueryRowContext(ctx, `SELECT id, kind, max_uses, uses, created_at, expires_at, withdrawn_at, destination, secret,
         (SELECT COUNT(*) FROM link_invite_joins j WHERE j.invite_id = link_invites.id AND j.state = 'pending')
-        FROM link_invites WHERE id = ?`, id).Scan(&v.ID, &v.Kind, &v.MaxUses, &v.Uses, &created, &expires, &withdrawn, &secret, &v.Pending)
+        FROM link_invites WHERE id = ?`, id).Scan(&v.ID, &v.Kind, &v.MaxUses, &v.Uses, &created, &expires, &withdrawn, &v.Destination, &secret, &v.Pending)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, peer.ErrNoInvitation
 	}
