@@ -42,6 +42,9 @@ type Inbound struct {
 // Hub routes messages between connected clients. All state mutations happen
 // in the single Run goroutine, so no locking is required.
 type Hub struct {
+	// appVersion is the Desktop app this broker ships in ("1.1254.0"),
+	// reported in heartbeats (pairbook#23); "" outside one. Set before Run.
+	appVersion string
 	membership chan membership
 	inbound    chan Inbound
 	importAt   int64         // where the next import pass goes on; owned by Run
