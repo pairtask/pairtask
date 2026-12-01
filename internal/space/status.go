@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"runtime/debug"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/buildinfo"
 	"github.com/pairtask/pairtask/pairbook"
 )
 
@@ -60,9 +60,16 @@ func (c *Client) Heartbeat(ctx context.Context, pin Pin) error {
 // the client's version, the map it holds, and the proof a Pairbook asked
 // for. All of it is signed with the request.
 type Presence struct {
-	ClientVersion string                   `json:"client_version,omitempty"`
-	Mark          *MarkView                `json:"mark,omitempty"`
-	Proof         *pairbook.SignedOrgProof `json:"proof,omitempty"`
+	ClientVersion string `json:"client_version,omitempty"`
+	// Build is the exact build behind ClientVersion when it says more; OS
+	// the system ("macOS 15.6"); AppVersion the Desktop app this agent
+	// ships in ("1.1254.0"), absent outside one (pairbook#23). An older
+	// Pairbook ignores them.
+	Build      string                   `json:"build,omitempty"`
+	OS         string                   `json:"os,omitempty"`
+	AppVersion string                   `json:"app_version,omitempty"`
+	Mark       *MarkView                `json:"mark,omitempty"`
+	Proof      *pairbook.SignedOrgProof `json:"proof,omitempty"`
 }
 
 // MarkView is a map mark as the heartbeat names it.
@@ -92,17 +99,7 @@ func (c *Client) Presence(ctx context.Context, pin Pin, p Presence) (PresenceRep
 }
 
 // ClientVersion is the version this binary was built as, or "dev".
-func ClientVersion() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "dev"
-	}
-	switch info.Main.Version {
-	case "", "(devel)":
-		return "dev"
-	}
-	return info.Main.Version
-}
+func ClientVersion() string { return buildinfo.Version() }
 
 // PublishAgents replaces the agents this workspace lists in pin's space.
 func (c *Client) PublishAgents(ctx context.Context, pin Pin, agents []Agent) error {
