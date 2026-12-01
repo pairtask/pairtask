@@ -82,6 +82,20 @@ func (e clientEnv) entryFor(c client) serverEntry {
 	return serverEntry{Command: e.exe, Args: []string{"mcp", agentFlag, c.ID}}
 }
 
+// entryWith is pairtask's server for c as act connects it: a shared inbox
+// runs as the Mac's owner, as before apps had their own agents; a channel
+// connection adds Claude Code's channel.
+func (e clientEnv) entryWith(c client, act action) serverEntry {
+	entry := e.entryFor(c)
+	switch act {
+	case addShared:
+		entry.Args = []string{"mcp"}
+	case addChannel:
+		entry.Args = append(entry.Args, "--claude-channel")
+	}
+	return entry
+}
+
 // agent is the agent ID the entry runs as; "" runs as the Mac's owner, as
 // every entry did before apps had their own agents.
 func (s serverEntry) agent() string {
@@ -290,7 +304,13 @@ func runConnect(args []string, env clientEnv, out io.Writer, act action) error {
 		edit, err := env.prepare(c, act)
 		return dryRun(edit, err, out)
 	}
-	return env.change(c, act, out)
+	if err := env.change(c, act, out); err != nil {
+		return err
+	}
+	if act == addChannel {
+		fmt.Fprint(out, channelNote)
+	}
+	return nil
 }
 
 // connectOpts are connect's flags.
@@ -302,7 +322,7 @@ type connectOpts struct {
 // Claude Code, and never with a shared inbox, which has no agent to wake.
 func connectAction(act action, opts connectOpts, id clientID) (action, error) {
 	if act != add {
-		return act, nil
+		return act, disconnectFlags(opts)
 	}
 	if opts.sharesInbox {
 		return channelRefused(opts, addShared)
@@ -314,6 +334,16 @@ func connectAction(act action, opts connectOpts, id clientID) (action, error) {
 		return add, errors.New("--claude-channel is for claude-code only")
 	}
 	return addChannel, nil
+}
+
+// disconnectFlags refuses connect's own flags on disconnect, before any
+// file is read: --claude-channel there could mean "the channel only", and
+// disconnect takes the whole entry out.
+func disconnectFlags(opts connectOpts) error {
+	if opts.channel {
+		return errors.New("--claude-channel is for connect: disconnect takes pairtask out entirely; to keep it without the channel, connect claude-code again")
+	}
+	return nil
 }
 
 // channelRefused refuses a channel on a shared inbox.
@@ -418,13 +448,7 @@ func errText(err error) string {
 
 // edited is the config with pairtask's entry set, or removed.
 func (e clientEnv) edited(c client, data []byte, act action) ([]byte, error) {
-	entry := e.entryFor(c)
-	if act == addShared {
-		entry.Args = []string{"mcp"} // no agent ID: the Mac's owner, as before apps had their own
-	}
-	if act == addChannel {
-		entry.Args = append(entry.Args, "--claude-channel")
-	}
+	entry := e.entryWith(c, act)
 	if c.JSONKey == "" {
 		return editedTOML(string(data), act, entry)
 	}
@@ -498,9 +522,6 @@ func (e configEdit) apply(out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, "%s %s (%s). Restart %s to use it.\n", verb, c.Label, c.Config, c.Label)
-	if e.act == addChannel {
-		fmt.Fprint(out, channelNote)
-	}
 	return nil
 }
 
