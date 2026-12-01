@@ -294,6 +294,12 @@ class SessionEntryPointAcceptanceTests(unittest.TestCase):
                 kind = {} if tty else {"screen": False}
                 self.run.assert_called_once_with([*expected, "lab:secured-one", "--", *command], **kind)
 
+    def test_secured_shell_after_an_empty_boundary_keeps_the_screen_reset(self):
+        flags = ["--remote", "lab", "--project", "work", "--secured", "secured-one"]
+        self.assertEqual(self.main(["secured", *flags, "--"]), 23)
+        self.run.assert_called_once_with(["incus", "--project", "work", "exec", "-t", "lab:secured-one",
+                                          "--", "/bin/bash", "-l"])
+
     def test_invalid_target_is_rejected_before_launch(self):
         with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
             self.main(["chat", "--remote", "bad:target"])
