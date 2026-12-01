@@ -61,19 +61,30 @@ func (u *listenerUnderTest) addr(t *testing.T, destination string) string {
 	return b.ln.Addr().String()
 }
 
-func TestInviteListenerListensOnlyWhileOnAndAnInviteWantsIt(t *testing.T) {
-	ctx := context.Background()
-	u := newListenerUnderTest(t)
-	u.reconcile(ctx)
-	if got := u.listening(); len(got) != 0 {
-		t.Fatalf("listening at %v with no invite", got)
+// listensAt reconciles and checks the addresses listened at.
+func (u *listenerUnderTest) listensAt(t *testing.T, want ...string) {
+	t.Helper()
+	u.reconcile(context.Background())
+	if got := u.listening(); !slices.Equal(got, want) {
+		t.Fatalf("listening at %v, want %v", got, want)
 	}
+}
+
+// closed checks nothing answers at addr.
+func closed(t *testing.T, addr string) {
+	t.Helper()
+	if c, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
+		c.Close()
+		t.Fatalf("the port at %s is still open", addr)
+	}
+}
+
+func TestInviteListenerListensOnlyWhileOnAndAnInviteWantsIt(t *testing.T) {
+	u := newListenerUnderTest(t)
+	u.listensAt(t)
 	const here = "127.0.0.1:0"
 	u.want(here)
-	u.reconcile(ctx)
-	if !slices.Equal(u.listening(), []string{here}) {
-		t.Fatalf("listening at %v, want the invite's address", u.listening())
-	}
+	u.listensAt(t, here)
 	addr := u.addr(t, here)
 	c, err := net.Dial("tcp", addr)
 	if err != nil {
@@ -83,27 +94,13 @@ func TestInviteListenerListensOnlyWhileOnAndAnInviteWantsIt(t *testing.T) {
 	if got := <-u.served; got != here {
 		t.Fatalf("served as %q, want the invite's address", got)
 	}
-
 	u.off.Store(true)
-	u.reconcile(ctx)
-	if got := u.listening(); len(got) != 0 {
-		t.Fatalf("Off left listeners at %v", got)
-	}
-	if c, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
-		c.Close()
-		t.Fatal("Off left the port open")
-	}
-
+	u.listensAt(t)
+	closed(t, addr)
 	u.off.Store(false)
-	u.reconcile(ctx)
-	if !slices.Equal(u.listening(), []string{here}) {
-		t.Fatal("On restores the listener for an invite still valid")
-	}
+	u.listensAt(t, here)
 	u.want()
-	u.reconcile(ctx)
-	if got := u.listening(); len(got) != 0 {
-		t.Fatalf("the last invite ended and listeners remain at %v", got)
-	}
+	u.listensAt(t)
 }
 
 func TestInviteListenerBindsOnlyAnAddressOfThisMachine(t *testing.T) {
