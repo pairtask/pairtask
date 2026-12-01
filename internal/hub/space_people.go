@@ -22,6 +22,11 @@ func init() {
 	spaceOps[protocol.SpaceOpMapShare] = (*Hub).mapShare
 	spaceOps[protocol.SpaceOpMapUnshare] = (*Hub).mapUnshare
 	spaceOps[protocol.SpaceOpMapPeople] = (*Hub).mapPeople
+	// Reading who is in a space changes nothing, so it never waits for, or
+	// holds off, a change to that space: the window, the menu and a
+	// polling client all read it, and one slow read used to refuse the
+	// others as "another change … is still running" (desktop#57).
+	spaceReads[protocol.SpaceOpMapPeople] = true
 }
 
 const (
