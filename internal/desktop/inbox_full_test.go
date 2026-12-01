@@ -13,6 +13,15 @@ import (
 // warns before this inbox is full, and says when this node's own messages
 // wait because theirs is.
 
+// quickReads lets a test's reads return at once: its fixture's contact has
+// no address, so no session can finish, and nothing here is about waiting.
+func quickReads(t *testing.T) {
+	t.Helper()
+	was := syncBudget
+	syncBudget = 0
+	t.Cleanup(func() { syncBudget = was })
+}
+
 // inboxConversation is check_inbox's one conversation with the contact.
 func inboxConversation(t *testing.T, f *incrementalFixture, args InboxArgs) Conversation {
 	t.Helper()
@@ -24,6 +33,7 @@ func inboxConversation(t *testing.T, f *incrementalFixture, args InboxArgs) Conv
 }
 
 func TestCheckInboxWarnsBeforeTheInboxIsFull(t *testing.T) {
+	quickReads(t)
 	f := newIncrementalFixture(t)
 	for i := 1; i < protocol.InboxWarnAt; i++ {
 		f.incoming(t, i)
@@ -43,6 +53,7 @@ func TestCheckInboxWarnsBeforeTheInboxIsFull(t *testing.T) {
 }
 
 func TestCheckInboxAndSendSayWhenTheirInboxHoldsOurMessages(t *testing.T) {
+	quickReads(t)
 	f := newIncrementalFixture(t)
 	f.outgoing(t, 1)
 	s, ctx := f.node.own.st.PeerMessages(), context.Background()
@@ -56,4 +67,50 @@ func TestCheckInboxAndSendSayWhenTheirInboxHoldsOurMessages(t *testing.T) {
 	incrementalOK(t, err)
 	sent := SendResult{Message: message, Held: f.node.heldBy(ctx, message.Contact)}
 	desktopSpaceCheck(t, sent.Held != nil && sent.Held.Queued == 1, "send result: %+v", sent)
+}
+
+// polled is a new_only poll's conversations with the contact: none when
+// the poll has nothing to say.
+func polled(t *testing.T, f *incrementalFixture) []Conversation {
+	t.Helper()
+	convs, err := f.node.inbox(context.Background(), InboxArgs{From: f.contact, Consumer: "reader", NewOnly: true, Limit: 50})
+	incrementalOK(t, err)
+	return convs
+}
+
+// A consumer that has been shown every message, and marks none read, is
+// still warned on each poll: the poll returns the conversation with its
+// warning and no messages.
+func TestAPollWithNothingNewStillWarns(t *testing.T) {
+	quickReads(t)
+	f := newIncrementalFixture(t)
+	for i := 1; i <= protocol.InboxWarnAt; i++ {
+		f.incoming(t, i)
+	}
+	for shown := 0; shown < protocol.InboxWarnAt; {
+		convs := polled(t, f)
+		desktopSpaceCheck(t, len(convs) == 1 && len(convs[0].Messages) > 0, "poll stopped at %d shown: %+v", shown, convs)
+		shown += len(convs[0].Messages)
+	}
+	for range 2 {
+		convs := polled(t, f)
+		desktopSpaceCheck(t, len(convs) == 1, "an exhausted poll dropped the warning: %+v", convs)
+		desktopSpaceCheck(t, len(convs[0].Messages) == 0 && strings.HasPrefix(convs[0].Warning, "200 messages from Inbox Contact"), "poll: %+v", convs[0])
+	}
+}
+
+// A node that only sent, and received nothing, is told on a new_only poll
+// that their inbox holds its messages; without a hold the poll is empty.
+func TestAPollWithNothingNewStillSaysWhatIsHeld(t *testing.T) {
+	quickReads(t)
+	f := newIncrementalFixture(t)
+	f.outgoing(t, 1)
+	polled(t, f) // the fixture's contact has no address: that sync failure is said once
+	desktopSpaceCheck(t, len(polled(t, f)) == 0, "a quiet poll returned a conversation")
+	incrementalOK(t, f.node.own.st.PeerMessages().Refused(context.Background(), f.contact,
+		messaging.Refused{ID: "out-1", Refusal: messaging.Refuse(messaging.ReasonInboxFull)}))
+	for range 2 {
+		convs := polled(t, f)
+		desktopSpaceCheck(t, len(convs) == 1 && convs[0].Held != nil && convs[0].Held.Queued == 1 && len(convs[0].Messages) == 0, "poll: %+v", convs)
+	}
 }
