@@ -22,10 +22,15 @@ func fillInbox(t *testing.T, s *store.PeerMessages, contact string) {
 	}
 }
 
+// held is the n-th message past the bound, as its sender offers it.
+func held(n int) messaging.Message {
+	return messageWire(fmt.Sprintf("held-%d", n), uint64(messaging.UnreadMessages+n))
+}
+
 // offered is how the inbox answers one more message.
-func offered(t *testing.T, s *store.PeerMessages, contact, id string, n uint64) messaging.Answer {
+func offered(t *testing.T, s *store.PeerMessages, contact string, m messaging.Message) messaging.Answer {
 	t.Helper()
-	answer, err := s.Accept(context.Background(), contact, messageWire(id, n), messageAt)
+	answer, err := s.Accept(context.Background(), contact, m, messageAt)
 	pairOK(t, err)
 	return answer
 }
@@ -43,11 +48,11 @@ func TestAnAcknowledgmentMakesRoomInAFullInboxAndMarksNothingRead(t *testing.T) 
 	s, ctx := db.PeerMessages(), context.Background()
 	fillInbox(t, s, contact)
 	pairEqual(t, inboxWaiting(t, s, contact), messaging.UnreadMessages)
-	pairEqual(t, offered(t, s, contact, "held-1", 257).Refusal, messaging.Refuse(messaging.ReasonInboxFull))
+	pairEqual(t, offered(t, s, contact, held(1)).Refusal, messaging.Refuse(messaging.ReasonInboxFull))
 
 	// Reading the messages' page changes nothing: a poll alone never makes room.
 	pairEqual(t, len(messagePage(t, s, contact)) > 0, true)
-	pairEqual(t, offered(t, s, contact, "held-1", 257).Refusal, messaging.Refuse(messaging.ReasonInboxFull))
+	pairEqual(t, offered(t, s, contact, held(1)).Refusal, messaging.Refuse(messaging.ReasonInboxFull))
 
 	// One acknowledgment makes room for one, once: acknowledging it again adds none.
 	for range 2 {
@@ -55,8 +60,8 @@ func TestAnAcknowledgmentMakesRoomInAFullInboxAndMarksNothingRead(t *testing.T) 
 		pairOK(t, err)
 	}
 	pairEqual(t, inboxWaiting(t, s, contact), messaging.UnreadMessages-1)
-	pairEqual(t, offered(t, s, contact, "held-1", 257).Stored, true)
-	pairEqual(t, offered(t, s, contact, "held-2", 258).Refusal, messaging.Refuse(messaging.ReasonInboxFull))
+	pairEqual(t, offered(t, s, contact, held(1)).Stored, true)
+	pairEqual(t, offered(t, s, contact, held(2)).Refusal, messaging.Refuse(messaging.ReasonInboxFull))
 
 	// The acknowledged message is still unread, as every other one is.
 	unread, err := s.UnreadCount(ctx, contact, true)
@@ -68,12 +73,12 @@ func TestMarkingReadMakesRoomAndTheHeldMessagesArriveInOrder(t *testing.T) {
 	db, contact := messageFixture(t)
 	s, ctx := db.PeerMessages(), context.Background()
 	fillInbox(t, s, contact)
-	pairEqual(t, offered(t, s, contact, "held-1", 257).Refusal, messaging.Refuse(messaging.ReasonInboxFull))
+	pairEqual(t, offered(t, s, contact, held(1)).Refusal, messaging.Refuse(messaging.ReasonInboxFull))
 	_, err := s.MarkRead(ctx, contact, []string{"in-1", "in-2"}, messageAt)
 	pairOK(t, err)
-	pairEqual(t, offered(t, s, contact, "held-1", 257).Stored, true)
-	pairEqual(t, offered(t, s, contact, "held-2", 258).Stored, true)
-	pairEqual(t, offered(t, s, contact, "held-3", 259).Refusal, messaging.Refuse(messaging.ReasonInboxFull))
+	pairEqual(t, offered(t, s, contact, held(1)).Stored, true)
+	pairEqual(t, offered(t, s, contact, held(2)).Stored, true)
+	pairEqual(t, offered(t, s, contact, held(3)).Refusal, messaging.Refuse(messaging.ReasonInboxFull))
 	cursor := map[string]int64{}
 	for _, r := range messagePage(t, s, contact) {
 		cursor[r.ID] = r.Cursor
