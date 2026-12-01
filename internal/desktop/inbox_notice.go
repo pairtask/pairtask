@@ -137,7 +137,7 @@ func (c *Conversation) inboxState(page *protocol.ContactMessagePage) {
 	if page == nil {
 		return
 	}
-	c.Held = page.Held
+	c.Held, c.Inbox = page.Held, page.Inbox
 	c.Warning = inboxWarning(c.Name, page.Inbox)
 }
 
