@@ -250,6 +250,10 @@ type ContactMessagePage struct {
 	// absent from an older broker; Held absent when nothing is held.
 	Inbox *InboxLoadView `json:"inbox,omitempty"`
 	Held  *HeldView      `json:"held,omitempty"`
+	// HeldFrom: this side refuses the contact's messages, its inbox here
+	// full, since the hold's first refusal; absent when none is on, or
+	// from an older broker (#511).
+	HeldFrom *HeldFromView `json:"held_from,omitempty"`
 	// PendingPersonKeys are the person keys the contact signed with that
 	// this side's operator hasn't accepted (#115): its operator messages
 	// show unverified until one is (contact_op accept_key).
@@ -376,6 +380,13 @@ type HeldView struct {
 	Reason string    `json:"reason"`
 	Queued int       `json:"queued"`
 	Since  time.Time `json:"since"`
+}
+
+// HeldFromView is a hold on a contact's messages here: since its first
+// refusal for a full inbox, and how many it refused. Since names the hold.
+type HeldFromView struct {
+	Since   time.Time `json:"since"`
+	Refused int       `json:"refused"`
 }
 
 // ContactSyncView is what this side knows of syncing with a contact.

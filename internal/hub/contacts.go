@@ -269,7 +269,7 @@ func (h *Hub) contactListPage(ctx context.Context, msg protocol.Message, c conta
 		return (&routingError{protocol.ErrInternal, "contact unread count unavailable"}).frame(msg.MessageID)
 	}
 	page.Unread = &count
-	if page.Inbox, page.Held, err = h.inboxState(ctx, msg.ContactKey); err != nil {
+	if err := h.inboxState(ctx, &page); err != nil {
 		return (&routingError{protocol.ErrInternal, "contact inbox state unavailable"}).frame(msg.MessageID)
 	}
 	if err := h.routingViews(ctx, &page, c); err != nil {
@@ -470,15 +470,29 @@ func (h *Hub) agentAcks(ctx context.Context, view *protocol.ContactMessageView, 
 	return err
 }
 
-// inboxState is how full this side's inbox from the contact is, and what
-// of this side's messages its inbox holds off (#511).
-func (h *Hub) inboxState(ctx context.Context, contact string) (*protocol.InboxLoadView, *protocol.HeldView, error) {
-	load, err := h.store.PeerMessages().InboxLoad(ctx, contact)
+// inboxState puts on the page how full this side's inbox from the contact
+// is, what of this side's messages its inbox holds off, and whether this
+// side holds off the contact's (#511).
+func (h *Hub) inboxState(ctx context.Context, page *protocol.ContactMessagePage) error {
+	load, err := h.store.PeerMessages().InboxLoad(ctx, page.Contact)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
-	held, err := h.heldBy(ctx, contact)
-	return &protocol.InboxLoadView{Waiting: load.Waiting, Limit: load.Limit}, held, err
+	page.Inbox = &protocol.InboxLoadView{Waiting: load.Waiting, Limit: load.Limit}
+	if page.Held, err = h.heldBy(ctx, page.Contact); err != nil {
+		return err
+	}
+	page.HeldFrom, err = h.heldFrom(ctx, page.Contact)
+	return err
+}
+
+// heldFrom is the hold on the contact's messages here, nil when none is on.
+func (h *Hub) heldFrom(ctx context.Context, contact string) (*protocol.HeldFromView, error) {
+	hold, on, err := h.store.PeerMessages().InboundHold(ctx, contact)
+	if err != nil || !on {
+		return nil, err
+	}
+	return &protocol.HeldFromView{Since: hold.Since, Refused: hold.Refused}, nil
 }
 
 // heldBy is the messages queued for the contact because its inbox is
