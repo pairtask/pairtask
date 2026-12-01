@@ -2,6 +2,7 @@ package chat
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -54,11 +55,15 @@ func (m *Model) noteHolds(contact string, held *protocol.HeldView, from *protoco
 	was, now := m.holds[contact], holdsOf(held, from)
 	m.holds[contact] = now
 	name := safe(m.contactTitle(contactKey(contact)))
+	var told []string
 	if now.in != "" && now.in != was.in {
-		m.status = "Inbox from " + name + " is full: its new messages are held until you read some"
+		told = append(told, "Inbox from "+name+" is full: its new messages are held until you read some")
 	}
 	if now.out != "" && now.out != was.out {
-		m.status = name + "'s inbox is full: " + heldCount(held.Queued) + " since " + held.Since.Local().Format("15:04")
+		told = append(told, name+"'s inbox is full: "+heldCount(held.Queued)+" since "+held.Since.Local().Format("15:04"))
+	}
+	if len(told) > 0 {
+		m.status = strings.Join(told, "; ") // both at once: both said, the one only this side can end first
 	}
 }
 
