@@ -85,18 +85,17 @@ def exit_status(returncode):
     return returncode
 
 
-def run_session(argv, stdin=None, stdout=None, popen=subprocess.Popen, screen=True):
-    """Run argv on this terminal and restore the terminal afterwards;
-    screen=False for a one-shot command, which never used the alternate
-    screen.
+def run_session(argv, streams=None, popen=subprocess.Popen, screen=True):
+    """Run argv on this terminal and restore the terminal afterwards.
+    streams is (stdin, stdout), the process's own by default; screen=False
+    for a one-shot command, which never used the alternate screen.
 
     SIGINT and SIGTERM sent to the wrapper are forwarded to the child (one
     arriving before the spawn is forwarded right after it); the wrapper waits
     for the child in every case, restores the previous handlers and the
     terminal, and returns the child's exit status.
     """
-    stdin = sys.stdin if stdin is None else stdin
-    stdout = sys.stdout if stdout is None else stdout
+    stdin, stdout = (sys.stdin, sys.stdout) if streams is None else streams
     fd = fileno(stdin)
     state = saved_state(fd)
     session = {"child": None, "pending": []}

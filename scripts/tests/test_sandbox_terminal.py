@@ -172,7 +172,7 @@ class TerminalRestoreAcceptanceTests(unittest.TestCase):
         sink.isatty.return_value = True
         with mock.patch.object(terminal, "saved_state", return_value=None):
             with self.assertRaises(FileNotFoundError):
-                terminal.run_session(["missing"], stdin=io.StringIO(), stdout=sink,
+                terminal.run_session(["missing"], streams=(io.StringIO(), sink),
                                      popen=mock.Mock(side_effect=FileNotFoundError("missing")))
         self.assertEqual({sig: signal.getsignal(sig) for sig in previous}, previous)
         sink.write.assert_called_once_with(terminal.RESTORE_SEQUENCE)
@@ -186,7 +186,7 @@ class TerminalRestoreAcceptanceTests(unittest.TestCase):
         child = mock.Mock()
         child.wait.return_value = 0
         with mock.patch.object(terminal, "saved_state", return_value=None):
-            terminal.run_session(["fake"], stdin=io.StringIO(), stdout=sink,
+            terminal.run_session(["fake"], streams=(io.StringIO(), sink),
                                  popen=mock.Mock(return_value=child), screen=False)
         sink.write.assert_called_once_with(terminal.MODE_RESET)
         self.assertNotIn("\x1b[?1049l", terminal.MODE_RESET)
@@ -199,7 +199,7 @@ class TerminalRestoreAcceptanceTests(unittest.TestCase):
             signal.raise_signal(signal.SIGTERM)
             return child
 
-        result = terminal.run_session(["fake"], stdin=io.StringIO(), stdout=io.StringIO(), popen=spawn)
+        result = terminal.run_session(["fake"], streams=(io.StringIO(), io.StringIO()), popen=spawn)
         self.assertEqual(result, 128 + signal.SIGTERM)
         child.send_signal.assert_called_once_with(signal.SIGTERM)
         child.wait.assert_called_once()
@@ -210,7 +210,7 @@ class TerminalRestoreAcceptanceTests(unittest.TestCase):
         output = mock.Mock()
         output.isatty.return_value = True
         output.write.side_effect = BrokenPipeError("terminal disappeared")
-        result = terminal.run_session(["fake"], stdin=io.StringIO(), stdout=output,
+        result = terminal.run_session(["fake"], streams=(io.StringIO(), output),
                                       popen=mock.Mock(return_value=child))
         self.assertEqual(result, 23)
 
