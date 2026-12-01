@@ -504,14 +504,8 @@ func noneUnread(page *protocol.ContactMessagePage, marked int) bool {
 // markPageRead marks the unread received messages among messages read,
 // in reads of at most ContactReadMax IDs.
 func (n *Node) markPageRead(ctx context.Context, from string, messages []protocol.ContactMessageView) (int, error) {
-	var ids []string
-	for _, m := range messages {
-		if m.Direction == "in" && m.ReadAt == nil {
-			ids = append(ids, m.ID)
-		}
-	}
 	total := 0
-	for chunk := range slices.Chunk(ids, protocol.ContactReadMax) {
+	for chunk := range slices.Chunk(unreadReceived(messages), protocol.ContactReadMax) {
 		marked, err := n.markRead(ctx, ReadArgs{From: from, IDs: chunk})
 		total += marked
 		if err != nil {
@@ -519,6 +513,17 @@ func (n *Node) markPageRead(ctx context.Context, from string, messages []protoco
 		}
 	}
 	return total, nil
+}
+
+// unreadReceived are the IDs of the received messages not yet read.
+func unreadReceived(messages []protocol.ContactMessageView) []string {
+	var ids []string
+	for _, m := range messages {
+		if m.Direction == "in" && m.ReadAt == nil {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids
 }
 
 // markRead marks the received messages read.
