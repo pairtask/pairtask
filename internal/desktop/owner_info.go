@@ -13,10 +13,13 @@ import (
 
 // OwnerInfo is who runs the node now, as that copy recorded it.
 type OwnerInfo struct {
-	PID     int       `json:"pid"`
-	Role    string    `json:"role"` // "agent", or "client" for any other copy
-	Version string    `json:"version,omitempty"`
-	Since   time.Time `json:"since"`
+	PID     int    `json:"pid"`
+	Role    string `json:"role"` // "agent", or "client" for any other copy
+	Version string `json:"version,omitempty"`
+	// Build is the exact build when it says more than Version: Go's module
+	// label, kept for bug reports (Copy version).
+	Build string    `json:"build,omitempty"`
+	Since time.Time `json:"since"`
 }
 
 // Running: the recorded process is alive.
@@ -51,7 +54,7 @@ func (f nodeFiles) recordOwner(cfg Config) error {
 	if role == "" {
 		role = "client"
 	}
-	data, err := json.Marshal(OwnerInfo{PID: os.Getpid(), Role: role, Version: cfg.Version, Since: time.Now().UTC()})
+	data, err := json.Marshal(OwnerInfo{PID: os.Getpid(), Role: role, Version: cfg.Version, Build: cfg.Build, Since: time.Now().UTC()})
 	if err != nil {
 		return err
 	}

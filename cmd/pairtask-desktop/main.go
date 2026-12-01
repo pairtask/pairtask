@@ -14,12 +14,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime/debug"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pairtask/pairtask/internal/buildinfo"
 
 	"github.com/pairtask/pairtask/internal/desktop"
 )
@@ -184,7 +184,7 @@ func parseFlagsWith(args []string, more func(*flag.FlagSet)) (desktop.Config, er
 			cfg.NotifyGiven = notify // kept for every copy of the node
 		}
 	})
-	cfg.Version = version()
+	cfg.Version, cfg.Build = version(), build()
 	if fs.NArg() > 0 {
 		return cfg, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
@@ -205,15 +205,8 @@ func dataDir(dir string) (string, error) {
 	return filepath.Join(base, "pairtask-desktop"), nil
 }
 
-// version is the module version this binary was built from, or "dev".
-func version() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "dev"
-	}
-	switch info.Main.Version {
-	case "", "(devel)":
-		return "dev"
-	}
-	return info.Main.Version
-}
+// version is the release this binary is, as people name it ("v1254").
+func version() string { return buildinfo.Version() }
+
+// build is the exact build behind version, when it says more.
+func build() string { return buildinfo.BuildBeside() }
