@@ -50,7 +50,7 @@ func (h *Hub) createInvite(ctx context.Context, msg protocol.Message) (protocol.
 	if problem := h.loadIdentity(ctx); problem != "" {
 		return protocol.InviteResult{}, errors.New(problem)
 	}
-	opts := peer.LinkInviteOptions{Kind: msg.InviteKind, MaxUses: msg.InviteUses, TTL: time.Duration(msg.InviteHours) * time.Hour}
+	opts := peer.LinkInviteOptions{Kind: msg.InviteKind, MaxUses: msg.InviteUses, TTL: time.Duration(msg.InviteHours) * time.Hour, Destination: msg.InviteDestination}
 	v, err := h.pairing.CreateLink(ctx, opts)
 	if err != nil {
 		return protocol.InviteResult{}, err
@@ -73,7 +73,23 @@ func (h *Hub) inviteLinks(ctx context.Context, msg protocol.Message, now time.Ti
 	if err := v.Refusal(now); err != nil {
 		return protocol.InviteResult{}, err
 	}
+	if err := sameDestination(v, msg.InviteDestination); err != nil {
+		return protocol.InviteResult{}, err
+	}
 	return h.withLinks(v, msg.InviteDestination, now)
+}
+
+// errOtherDestination refuses an invite's links for another address than
+// the one it was made for: its listener is that address's.
+var errOtherDestination = errors.New("this invite was made for another address; make a new one for this address")
+
+// sameDestination: the links asked for point where the invite was made
+// to; an invite from before invites kept it takes any.
+func sameDestination(v peer.LinkInvite, destination string) error {
+	if v.Destination == "" || v.Destination == destination {
+		return nil
+	}
+	return errOtherDestination
 }
 
 // withLinks is the answer carrying v's links, its secret cleared after.
@@ -107,7 +123,7 @@ func (h *Hub) listInvites(ctx context.Context, now time.Time) (protocol.InviteRe
 // record alone: a listing never carries the secret.
 func inviteView(v peer.LinkInvite, now time.Time) protocol.InviteView {
 	view := protocol.InviteView{ID: v.ID, Kind: v.Kind, MaxUses: v.MaxUses, Uses: v.Uses, Pending: v.Pending, CreatedAt: v.CreatedAt, ExpiresAt: v.ExpiresAt,
-		WithdrawnAt: v.WithdrawnAt, State: inviteState(v, now)}
+		WithdrawnAt: v.WithdrawnAt, Destination: v.Destination, State: inviteState(v, now)}
 	return view
 }
 

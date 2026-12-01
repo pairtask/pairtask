@@ -59,6 +59,9 @@ type LinkInvite struct {
 	CreatedAt   time.Time
 	ExpiresAt   time.Time
 	WithdrawnAt time.Time
+	// Destination is the address the invite's links point to, as made; ""
+	// for one made before invites kept it.
+	Destination string
 	Secret      []byte `json:"-"` // nil once the invite ended, and in every listing
 }
 
@@ -88,16 +91,17 @@ func (v LinkInvite) PendingLimit() int {
 
 // LinkInviteOptions are what the operator chose for a new invite.
 type LinkInviteOptions struct {
-	Kind    string
-	MaxUses int           // open invites: 1–InviteOpenMaxUses
-	TTL     time.Duration // open invites: up to InviteOpenMaxTTL
+	Kind        string
+	MaxUses     int           // open invites: 1–InviteOpenMaxUses
+	TTL         time.Duration // open invites: up to InviteOpenMaxTTL
+	Destination string        // the address its links point to; kept with it
 }
 
 // normalized is the options with the kind's defaults, or ErrInviteLimits.
 func (o LinkInviteOptions) normalized() (LinkInviteOptions, error) {
 	switch o.Kind {
 	case InviteForOne:
-		return LinkInviteOptions{Kind: InviteForOne, MaxUses: 1, TTL: InviteForOneTTL}, nil
+		return LinkInviteOptions{Kind: InviteForOne, MaxUses: 1, TTL: InviteForOneTTL, Destination: o.Destination}, nil
 	case InviteOpen:
 		if !o.withinOpenLimits() {
 			return o, fmt.Errorf("%w: 1–%d people, 1 hour to 7 days", ErrInviteLimits, InviteOpenMaxUses)
