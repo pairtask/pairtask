@@ -20,6 +20,9 @@ type WorkspaceView struct {
 	Key       string   `json:"key"`
 	Live      bool     `json:"live"`
 	Agents    []string `json:"agents,omitempty"`
+	// Held: this workspace's messages to it wait because its inbox is
+	// full (#511); absent when nothing is held.
+	Held *HeldView `json:"held,omitempty"`
 }
 
 // Review requests an agent sent paired workspaces (#235).

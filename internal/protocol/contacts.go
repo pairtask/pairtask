@@ -245,6 +245,11 @@ type ContactMessagePage struct {
 	// Acks are the operator's acknowledgments of this contact's messages
 	// (#287), from a broker serving contact_acks.
 	Acks *ContactAckSummary `json:"acks,omitempty"`
+	// Inbox is how full this side's inbox from the contact is, and Held
+	// the messages to it that its inbox turned away for now (#511). Both
+	// absent from an older broker; Held absent when nothing is held.
+	Inbox *InboxLoadView `json:"inbox,omitempty"`
+	Held  *HeldView      `json:"held,omitempty"`
 	// PendingPersonKeys are the person keys the contact signed with that
 	// this side's operator hasn't accepted (#115): its operator messages
 	// show unverified until one is (contact_op accept_key).
@@ -348,6 +353,30 @@ const (
 	SharedSyncConfirmed = "confirmed"
 	SharedSyncPending   = "pending"
 )
+
+// InboxLoadView is the received messages nobody here has handled (not
+// read, not acknowledged) against the limit: at the limit, the contact's
+// new messages are held on its side until some are read or acknowledged.
+type InboxLoadView struct {
+	Waiting int `json:"waiting"`
+	Limit   int `json:"limit"`
+}
+
+// InboxWarnAt is the share of the limit from which a full inbox is warned
+// of: 200 of 256.
+const InboxWarnAt = 200
+
+// HeldInboxFull is a HeldView's reason: the contact's inbox is full.
+const HeldInboxFull = "inbox_full"
+
+// HeldView is this side's messages to a contact that wait because of the
+// contact, not the connection: why, how many, and since when. They stay
+// queued and are offered again; nothing is lost.
+type HeldView struct {
+	Reason string    `json:"reason"`
+	Queued int       `json:"queued"`
+	Since  time.Time `json:"since"`
+}
 
 // ContactSyncView is what this side knows of syncing with a contact.
 // Requested means a session was asked for, not that one ran.

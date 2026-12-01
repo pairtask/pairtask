@@ -22,10 +22,15 @@ var errHomeAudience = errors.New("contact_here names each of this side's agents 
 // checkNoConversation: only the broker says which shared conversation a
 // message belongs to, or what became of a reply's peer copy.
 func checkNoConversation(msg protocol.Message) *routingError {
-	if msg.Conversation != nil || msg.PeerDelivery != nil {
-		return &routingError{protocol.ErrMalformedFrame, "conversation and peer_delivery are set by the broker"}
+	if slices.Contains(brokerSet(msg), true) {
+		return &routingError{protocol.ErrMalformedFrame, "conversation, peer_delivery and contact_held are set by the broker"}
 	}
 	return nil
+}
+
+// brokerSet is, for each field only the broker sets, whether msg carries it.
+func brokerSet(msg protocol.Message) []bool {
+	return []bool{msg.Conversation != nil, msg.PeerDelivery != nil, msg.ContactHeld != nil}
 }
 
 // homeRecipients are the agents a ⇄ send tags here, each one known to this
