@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/pairtask/pairtask/internal/desktop"
 )
@@ -17,6 +18,9 @@ import (
 // with this program, as install would; a current agent is left alone.
 func (e agentEnv) refresh(out io.Writer) error {
 	state := e.state()
+	if state == stoppedState {
+		return e.kickstart(out)
+	}
 	if state != "running" {
 		fmt.Fprintln(out, state)
 		return nil
@@ -41,6 +45,16 @@ func (e agentEnv) refresh(out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, "restarted: %s; it runs this version now\n", why)
+	return nil
+}
+
+// kickstart starts a loaded agent whose process stopped, so the app never
+// runs the node itself only because the agent exited (desktop#51).
+func (e agentEnv) kickstart(out io.Writer) error {
+	if b, err := e.launchctl("kickstart", e.domain()+"/"+agentLabel); err != nil {
+		return fmt.Errorf("agent refresh: the agent had stopped and didn't start again: %s", strings.TrimSpace(string(b)))
+	}
+	fmt.Fprintln(out, "restarted: the agent had stopped; it runs again")
 	return nil
 }
 

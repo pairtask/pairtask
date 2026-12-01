@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,29 @@ func refresh(t *testing.T, e agentEnv) string {
 		t.Fatal(err)
 	}
 	return out.String()
+}
+
+// stoppedAgent answers launchctl as a loaded agent with no process.
+type stoppedAgent struct{ calls []string }
+
+func (s *stoppedAgent) run(args ...string) ([]byte, error) {
+	s.calls = append(s.calls, strings.Join(args, " "))
+	if args[0] == "print" {
+		return []byte("gui/501/ai.pairtask.desktop = {\n\tstate = not running\n}\n"), nil
+	}
+	return nil, nil
+}
+
+func TestRefreshStartsAnAgentThatStopped(t *testing.T) {
+	s := &stoppedAgent{}
+	e := agentEnv{goos: "darwin", uid: 501, home: t.TempDir(), exe: "/Applications/Pairtask.app/Contents/MacOS/pairtask-desktop", version: "v0.0.0-new", launchctl: s.run}
+	if err := e.writePlist(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	out := refresh(t, e)
+	if !strings.HasPrefix(out, "restarted: the agent had stopped") || !slices.Contains(s.calls, "kickstart gui/501/ai.pairtask.desktop") {
+		t.Fatalf("a stopped agent: %q, calls %v", out, s.calls)
+	}
 }
 
 func TestRefreshLeavesACurrentAgentAlone(t *testing.T) {
