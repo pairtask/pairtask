@@ -94,6 +94,10 @@ func (s *pairbookSession) send(ctx context.Context, r protocol.SpaceRequest, rec
 	return err
 }
 
+// shareHint is the step after joining: agents are listed in a space only
+// once shared (#502).
+const shareHint = "List your agents in the space: pairtask space share AGENT."
+
 // done is a command's plain answer.
 type done string
 
@@ -130,7 +134,7 @@ func pairbookJoin(ctx context.Context, s *pairbookSession, a pairbookArgs) (any,
 	if err := s.send(ctx, r, ch); err != nil {
 		return nil, err
 	}
-	return done("Asked to join space " + inv.Space + " as " + name + ". You're in once the owner approves: pairtask space status shows it."), nil
+	return done("Asked to join space " + inv.Space + " as " + name + ". You're in once the owner approves: pairtask space status shows it. " + shareHint), nil
 }
 
 // joinName is the name a join carries: --name, or this machine's host name
