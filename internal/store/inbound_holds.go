@@ -29,12 +29,24 @@ type InboundHold struct {
 	Refused int
 }
 
-// noteInboxRefusal records one refusal for a full inbox: the start of a
+// noteInboxRefusal records one refusal by the unread bound: the start of a
 // hold, or one more in the hold already on.
-func (p *PeerMessages) noteInboxRefusal(ctx context.Context, contact string, at time.Time) error {
-	_, err := p.db.ExecContext(ctx, `INSERT INTO inbound_holds (contact, since, refused) VALUES (?, ?, 1)
+func noteInboxRefusal(ctx context.Context, tx *sql.Tx, contact string, at time.Time) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO inbound_holds (contact, since, refused) VALUES (?, ?, 1)
 ON CONFLICT(contact) DO UPDATE SET refused = refused + 1`, contact, msgStamp(at))
 	return err
+}
+
+// unreadRefusal: the contact's unread bound, the one that marking read and
+// acknowledging free, is what turns m away. A message to agents meets
+// their import backlog instead, and a review request its own limits:
+// reading frees neither, so neither starts a hold.
+func unreadRefusal(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
+	if len(m.To) > 0 {
+		return false, nil
+	}
+	waiting, bytes, err := inboxWaiting(ctx, tx, contact)
+	return err == nil && !unreadBudget.holds(budget{waiting, bytes + len(m.Text)}), err
 }
 
 // InboundHold reads the hold on the contact's messages; ok is false when
