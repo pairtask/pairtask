@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -388,4 +389,48 @@ func entryAgent(t *testing.T, c client) string {
 		t.Fatalf("%s: no pairtask entry (%v)", c.ID, err)
 	}
 	return entry.agent()
+}
+
+// entryArgs are the arguments the client's pairtask entry runs with.
+func entryArgs(t *testing.T, c client) []string {
+	t.Helper()
+	entry, found, err := configured(c, []byte(readFile(t, c.Config)))
+	if err != nil || !found {
+		t.Fatalf("no pairtask entry: %v", err)
+	}
+	return entry.Args
+}
+
+// Claude Code's channel is opt-in (Claude Tag follow-up a): connect with
+// --claude-channel adds it to the entry and says what Claude Code still
+// needs; a plain connect takes it out again.
+func TestConnectClaudeCodeWithItsChannelIsOptIn(t *testing.T) {
+	env := testEnv(t)
+	c, err := env.client(channelClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runConnect([]string{channelClient, "--claude-channel"}, env, &out, add); err != nil {
+		t.Fatal(err)
+	}
+	if args := entryArgs(t, c); !slices.Equal(args, []string{"mcp", agentFlag, channelClient, "--claude-channel"}) {
+		t.Fatalf("args %q", args)
+	}
+	if !strings.Contains(out.String(), "--dangerously-load-development-channels server:pairtask") {
+		t.Fatalf("no opt-in note: %q", out.String())
+	}
+	connect(t, env, channelClient, false)
+	if args := entryArgs(t, c); slices.Contains(args, "--claude-channel") {
+		t.Fatalf("a plain connect kept the channel: %q", args)
+	}
+}
+
+func TestConnectRefusesAChannelElsewhere(t *testing.T) {
+	env := testEnv(t)
+	for _, args := range [][]string{{"codex", "--claude-channel"}, {channelClient, "--claude-channel", "--shares-inbox"}} {
+		if err := runConnect(args, env, &bytes.Buffer{}, add); err == nil {
+			t.Fatalf("%v: accepted", args)
+		}
+	}
 }
