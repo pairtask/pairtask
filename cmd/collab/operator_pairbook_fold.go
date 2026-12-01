@@ -26,12 +26,46 @@ func pairbookApprove(ctx context.Context, s *pairbookSession, a pairbookArgs) (a
 	if len(a.words) != 1 {
 		return nil, errors.New("approve needs PERSON: a lineage or request prefix from requests")
 	}
-	return s.foldSpace(ctx, a.space, a.words[0])
+	return s.ownerFold(ctx, a.space, a.words[0])
 }
 
 // pairbookSync applies members' requests and renews the map when due.
 func pairbookSync(ctx context.Context, s *pairbookSession, a pairbookArgs) (any, error) {
-	return s.foldSpace(ctx, a.space, "")
+	return s.ownerFold(ctx, a.space, "")
+}
+
+// ownerFold folds as the space's owner, unless the space's Pairbook
+// manages it: then members and the map renew there and nothing is sent.
+func (s *pairbookSession) ownerFold(ctx context.Context, id, approve string) (any, error) {
+	pin, err := s.pin(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	cur, err := s.current(ctx, pin.Space)
+	if err != nil {
+		return nil, err
+	}
+	if cur.Map.Format == pairbook.MapFormatOrg {
+		return managedSpace(pin.Space), nil
+	}
+	rep, err := s.foldSpace(ctx, pin.Space, approve)
+	return rep, ownerOnly(err)
+}
+
+// managedSpace says a Pairbook-managed space has nothing to fold here.
+type managedSpace string
+
+func (m managedSpace) String() string {
+	return "Space " + string(m) + " is managed by its Pairbook: members, approvals and the map renew there. Nothing to sync."
+}
+
+// ownerOnly turns the directory's 403 into what the person can do. The
+// refusal arrives as the broker's text, so it is matched as text.
+func ownerOnly(err error) error {
+	if err != nil && strings.Contains(err.Error(), "directory answered 403") {
+		return errors.New("the Pairbook refused: only the space's owner can sync it or approve joins; ask them")
+	}
+	return err
 }
 
 // foldReport is what a fold did.
