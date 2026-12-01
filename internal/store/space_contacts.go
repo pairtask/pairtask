@@ -203,6 +203,27 @@ ON CONFLICT (workspace) DO UPDATE SET epoch = ?2, installed_at = ?3`, workspace,
 
 // ManagedSpaceContacts are the space-managed contacts and the pairing epoch
 // each was installed at.
+// SpaceManagedNow are the contacts whose current pairing a space made and
+// manages: the mark is for the pairing they hold now, and it isn't ended.
+// A pairing made by hand, by code or by link, is never in it.
+func (s *Store) SpaceManagedNow(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT s.workspace FROM space_contacts s JOIN peer_contacts c
+ON c.identity_key = s.workspace AND c.pairing_epoch = s.epoch WHERE c.unpaired_at = ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		out[key] = true
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ManagedSpaceContacts(ctx context.Context) (map[string]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT workspace, epoch FROM space_contacts`)
 	if err != nil {
