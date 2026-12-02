@@ -44,6 +44,7 @@ type inboxDeliveryBroker struct {
 	failSecond bool
 	backlog    int64
 	pagesAfter *atomic.Int64 // counts contact_after pages asked for, when set
+	legacy     bool          // an older broker: ignores contact_after
 }
 
 func (b inboxDeliveryBroker) answer(request protocol.Message) protocol.Message {
@@ -57,7 +58,7 @@ func (b inboxDeliveryBroker) answer(request protocol.Message) protocol.Message {
 	if b.failSecond && request.ContactKey == "contact-b" {
 		return protocol.Message{Type: protocol.TypeError, Detail: "injected second-workspace read failure"}
 	}
-	if request.ContactAfter != nil {
+	if request.ContactAfter != nil && !b.legacy {
 		if b.pagesAfter != nil {
 			b.pagesAfter.Add(1)
 		}
@@ -69,7 +70,7 @@ func (b inboxDeliveryBroker) answer(request protocol.Message) protocol.Message {
 // pageAfter is the oldest 50 above after, newest first, as the broker
 // answers contact_after (#425).
 func (b inboxDeliveryBroker) pageAfter(after int64) *protocol.ContactMessagePage {
-	page := &protocol.ContactMessagePage{}
+	page := &protocol.ContactMessagePage{PagedAfter: &after}
 	top := min(b.backlog, after+50)
 	for cursor := top; cursor > after; cursor-- {
 		page.Messages = append(page.Messages, protocol.ContactMessageView{
@@ -133,6 +134,18 @@ func TestInboxDeliveryAcceptanceBacklogReadIsOnePage(t *testing.T) {
 	if got := pages.Load(); got != 1 {
 		t.Fatalf("read %d pages for one page of messages", got)
 	}
+}
+
+// An older broker ignores contact_after and answers its newest page: the
+// read notices no echo and scans back the safe way, skipping nothing.
+func TestInboxDeliveryAcceptanceOlderBrokerStillReadsFromTheCursor(t *testing.T) {
+	broker := inboxDeliveryBroker{backlog: 5051, legacy: true}
+	n := inboxDeliveryNode(t, broker.answer)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	rows, err := n.inbox(ctx, InboxArgs{From: "contact-a", After: 4000, Consumer: "reader", Limit: 2})
+	incrementalOK(t, err)
+	incrementalIDs(t, rows, "in-4001", "in-4002")
 }
 
 func TestInboxDeliveryAcceptanceWaitFindsIncomingInLargeBacklog(t *testing.T) {
