@@ -102,6 +102,12 @@ func TestUnknownRecipientSendsError(t *testing.T) {
 	if got.Type != protocol.TypeError || got.Code != protocol.ErrUnknownRecipient {
 		t.Fatalf("expected unknown_recipient error, got %+v", got)
 	}
+	// It names what can be reached instead, never only a protocol detail (#503).
+	for _, want := range []string{"no agent named ghost", "connected now: alice", "workspaces tool"} {
+		if !strings.Contains(got.Detail, want) {
+			t.Fatalf("the refusal %q doesn't say %q", got.Detail, want)
+		}
+	}
 }
 
 func TestMissingRecipientSendsError(t *testing.T) {
