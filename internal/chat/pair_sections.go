@@ -217,4 +217,5 @@ func section(title string, rows []string) []string {
 // read, and any earlier failure to refresh forgotten.
 func (m *Model) keepSnapshot(snapshot *protocol.PairingSnapshot) {
 	m.pairing.snapshot, m.pairing.at, m.pairing.refreshErr = snapshot, time.Now(), ""
+	m.snapshotHolds(snapshot)
 }

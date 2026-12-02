@@ -73,7 +73,7 @@ class HostRoutingTests(unittest.TestCase):
                      ["v0", "invite", "--valid", "2h"]):
             with self.subTest(args=args):
                 self.assertEqual(cli.plan(["space", *args], system="Linux"), [
-                    cli.script("sandbox-session.py", "secured", "--tty", "pairtask",
+                    cli.script("sandbox-session.py", "secured", "pairtask",
                                "operator", "space", *args),
                 ])
 

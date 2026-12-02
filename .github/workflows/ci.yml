@@ -184,9 +184,13 @@ jobs:
           else
             VERSION="1.${GITHUB_RUN_NUMBER}.0"
           fi
+          # The release this run publishes, if any (scripts/release-tag.sh).
+          TAG="$(bash scripts/release-tag.sh)"
           for platform in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
             goos="${platform%/*}" goarch="${platform#*/}"
-            GOOS="$goos" GOARCH="$goarch" go build -trimpath -o "dist/bin/$goos-$goarch/pairtask-desktop" ./cmd/pairtask-desktop
+            # The agent names itself by its release ("v1254", or "v1254.1"
+            # for a hotfix), as people do; Go's own label stays its build.
+            GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags "-X github.com/pairtask/pairtask/internal/buildinfo.release=$TAG" -o "dist/bin/$goos-$goarch/pairtask-desktop" ./cmd/pairtask-desktop
             python3 scripts/build-mcpb.py --binary "dist/bin/$goos-$goarch/pairtask-desktop" \
               --goos "$goos" --goarch "$goarch" --version "$VERSION" --out dist/extensions
           done
@@ -331,6 +335,9 @@ jobs:
           if [[ -n "$CODEX_VERSION" ]]; then args+=(--codex-version "$CODEX_VERSION"); fi
           if [[ -n "$CLAUDE_VERSION" ]]; then args+=(--claude-version "$CLAUDE_VERSION"); fi
           if [[ -n "$GO_VERSION" ]]; then args+=(--go-version "$GO_VERSION"); fi
+          # A run that publishes names its release in every program.
+          RELEASE="$(bash scripts/release-tag.sh)"
+          if [[ -n "$RELEASE" ]]; then args+=(--release "$RELEASE"); fi
           set -o pipefail
           sudo --preserve-env=GH_TOKEN python3 scripts/sandbox-image.py "${args[@]}" | tee build.log
           # The build imported the cached split pair into its own project, and removed that project.

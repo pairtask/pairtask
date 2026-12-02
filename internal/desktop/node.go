@@ -48,6 +48,9 @@ type Config struct {
 	Role string
 	// Version is this build's, recorded for status.
 	Version string
+	// Build is the exact build behind Version, for bug reports; "" when
+	// it is the same.
+	Build string
 }
 
 // Node is this copy's way to the broker: the broker itself while it owns

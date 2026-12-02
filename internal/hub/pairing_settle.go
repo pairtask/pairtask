@@ -570,7 +570,7 @@ func (h *Hub) contactView(c peer.Contact, confirmed bool, counts contactCounts, 
 		Destination: c.Destination, EstablishedAt: c.EstablishedAt, Joined: c.Joined, Invited: c.Invited,
 		Confirmed: confirmed, LocalName: c.LocalName, Dials: own != "" && dials(c, own), PausedAt: pausedAt(c),
 		SpaceManaged: counts.managed[c.IdentityKey],
-		Summary:      &protocol.PairingContactSummary{Sync: h.contactSyncView(c.IdentityKey), ReviewsAwaiting: counts.awaiting[c.IdentityKey]},
+		Summary:      contactSummary(h.contactSyncView(c.IdentityKey), counts, c.IdentityKey),
 		Acks:         ackView(counts.acks, c.IdentityKey)}
 	if !c.DestinationAt.IsZero() {
 		at := c.DestinationAt

@@ -144,13 +144,14 @@ type Model struct {
 	lookup    remoteLookup  // a change looked up for a paired workspace's review (#297)
 	sections  reviewPending // /reviews' paged sections (#286)
 	claims    claimView
-	rooms     []protocol.RoomInfo // rooms and members, from the snapshot (bounded)
-	roomsCut  bool                // the snapshot left rooms out
-	pairing   pairingView         // the last /pair snapshot, never its code
-	discovery discoveryView       // the last /pair find snapshot (#284)
-	reviews   reviewState         // review requests (#201): the last list and a request in flight
-	contacts  contactState        // messages with paired workspaces (#210)
-	unpair    unpairState         // an unpair's card and its one request (#276)
+	rooms     []protocol.RoomInfo     // rooms and members, from the snapshot (bounded)
+	roomsCut  bool                    // the snapshot left rooms out
+	pairing   pairingView             // the last /pair snapshot, never its code
+	discovery discoveryView           // the last /pair find snapshot (#284)
+	reviews   reviewState             // review requests (#201): the last list and a request in flight
+	contacts  contactState            // messages with paired workspaces (#210)
+	holds     map[string]contactHolds // each contact's held messages, either way, as last read (#511)
+	unpair    unpairState             // an unpair's card and its one request (#276)
 
 	compose   composer
 	conv      conversations

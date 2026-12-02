@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,10 +18,20 @@ import (
 // was drawn with the composer cleared, sends the one request, bound to
 // the full key and the pairing epoch the card showed. A paste, an empty
 // Enter, Esc, another tab, a reconnect or a change to that workspace in
-// the pairing state discards the card unsent.
+// the pairing state discards the card unsent. /pair block (#507) is the
+// same card for the same request with op block: it also refuses the
+// workspace in every team space, until /pair allow lifts it.
+
+// endOp is a card's request: unpair, or block.
+type endOp string
+
+// The card's words; untyped, so they are /pair words and endOps alike.
+const (
+	pairUnpair = protocol.ContactOpUnpair
+	pairBlock  = protocol.ContactOpBlock
+)
 
 const (
-	pairUnpair        = protocol.ContactOpUnpair
 	panelUnpair       = "unpair"
 	kindContactUnpair = "contact unpair"
 	unpairConfirmWord = "confirm"
@@ -31,6 +42,7 @@ const (
 // it was opened and on which connection, and the operation ID its one
 // request carries.
 type unpairCard struct {
+	op      endOp
 	contact protocol.PairingContactView
 	view    viewKey
 	gen     uint64
@@ -57,29 +69,43 @@ func (m *Model) unpairCommand(fields pairWords) tea.Cmd {
 		m.status = "this broker can't unpair a workspace; upgrade it"
 		return nil
 	}
-	if len(fields) == 3 && fields[1] == unpairConfirmWord {
-		return m.unpairConfirm(fields[2])
+	return m.endCommand(pairUnpair, fields)
+}
+
+// blockCommand is /pair block [NAME|KEY], or its confirmation.
+func (m *Model) blockCommand(fields pairWords) tea.Cmd {
+	if !m.session.HasCapability(protocol.CapabilityContactBlock) {
+		m.status = "this broker can't block a workspace; upgrade it"
+		return nil
 	}
-	c, problem := m.unpairTarget(fields[1:])
+	return m.endCommand(pairBlock, fields)
+}
+
+// endCommand opens op's card for the workspace named, or confirms it.
+func (m *Model) endCommand(op endOp, fields pairWords) tea.Cmd {
+	if len(fields) == 3 && fields[1] == unpairConfirmWord {
+		return m.unpairConfirm(op, fields[2])
+	}
+	c, problem := m.unpairTarget(op, fields[1:])
 	if problem == "" {
-		problem = unpairProblem(c, m.unpair.sent != nil)
+		problem = m.endProblem(op, c)
 	}
 	if problem != "" {
 		m.status = problem
 		return nil
 	}
-	m.openUnpairCard(c)
+	m.openUnpairCard(op, c)
 	return nil
 }
 
 // unpairTarget is the workspace named, or the open ⇄ tab's.
-func (m *Model) unpairTarget(named []string) (protocol.PairingContactView, string) {
+func (m *Model) unpairTarget(op endOp, named []string) (protocol.PairingContactView, string) {
 	if len(named) > 0 {
 		return m.namedContact(strings.Join(named, " "))
 	}
 	key := m.conv.selected
 	if !key.isContact() {
-		return protocol.PairingContactView{}, "open the workspace's ⇄ tab, or name it: /pair unpair NAME"
+		return protocol.PairingContactView{}, "open the workspace's ⇄ tab, or name it: /pair " + string(op) + " NAME"
 	}
 	c, ok := m.contact(key.contact)
 	if !ok {
@@ -88,27 +114,40 @@ func (m *Model) unpairTarget(named []string) (protocol.PairingContactView, strin
 	return c, ""
 }
 
-// unpairProblem is why a contact's card can't open: it is unpaired
-// already, has no pairing epoch listed, or an unpair is still in flight.
-func unpairProblem(c protocol.PairingContactView, inFlight bool) string {
+// unpairProblem is why a contact's card can't open: an unpair of one
+// unpaired already, no pairing epoch listed, or a request still in flight.
+// Blocking one unpaired already is how its team spaces are refused too.
+func unpairProblem(op endOp, c protocol.PairingContactView, inFlight bool) string {
 	switch {
-	case unpairedHere(c):
-		return "already unpaired: history kept; pairing directly again needs a fresh code"
+	case op == pairUnpair && unpairedHere(c):
+		return "already unpaired: history kept; pairing directly again needs a fresh code; /pair block also refuses it in team spaces"
 	case c.PairingEpoch <= 0:
-		return "the broker listed no pairing for it; /pair status, then /pair unpair again"
+		return "the broker listed no pairing for it; /pair status, then /pair " + string(op) + " again"
 	case inFlight:
-		return "the previous unpair is still being sent"
+		return "the previous unpair or block is still being sent"
+	}
+	return ""
+}
+
+// endProblem is why op's card can't open for c: unpairProblem's reasons,
+// or a block of one blocked already.
+func (m *Model) endProblem(op endOp, c protocol.PairingContactView) string {
+	if problem := unpairProblem(op, c, m.unpair.sent != nil); problem != "" {
+		return problem
+	}
+	if op == pairBlock && m.blockedNow(c.IdentityKey) {
+		return "already blocked; /pair allow lifts it"
 	}
 	return ""
 }
 
 // openUnpairCard shows the card and clears the composer; it arms once
 // drawn.
-func (m *Model) openUnpairCard(c protocol.PairingContactView) {
+func (m *Model) openUnpairCard(op endOp, c protocol.PairingContactView) {
 	m.compose.resetDraft()
-	m.unpair.card = &unpairCard{contact: c, view: m.conv.selected, gen: m.gen, id: uuid.NewString()}
+	m.unpair.card = &unpairCard{op: op, contact: c, view: m.conv.selected, gen: m.gen, id: uuid.NewString()}
 	m.panel = &panel{kind: panelUnpair}
-	m.status = "type /pair unpair confirm " + unpairToken(c.IdentityKey) + " to unpair, or Esc"
+	m.status = "type /pair " + string(op) + " confirm " + unpairToken(c.IdentityKey) + " to " + string(op) + ", or Esc"
 }
 
 // unpairSpaces says what the unpair means for team spaces, as this
@@ -116,7 +155,7 @@ func (m *Model) openUnpairCard(c protocol.PairingContactView) {
 // spaces free to connect the workspace again; an older one blocks it.
 func (m *Model) unpairSpaces() string {
 	if m.session.HasCapability(protocol.CapabilityContactBlock) {
-		return "  Team spaces: one you share may connect it again. To refuse it there too: pairtask operator peer block."
+		return "  Team spaces: one you share may connect it again. To refuse it there too: /pair block."
 	}
 	return "  Team spaces: this broker's unpair also blocks it in every team space, until you pair again."
 }
@@ -132,43 +171,75 @@ func (m *Model) unpairRows() []string {
 		card.armed = true
 	}
 	c := card.contact
+	return slices.Concat([]string{
+		titleStyle.Render(cardVerb[card.op]+" "+safe(contactDisplay(c))+" ("+protocol.ShortKey(c.IdentityKey)+")?") + mutedStyle.Render("  (Esc keeps it)")},
+		cardEnds(card.op, c), []string{
+			m.cardSpaces(card.op),
+			"  Type " + titleStyle.Render("/pair "+string(card.op)+" confirm "+unpairToken(c.IdentityKey)) + ", or Esc.",
+			mutedStyle.Render("  " + safe(c.IdentityKey) + " · pairing " + strconv.FormatInt(c.PairingEpoch, 10)),
+		})
+}
+
+// cardEnds is what the card's request ends: the pairing, or nothing more
+// for a block of a workspace unpaired already.
+func cardEnds(op endOp, c protocol.PairingContactView) []string {
+	if op == pairBlock && unpairedHere(c) {
+		return []string{"  Already unpaired: its history stays read-only."}
+	}
 	return []string{
-		titleStyle.Render("Unpair "+safe(contactDisplay(c))+" ("+protocol.ShortKey(c.IdentityKey)+")?") + mutedStyle.Render("  (Esc keeps it)"),
 		"  Revokes now: shares, review grants and consent end; queued messages expire; held requests end;",
 		"  reviews running here finish without sending results.",
 		"  History stays read-only. Pairing directly again needs a fresh code.",
-		m.unpairSpaces(),
-		"  Type " + titleStyle.Render("/pair unpair confirm "+unpairToken(c.IdentityKey)) + ", or Esc.",
-		mutedStyle.Render("  " + safe(c.IdentityKey) + " · pairing " + strconv.FormatInt(c.PairingEpoch, 10)),
 	}
+}
+
+// blockedNow: the snapshot lists key as blocked.
+func (m *Model) blockedNow(key string) bool {
+	s := m.pairing.snapshot
+	return s != nil && slices.ContainsFunc(s.Blocked, func(b protocol.BlockedView) bool { return b.IdentityKey == key })
+}
+
+// cardVerb is each card's title verb.
+var cardVerb = map[endOp]string{pairUnpair: "Unpair", pairBlock: "Block"}
+
+// cardSpaces is what the card's request means for team spaces.
+func (m *Model) cardSpaces(op endOp) string {
+	if op == pairBlock {
+		return "  Team spaces: refused in every one, until /pair allow."
+	}
+	return m.unpairSpaces()
 }
 
 // unpairConfirm sends the armed card's one request, when the token is its
 // key's.
-func (m *Model) unpairConfirm(token string) tea.Cmd {
+func (m *Model) unpairConfirm(op endOp, token string) tea.Cmd {
 	card := m.unpair.card
-	if problem := m.confirmProblem(card, token); problem != "" {
+	if problem := m.confirmProblem(op, card, token); problem != "" {
 		m.status = problem
 		return nil
 	}
 	c := card.contact
-	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: pairUnpair, ContactKey: c.IdentityKey,
+	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: string(card.op), ContactKey: c.IdentityKey,
 		ContactConfirm: c.IdentityKey, ContactEpoch: c.PairingEpoch, MessageID: card.id}
 	m.discardUnpairCard()
 	m.unpair.sent = &contactOp{msg: msg}
-	m.status = "unpairing " + safe(contactDisplay(c)) + "…"
+	m.status = sendingVerb[card.op] + " " + safe(contactDisplay(c)) + "…"
 	return m.request(kindContactUnpair, msg, c.IdentityKey, msg.MessageID)
 }
 
+// sendingVerb is what the status line says while a card's request is out.
+var sendingVerb = map[endOp]string{pairUnpair: "unpairing", pairBlock: "blocking"}
+
 // confirmProblem is why a confirmation sends nothing.
-func (m *Model) confirmProblem(card *unpairCard, token string) string {
+func (m *Model) confirmProblem(op endOp, card *unpairCard, token string) string {
+	verb := string(op)
 	switch {
-	case card == nil:
-		return "no unpair card is open; /pair unpair shows one"
+	case card == nil || card.op != op:
+		return "no " + verb + " card is open; /pair " + verb + " shows one"
 	case !card.armed:
-		return "the unpair card isn't shown yet; look at it, then confirm"
+		return "the " + verb + " card isn't shown yet; look at it, then confirm"
 	case token != unpairToken(card.contact.IdentityKey):
-		return "that isn't this card's key; type /pair unpair confirm " + unpairToken(card.contact.IdentityKey) + ", or Esc"
+		return "that isn't this card's key; type /pair " + verb + " confirm " + unpairToken(card.contact.IdentityKey) + ", or Esc"
 	case !m.ready():
 		return "not connected; nothing sent"
 	}
@@ -216,8 +287,9 @@ func (m *Model) unpairKey(key string) bool {
 	if !ok || m.lineTakes(k.outsideLine) {
 		return false
 	}
+	op := m.unpair.card.op
 	m.discardUnpairCard()
-	m.status = "unpair discarded: nothing sent"
+	m.status = string(op) + " discarded: nothing sent"
 	return k.swallow
 }
 
@@ -235,8 +307,9 @@ func (m *Model) checkUnpairCard() {
 	if card == nil || !m.cardStale(card) {
 		return
 	}
+	op := card.op
 	m.discardUnpairCard()
-	m.status = "unpair discarded: the pairing state changed; nothing sent"
+	m.status = string(op) + " discarded: the pairing state changed; nothing sent"
 }
 
 func (m *Model) cardStale(card *unpairCard) bool {
@@ -269,7 +342,7 @@ func (m *Model) contactUnpairResult(req pendingRequest, resp protocol.Message) t
 	}
 	m.unpair.sent = nil
 	if resp.Type != protocol.TypeOperatorContactResult || resp.ContactUnpaired == nil {
-		m.status = "unpair refused: " + refusalReason(resp)
+		m.status = op.msg.ContactOp + " refused: " + refusalReason(resp)
 		return nil
 	}
 	if resp.PairingResult != nil {
@@ -278,11 +351,20 @@ func (m *Model) contactUnpairResult(req pendingRequest, resp protocol.Message) t
 		m.keepSnapshot(&snapshot)
 		m.refreshDirectory()
 	}
-	m.status = "unpaired: history kept read-only; pairing directly again needs a fresh code"
-	if !resp.ContactUnpaired.Changed {
-		m.status = "already unpaired: nothing changed"
-	}
+	m.status = unpairedStatus(endOp(op.msg.ContactOp), resp.ContactUnpaired.Changed)
 	return nil
+}
+
+// unpairedStatus is what the status line says once the broker unpaired
+// or blocked the workspace.
+func unpairedStatus(op endOp, changed bool) string {
+	switch {
+	case op == pairBlock:
+		return "blocked: unpaired, and refused in every team space until /pair allow; history kept read-only"
+	case !changed:
+		return "already unpaired: nothing changed"
+	}
+	return "unpaired: history kept read-only; pairing directly again needs a fresh code"
 }
 
 // unpairDisconnected leaves a sent unpair unknown, to resend unchanged.
@@ -300,6 +382,6 @@ func (m *Model) resendUnpair() tea.Cmd {
 		return nil
 	}
 	op.unknown = false
-	m.status = "unpair outcome unknown; resending " + safe(op.msg.MessageID)
+	m.status = op.msg.ContactOp + " outcome unknown; resending " + safe(op.msg.MessageID)
 	return m.request(kindContactUnpair, op.msg, op.msg.ContactKey, op.msg.MessageID)
 }

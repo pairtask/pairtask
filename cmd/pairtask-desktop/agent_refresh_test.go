@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,94 @@ func refresh(t *testing.T, e agentEnv) string {
 		t.Fatal(err)
 	}
 	return out.String()
+}
+
+// stoppedAgent answers launchctl as a loaded agent with no process.
+type stoppedAgent struct{ calls []string }
+
+func (s *stoppedAgent) run(args ...string) ([]byte, error) {
+	s.calls = append(s.calls, strings.Join(args, " "))
+	if args[0] == "print" {
+		return []byte("gui/501/ai.pairtask.desktop = {\n\tstate = not running\n}\n"), nil
+	}
+	return nil, nil
+}
+
+func TestRefreshStartsAnAgentThatStopped(t *testing.T) {
+	s := &stoppedAgent{}
+	e := agentEnv{goos: "darwin", uid: 501, home: t.TempDir(), exe: "/Applications/Pairtask.app/Contents/MacOS/pairtask-desktop", version: "v0.0.0-new", launchctl: s.run}
+	if err := e.writePlist(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	out := refresh(t, e)
+	if !strings.HasPrefix(out, "restarted: the agent had stopped") || !slices.Contains(s.calls, "kickstart gui/501/ai.pairtask.desktop") {
+		t.Fatalf("a stopped agent: %q, calls %v", out, s.calls)
+	}
+}
+
+// oldPolicy rewrites the installed plist as installs before desktop#51 had
+// it: restarted only after a failure.
+func oldPolicy(t *testing.T, e agentEnv) {
+	t.Helper()
+	b, err := os.ReadFile(e.plistPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := bytes.Replace(b, []byte("<key>KeepAlive</key>\n\t<true/>"), []byte("<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>"), 1)
+	if bytes.Equal(old, b) || alwaysRestarts(old) {
+		t.Fatal("fixture: the plist's KeepAlive wasn't rewritten")
+	}
+	if err := os.WriteFile(e.plistPath(), old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// migration is one refresh of an old-policy install: its data folder, the
+// answer and the launchctl calls.
+type migration struct {
+	dir, out string
+	calls    []string
+}
+
+// requireMigrated: the agent was put back with a plist that always restarts
+// it, for the same data folder.
+func requireMigrated(t *testing.T, e agentEnv, m migration) {
+	t.Helper()
+	dir, out, calls := m.dir, m.out, m.calls
+	b, err := os.ReadFile(e.plistPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "restarted: its login item restarted it only after a failure") {
+		t.Fatalf("answer %q", out)
+	}
+	if !alwaysRestarts(b) || installedDir(b) != dir {
+		t.Fatalf("plist not migrated for %s:\n%s", dir, b)
+	}
+	if !slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "bootstrap ") }) {
+		t.Fatalf("not loaded again: %v", calls)
+	}
+}
+
+func TestRefreshMigratesAStoppedAgentWithTheOldRestartPolicy(t *testing.T) {
+	s := &stoppedAgent{}
+	e := agentEnv{goos: "darwin", uid: 501, home: t.TempDir(), exe: "/Applications/Pairtask.app/Contents/MacOS/pairtask-desktop", version: "v0.0.0-new", launchctl: s.run}
+	dir := t.TempDir()
+	if err := e.writePlist(dir); err != nil {
+		t.Fatal(err)
+	}
+	oldPolicy(t, e)
+	out := refresh(t, e)
+	requireMigrated(t, e, migration{dir: dir, out: out, calls: s.calls})
+}
+
+func TestRefreshMigratesACurrentRunningAgentWithTheOldRestartPolicy(t *testing.T) {
+	r := &runningAgent{pid: "42"}
+	e, dir := refreshEnv(t, r, "v0.0.0-new")
+	recordOwner(t, dir, 42, "v0.0.0-new")
+	oldPolicy(t, e)
+	out := refresh(t, e)
+	requireMigrated(t, e, migration{dir: dir, out: out, calls: r.calls})
 }
 
 func TestRefreshLeavesACurrentAgentAlone(t *testing.T) {

@@ -7,17 +7,19 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/pairtask/pairtask/internal/desktop"
 )
 
-// refresh is status, after restarting a running agent that isn't this
-// build: an app update replaces the program on disk, but launchd keeps the
-// process the previous version started until logout. The agent is put back
-// with this program, as install would; a current agent is left alone.
+// refresh is status, after putting the agent right: an app update replaces
+// the program on disk, but launchd keeps the process the previous version
+// started until logout, and an install from before desktop#51 restarts it
+// only after a failure. Either is put back with this program and plist, as
+// install would; a stopped agent is started; a current one is left alone.
 func (e agentEnv) refresh(out io.Writer) error {
 	state := e.state()
-	if state != "running" {
+	if state != "running" && state != stoppedState {
 		fmt.Fprintln(out, state)
 		return nil
 	}
@@ -29,18 +31,54 @@ func (e agentEnv) refresh(out io.Writer) error {
 	if !filepath.IsAbs(dir) {
 		return fmt.Errorf("agent refresh: can't tell the data folder from %s; nothing was changed. Run `pairtask-desktop agent install` to set it up again", e.plistPath())
 	}
-	why, err := e.stale(dir)
+	why, err := e.whyReplace(state, plist, dir)
 	if err != nil {
 		return fmt.Errorf("agent refresh: %w; nothing was changed", err)
 	}
 	if why == "" {
-		fmt.Fprintln(out, "running")
-		return nil
+		return e.keepRunning(state, out)
 	}
 	if err := e.replace(dir); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "restarted: %s; it runs this version now\n", why)
+	return nil
+}
+
+// whyReplace is why the installed agent must be put back, or "": its plist
+// restarts it only after a failure, or it runs another build.
+func (e agentEnv) whyReplace(state string, plist []byte, dir string) (string, error) {
+	if !alwaysRestarts(plist) {
+		return "its login item restarted it only after a failure", nil
+	}
+	if state != "running" {
+		return "", nil
+	}
+	return e.stale(dir)
+}
+
+// alwaysRestarts: the plist's KeepAlive restarts the agent whenever it exits.
+var alwaysRestartsKey = regexp.MustCompile(`<key>KeepAlive</key>\s*<true/>`)
+
+func alwaysRestarts(plist []byte) bool { return alwaysRestartsKey.Match(plist) }
+
+// keepRunning answers for an agent that needs no replacing: running, or
+// started again if it had stopped.
+func (e agentEnv) keepRunning(state string, out io.Writer) error {
+	if state == stoppedState {
+		return e.kickstart(out)
+	}
+	fmt.Fprintln(out, "running")
+	return nil
+}
+
+// kickstart starts a loaded agent whose process stopped, so the app never
+// runs the node itself only because the agent exited (desktop#51).
+func (e agentEnv) kickstart(out io.Writer) error {
+	if b, err := e.launchctl("kickstart", e.domain()+"/"+agentLabel); err != nil {
+		return fmt.Errorf("agent refresh: the agent had stopped and didn't start again: %s", strings.TrimSpace(string(b)))
+	}
+	fmt.Fprintln(out, "restarted: the agent had stopped; it runs again")
 	return nil
 }
 
