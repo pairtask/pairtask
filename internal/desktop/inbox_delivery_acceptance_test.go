@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +43,8 @@ func inboxDeliveryNode(t *testing.T, answer func(protocol.Message) protocol.Mess
 type inboxDeliveryBroker struct {
 	failSecond bool
 	backlog    int64
+	pagesAfter *atomic.Int64 // counts contact_after pages asked for, when set
+	legacy     bool          // an older broker: ignores contact_after
 }
 
 func (b inboxDeliveryBroker) answer(request protocol.Message) protocol.Message {
@@ -55,7 +58,26 @@ func (b inboxDeliveryBroker) answer(request protocol.Message) protocol.Message {
 	if b.failSecond && request.ContactKey == "contact-b" {
 		return protocol.Message{Type: protocol.TypeError, Detail: "injected second-workspace read failure"}
 	}
+	if request.ContactAfter != nil && !b.legacy {
+		if b.pagesAfter != nil {
+			b.pagesAfter.Add(1)
+		}
+		return protocol.Message{Type: protocol.TypeOperatorContactResult, ContactPage: b.pageAfter(*request.ContactAfter)}
+	}
 	return protocol.Message{Type: protocol.TypeOperatorContactResult, ContactPage: b.page(request.ContactBefore)}
+}
+
+// pageAfter is the oldest 50 above after, newest first, as the broker
+// answers contact_after (#425).
+func (b inboxDeliveryBroker) pageAfter(after int64) *protocol.ContactMessagePage {
+	page := &protocol.ContactMessagePage{PagedAfter: &after}
+	top := min(b.backlog, after+50)
+	for cursor := top; cursor > after; cursor-- {
+		page.Messages = append(page.Messages, protocol.ContactMessageView{
+			ID: fmt.Sprintf("in-%d", cursor), Cursor: cursor, Direction: "in", Text: "incoming"})
+	}
+	page.More = top < b.backlog
+	return page
 }
 
 func (b inboxDeliveryBroker) page(before int64) *protocol.ContactMessagePage {
@@ -87,15 +109,40 @@ func TestInboxDeliveryAcceptanceLaterWorkspaceFailureDoesNotConsumeEarlierMessag
 	incrementalIDs(t, rows, "in-1")
 }
 
-func TestInboxDeliveryAcceptanceLargeBacklogStillStartsAtOldestUnseen(t *testing.T) {
-	broker := inboxDeliveryBroker{backlog: 5051}
+// readInbox is one inbox read of contact-a from broker.
+func readInbox(t *testing.T, broker inboxDeliveryBroker, args InboxArgs) []Conversation {
+	t.Helper()
 	n := inboxDeliveryNode(t, broker.answer)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	rows, err := n.inbox(ctx, InboxArgs{From: "contact-a", NewOnly: true, Consumer: "reader", Limit: 1})
+	args.From, args.Consumer = "contact-a", "reader"
+	rows, err := n.inbox(ctx, args)
 	incrementalOK(t, err)
+	return rows
+}
+
+func TestInboxDeliveryAcceptanceLargeBacklogStillStartsAtOldestUnseen(t *testing.T) {
+	rows := readInbox(t, inboxDeliveryBroker{backlog: 5051}, InboxArgs{NewOnly: true, Limit: 1})
 	incrementalIDs(t, rows, "in-1")
 	incrementalPageEnd(t, rows[0])
+}
+
+// An incremental read over a long backlog is one page (#425): it pages
+// forward from its cursor instead of walking the history back to it.
+func TestInboxDeliveryAcceptanceBacklogReadIsOnePage(t *testing.T) {
+	pages := &atomic.Int64{}
+	rows := readInbox(t, inboxDeliveryBroker{backlog: 5051, pagesAfter: pages}, InboxArgs{After: 4000, Limit: 2})
+	incrementalIDs(t, rows, "in-4001", "in-4002")
+	if got := pages.Load(); got != 1 {
+		t.Fatalf("read %d pages for one page of messages", got)
+	}
+}
+
+// An older broker ignores contact_after and answers its newest page: the
+// read notices no echo and scans back the safe way, skipping nothing.
+func TestInboxDeliveryAcceptanceOlderBrokerStillReadsFromTheCursor(t *testing.T) {
+	rows := readInbox(t, inboxDeliveryBroker{backlog: 5051, legacy: true}, InboxArgs{After: 4000, Limit: 2})
+	incrementalIDs(t, rows, "in-4001", "in-4002")
 }
 
 func TestInboxDeliveryAcceptanceWaitFindsIncomingInLargeBacklog(t *testing.T) {

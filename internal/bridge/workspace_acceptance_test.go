@@ -3,6 +3,7 @@ package bridge
 import (
 	"bufio"
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,4 +49,32 @@ func TestWorkspaceBridgeAcceptancePreservesStructuredAddress(t *testing.T) {
 	assertEqual(t, "verbatim target", got.To, request.To)
 	assertEqual(t, "durable", got.Durable, true)
 	assertEqual(t, "explicit ack", got.AckRequested, true)
+}
+
+// An empty workspaces list says why and what the operator can do (#503);
+// a list with workspaces carries no note.
+func TestWorkspaceBridgeAcceptanceEmptyListSaysWhy(t *testing.T) {
+	for name, views := range map[string][]protocol.WorkspaceView{"none": nil, "one": {{Key: "sha256:" + "ab", Name: "home"}}} {
+		t.Run(name, func(t *testing.T) {
+			c, remote := pipeClient(t)
+			c.protocolVersion = 13
+			go func() {
+				var m protocol.Message
+				in := bufio.NewReader(remote)
+				if protocol.ReadFrame(in, &m) == nil {
+					_ = protocol.WriteFrame(remote, protocol.Message{Type: protocol.TypeWorkspacesResult, RequestID: m.RequestID, Workspaces: views})
+				}
+			}()
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			out, err := c.Workspaces(ctx)
+			requireNoError(t, err)
+			if (out.Note != "") != (len(views) == 0) {
+				t.Fatalf("note %q with %d workspaces", out.Note, len(views))
+			}
+			if len(views) == 0 && !strings.Contains(out.Note, "Reads this Mac's messages") {
+				t.Fatalf("the note doesn't say what to do: %q", out.Note)
+			}
+		})
+	}
 }
