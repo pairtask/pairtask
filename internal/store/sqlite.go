@@ -89,7 +89,7 @@ func Open(path string) (*Store, error) {
 	}
 	// Invites for links (#494) are created only once the schema's own
 	// transitions succeeded, so a failed transition changes nothing.
-	if _, err := db.Exec(linkInvitesSchema); err != nil {
+	if err := applyInviteSchema(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("apply invite schema: %w", err)
 	}
