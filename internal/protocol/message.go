@@ -316,6 +316,7 @@ type Message struct {
 	ContactReviewGrant  *ContactReviewGrant      `json:"contact_review_grant,omitempty"`  // operator_contact review_grant (#235)
 	ContactApprove      *bool                    `json:"contact_approve,omitempty"`       // operator_contact review_decide
 	ContactBefore       int64                    `json:"contact_before,omitempty"`        // operator_contact list: a cursor, 0 for the newest
+	ContactAfter        *int64                   `json:"contact_after,omitempty"`         // operator_contact list: the oldest messages above this cursor, 0 for the very oldest (#425)
 	ContactEpoch        int64                    `json:"contact_epoch,omitempty"`         // operator_contact read and ack: the pairing, 0 for the current one; unpair: the epoch shown (#276)
 	ContactMessage      *ContactMessageView      `json:"contact_message,omitempty"`       // operator_contact_result for send
 	ContactPage         *ContactMessagePage      `json:"contact_page,omitempty"`          // operator_contact_result for list and read

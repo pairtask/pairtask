@@ -3,7 +3,11 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -111,7 +115,7 @@ func (h *Hub) resolveRecipients(ctx context.Context, clients map[string]*Client,
 		recipients := []protocol.Recipient{c.identity()}
 		return recipients, checkRecipientVersions(clients, in.Msg, recipients)
 	}
-	return h.offlineRecipient(ctx, in.Msg)
+	return h.offlineRecipient(ctx, in.Msg, clients)
 }
 
 func checkRecipientVersions(clients map[string]*Client, msg protocol.Message, recipients []protocol.Recipient) *routingError {
@@ -126,7 +130,7 @@ func checkRecipientVersions(clients map[string]*Client, msg protocol.Message, re
 	return nil
 }
 
-func (h *Hub) offlineRecipient(ctx context.Context, msg protocol.Message) ([]protocol.Recipient, *routingError) {
+func (h *Hub) offlineRecipient(ctx context.Context, msg protocol.Message, clients map[string]*Client) ([]protocol.Recipient, *routingError) {
 	if msg.Durable {
 		known, err := h.store.KnownDurableAgent(ctx, msg.To)
 		if err != nil {
@@ -136,7 +140,27 @@ func (h *Hub) offlineRecipient(ctx context.Context, msg protocol.Message) ([]pro
 			return []protocol.Recipient{{AgentID: msg.To}}, nil
 		}
 	}
-	return nil, &routingError{protocol.ErrUnknownRecipient, "no eligible recipient with id " + msg.To + "; durable offline delivery requires prior v3 registration"}
+	return nil, unknownRecipient(msg.To, clients)
+}
+
+// maxNamedAgents bounds the agents an unknown-recipient answer names.
+const maxNamedAgents = 10
+
+// unknownRecipient says a name matches nothing here, and what it can
+// reach instead (#503): the agents connected now, and how paired
+// workspaces are written to, never only a protocol detail.
+func unknownRecipient(to string, clients map[string]*Client) *routingError {
+	names := slices.Sorted(maps.Keys(clients))
+	local := "none are connected now"
+	if len(names) > 0 {
+		local = "connected now: " + strings.Join(names[:min(len(names), maxNamedAgents)], ", ")
+		if len(names) > maxNamedAgents {
+			local += fmt.Sprintf(" and %d more", len(names)-maxNamedAgents)
+		}
+	}
+	return &routingError{protocol.ErrUnknownRecipient, "no agent named " + to + " here (" + local + "). " +
+		"To write to a paired workspace, set send's workspace; the workspaces tool lists those you may write to. " +
+		"If it lists none, you aren't shared with any: ask your operator to share you with a peer, or to connect you in \"Reads this Mac's messages\" mode."}
 }
 
 func (h *Hub) reportRetry(ctx context.Context, clients map[string]*Client, in Inbound) bool {

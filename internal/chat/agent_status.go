@@ -130,6 +130,9 @@ func (m *Model) statusRow() string {
 		parts = append(parts, "waiting on "+st.WaitingOn)
 	}
 	parts = append(parts, "declared "+age(st.DeclaredAt)+" ago", activityText(st))
+	if st.MayBeStale(time.Now()) {
+		parts = append(parts, "may be stale")
+	}
 	if !st.Connected {
 		parts = append(parts, "previous session")
 	}
@@ -234,6 +237,9 @@ func statusBlock(st protocol.AgentStatus) []string {
 		detail = append(detail, "ref "+safe(status.ShortRef(st.Ref)))
 	}
 	when := "declared " + age(st.DeclaredAt) + " ago · " + activityText(st)
+	if st.MayBeStale(time.Now()) {
+		when += " · may be stale: not declared again for over 2h"
+	}
 	if !st.Connected {
 		when += " · from a previous session (offline or replaced)"
 	}

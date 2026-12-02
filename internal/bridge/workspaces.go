@@ -13,7 +13,15 @@ import (
 // WorkspacesResult is the paired workspaces this agent may write to.
 type WorkspacesResult struct {
 	Workspaces []protocol.WorkspaceView `json:"workspaces"`
+	// Note says why the list is empty and what the operator can do (#503).
+	Note string `json:"note,omitempty"`
 }
+
+// noWorkspacesNote explains an empty list: this agent is shared with no
+// paired workspace.
+const noWorkspacesNote = "You aren't shared with any paired workspace, so you can write only to agents on this machine. " +
+	"Ask your operator to share you with a peer (in Pairtask: Peers, the peer, Let this agent write here; on a Box: /pair share AGENT), " +
+	"or to connect you in \"Reads this Mac's messages\" mode."
 
 type workspaceClient interface {
 	Workspaces(context.Context) (WorkspacesResult, error)
@@ -59,8 +67,8 @@ func (c *Client) Workspaces(ctx context.Context) (WorkspacesResult, error) {
 		return WorkspacesResult{}, fmt.Errorf("%s: %s", out.Code, out.Detail)
 	}
 	views := out.Workspaces
-	if views == nil {
-		views = []protocol.WorkspaceView{}
+	if len(views) == 0 {
+		return WorkspacesResult{Workspaces: []protocol.WorkspaceView{}, Note: noWorkspacesNote}, nil
 	}
 	return WorkspacesResult{Workspaces: views}, nil
 }
