@@ -109,13 +109,20 @@ func TestInboxDeliveryAcceptanceLaterWorkspaceFailureDoesNotConsumeEarlierMessag
 	incrementalIDs(t, rows, "in-1")
 }
 
-func TestInboxDeliveryAcceptanceLargeBacklogStillStartsAtOldestUnseen(t *testing.T) {
-	broker := inboxDeliveryBroker{backlog: 5051}
+// readInbox is one inbox read of contact-a from broker.
+func readInbox(t *testing.T, broker inboxDeliveryBroker, args InboxArgs) []Conversation {
+	t.Helper()
 	n := inboxDeliveryNode(t, broker.answer)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	rows, err := n.inbox(ctx, InboxArgs{From: "contact-a", NewOnly: true, Consumer: "reader", Limit: 1})
+	args.From, args.Consumer = "contact-a", "reader"
+	rows, err := n.inbox(ctx, args)
 	incrementalOK(t, err)
+	return rows
+}
+
+func TestInboxDeliveryAcceptanceLargeBacklogStillStartsAtOldestUnseen(t *testing.T) {
+	rows := readInbox(t, inboxDeliveryBroker{backlog: 5051}, InboxArgs{NewOnly: true, Limit: 1})
 	incrementalIDs(t, rows, "in-1")
 	incrementalPageEnd(t, rows[0])
 }
@@ -124,12 +131,7 @@ func TestInboxDeliveryAcceptanceLargeBacklogStillStartsAtOldestUnseen(t *testing
 // forward from its cursor instead of walking the history back to it.
 func TestInboxDeliveryAcceptanceBacklogReadIsOnePage(t *testing.T) {
 	pages := &atomic.Int64{}
-	broker := inboxDeliveryBroker{backlog: 5051, pagesAfter: pages}
-	n := inboxDeliveryNode(t, broker.answer)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	rows, err := n.inbox(ctx, InboxArgs{From: "contact-a", After: 4000, Consumer: "reader", Limit: 2})
-	incrementalOK(t, err)
+	rows := readInbox(t, inboxDeliveryBroker{backlog: 5051, pagesAfter: pages}, InboxArgs{After: 4000, Limit: 2})
 	incrementalIDs(t, rows, "in-4001", "in-4002")
 	if got := pages.Load(); got != 1 {
 		t.Fatalf("read %d pages for one page of messages", got)
@@ -139,12 +141,7 @@ func TestInboxDeliveryAcceptanceBacklogReadIsOnePage(t *testing.T) {
 // An older broker ignores contact_after and answers its newest page: the
 // read notices no echo and scans back the safe way, skipping nothing.
 func TestInboxDeliveryAcceptanceOlderBrokerStillReadsFromTheCursor(t *testing.T) {
-	broker := inboxDeliveryBroker{backlog: 5051, legacy: true}
-	n := inboxDeliveryNode(t, broker.answer)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	rows, err := n.inbox(ctx, InboxArgs{From: "contact-a", After: 4000, Consumer: "reader", Limit: 2})
-	incrementalOK(t, err)
+	rows := readInbox(t, inboxDeliveryBroker{backlog: 5051, legacy: true}, InboxArgs{After: 4000, Limit: 2})
 	incrementalIDs(t, rows, "in-4001", "in-4002")
 }
 
