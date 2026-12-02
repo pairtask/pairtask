@@ -242,15 +242,28 @@ func (h *Hub) contactSync(ctx context.Context, req operatorRequest, auditID int6
 // the newest pairing's alone (#276).
 func (h *Hub) contactList(ctx context.Context, msg protocol.Message) protocol.Message {
 	history := historyCapable(msg.ProtocolVersion)
-	page := h.store.PeerMessages().CurrentPage
-	if history {
-		page = h.store.PeerMessages().Page
-	}
-	rows, more, err := page(ctx, msg.ContactKey, msg.ContactBefore, contactPage)
+	rows, more, err := h.contactRowsFor(ctx, msg, history)
 	if err != nil {
 		return (&routingError{protocol.ErrInternal, "contact messages unavailable"}).frame(msg.MessageID)
 	}
 	return h.contactListPage(ctx, msg, contactRows{rows, more, history})
+}
+
+// contactRowsFor reads the page a list asks for: before a cursor, or the
+// oldest above one (#425).
+func (h *Hub) contactRowsFor(ctx context.Context, msg protocol.Message, history bool) ([]messaging.Row, bool, error) {
+	pm := h.store.PeerMessages()
+	if msg.ContactAfter != nil {
+		after := pm.CurrentPageAfter
+		if history {
+			after = pm.PageAfter
+		}
+		return after(ctx, msg.ContactKey, *msg.ContactAfter, contactPage)
+	}
+	if history {
+		return pm.Page(ctx, msg.ContactKey, msg.ContactBefore, contactPage)
+	}
+	return pm.CurrentPage(ctx, msg.ContactKey, msg.ContactBefore, contactPage)
 }
 
 // contactRows are a page's messages as read, whether more follow, and

@@ -29,7 +29,10 @@ const (
 	// which names the message: a retry with the same text returns it again.
 	ContactOpSend = "send"
 	// ContactOpList pages one contact's messages, both directions, newest
-	// first, before contact_before (0 for the newest). It marks nothing read.
+	// first, before contact_before (0 for the newest). With contact_after
+	// instead, the page is the oldest messages above that cursor (#425),
+	// still newest first, and more says newer ones follow: an incremental
+	// read is one page whatever the backlog. It marks nothing read.
 	ContactOpList = "list"
 	// ContactOpRead marks the contact_read IDs read as shown to the operator,
 	// under message_id; only that contact's received messages change.
@@ -407,7 +410,7 @@ type ContactSyncView struct {
 // message_id is checked separately.
 var contactFields = map[string]contactFieldSet{
 	ContactOpSend:    {key: true, text: true, id: true, to: true, files: true},
-	ContactOpList:    {key: true, before: true},
+	ContactOpList:    {key: true, before: true, after: true},
 	ContactOpRead:    {key: true, read: true, id: true, epoch: true},
 	ContactOpSync:    {key: true},
 	ContactOpShare:   {key: true, id: true, agents: true},
@@ -442,6 +445,7 @@ var contactFields = map[string]contactFieldSet{
 
 type contactFieldSet struct {
 	key, text, note, read, before, id, to, agents, grant, ask, approve, ack bool
+	after                                                                   bool
 	anyKey, consentBefore, decide, consentOn, scope, epoch, confirm         bool
 	noKey, candidates, report, files                                        bool
 }
@@ -495,6 +499,7 @@ func contactFieldsPresent(msg Message, allowed contactFieldSet) error {
 	}{
 		{"contact_read", msg.ContactRead != nil, allowed.read},
 		{"contact_before", msg.ContactBefore != 0, allowed.before},
+		{"contact_after", msg.ContactAfter != nil, allowed.after},
 		{"contact_to", msg.ContactTo != nil, allowed.to},
 		{"files", msg.Files != nil, allowed.files},
 		{"contact_agents", msg.ContactAgents != nil, allowed.agents},
@@ -613,8 +618,13 @@ func validContactRead(msg Message, allowed contactFieldSet) error {
 }
 
 func validContactBefore(msg Message) error {
-	if msg.ContactBefore < 0 {
+	switch {
+	case msg.ContactBefore < 0:
 		return errors.New("contact_before is a cursor, 0 or more")
+	case msg.ContactAfter != nil && *msg.ContactAfter < 0:
+		return errors.New("contact_after is a cursor, 0 or more")
+	case msg.ContactBefore != 0 && msg.ContactAfter != nil:
+		return errors.New("contact_before and contact_after page opposite ways; send one")
 	}
 	return nil
 }
