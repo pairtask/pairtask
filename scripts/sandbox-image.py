@@ -4,6 +4,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -50,7 +51,7 @@ def build(args, output):
             run(command + ["file", "push", str(source), f"{target}/root/source.tar"])
             run(command + ["exec", target, "-T", "--", "mkdir", "/root/build"])
             run(command + ["exec", target, "-T", "--", "tar", "-xf", "/root/source.tar", "-C", "/root/build"])
-            run(command + ["exec", target, "-T", "--", "bash", "/root/build/infra/image/install.sh"])
+            run(command + ["exec", target, "-T"] + release_env(getattr(args, "release", None)) + ["--", "bash", "/root/build/infra/image/install.sh"])
             run(command + ["stop", target])
             run(command + ["publish", target, f"{args.remote}:", "--alias", "workspace", "--compression", "gzip",
                            "description=collab-ai workspace", f"user.collab-ai.source={sha256(source)}"])
@@ -68,6 +69,18 @@ def build(args, output):
             cleanup_project(args.remote, project)
 
 
+def release_tag(value):
+    """A release as people name it: vN, or vN.P for a hotfix."""
+    if not re.fullmatch(r"v[1-9][0-9]{0,8}(\.[1-9][0-9]{0,3})?", value):
+        raise argparse.ArgumentTypeError("a release is vN or vN.P")
+    return value
+
+
+def release_env(release):
+    """The install's environment naming the release its programs report."""
+    return ["--env", "PAIRTASK_RELEASE=" + release] if release else []
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--remote", required=True, type=identifier)
@@ -79,6 +92,7 @@ def main():
     parser.add_argument("--go-version", type=version)
     parser.add_argument("--codex-version", type=version)
     parser.add_argument("--claude-version", type=version)
+    parser.add_argument("--release", type=release_tag, help="The release the image's programs report (vN): main and tag builds only")
     parser.add_argument("--repo", type=repository, default=DEFAULT_REPO, help="Repository holding the base-<fingerprint> mirror releases")
     parser.add_argument("--base-image", type=fingerprint, help="Ubuntu 24.04 container fingerprint for the server architecture")
     args = parser.parse_args()

@@ -31,6 +31,16 @@ installer = module("tool_download", "infra/image/tool_download.py")  # the build
 
 
 class ImageTests(unittest.TestCase):
+    def test_a_release_build_names_its_release_and_nothing_else_does(self):
+        self.assertEqual(image.release_env("v1254"), ["--env", "PAIRTASK_RELEASE=v1254"])
+        self.assertEqual(image.release_env(None), [])
+        self.assertEqual(image.release_tag("v1254.1"), "v1254.1")
+        for bad in ("1254", "v0", "v1254.0", "v1254;rm", "main"):
+            with self.subTest(bad=bad), self.assertRaises(Exception):
+                image.release_tag(bad)
+        install = (ROOT / "infra/image/install.sh").read_text()
+        self.assertIn("internal/buildinfo.release=$PAIRTASK_RELEASE", install)
+
     def test_archive_cannot_assign_installed_code_to_the_agent(self):
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory) / "vendor.tar.gz"

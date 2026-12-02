@@ -24,9 +24,15 @@ go mod verify
 go test ./... -timeout=1800s
 # Internal programs live off PATH in /usr/local/lib/pairtask; the CLI is `pairtask` (and `pk`).
 install -d -m 0755 /usr/local/lib/pairtask
+# A release build names its release in every program ("v1254"), the same
+# label the app and the Pairbook show; any other build reports its own.
+release_flags=()
+if [[ "${PAIRTASK_RELEASE:-}" =~ ^v[1-9][0-9]{0,8}(\.[1-9][0-9]{0,3})?$ ]]; then
+    release_flags=(-ldflags "-X github.com/pairtask/pairtask/internal/buildinfo.release=$PAIRTASK_RELEASE")
+fi
 for spec in broker:/usr/local/lib/pairtask/pairtask-broker codex:/usr/local/lib/pairtask/pairtask-codex \
         mcp:/usr/local/lib/pairtask/pairtask-mcp collab:/usr/local/bin/pairtask; do
-    go build -trimpath -buildvcs=false -o "${spec#*:}" "./cmd/${spec%%:*}"
+    go build -trimpath -buildvcs=false "${release_flags[@]}" -o "${spec#*:}" "./cmd/${spec%%:*}"
 done
 ln -s pairtask /usr/local/bin/pk
 go clean -cache -modcache -testcache

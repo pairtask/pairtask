@@ -8,10 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/space"
 	"github.com/pairtask/pairtask/internal/spaceowner"
@@ -94,6 +95,10 @@ func (s *pairbookSession) send(ctx context.Context, r protocol.SpaceRequest, rec
 	return err
 }
 
+// shareHint is the step after joining: agents are listed in a space only
+// once shared (#502).
+const shareHint = "List your agents in the space: pairtask space share AGENT."
+
 // done is a command's plain answer.
 type done string
 
@@ -108,7 +113,7 @@ func pairbookJoin(ctx context.Context, s *pairbookSession, a pairbookArgs) (any,
 	if _, err := space.ParseOrgLink(a.words[0]); err == nil {
 		return pairbookEnroll(ctx, s, a, a.words[0])
 	}
-	name, err := joinName(a.name)
+	name, err := s.nameFor(ctx, a.name)
 	if err != nil {
 		return nil, err
 	}
@@ -130,19 +135,40 @@ func pairbookJoin(ctx context.Context, s *pairbookSession, a pairbookArgs) (any,
 	if err := s.send(ctx, r, ch); err != nil {
 		return nil, err
 	}
-	return done("Asked to join space " + inv.Space + " as " + name + ". You're in once the owner approves: pairtask space status shows it."), nil
+	return done("Asked to join space " + inv.Space + " as " + name + ". You're in once the owner approves: pairtask space status shows it. " + shareHint), nil
 }
 
-// joinName is the name a join carries: --name, or this machine's host name
-// when none is given; refused before anything is sent if not valid.
-func joinName(given string) (string, error) {
-	name := given
+// nameFor is the name a join or a new space carries: --name, or the name
+// this broker pairs under. Never the host name: run from the host, the
+// command runs inside the sandbox, whose host name is the container's.
+func (s *pairbookSession) nameFor(ctx context.Context, given string) (string, error) {
+	if given == "" {
+		given = s.selfName(ctx)
+	}
+	return joinName(given)
+}
+
+// selfName is the name this broker pairs under, or "" when none was chosen.
+func (s *pairbookSession) selfName(ctx context.Context) string {
+	resp, err := s.call.send(ctx, protocol.Message{Type: protocol.TypeOperatorPairing, MessageID: uuid.NewString(), PairingOp: protocol.PairingOpStatus})
+	if err != nil || resp.PairingResult == nil {
+		return ""
+	}
+	return chosenName(resp.PairingResult.SelfName)
+}
+
+// chosenName drops the broker's placeholder name.
+func chosenName(name string) string {
+	if name == peer.DefaultPairingName {
+		return ""
+	}
+	return name
+}
+
+// joinName checks a name before anything is sent.
+func joinName(name string) (string, error) {
 	if name == "" {
-		host, err := os.Hostname()
-		if err != nil {
-			return "", errors.New("no --name given and no host name to use; join with --name NAME")
-		}
-		name = strings.TrimSuffix(host, ".local")
+		return "", errors.New("this machine has no name to show in the space; give one with --name NAME, or name it with pairtask pairing on --name NAME")
 	}
 	if !pairbook.ValidName(name) {
 		return "", fmt.Errorf("%q can't be a name in a space: 1 to %d bytes, no control characters", name, pairbook.MaxName)

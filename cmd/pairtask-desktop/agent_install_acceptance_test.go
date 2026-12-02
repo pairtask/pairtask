@@ -76,8 +76,8 @@ func (f *agentFixture) checkInstalledPlist(t *testing.T) {
 	if !slices.Equal(args, []string{f.exe, "daemon", "--dir", f.dir}) {
 		t.Fatalf("ProgramArguments = %q", args)
 	}
-	if dict.field(t, "RunAtLoad").XMLName.Local != "true" || dict.field(t, "KeepAlive").field(t, "SuccessfulExit").XMLName.Local != "false" {
-		t.Fatal("expected agent at login and restart on failure")
+	if dict.field(t, "RunAtLoad").XMLName.Local != "true" || dict.field(t, "KeepAlive").XMLName.Local != "true" {
+		t.Fatal("expected agent at login and restart whenever it exits")
 	}
 }
 

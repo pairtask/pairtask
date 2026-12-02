@@ -95,6 +95,11 @@ type InboxArgs struct {
 // InboxResult is check_inbox's answer.
 type InboxResult struct {
 	Conversations []Conversation `json:"conversations"`
+	// Warning and HeldFrom name the workspaces whose new messages this Mac
+	// refuses because its inbox from them is full (#511), so a polling
+	// client can't miss it.
+	Warning  string   `json:"warning,omitempty"`
+	HeldFrom []string `json:"held_from,omitempty"`
 }
 
 // Conversation is the newest messages with one paired workspace, newest
@@ -114,6 +119,9 @@ type Conversation struct {
 	// Inbox is the load behind the warning: the messages neither read nor
 	// acknowledged, against the limit. What a client's own wording counts.
 	Inbox    *protocol.InboxLoadView       `json:"inbox,omitempty"`
+	// HeldFrom: this Mac refuses their new messages, its inbox from them
+	// full, since the hold began; it ends once some are marked read.
+	HeldFrom *protocol.HeldFromView `json:"held_from,omitempty"`
 	Messages []protocol.ContactMessageView `json:"messages"`
 	More     bool                          `json:"more"`
 	// Fresh: a session with them completed during this check, so this is
@@ -207,7 +215,7 @@ func NewServer(n *Node, version string) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "check_inbox", Description: inboxDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, args InboxArgs) (*mcp.CallToolResult, InboxResult, error) {
 			convs, err := n.inbox(ctx, args)
-			return nil, InboxResult{Conversations: convs}, err
+			return nil, inboxResult(convs), err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "wait_inbox", Description: waitDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, args WaitArgs) (*mcp.CallToolResult, WaitResult, error) {

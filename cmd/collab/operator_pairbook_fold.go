@@ -26,16 +26,53 @@ func pairbookApprove(ctx context.Context, s *pairbookSession, a pairbookArgs) (a
 	if len(a.words) != 1 {
 		return nil, errors.New("approve needs PERSON: a lineage or request prefix from requests")
 	}
-	return s.foldSpace(ctx, a.space, a.words[0])
+	pin, managed, err := s.managed(ctx, a.space)
+	if err != nil {
+		return nil, err
+	}
+	if managed {
+		return nil, errors.New("space " + pin + " is managed by its Pairbook: an admin approves joins in its admin pages")
+	}
+	rep, err := s.foldSpace(ctx, pin, a.words[0])
+	return rep, ownerOnly(err)
 }
 
-// pairbookSync applies members' requests and renews the map when due.
+// pairbookSync applies members' requests and renews the map when due; on
+// a space its Pairbook manages there is nothing to do here.
 func pairbookSync(ctx context.Context, s *pairbookSession, a pairbookArgs) (any, error) {
-	return s.foldSpace(ctx, a.space, "")
+	pin, managed, err := s.managed(ctx, a.space)
+	if err != nil || managed {
+		return foldReport{Space: pin, Managed: managed}, err
+	}
+	rep, err := s.foldSpace(ctx, pin, "")
+	return rep, ownerOnly(err)
 }
 
-// foldReport is what a fold did.
+// managed is the pinned space id names, and whether its Pairbook manages
+// it (an organization-format map): members and the map renew there.
+func (s *pairbookSession) managed(ctx context.Context, id string) (string, bool, error) {
+	pin, err := s.pin(ctx, id)
+	if err != nil {
+		return "", false, err
+	}
+	cur, err := s.current(ctx, pin.Space)
+	return pin.Space, err == nil && cur.Map.Format == pairbook.MapFormatOrg, err
+}
+
+// ownerOnly turns the directory's 403 into what the person can do. The
+// refusal arrives as the broker's text, so it is matched as text.
+func ownerOnly(err error) error {
+	if err != nil && strings.Contains(err.Error(), "directory answered 403") {
+		return errors.New("the Pairbook refused: only the space's owner can sync it or approve joins; ask them")
+	}
+	return err
+}
+
+// foldReport is what a fold did. Managed: the space's Pairbook manages it,
+// so nothing was folded or sent.
 type foldReport struct {
+	Space    string `json:",omitempty"`
+	Managed  bool   `json:",omitempty"`
 	Version  uint64
 	Applied  int
 	Waiting  int
@@ -46,6 +83,9 @@ type foldReport struct {
 }
 
 func (r foldReport) String() string {
+	if r.Managed {
+		return "Space " + r.Space + " is managed by its Pairbook: members, approvals and the map renew there. Nothing to sync."
+	}
 	if !r.Changed {
 		return fmt.Sprintf("Nothing to change; %d request(s) waiting.", r.Waiting)
 	}

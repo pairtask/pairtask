@@ -102,7 +102,7 @@ func parsePairbook(args []string, call *operatorCall, stderr io.Writer) (pairboo
 	call.register(flags)
 	flags.StringVar(&a.space, "space", "", "space ID; may be left out when exactly one is pinned")
 	flags.StringVar(&a.directory, "pairbook", "", "create: the Pairbook directory, https://HOST[:PORT]")
-	flags.StringVar(&a.name, "name", "", "create, join: your name in the space (default: this machine's host name)")
+	flags.StringVar(&a.name, "name", "", "create, join: your name in the space (default: the name this machine pairs under)")
 	flags.DurationVar(&a.valid, "for", 7*24*time.Hour, "invite: how long the link is valid")
 	flags.DurationVar(&a.addressValid, "valid", 24*time.Hour, "publish: how long each address record is valid (at most 24h)")
 	words, rest := leadingWords(args[1:])
@@ -215,7 +215,7 @@ func pairbookCreate(ctx context.Context, s *pairbookSession, a pairbookArgs) (an
 	if err != nil {
 		return nil, err
 	}
-	name, err := joinName(given)
+	name, err := s.nameFor(ctx, given)
 	if err != nil {
 		return nil, err
 	}

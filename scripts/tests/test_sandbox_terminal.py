@@ -21,6 +21,7 @@ import sandbox_terminal as terminal
 
 RESETS = [b"\x1b[?%dl" % mode for mode in (1000, 1002, 1003, 1006, 2004, 1049)]
 LAUNCH = "from sandbox_terminal import run_session; import sys; sys.exit(run_session(sys.argv[1:]))"
+ONE_SHOT = "from sandbox_terminal import run_session; import sys; sys.exit(run_session(sys.argv[1:], screen=False))"
 DIRTY = """import os, signal, sys, termios, tty
 assert signal.getsignal(signal.SIGINT) != signal.SIG_IGN
 tty.setraw(0)
@@ -63,10 +64,10 @@ class SessionTerminal:
         os.close(self.master)
         os.close(self.slave)
 
-    def start(self, source, piped=False):
+    def start(self, source, piped=False, launch=LAUNCH):
         env = dict(os.environ, PYTHONPATH=str(SCRIPTS))
         self.process = subprocess.Popen(
-            [sys.executable, "-c", LAUNCH, sys.executable, "-c", source],
+            [sys.executable, "-c", launch, sys.executable, "-c", source],
             stdin=self.slave, stdout=subprocess.PIPE if piped else self.slave,
             stderr=subprocess.PIPE, env=env,
         )
@@ -126,6 +127,16 @@ class TerminalRestoreAcceptanceTests(unittest.TestCase):
                 self.assertEqual(process.returncode, code, error)
                 self.assert_restored(session, output)
 
+    def test_one_shot_output_is_never_followed_by_a_cursor_restore(self):
+        """#502: a one-shot command's confirmation stays where it was printed."""
+        with SessionTerminal() as session:
+            process = session.start("import os; os.write(1, b'Listed in space: claude-1.\\n')", launch=ONE_SHOT)
+            output, error = session.finish()
+            self.assertEqual(process.returncode, 0, error)
+            self.assertIn(b"Listed in space: claude-1.", output)
+            self.assertNotIn(b"\x1b[?1049l", output)
+            self.assertEqual(terminal_settings(session.slave), session.original)
+
     def test_piped_stdout_has_no_cleanup_bytes_and_keeps_exit_code(self):
         with SessionTerminal() as session:
             process = session.start(DIRTY + "os.write(1, b'payload'); sys.exit(23)", piped=True)
@@ -161,11 +172,24 @@ class TerminalRestoreAcceptanceTests(unittest.TestCase):
         sink.isatty.return_value = True
         with mock.patch.object(terminal, "saved_state", return_value=None):
             with self.assertRaises(FileNotFoundError):
-                terminal.run_session(["missing"], stdin=io.StringIO(), stdout=sink,
+                terminal.run_session(["missing"], streams=(io.StringIO(), sink),
                                      popen=mock.Mock(side_effect=FileNotFoundError("missing")))
         self.assertEqual({sig: signal.getsignal(sig) for sig in previous}, previous)
         sink.write.assert_called_once_with(terminal.RESTORE_SEQUENCE)
         sink.flush.assert_called_once()
+
+    def test_one_shot_command_keeps_the_cursor_after_its_output(self):
+        """#502: leaving the alternate screen restores the saved cursor, which
+        would move it back over a one-shot command's output."""
+        sink = mock.Mock()
+        sink.isatty.return_value = True
+        child = mock.Mock()
+        child.wait.return_value = 0
+        with mock.patch.object(terminal, "saved_state", return_value=None):
+            terminal.run_session(["fake"], streams=(io.StringIO(), sink),
+                                 popen=mock.Mock(return_value=child), screen=False)
+        sink.write.assert_called_once_with(terminal.MODE_RESET)
+        self.assertNotIn("\x1b[?1049l", terminal.MODE_RESET)
 
     def test_signal_during_spawn_is_delivered_after_child_exists(self):
         child = mock.Mock()
@@ -175,7 +199,7 @@ class TerminalRestoreAcceptanceTests(unittest.TestCase):
             signal.raise_signal(signal.SIGTERM)
             return child
 
-        result = terminal.run_session(["fake"], stdin=io.StringIO(), stdout=io.StringIO(), popen=spawn)
+        result = terminal.run_session(["fake"], streams=(io.StringIO(), io.StringIO()), popen=spawn)
         self.assertEqual(result, 128 + signal.SIGTERM)
         child.send_signal.assert_called_once_with(signal.SIGTERM)
         child.wait.assert_called_once()
@@ -186,7 +210,7 @@ class TerminalRestoreAcceptanceTests(unittest.TestCase):
         output = mock.Mock()
         output.isatty.return_value = True
         output.write.side_effect = BrokenPipeError("terminal disappeared")
-        result = terminal.run_session(["fake"], stdin=io.StringIO(), stdout=output,
+        result = terminal.run_session(["fake"], streams=(io.StringIO(), output),
                                       popen=mock.Mock(return_value=child))
         self.assertEqual(result, 23)
 
@@ -252,7 +276,7 @@ class SessionEntryPointAcceptanceTests(unittest.TestCase):
 
         command = ["printf", "%s", "a b;$(literal)"]
         self.assertEqual(self.main(["secured", *flags, *command]), 23)
-        self.run.assert_called_once_with([*target, "lab:secured-one", "--", *command])
+        self.run.assert_called_once_with([*target, "-T", "lab:secured-one", "--", *command], screen=False)
         self.run.reset_mock()
 
         self.assertEqual(self.main(["secured", *flags, "--tty", *command]), 23)
@@ -266,9 +290,15 @@ class SessionEntryPointAcceptanceTests(unittest.TestCase):
                 self.run.reset_mock()
                 argv = ["secured", *flags, *(["--tty"] if tty else []), "--", *command]
                 self.assertEqual(self.main(argv), 23)
-                expected = ["incus", "--project", "work", "exec"]
-                expected += ["-t"] if tty else []
-                self.run.assert_called_once_with([*expected, "lab:secured-one", "--", *command])
+                expected = ["incus", "--project", "work", "exec", "-t" if tty else "-T"]
+                kind = {} if tty else {"screen": False}
+                self.run.assert_called_once_with([*expected, "lab:secured-one", "--", *command], **kind)
+
+    def test_secured_shell_after_an_empty_boundary_keeps_the_screen_reset(self):
+        flags = ["--remote", "lab", "--project", "work", "--secured", "secured-one"]
+        self.assertEqual(self.main(["secured", *flags, "--"]), 23)
+        self.run.assert_called_once_with(["incus", "--project", "work", "exec", "-t", "lab:secured-one",
+                                          "--", "/bin/bash", "-l"])
 
     def test_invalid_target_is_rejected_before_launch(self):
         with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
