@@ -32,6 +32,15 @@ class LaunchPermissionsAcceptance(unittest.TestCase):
         self.assertEqual(self.lock.stat().st_ino, before.st_ino)
         self.assertEqual(self.lock.stat().st_mode, before.st_mode)
 
+    @unittest.skipIf(os.geteuid() == 0, "permission enforcement needs a non-root reader")
+    def test_an_unreadable_lock_is_a_permission_error_the_launcher_can_name(self):
+        # #432: the launcher turns exactly this into its maintenance exit.
+        self.lock.chmod(0o000)
+        self.addCleanup(self.lock.chmod, 0o644)
+        with self.assertRaises(PermissionError):
+            with tool_store.launch_lock(self.store):
+                self.fail("read an unreadable lock")
+
     def test_shared_reader_does_not_create_an_unactivated_store(self):
         absent = self.root / "missing"
         with self.assertRaises(OSError):

@@ -39,6 +39,12 @@ def main(argv):
         entry, env = selected(name)
     except FileNotFoundError:
         maintenance(name, "sandbox tools are in maintenance; run the rollout to activate them")
+    except PermissionError:
+        # An old activation under a private umask can leave the store root
+        # or its lock unreadable (#432). Fail closed as maintenance; the
+        # launcher never runs a tool or changes permissions itself.
+        maintenance(name, "sandbox tools can't be read here (an older activation left them private); "
+                    "ask the operator to run: pairtask upgrade")
     os.execve(entry, [str(entry), *args], env)
 
 

@@ -33,7 +33,10 @@ class ToolAliasAcceptance(unittest.TestCase):
             "import os\nfrom pathlib import Path\nfrom contextlib import contextmanager\n"
             "held = False\n"
             "@contextmanager\ndef launch_lock():\n"
-            " global held\n held = True\n"
+            " global held\n"
+            " if os.environ.get('PAIRTASK_TEST_LOCK_DENIED'):\n"
+            "  raise PermissionError(13, 'Permission denied', '/opt/pairtask/tools/lock')\n"
+            " held = True\n"
             " try: yield\n"
             " finally: held = False\n"
             "class StoreError(ValueError): pass\n"
@@ -45,12 +48,13 @@ class ToolAliasAcceptance(unittest.TestCase):
             "  assert held, 'entry selection must run under launch_lock'\n"
             "  return Path(os.environ['PAIRTASK_TEST_ENTRY']) if name == 'go' else None\n")
 
-    def invoke(self, name, args, blocked=False):
+    def invoke(self, name, args, blocked=False, denied=False):
         program = ("import runpy, sys, tool_store\n"
                    "sys.argv = sys.argv[1:]\n"
                    "runpy.run_path(sys.argv[0], run_name='__main__')\n")
         environment = dict(os.environ, PYTHONPATH=str(self.root), PAIRTASK_TEST_ENTRY=str(self.entry),
-                           PAIRTASK_TEST_READY_ERROR="maintenance gate closed" if blocked else "")
+                           PAIRTASK_TEST_READY_ERROR="maintenance gate closed" if blocked else "",
+                           PAIRTASK_TEST_LOCK_DENIED="1" if denied else "")
         return subprocess.run([sys.executable, "-c", program, str(self.root / name), *args],
                               cwd=self.root, env=environment, capture_output=True, text=True)
 
@@ -70,6 +74,16 @@ class ToolAliasAcceptance(unittest.TestCase):
                 self.assertEqual(result.returncode, 75, result.stderr)
                 self.assertEqual(result.stdout, "")
                 self.assertIn("maintenance gate closed", result.stderr)
+
+    def test_an_unreadable_store_is_maintenance_not_a_traceback(self):
+        # #432: a legacy root or lock this user can't read.
+        for name in ("pairtask-tool", "go"):
+            with self.subTest(name=name):
+                result = self.invoke(name, ["version"] if name == "go" else ["go", "version"], denied=True)
+                self.assertEqual(result.returncode, 75, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("pairtask upgrade", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
 
     def test_direct_aliases_reject_missing_tools_equally(self):
         for name in ("pairtask-tool", "collab-tool"):
