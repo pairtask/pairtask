@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/space"
 )
@@ -43,7 +44,46 @@ func (h *Hub) refreshSpace(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return h.KeepSpaceMap(ctx, id, m)
+	if err := h.KeepSpaceMap(ctx, id, m); err != nil {
+		return err
+	}
+	h.refreshLabel(ctx, d, pin)
+	return nil
+}
+
+// rosterLabel reads the space's label with its roster and answers the one
+// kept after: the Pairbook's now, or the last one when it can't say.
+func (h *Hub) rosterLabel(net, local context.Context, pin space.Pin) string {
+	if d, err := h.mapDirectory(pin.Base); err == nil {
+		h.refreshLabel(net, d, pin)
+	}
+	return h.keptLabel(local, pin.Space)
+}
+
+// keptLabel is id's kept label, or "".
+func (h *Hub) keptLabel(ctx context.Context, id string) string {
+	labels, err := h.store.SpaceLabels(ctx)
+	if err != nil {
+		return ""
+	}
+	return labels[id]
+}
+
+// refreshLabel keeps the space's label as its Pairbook gives it now (#515).
+// A caption only: a Pairbook that can't answer leaves the kept one, and
+// the refresh succeeds.
+func (h *Hub) refreshLabel(ctx context.Context, d space.MapDirectory, pin space.Pin) {
+	lr, ok := d.(space.LabelReader)
+	if !ok {
+		return
+	}
+	label, err := lr.Label(ctx, pin)
+	if err == nil {
+		_, err = h.store.KeepSpaceLabel(ctx, pin.Space, label, time.Now())
+	}
+	if err != nil {
+		h.log.Info("spaces: label not refreshed", "space", pin.Space, "err", err)
+	}
 }
 
 // mapDirectory is the v1 client for base, signing as this workspace.

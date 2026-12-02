@@ -39,7 +39,7 @@ type PairbookSpacesResult struct {
 	Spaces []protocol.SpacePin `json:"spaces"`
 }
 
-const pairbookSpacesDescription = "List the Pairbook spaces this machine belongs to, company spaces and invite-link spaces alike: each one's ID, its Pairbook address and when it joined. " +
+const pairbookSpacesDescription = "List the Pairbook spaces this machine belongs to, company spaces and invite-link spaces alike: each one's ID, its name when its Pairbook gives one, its Pairbook address and when it joined. " +
 	"Pass a space's ID to pairbook_members to see who is in it."
 
 // pairbookSpaces is the spaces this node keeps.
