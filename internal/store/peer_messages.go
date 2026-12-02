@@ -609,14 +609,29 @@ WHERE `+currentOutbound+` AND state IN ('queued', 'expired', 'delivered', 'read'
 // Page is a contact's messages, both directions, of every pairing with it
 // (#276), newest first, before a cursor (0 or less for the newest).
 func (p *PeerMessages) Page(ctx context.Context, contact string, before int64, limit int) ([]messaging.Row, bool, error) {
-	return p.page(ctx, pageQuery{contact, before, limit, ""})
+	return p.page(ctx, pageQuery{contact: contact, before: before, limit: limit})
 }
+
+// PageAfter is Page's other way (#425): the oldest messages above a
+// cursor, at most limit, returned newest first as any page is; more says
+// newer ones follow.
+func (p *PeerMessages) PageAfter(ctx context.Context, contact string, after int64, limit int) ([]messaging.Row, bool, error) {
+	return p.page(ctx, pageQuery{contact: contact, after: after, ascending: true, limit: limit})
+}
+
+// CurrentPageAfter is PageAfter in the newest pairing, as CurrentPage.
+func (p *PeerMessages) CurrentPageAfter(ctx context.Context, contact string, after int64, limit int) ([]messaging.Row, bool, error) {
+	return p.page(ctx, pageQuery{contact: contact, after: after, ascending: true, limit: limit, scope: currentScope})
+}
+
+// currentScope keeps a page to the newest pairing.
+const currentScope = ` AND pairing_epoch = ` + historyEpochOf1
 
 // CurrentPage is Page in the newest pairing the contact's history holds,
 // its current one while paired (#276): what a client without pairing
 // history reads, never another pairing's message of the same ID.
 func (p *PeerMessages) CurrentPage(ctx context.Context, contact string, before int64, limit int) ([]messaging.Row, bool, error) {
-	return p.page(ctx, pageQuery{contact, before, limit, ` AND pairing_epoch = ` + historyEpochOf1})
+	return p.page(ctx, pageQuery{contact: contact, before: before, limit: limit, scope: currentScope})
 }
 
 // UnreadCount counts all received messages the operator has not read in
@@ -637,21 +652,33 @@ func (p *PeerMessages) UnreadCount(ctx context.Context, contact string, history 
 // pageQuery is one page of a contact's messages: before a cursor, at most
 // limit, in the pairings scope admits.
 type pageQuery struct {
-	contact string
-	before  int64
-	limit   int
-	scope   string
+	contact   string
+	before    int64
+	after     int64 // with ascending: the oldest above it instead (#425)
+	ascending bool
+	limit     int
+	scope     string
+}
+
+// where is the query's condition and order, and its cursor argument.
+func (q pageQuery) where() (string, int64) {
+	if q.ascending {
+		return `WHERE contact = ?1 AND cursor > ?2` + q.scope + ` ORDER BY cursor ASC LIMIT ?3`, q.after
+	}
+	before := q.before
+	if before <= 0 {
+		before = math.MaxInt64
+	}
+	return `WHERE contact = ?1 AND cursor < ?2` + q.scope + ` ORDER BY cursor DESC LIMIT ?3`, before
 }
 
 func (p *PeerMessages) page(ctx context.Context, q pageQuery) ([]messaging.Row, bool, error) {
 	if err := p.localOnly(); err != nil {
 		return nil, false, err
 	}
-	limit, before := max(1, min(q.limit, messagePageLimit)), q.before
-	if before <= 0 {
-		before = math.MaxInt64
-	}
-	rows, err := queryRows(ctx, p.db, `WHERE contact = ?1 AND cursor < ?2`+q.scope+` ORDER BY cursor DESC LIMIT ?3`, q.contact, before, limit+1)
+	limit := max(1, min(q.limit, messagePageLimit))
+	where, cursor := q.where()
+	rows, err := queryRows(ctx, p.db, where, q.contact, cursor, limit+1)
 	if err != nil {
 		return nil, false, err
 	}
@@ -659,6 +686,9 @@ func (p *PeerMessages) page(ctx context.Context, q pageQuery) ([]messaging.Row, 
 	out := make([]messaging.Row, 0, min(len(rows), limit))
 	for _, r := range rows[:min(len(rows), limit)] {
 		out = append(out, r.Row)
+	}
+	if q.ascending {
+		slices.Reverse(out) // newest first, as every page
 	}
 	return out, more, withKept(ctx, p.db, out)
 }
