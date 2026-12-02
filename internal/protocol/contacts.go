@@ -238,6 +238,10 @@ type ContactMessagePage struct {
 	Contact  string               `json:"contact"`
 	Messages []ContactMessageView `json:"messages"`
 	More     bool                 `json:"more"`
+	// PagedAfter echoes contact_after when the page was read forward from
+	// it (#425); a broker that predates it never sets it, and a client then
+	// pages the safe way back instead.
+	PagedAfter *int64 `json:"paged_after,omitempty"`
 	Sync     ContactSyncView      `json:"sync"`
 	// Shared is this workspace's agents the contact may message; Directory
 	// what the contact last said it shares, a hint for addressing (#222).

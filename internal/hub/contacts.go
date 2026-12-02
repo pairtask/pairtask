@@ -277,7 +277,7 @@ type contactRows struct {
 // contactListPage answers a list with the page its rows make.
 func (h *Hub) contactListPage(ctx context.Context, msg protocol.Message, c contactRows) protocol.Message {
 	page := protocol.ContactMessagePage{Contact: msg.ContactKey, Messages: []protocol.ContactMessageView{}, More: c.more,
-		Sync: h.contactSyncView(msg.ContactKey)}
+		Sync: h.contactSyncView(msg.ContactKey), PagedAfter: msg.ContactAfter}
 	count, err := h.store.PeerMessages().UnreadCount(ctx, msg.ContactKey, c.history)
 	if err != nil {
 		return (&routingError{protocol.ErrInternal, "contact unread count unavailable"}).frame(msg.MessageID)

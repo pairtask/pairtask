@@ -107,16 +107,26 @@ type newerWalk struct {
 	newest *protocol.ContactMessagePage  // a page read, for the contact's state
 }
 
-// forward walks the history with contact from the cursor. Each page is
+// walk reads the history with contact above the cursor: forward from it,
+// or, from a broker that doesn't page forward (it ignored contact_after
+// and answered its newest page), back from the newest the safe way.
+func (w *newerWalk) walk(ctx context.Context, n *Node, contact string) error {
+	page, err := n.contactPageAfter(ctx, contact, w.after)
+	if err != nil {
+		return err
+	}
+	if page.PagedAfter == nil || *page.PagedAfter != w.after {
+		return w.back(ctx, n, contact)
+	}
+	return w.forward(ctx, n, contact, page)
+}
+
+// forward walks on from page, the first above the cursor. Each page is
 // newer than the one before, so the walk ends.
-func (w *newerWalk) forward(ctx context.Context, n *Node, contact string) error {
+func (w *newerWalk) forward(ctx context.Context, n *Node, contact string, page *protocol.ContactMessagePage) error {
 	after := w.after
 	for {
-		page, err := n.contactPageAfter(ctx, contact, after)
-		if err != nil {
-			return err
-		}
-		next := w.take(page, after)
+		next := w.takeForward(page, after)
 		if w.enough() || !page.More {
 			return nil
 		}
@@ -124,6 +134,10 @@ func (w *newerWalk) forward(ctx context.Context, n *Node, contact string) error 
 			return nil // a page that moved nothing: never loop
 		}
 		after = next
+		var err error
+		if page, err = n.contactPageAfter(ctx, contact, after); err != nil {
+			return err
+		}
 	}
 }
 
@@ -132,9 +146,9 @@ func (w *newerWalk) enough() bool {
 	return len(w.rows) >= w.keep || (w.first && len(w.rows) > 0)
 }
 
-// take keeps page's wanted messages above after, oldest first, and
+// takeForward keeps page's wanted messages above after, oldest first, and
 // answers the newest cursor the page reached.
-func (w *newerWalk) take(page *protocol.ContactMessagePage, after int64) int64 {
+func (w *newerWalk) takeForward(page *protocol.ContactMessagePage, after int64) int64 {
 	if w.newest == nil {
 		w.newest = page
 	}
@@ -172,7 +186,7 @@ func (n *Node) contactPageAfter(ctx context.Context, contact string, after int64
 // messages above it, at most the limit, and the cursor to continue from.
 func (n *Node) continued(ctx context.Context, c protocol.PairingContactView, after int64, sel inboxSelection) (Conversation, protocol.ContactSyncView, error) {
 	walk := newerWalk{after: after, sel: sel, keep: sel.limit + 1}
-	if err := walk.forward(ctx, n, c.IdentityKey); err != nil {
+	if err := walk.walk(ctx, n, c.IdentityKey); err != nil {
 		return Conversation{}, protocol.ContactSyncView{}, err
 	}
 	rows, page := walk.rows, walk.newest
@@ -378,7 +392,7 @@ func (w *inboxWait) unseen(ctx context.Context) ([]string, error) {
 	found := []string{}
 	for _, c := range w.contacts {
 		walk := newerWalk{after: marks[c.IdentityKey], sel: inboxSelection{incomingOnly: true}, keep: 1, first: true}
-		if err := walk.forward(ctx, w.n, c.IdentityKey); err != nil {
+		if err := walk.walk(ctx, w.n, c.IdentityKey); err != nil {
 			return nil, err
 		}
 		if len(walk.rows) > 0 {
