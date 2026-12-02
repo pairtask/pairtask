@@ -50,6 +50,9 @@ type PairingConfig struct {
 	// MessageTick drives message sync passes (#210); nil ticks every
 	// MessageActiveInterval.
 	MessageTick <-chan time.Time
+	// InviteBind checks that a new invite's address can be listened at
+	// (#494), refusing the invite if not; nil takes any address.
+	InviteBind func(destination string) error
 }
 
 // PairingEndpoint is what an inbound pairing connection needs, read as one

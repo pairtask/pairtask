@@ -166,7 +166,12 @@ func (p *PairingServer) pairing(netCtx, storeCtx context.Context, conn *firstcon
 		p.settle(storeCtx, conn.Frames(netCtx), conn, ep)
 		return
 	}
-	request, err := ep.Inviter.Serve(storeCtx, conn.Frames(netCtx), conn.Connection())
+	p.join(storeCtx, conn.Frames(netCtx), conn, ep)
+}
+
+// join answers a pairing exchange on frames.
+func (p *PairingServer) join(storeCtx context.Context, frames peer.Frames, conn *firstcontact.Conn, ep hub.PairingEndpoint) {
+	request, err := ep.Inviter.Serve(storeCtx, frames, conn.Connection())
 	if request.IdentityKey != "" {
 		ep.Changed() // a new or repeated request, committed whatever followed
 	}

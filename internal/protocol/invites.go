@@ -40,6 +40,9 @@ type InviteView struct {
 	CreatedAt   time.Time `json:"created_at"`
 	ExpiresAt   time.Time `json:"expires_at"`
 	WithdrawnAt time.Time `json:"withdrawn_at,omitzero"`
+	// Destination is the address the invite's links point to; "" for an
+	// invite made before the broker kept it.
+	Destination string `json:"destination,omitempty"`
 	// State is active, withdrawn, expired or used_up.
 	State string `json:"state"`
 }

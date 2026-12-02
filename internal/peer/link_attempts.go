@@ -41,7 +41,7 @@ func (iv *Invitations) CreateLink(ctx context.Context, opts LinkInviteOptions) (
 	if _, err := io.ReadFull(rand.Reader, secret); err != nil { // the secret always comes from the system's CSPRNG
 		return LinkInvite{}, fmt.Errorf("peer: randomness: %w", err)
 	}
-	v := LinkInvite{ID: id, Kind: opts.Kind, MaxUses: opts.MaxUses, CreatedAt: now, ExpiresAt: now.Add(opts.TTL), Secret: secret}
+	v := LinkInvite{ID: id, Kind: opts.Kind, MaxUses: opts.MaxUses, CreatedAt: now, ExpiresAt: now.Add(opts.TTL), Destination: opts.Destination, Secret: secret}
 	if err := iv.links.CreateLinkInvite(ctx, v); err != nil {
 		return LinkInvite{}, err
 	}
