@@ -441,6 +441,9 @@ type PairbookMembersArgs struct {
 type PairbookMembersResult struct {
 	People      []protocol.SpacePerson `json:"people"`
 	StatusKnown bool                   `json:"status_known"`
+	// Name is the space's name as its Pairbook gives it now, or the last
+	// one kept (#515); absent until one was read.
+	Name string `json:"name,omitempty"`
 }
 
 const pairbookMembersDescription = "List the people in a company Pairbook space this machine joined: only itself and the members its access lets it see, " +
@@ -457,5 +460,5 @@ func (n *Node) pairbookMembers(ctx context.Context, args PairbookMembersArgs) (P
 	if people == nil {
 		people = []protocol.SpacePerson{}
 	}
-	return PairbookMembersResult{People: people, StatusKnown: out.StatusKnown}, nil
+	return PairbookMembersResult{People: people, StatusKnown: out.StatusKnown, Name: out.SpaceName}, nil
 }
