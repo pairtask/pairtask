@@ -24,6 +24,20 @@ def deletion_only(plan):
     return ["delete"] in actions and all(a in (["delete"], ["no-op"]) for a in actions)
 
 
+def created_instances(plan):
+    """The containers the plan creates or replaces, by name, sorted: each
+    starts without sandbox tools until a rollout activates them (incident
+    2026-12-02)."""
+    changes = plan.get("resource_changes") if isinstance(plan, dict) else None
+    if not isinstance(changes, list):
+        return []
+    names = set()
+    for change in changes:
+        if isinstance(change, dict) and change.get("type") == "incus_instance" and "create" in (change_actions(change) or []):
+            names.add(str(change.get("name") or change.get("address") or "instance"))
+    return sorted(names)
+
+
 def change_actions(change):
     """A resource change's actions, or None when it has none readable."""
     detail = change.get("change") if isinstance(change, dict) else None

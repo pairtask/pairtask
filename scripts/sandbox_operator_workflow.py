@@ -10,7 +10,7 @@ import tempfile
 
 from sandbox_operator_config import (ROOT, OPERATOR_HOME, file_sha, image_selection, plan_identity,
                                      provisioning_files, state_project)
-from sandbox_operator_plan import deletion_only, validate_plan
+from sandbox_operator_plan import created_instances, deletion_only, validate_plan
 from sandbox_base_image import DEFAULT_REPO
 from sandbox_operator_runtime import Operator
 from sandbox_operator_prepared import store_from_env
@@ -169,17 +169,30 @@ def run_locked_operation(args, directory, server):
             (directory / PENDING).unlink()
 
 
+def rollout_needed(created):
+    """What an operator must hear after a plain apply that created or
+    replaced containers: they have no sandbox tools, so their services (the
+    broker among them) stay stopped until a rollout activates them."""
+    if not created:
+        return ""
+    return (f"Applied. Recreated: {', '.join(created)}. Their sandbox tools aren't active yet, so the broker and "
+            "agents there stay stopped: finish with sandbox-provision.py rollout (pairtask upgrade).\n")
+
+
 def complete_operation(operator, temporary, prepared):
     directory, args = prepared.directory, prepared.args
     if args.action == "apply":
         (directory / PLAN).unlink()
         (directory / IDENTITY).unlink()
+        if not getattr(args, "automatic", False):
+            print(rollout_needed(prepared.identity.get("created_instances") or []), end="", flush=True)
         return
     rendered = operator.execute("/operator/bin/tofu", "-chdir=/operator/config", "show", "-json",
                                 "/operator/approved.tfplan", capture_output=True, text=True)
     shown = json.loads(rendered.stdout)
     validate_plan(shown, directory, OPERATOR_HOME, args.destroy)
     prepared.identity["deletion_only"] = deletion_only(shown)
+    prepared.identity["created_instances"] = created_instances(shown)
     plan = temporary / PLAN
     operator.run("file", "pull", operator.target + "/operator/approved.tfplan", str(plan))
     private_write(directory / PLAN, plan.read_bytes())

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+import unittest.mock
 from unittest.mock import patch
 from urllib.error import HTTPError
 
@@ -51,14 +52,49 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(request.get_header("Authorization"), expected)
                 self.assertEqual(request.full_url, "https://api.github.com/repos/owner/repo/releases/latest")
 
+    def test_a_rate_limit_is_retried_once_with_the_gh_sign_in(self):
+        # Incident 2026-12-02: a rollout hit the unauthenticated limit while
+        # gh was signed in. gh is asked only then, and only without a token.
+        limited = HTTPError("url", 403, "Rate limit", {"X-RateLimit-Remaining": "0"}, None)
+        with patch.dict(releases.os.environ, {}, clear=True), \
+             patch.object(releases, "gh_token", return_value="gho_" + "a" * 36) as gh, \
+             patch.object(releases, "urlopen", side_effect=[limited, self.response()]) as api:
+            self.assertEqual(releases.resolve_release("owner/repo", "latest"), "workspace-v1.2.3")
+        self.assertIsNone(api.call_args_list[0].args[0].get_header("Authorization"))
+        self.assertEqual(api.call_args_list[1].args[0].get_header("Authorization"), "Bearer gho_" + "a" * 36)
+        gh.assert_called_once()
+
+    def test_gh_is_never_asked_without_a_rate_limit_or_with_a_token(self):
+        limited = HTTPError("url", 403, "Rate limit", {"X-RateLimit-Remaining": "0"}, None)
+        cases = (({}, [self.response()]), ({"GH_TOKEN": "test-gh"}, [limited]))
+        for environment, answers in cases:
+            with self.subTest(environment=environment), patch.dict(releases.os.environ, environment, clear=True), \
+                 patch.object(releases, "gh_token") as gh, patch.object(releases, "urlopen", side_effect=answers):
+                try:
+                    releases.resolve_release("owner/repo", "latest")
+                except ValueError:
+                    pass
+                gh.assert_not_called()
+
+    def test_no_usable_gh_sign_in_means_no_token(self):
+        cases = ((None, None), ("/usr/bin/gh", unittest.mock.Mock(returncode=1, stdout="")),
+                 ("/usr/bin/gh", unittest.mock.Mock(returncode=0, stdout="not a token\n")))
+        for which, answer in cases:
+            releases.gh_token.cache_clear()
+            with self.subTest(which=which), patch.object(releases.shutil, "which", return_value=which), \
+                 patch.object(releases.subprocess, "run", return_value=answer):
+                self.assertEqual(releases.gh_token(), "")
+        releases.gh_token.cache_clear()
+
     def test_rate_limit_errors_stop_before_asset_download(self):
         for code in (403, 429):
             error = HTTPError("url", code, "Rate limit", {"X-RateLimit-Remaining": "0"}, None)
             with self.subTest(code=code), patch.object(releases, "urlopen", side_effect=error), \
+                 patch.object(releases, "gh_token", return_value=""), \
                  patch.object(releases, "prepare_image") as prepare:
                 with self.assertRaisesRegex(ValueError, "GitHub API rate limit reached") as raised:
                     releases.download_release("aarch64")
-                self.assertIn("GITHUB_TOKEN", str(raised.exception))
+                self.assertIn("gh auth login", str(raised.exception))
                 self.assertNotIn("Cannot find published release", str(raised.exception))
                 prepare.assert_not_called()
 
