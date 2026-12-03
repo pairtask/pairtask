@@ -112,11 +112,14 @@ func startFullPeerFixture(t *testing.T) *fullPeerFixture {
 	return f
 }
 
+// awaitSocket waits until path accepts a connection: a bound socket's path
+// exists before it listens, so its existence alone isn't readiness.
 func awaitSocket(t *testing.T, path string) {
 	t.Helper()
 	until := time.Now().Add(3 * time.Second)
 	for {
-		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSocket != 0 {
+		if conn, err := net.DialTimeout("unix", path, 100*time.Millisecond); err == nil {
+			conn.Close()
 			return
 		}
 		if time.Now().After(until) {
