@@ -42,21 +42,36 @@ def resolve_release(repo, selection):
 
 
 def release_json(url):
-    """The release at url. When GitHub answers that the unauthenticated limit
-    is spent and no token is set, it is asked once more with the GitHub CLI's
-    own sign-in, if there is one (incident 2026-12-02)."""
+    return github_json(url)
+
+
+def github_json(url, opener=None):
+    """The GitHub API's JSON answer at url, for every GitHub metadata lookup
+    a rollout makes (the release, the base-image mirror). When GitHub answers
+    that the unauthenticated limit is spent and no token is set, it is asked
+    once more with the GitHub CLI's own github.com sign-in, if there is one
+    (incident 2026-12-02). HTTP errors otherwise reach the caller as they are."""
+    opener = opener or urlopen
     try:
-        return fetch_json(url, api_headers())
+        return fetch_json(url, environment_token(), opener)
     except HTTPError as error:
         token = "" if environment_token() or not rate_limited(error) else gh_token()
         if not token:
             raise
-        return fetch_json(url, api_headers(token))
+        return fetch_json(url, token, opener)
 
 
-def fetch_json(url, headers):
-    with urlopen(Request(url, headers=headers), timeout=30) as response:
+def fetch_json(url, token, opener):
+    with opener(github_request(url, token), timeout=30) as response:
         return json.load(response)
+
+
+def github_request(url, token):
+    """A request to url carrying token only to it: never on a redirect."""
+    request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "collab-ai-sandbox"})
+    if token:
+        request.add_unredirected_header("Authorization", "Bearer " + token)
+    return request
 
 
 def rate_limited(error):
@@ -87,7 +102,8 @@ def gh_token():
     if not gh:
         return ""
     try:
-        done = subprocess.run([gh, "auth", "token"], capture_output=True, text=True, timeout=10, check=False)
+        done = subprocess.run([gh, "auth", "token", "--hostname", "github.com"], capture_output=True, text=True,
+                              timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
         return ""
     token = done.stdout.strip()

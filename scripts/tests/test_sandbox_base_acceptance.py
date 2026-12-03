@@ -224,6 +224,17 @@ class BaseLookupAcceptanceTests(unittest.TestCase):
             with self.assertRaises(base.Unavailable):
                 base.mirror_release("owner/repo", FP)
 
+    def test_a_rate_limited_mirror_lookup_retries_with_the_gh_sign_in(self):
+        # Review of the incident fix: a cold base cache asks GitHub too, so it
+        # gets the same single retry; a 404 there still means no mirror.
+        limited = HTTPError("https://api.github.com/test", 403, "Rate limit", {"X-RateLimit-Remaining": "0"}, None)
+        missing = HTTPError("https://api.github.com/test", 404, "missing", {}, None)
+        with patch.dict(base.os.environ, {}, clear=True), \
+             patch("sandbox_releases.gh_token", return_value="gho_" + "c" * 36), \
+             patch.object(base, "urlopen", side_effect=[limited, missing]) as api:
+            self.assertIsNone(base.mirror_release("owner/repo", FP))
+        self.assertEqual(api.call_args_list[1].args[0].unredirected_hdrs.get("Authorization"), "Bearer gho_" + "c" * 36)
+
     def test_authenticated_visible_draft_is_not_consumable(self):
         draft = {"tag_name": "base-" + FP, "draft": True, "assets": []}
         with patch.object(base, "urlopen", return_value=BytesIO(json.dumps(draft).encode())):
