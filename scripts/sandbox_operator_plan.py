@@ -35,13 +35,17 @@ def created_instances(plan):
     changes = plan.get("resource_changes") if isinstance(plan, dict) else None
     if not isinstance(changes, list):
         return []
-    names = set()
-    for change in changes:
-        if not isinstance(change, dict) or change.get("type") != "incus_instance":
-            continue
-        if change.get("name") in TOOL_INSTANCES and "create" in (change_actions(change) or []):
-            names.add(change["name"])
-    return sorted(names)
+    instances = [change for change in changes if is_instance(change)]
+    tools = [change for change in instances if change.get("name") in TOOL_INSTANCES]
+    return sorted({change["name"] for change in tools if creates(change)})
+
+
+def is_instance(change):
+    return isinstance(change, dict) and change.get("type") == "incus_instance"
+
+
+def creates(change):
+    return "create" in (change_actions(change) or [])
 
 
 def change_actions(change):
