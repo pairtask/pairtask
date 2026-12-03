@@ -64,6 +64,23 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(api.call_args_list[1].args[0].get_header("Authorization"), "Bearer gho_" + "a" * 36)
         gh.assert_called_once()
 
+    def test_the_token_goes_only_to_the_api_request_never_a_redirect(self):
+        with patch.dict(releases.os.environ, {"GH_TOKEN": "test-gh"}, clear=True), \
+             patch.object(releases, "urlopen", return_value=self.response()) as api:
+            releases.resolve_release("owner/repo", "latest")
+        request = api.call_args.args[0]
+        self.assertNotIn("Authorization", request.headers)
+        self.assertEqual(request.unredirected_hdrs.get("Authorization"), "Bearer test-gh")
+
+    def test_gh_is_asked_for_its_github_com_sign_in_only(self):
+        answer = unittest.mock.Mock(returncode=0, stdout="gho_" + "b" * 36 + "\n")
+        releases.gh_token.cache_clear()
+        with patch.object(releases.shutil, "which", return_value="/usr/bin/gh"), \
+             patch.object(releases.subprocess, "run", return_value=answer) as run:
+            self.assertEqual(releases.gh_token(), "gho_" + "b" * 36)
+        releases.gh_token.cache_clear()
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/gh", "auth", "token", "--hostname", "github.com"])
+
     def test_gh_is_never_asked_without_a_rate_limit_or_with_a_token(self):
         limited = HTTPError("url", 403, "Rate limit", {"X-RateLimit-Remaining": "0"}, None)
         cases = (({}, [self.response()]), ({"GH_TOKEN": "test-gh"}, [limited]))

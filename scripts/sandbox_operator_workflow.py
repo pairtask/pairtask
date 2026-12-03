@@ -22,7 +22,7 @@ PLAN = "operator.tfplan"
 IDENTITY = "operator-plan.json"
 PENDING = "operator-pending.json"
 # PLAN_FACTS are what plan records about the saved plan itself, not inputs.
-PLAN_FACTS = ("plan_sha256", "deletion_only")
+PLAN_FACTS = ("plan_sha256", "deletion_only", "created_instances")
 
 
 def write_json(path, value):
@@ -169,6 +169,16 @@ def run_locked_operation(args, directory, server):
             (directory / PENDING).unlink()
 
 
+def saved_created(directory):
+    """The containers the saved plan recreates, as plan recorded them; a
+    plan saved by an older version recorded none."""
+    try:
+        created = json.loads((directory / IDENTITY).read_text()).get("created_instances")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [str(name) for name in created] if isinstance(created, list) else []
+
+
 def rollout_needed(created):
     """What an operator must hear after a plain apply that created or
     replaced containers: they have no sandbox tools, so their services (the
@@ -182,10 +192,11 @@ def rollout_needed(created):
 def complete_operation(operator, temporary, prepared):
     directory, args = prepared.directory, prepared.args
     if args.action == "apply":
+        created = saved_created(directory)
         (directory / PLAN).unlink()
         (directory / IDENTITY).unlink()
         if not getattr(args, "automatic", False):
-            print(rollout_needed(prepared.identity.get("created_instances") or []), end="", flush=True)
+            print(rollout_needed(created), end="", flush=True)
         return
     rendered = operator.execute("/operator/bin/tofu", "-chdir=/operator/config", "show", "-json",
                                 "/operator/approved.tfplan", capture_output=True, text=True)

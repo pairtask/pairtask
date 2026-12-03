@@ -17,10 +17,9 @@ import subprocess
 import tempfile
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import Request
 
 from sandbox_https import urlopen
-from sandbox_releases import api_headers, repository
+from sandbox_releases import github_json, repository
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,8 +97,7 @@ def has_strings(item, fields):
 def get_object(url):
     """The JSON object at url, or None for HTTP 404; any other reply is fatal."""
     try:
-        with urlopen(Request(url, headers=api_headers()), timeout=30) as response:
-            value = json.load(response)
+        value = github_json(url, urlopen)
     except HTTPError as error:
         if error.code == 404:
             return None
