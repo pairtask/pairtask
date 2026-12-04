@@ -19,9 +19,19 @@ import (
 const readersSettle = time.Second
 
 type readerSource struct {
-	list       atomic.Pointer[func() []space.Reader]
-	pending    atomic.Bool
-	publishing sync.Mutex // one agents publish at a time, so they land in order
+	list    atomic.Pointer[func() []space.Reader]
+	pending atomic.Bool
+	slots   sync.Map // space ID → *sync.Mutex: one agents publish per space at a time
+}
+
+// publishSlot holds space's publish slot until the returned func is
+// called: publishes to one space land in order, and a slow Pairbook delays
+// only its own space's.
+func (r *readerSource) publishSlot(spaceID string) (release func()) {
+	m, _ := r.slots.LoadOrStore(spaceID, &sync.Mutex{})
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 // SetDefaultReaders sets where the hub reads the default readers from; nil
