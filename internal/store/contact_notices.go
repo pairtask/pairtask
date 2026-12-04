@@ -170,8 +170,8 @@ WHERE contact = ?1 AND gen = ?2`, a.Contact, a.Gen, optionalMsgStamp(a.Next))
 // machine a roster keeps showing online can't make it retry more often.
 const rearmAfter = 30 * time.Minute
 
-// RearmNotice gives the contact's undelivered notice, under its current
-// pairing, another maxNoticeAttempts when its peer is seen again, e.g.
+// RearmNotice gives the contact's newest notice, when it is undelivered
+// under its current pairing, another maxNoticeAttempts when its peer is seen again, e.g.
 // online in a shared space's roster (#529): a notice that ran out of
 // attempts while the peer was away is never simply lost. It re-arms at most
 // once per rearmAfter, due at once, and reports whether it did.
@@ -179,8 +179,14 @@ func (p *PeerMessages) RearmNotice(ctx context.Context, contact string, now time
 	if err := p.localOnly(); err != nil {
 		return false, err
 	}
+	// Only the contact's newest notice under its current pairing, whatever
+	// its state, is re-armed, and only while undelivered: an older one that
+	// ran out (a pause a resume or unpair followed) says something the peer
+	// must not hear after the newer state.
 	res, err := p.db.ExecContext(ctx, `UPDATE contact_notices_out SET state = 'pending', budget = attempts + ?2, next_attempt_at = NULL, rearmed_at = ?4
 WHERE contact = ?1 AND state = 'undelivered' AND (rearmed_at IS NULL OR rearmed_at <= ?3)
+AND gen = (SELECT MAX(n.gen) FROM contact_notices_out n WHERE n.contact = ?1
+    AND n.pairing_id IS (SELECT c.pairing_id FROM peer_contacts c WHERE c.identity_key = ?1))
 AND pairing_id IS (SELECT c.pairing_id FROM peer_contacts c WHERE c.identity_key = ?1)`,
 		contact, maxNoticeAttempts, msgStamp(now.Add(-rearmAfter)), msgStamp(now))
 	if err != nil {
