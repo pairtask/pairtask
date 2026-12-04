@@ -48,7 +48,7 @@ type Action uint8
 
 const (
 	Create Action = iota + 1
-	List
+	Links
 	Withdraw
 	Replace
 	Accept

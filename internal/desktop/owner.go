@@ -70,6 +70,10 @@ type owner struct {
 	wg     sync.WaitGroup
 	dir    string
 	notify atomic.Bool // the stored notifications setting, followed while running
+
+	// doorOpen: the invite door is open, so invite requests come only
+	// through it (option B); the node socket refuses them.
+	doorOpen atomic.Bool
 }
 
 // startOwner takes the lock, opens the database, runs the broker under
@@ -314,6 +318,9 @@ func writeLine(c net.Conn, msg protocol.Message) error {
 func (o *owner) call(ctx context.Context, msg protocol.Message) protocol.Message {
 	if msg.Type == applySettingsType {
 		return o.applied()
+	}
+	if o.doorOpen.Load() && doorOnly(msg) {
+		return protocol.Message{Type: protocol.TypeError, MessageID: msg.MessageID, Code: protocol.ErrInvite, Detail: errDoorOnly.Error()}
 	}
 	return o.hub.SubmitOperator(ctx, os.Getuid(), msg)
 }

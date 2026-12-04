@@ -68,7 +68,7 @@ func TestFrameRefusesAnythingNotSignedForThisOwner(t *testing.T) {
 // action, or a body over MaxBody, is refused without reading it.
 func TestFrameBoundsTheHeader(t *testing.T) {
 	key, boot := testKey(t)
-	good := encode(t, key, boot, Request{Action: List})
+	good := encode(t, key, boot, Request{Action: Links})
 	cases := map[string]struct {
 		patch func([]byte)
 		want  error
