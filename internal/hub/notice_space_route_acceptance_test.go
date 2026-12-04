@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"crypto/ed25519"
 	"net"
+	"slices"
 	"testing"
 
 	"github.com/pairtask/pairtask/internal/space"
@@ -44,8 +45,11 @@ func TestNoticeSpaceRouteAcceptanceResponderReachesThePeer(t *testing.T) {
 		return hostingDirectory{addr: where}, nil
 	}})
 	_, routes, ok := responder.noticeContact(ctx, lowKey)
-	if !ok || len(routes) != 1 || routes[0] != where {
-		t.Fatalf("notice routes = %v %v, want the space's %s", routes, ok, where)
+	if !ok {
+		t.Fatal("no notice route with one in the space")
+	}
+	if !slices.Equal(routes, []string{where}) {
+		t.Fatalf("notice routes = %v, want the space's %s", routes, where)
 	}
 	stored, _, err := responder.store.Contact(ctx, lowKey)
 	messageWorkerOK(t, err)
