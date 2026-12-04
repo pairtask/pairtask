@@ -465,3 +465,28 @@ func TestConnectRefusesAChannelElsewhere(t *testing.T) {
 		}
 	}
 }
+
+// Claude Desktop's old pairtask extension is reported while its folder is
+// there, so the app can say so; no other client carries it.
+func TestClientsReportLegacyExtension(t *testing.T) {
+	e := testEnv(t)
+	desktop, err := e.client("claude-desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.status(desktop).LegacyExtension; got != "" {
+		t.Fatalf("no extension yet, got %q", got)
+	}
+	dir := filepath.Join(desktop.Home, "Claude Extensions", legacyExtensionID)
+	writeFile(t, filepath.Join(dir, "manifest.json"), `{"version":"0.0.0-build.1144.1"}`)
+	if got := e.status(desktop).LegacyExtension; got != dir {
+		t.Fatalf("legacy extension = %q, want %q", got, dir)
+	}
+	code, err := e.client("claude-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.status(code).LegacyExtension; got != "" {
+		t.Fatalf("claude-code carries %q", got)
+	}
+}
