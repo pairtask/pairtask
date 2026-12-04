@@ -89,12 +89,19 @@ func (m Me) SetPolicy(c Current, groups []pairbook.Group, grants []pairbook.Gran
 	return m.next(sm, v.Mark, now)
 }
 
+// cloneGroups copies groups whole: key members and org members alike. A
+// copy that kept only Members dropped every company-account person from a
+// group on the next save, silently (the operator's test, 2026-12-04).
 func cloneGroups(groups []pairbook.Group) []pairbook.Group {
 	out := make([]pairbook.Group, len(groups))
 	for i, g := range groups {
-		out[i] = pairbook.Group{Name: g.Name, Members: slices.Clone(g.Members)}
+		out[i] = cloneGroup(g)
 	}
 	return out
+}
+
+func cloneGroup(g pairbook.Group) pairbook.Group {
+	return pairbook.Group{Name: g.Name, Members: slices.Clone(g.Members), OrgMembers: slices.Clone(g.OrgMembers)}
 }
 
 // invited: the owner's gate says tokenHash is a live, unused invite.
@@ -113,11 +120,7 @@ func newWorking(sm pairbook.SpaceMap) *working {
 	sm.People = slices.Clone(sm.People)
 	sm.Bindings = slices.Clone(sm.Bindings)
 	sm.Grants = slices.Clone(sm.Grants)
-	groups := make([]pairbook.Group, len(sm.Groups))
-	for i, g := range sm.Groups {
-		groups[i] = pairbook.Group{Name: g.Name, Members: slices.Clone(g.Members)}
-	}
-	sm.Groups = groups
+	sm.Groups = cloneGroups(sm.Groups)
 	return &working{sm: sm, tokens: map[[32]byte]bool{}}
 }
 
