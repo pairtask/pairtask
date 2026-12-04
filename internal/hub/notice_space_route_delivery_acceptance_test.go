@@ -32,114 +32,171 @@ func (d routeListDirectory) MapAddress(context.Context, space.Pin, ed25519.Publi
 // The notice reaches it at the first route that answers, within one
 // attempt, and the peer persists the unpair.
 func TestNoticeSpaceRouteAcceptanceDeliversToAPeerThatNeverDials(t *testing.T) {
-	const live = "127.0.0.1:8002"
-	const stale = "127.0.0.1:8003"
-	for _, tc := range []struct {
-		name      string
-		addresses []string
-		stall     bool
-	}{
-		{name: "one published route", addresses: []string{live}},
-		{name: "first published route unreachable", addresses: []string{stale, live}},
-		{name: "first published route times out", addresses: []string{stale, live}, stall: true},
+	for _, tc := range []routeCase{
+		{name: "one published route", addresses: []string{liveRoute}},
+		{name: "first published route unreachable", addresses: []string{staleRoute, liveRoute}},
+		{name: "first published route times out", addresses: []string{staleRoute, liveRoute}, stall: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-			defer cancel()
-			low, high := newDialOrderPair(t)
-			local, remote := high.dialer.h, low.dialer.h
-			localKey, remoteKey := high.dialer.id.Fingerprint(), low.dialer.id.Fingerprint()
-			req := space.ConnectRequest{Space: hubSpaceID, ConnectID: [16]byte{1}}
-			messageWorkerOK(t, high.responder.accept(ctx, remoteKey, req))
-			messageWorkerOK(t, low.dialer.install(ctx, req, "127.0.0.1:8001"))
-			requireMatchingPairing(t, req, low, high)
-			local.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) {
-				return routeListDirectory{addresses: tc.addresses}, nil
-			}})
-			type observed struct {
-				result messaging.ControlResult
-				err    error
-			}
-			result := make(chan observed, 1)
-			var dialed []string
-			local.SetPairing(PairingConfig{Dial: func(dialContext context.Context, address string) (net.Conn, error) {
-				dialed = append(dialed, address)
-				if address != live {
-					if tc.stall {
-						<-dialContext.Done()
-						return nil, dialContext.Err()
-					}
-					return nil, errors.New("fixture endpoint unavailable")
-				}
-				client, server := net.Pipe()
-				go func() {
-					defer server.Close()
-					conn, err := firstcontact.ServerWith(ctx, server, low.dialer.id, time.Now, firstcontact.ServerOptions{ControlPins: remote.controlPins})
-					if err != nil {
-						result <- observed{err: err}
-						return
-					}
-					defer conn.Close()
-					admitted, err := remote.admitControl(ctx, localKey)
-					if err != nil {
-						result <- observed{err: err}
-						return
-					}
-					run, err := (messaging.ControlSession{Frames: conn.MessageFrames(ctx), Store: admitted, Contact: localKey}).Serve(ctx)
-					result <- observed{result: run, err: err}
-				}()
-				return client, nil
-			}})
-			c, ok, err := local.store.Contact(ctx, remoteKey)
-			messageWorkerOK(t, err)
-			if !ok || c.Destination != "" {
-				t.Fatalf("responder does not start with an address: %+v", c)
-			}
-			const operation = "route-unpair"
-			now := time.Now()
-			audit, err := local.store.RecordOperatorAudit(ctx, store.OperatorAudit{
-				Action: "contact unpair", MessageID: operation, Scope: remoteKey, Result: store.AuditPending,
-			})
-			messageWorkerOK(t, err)
-			_, _, err = local.store.UnpairContact(ctx, store.ContactUnpair{
-				OperationID: operation, Contact: remoteKey, Confirm: remoteKey, SeenEpoch: 1, AuditID: audit, At: now,
-			})
-			messageWorkerOK(t, err)
-			due, err := local.store.PeerMessages().PendingNotices(ctx, now)
-			messageWorkerOK(t, err)
-			if len(due) != 1 {
-				t.Fatalf("queued notices: %+v", due)
-			}
-			if tc.stall {
-				attemptContext, finish := context.WithTimeout(ctx, 2*time.Second)
-				local.deliverNotice(attemptContext, due[0])
-				finish()
-			} else {
-				local.deliverNotice(ctx, due[0])
-			}
-			if !slices.Equal(dialed, tc.addresses) {
-				t.Fatalf("dialed %v, want %v", dialed, tc.addresses)
-			}
-			select {
-			case got := <-result:
-				messageWorkerOK(t, got.err)
-				if !got.result.Received || !got.result.ClosedByUnpair {
-					t.Fatalf("remote did not persist the unpair: %+v", got.result)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			pending, err := local.store.PeerMessages().PendingNotices(ctx, time.Now())
-			messageWorkerOK(t, err)
-			if len(pending) != 0 {
-				t.Fatalf("unpair stayed pending: %+v", pending)
-			}
-			attempt, err := local.store.PeerMessages().Notice(ctx, remoteKey, due[0].Gen)
-			messageWorkerOK(t, err)
-			if attempt.Attempts != 1 {
-				t.Fatalf("notice attempts: got %d, want 1", attempt.Attempts)
-			}
+			f := newRouteFixture(t, tc)
+			n := f.unpair()
+			f.deliver(n)
+			f.requireDelivered(n)
 		})
+	}
+}
+
+const (
+	liveRoute  = "127.0.0.1:8002"
+	staleRoute = "127.0.0.1:8003"
+)
+
+// routeCase is the routes the space publishes, and whether a dead one
+// stalls until its deadline instead of failing at once.
+type routeCase struct {
+	name      string
+	addresses []string
+	stall     bool
+}
+
+type controlObserved struct {
+	result messaging.ControlResult
+	err    error
+}
+
+// routeFixture is a responder (local) holding no address for a peer
+// (remote) that only serves, as the space connect left them.
+type routeFixture struct {
+	t                   *testing.T
+	ctx                 context.Context
+	tc                  routeCase
+	low                 dialOrderNode
+	local, remote       *Hub
+	localKey, remoteKey string
+	dialed              []string
+	result              chan controlObserved
+}
+
+func newRouteFixture(t *testing.T, tc routeCase) *routeFixture {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	t.Cleanup(cancel)
+	low, high := newDialOrderPair(t)
+	f := &routeFixture{t: t, ctx: ctx, tc: tc, low: low, local: high.dialer.h, remote: low.dialer.h,
+		localKey: high.dialer.id.Fingerprint(), remoteKey: low.dialer.id.Fingerprint(), result: make(chan controlObserved, 1)}
+	req := space.ConnectRequest{Space: hubSpaceID, ConnectID: [16]byte{1}}
+	messageWorkerOK(t, high.responder.accept(ctx, f.remoteKey, req))
+	messageWorkerOK(t, low.dialer.install(ctx, req, "127.0.0.1:8001"))
+	requireMatchingPairing(t, req, low, high)
+	f.local.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) {
+		return routeListDirectory{addresses: tc.addresses}, nil
+	}})
+	f.local.SetPairing(PairingConfig{Dial: f.dial})
+	c, ok, err := f.local.store.Contact(ctx, f.remoteKey)
+	messageWorkerOK(t, err)
+	if !ok || c.Destination != "" {
+		t.Fatalf("responder does not start with an address: %+v", c)
+	}
+	return f
+}
+
+// dial reaches the serving peer at the live route only; a dead one fails
+// at once or, stalling, when its deadline passes.
+func (f *routeFixture) dial(dialContext context.Context, address string) (net.Conn, error) {
+	f.dialed = append(f.dialed, address)
+	if address == liveRoute {
+		client, server := net.Pipe()
+		go f.serve(server)
+		return client, nil
+	}
+	if f.tc.stall {
+		<-dialContext.Done()
+		return nil, dialContext.Err()
+	}
+	return nil, errors.New("fixture endpoint unavailable")
+}
+
+// serve is the peer's side of one control session.
+func (f *routeFixture) serve(server net.Conn) {
+	defer server.Close()
+	conn, err := firstcontact.ServerWith(f.ctx, server, f.low.dialer.id, time.Now, firstcontact.ServerOptions{ControlPins: f.remote.controlPins})
+	if err != nil {
+		f.result <- controlObserved{err: err}
+		return
+	}
+	defer conn.Close()
+	admitted, err := f.remote.admitControl(f.ctx, f.localKey)
+	if err != nil {
+		f.result <- controlObserved{err: err}
+		return
+	}
+	run, err := (messaging.ControlSession{Frames: conn.MessageFrames(f.ctx), Store: admitted, Contact: f.localKey}).Serve(f.ctx)
+	f.result <- controlObserved{result: run, err: err}
+}
+
+// unpair ends the pairing on the responder and answers its one notice.
+func (f *routeFixture) unpair() store.NoticeDue {
+	f.t.Helper()
+	const operation = "route-unpair"
+	now := time.Now()
+	audit, err := f.local.store.RecordOperatorAudit(f.ctx, store.OperatorAudit{
+		Action: "contact unpair", MessageID: operation, Scope: f.remoteKey, Result: store.AuditPending,
+	})
+	messageWorkerOK(f.t, err)
+	_, _, err = f.local.store.UnpairContact(f.ctx, store.ContactUnpair{
+		OperationID: operation, Contact: f.remoteKey, Confirm: f.remoteKey, SeenEpoch: 1, AuditID: audit, At: now,
+	})
+	messageWorkerOK(f.t, err)
+	due, err := f.local.store.PeerMessages().PendingNotices(f.ctx, now)
+	messageWorkerOK(f.t, err)
+	if len(due) != 1 {
+		f.t.Fatalf("queued notices: %+v", due)
+	}
+	return due[0]
+}
+
+// deliver runs one notice attempt; a stalling case gets a short overall
+// budget, which the dead route must not use up.
+func (f *routeFixture) deliver(n store.NoticeDue) {
+	ctx := f.ctx
+	if f.tc.stall {
+		var finish context.CancelFunc
+		ctx, finish = context.WithTimeout(f.ctx, 2*time.Second)
+		defer finish()
+	}
+	f.local.deliverNotice(ctx, n)
+}
+
+// requireDelivered: every route was tried in order up to the live one, the
+// peer persisted the unpair, nothing is pending, and one attempt counted.
+func (f *routeFixture) requireDelivered(n store.NoticeDue) {
+	f.t.Helper()
+	if !slices.Equal(f.dialed, f.tc.addresses) {
+		f.t.Fatalf("dialed %v, want %v", f.dialed, f.tc.addresses)
+	}
+	f.requirePersisted()
+	pending, err := f.local.store.PeerMessages().PendingNotices(f.ctx, time.Now())
+	messageWorkerOK(f.t, err)
+	if len(pending) != 0 {
+		f.t.Fatalf("unpair stayed pending: %+v", pending)
+	}
+	attempt, err := f.local.store.PeerMessages().Notice(f.ctx, f.remoteKey, n.Gen)
+	messageWorkerOK(f.t, err)
+	if attempt.Attempts != 1 {
+		f.t.Fatalf("notice attempts: got %d, want 1", attempt.Attempts)
+	}
+}
+
+func (f *routeFixture) requirePersisted() {
+	f.t.Helper()
+	select {
+	case got := <-f.result:
+		messageWorkerOK(f.t, got.err)
+		if !got.result.Received || !got.result.ClosedByUnpair {
+			f.t.Fatalf("remote did not persist the unpair: %+v", got.result)
+		}
+	case <-f.ctx.Done():
+		f.t.Fatal(f.ctx.Err())
 	}
 }
 
