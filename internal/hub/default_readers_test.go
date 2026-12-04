@@ -82,65 +82,90 @@ func (d slowReaderDirectory) PublishAgents(_ context.Context, _ space.Pin, _ []s
 // that retracts it (fixture by codex-1): publishes run one at a time, and
 // each reads the readers only once it runs.
 func TestDefaultReaderRetractionCannotBeOverwrittenByAnEarlierPublish(t *testing.T) {
-	low, _ := newDialOrderPair(t)
-	h := low.dialer.h
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	directory := slowReaderDirectory{
-		started: make(chan readerPublication, 2),
-		written: make(chan []space.Reader, 2), done: ctx.Done(),
-	}
-	h.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) {
-		return directory, nil
-	}})
-	var connected atomic.Bool
-	connected.Store(true)
-	h.SetDefaultReaders(func() []space.Reader {
-		if connected.Load() {
-			return []space.Reader{{Name: "Cursor", State: "connected"}}
-		}
-		return nil
-	})
-	awaitPublish := func() readerPublication {
-		select {
-		case publish := <-directory.started:
-			return publish
-		case <-ctx.Done():
-			t.Fatal("no publication")
-			return readerPublication{}
-		}
-	}
-	commit := func(publish readerPublication) []space.Reader {
-		close(publish.finish)
-		select {
-		case agents := <-directory.written:
-			return agents
-		case <-ctx.Done():
-			t.Fatal("publication never reached the directory")
-			return nil
-		}
-	}
-
-	h.DefaultReadersChanged()
-	attach := awaitPublish()
+	r := newReaderRace(t)
+	r.hub.DefaultReadersChanged()
+	attach := r.awaitPublish()
 	if len(attach.readers) != 1 {
 		t.Fatal("first publish did not contain the attached reader")
 	}
-	connected.Store(false)
-	h.DefaultReadersChanged()
-	var last []space.Reader
-	select {
-	case detach := <-directory.started:
-		if got := commit(detach); len(got) != 0 {
-			t.Fatal("detach did not retract the reader")
-		}
-		last = commit(attach)
-	case <-time.After(2 * readersSettle):
-		commit(attach)
-		last = commit(awaitPublish())
-	}
-	if len(last) != 0 {
+	r.connected.Store(false)
+	r.hub.DefaultReadersChanged()
+	if last := r.lastWritten(attach); len(last) != 0 {
 		t.Fatalf("directory falsely lists a reader after its final lease ended: %+v", last)
+	}
+}
+
+// readerRace is a hub publishing to a directory that holds each publish
+// until the test lets it land.
+type readerRace struct {
+	t         *testing.T
+	ctx       context.Context
+	hub       *Hub
+	directory slowReaderDirectory
+	connected atomic.Bool
+}
+
+func newReaderRace(t *testing.T) *readerRace {
+	t.Helper()
+	low, _ := newDialOrderPair(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	t.Cleanup(cancel)
+	r := &readerRace{t: t, ctx: ctx, hub: low.dialer.h, directory: slowReaderDirectory{
+		started: make(chan readerPublication, 2),
+		written: make(chan []space.Reader, 2), done: ctx.Done(),
+	}}
+	r.connected.Store(true)
+	r.hub.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) {
+		return r.directory, nil
+	}})
+	r.hub.SetDefaultReaders(r.readers)
+	return r
+}
+
+func (r *readerRace) readers() []space.Reader {
+	if r.connected.Load() {
+		return []space.Reader{{Name: "Cursor", State: "connected"}}
+	}
+	return nil
+}
+
+func (r *readerRace) awaitPublish() readerPublication {
+	r.t.Helper()
+	select {
+	case publish := <-r.directory.started:
+		return publish
+	case <-r.ctx.Done():
+		r.t.Fatal("no publication")
+		return readerPublication{}
+	}
+}
+
+// commit lets publish land and answers what it wrote.
+func (r *readerRace) commit(publish readerPublication) []space.Reader {
+	r.t.Helper()
+	close(publish.finish)
+	select {
+	case readers := <-r.directory.written:
+		return readers
+	case <-r.ctx.Done():
+		r.t.Fatal("publication never reached the directory")
+		return nil
+	}
+}
+
+// lastWritten lets the held attach and the retraction land, in whatever
+// order the hub allows, and answers what landed last.
+func (r *readerRace) lastWritten(attach readerPublication) []space.Reader {
+	r.t.Helper()
+	select {
+	case detach := <-r.directory.started:
+		if got := r.commit(detach); len(got) != 0 {
+			r.t.Fatal("detach did not retract the reader")
+		}
+		return r.commit(attach)
+	case <-time.After(2 * readersSettle):
+		r.commit(attach)
+		return r.commit(r.awaitPublish())
 	}
 }
 
