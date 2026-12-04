@@ -165,6 +165,11 @@ type clientStatus struct {
 	// LastSeen is when the client last started this node's MCP server:
 	// configured but never seen means it hasn't been restarted yet.
 	LastSeen *time.Time `json:"last_seen,omitempty"`
+	// LegacyExtension is the folder of Claude Desktop's old pairtask
+	// extension (the .mcpb from before the app), when it is still there:
+	// it carries its own, older broker that takes the node over when the
+	// app isn't running (home Mac, 2026-12-04). Removing it is the person's.
+	LegacyExtension string `json:"legacy_extension,omitempty"`
 }
 
 // runClients lists the clients and whether pairtask is in each.
@@ -235,7 +240,7 @@ func (c client) named(name clientName) bool {
 
 // status reads one client's config.
 func (e clientEnv) status(c client) clientStatus {
-	s := clientStatus{ID: c.ID, Label: c.Label, Config: c.Config, Installed: c.installed()}
+	s := clientStatus{ID: c.ID, Label: c.Label, Config: c.Config, Installed: c.installed(), LegacyExtension: legacyExtension(c)}
 	data, err := c.read()
 	if data == nil || err != nil {
 		s.Error = errText(err)
@@ -247,6 +252,23 @@ func (e clientEnv) status(c client) clientStatus {
 	}
 	s.Connected, s.Other, s.Agent = found, found && entry.Command != e.exe, entry.agent()
 	return s
+}
+
+// legacyExtensionID is the folder Claude Desktop installed the old
+// pairtask .mcpb extension in.
+const legacyExtensionID = "local.mcpb.pairtask.pairtask"
+
+// legacyExtension is the old extension's folder when Claude Desktop still
+// has it; "" otherwise, and for every other client.
+func legacyExtension(c client) string {
+	if c.ID != "claude-desktop" {
+		return ""
+	}
+	dir := filepath.Join(c.Home, "Claude Extensions", legacyExtensionID)
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return ""
+	}
+	return dir
 }
 
 // configured is the client's pairtask entry, if it has one.
