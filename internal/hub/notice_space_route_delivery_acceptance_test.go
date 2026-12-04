@@ -37,9 +37,11 @@ func TestNoticeSpaceRouteAcceptanceDeliversToAPeerThatNeverDials(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		addresses []string
+		stall     bool
 	}{
 		{name: "one published route", addresses: []string{live}},
 		{name: "first published route unreachable", addresses: []string{stale, live}},
+		{name: "first published route times out", addresses: []string{stale, live}, stall: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -60,9 +62,13 @@ func TestNoticeSpaceRouteAcceptanceDeliversToAPeerThatNeverDials(t *testing.T) {
 			}
 			result := make(chan observed, 1)
 			var dialed []string
-			local.SetPairing(PairingConfig{Dial: func(_ context.Context, address string) (net.Conn, error) {
+			local.SetPairing(PairingConfig{Dial: func(dialContext context.Context, address string) (net.Conn, error) {
 				dialed = append(dialed, address)
 				if address != live {
+					if tc.stall {
+						<-dialContext.Done()
+						return nil, dialContext.Err()
+					}
 					return nil, errors.New("fixture endpoint unavailable")
 				}
 				client, server := net.Pipe()
@@ -104,7 +110,13 @@ func TestNoticeSpaceRouteAcceptanceDeliversToAPeerThatNeverDials(t *testing.T) {
 			if len(due) != 1 {
 				t.Fatalf("queued notices: %+v", due)
 			}
-			local.deliverNotice(ctx, due[0])
+			if tc.stall {
+				attemptContext, finish := context.WithTimeout(ctx, 2*time.Second)
+				local.deliverNotice(attemptContext, due[0])
+				finish()
+			} else {
+				local.deliverNotice(ctx, due[0])
+			}
 			if !slices.Equal(dialed, tc.addresses) {
 				t.Fatalf("dialed %v, want %v", dialed, tc.addresses)
 			}
@@ -121,6 +133,11 @@ func TestNoticeSpaceRouteAcceptanceDeliversToAPeerThatNeverDials(t *testing.T) {
 			messageWorkerOK(t, err)
 			if len(pending) != 0 {
 				t.Fatalf("unpair stayed pending: %+v", pending)
+			}
+			attempt, err := local.store.PeerMessages().Notice(ctx, remoteKey, due[0].Gen)
+			messageWorkerOK(t, err)
+			if attempt.Attempts != 1 {
+				t.Fatalf("notice attempts: got %d, want 1", attempt.Attempts)
 			}
 		})
 	}
