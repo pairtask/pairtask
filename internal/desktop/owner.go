@@ -70,6 +70,8 @@ type owner struct {
 	wg     sync.WaitGroup
 	dir    string
 	notify atomic.Bool // the stored notifications setting, followed while running
+
+	logFile *rotatingFile // the broker's log file, nil when it couldn't be opened
 }
 
 // startOwner takes the lock, opens the database, runs the broker under
@@ -85,9 +87,11 @@ func startOwner(ctx, base context.Context, cfg Config) (*owner, error) {
 		lock.Close()
 		return nil, err
 	}
-	o := &owner{st: st, lock: lock, log: cfg.Log, conns: map[net.Conn]struct{}{}, dir: cfg.Dir}
+	log, logFile := brokerLog(cfg.Log, cfg.Dir) // the lock is ours: this copy alone writes it
+	cfg.Log = log
+	o := &owner{st: st, lock: lock, log: cfg.Log, logFile: logFile, conns: map[net.Conn]struct{}{}, dir: cfg.Dir}
 	if err := o.run(ctx, base, cfg); err != nil {
-		return nil, errors.Join(err, st.Close(), lock.Close())
+		return nil, errors.Join(err, st.Close(), logFile.Close(), lock.Close())
 	}
 	if err := o.share(cfg.Dir); err != nil {
 		return nil, errors.Join(err, o.stop())
@@ -341,5 +345,5 @@ func (o *owner) stop() error {
 	o.cancel()
 	o.wg.Wait()
 	<-o.hub.Done()
-	return errors.Join(o.st.Close(), o.lock.Close())
+	return errors.Join(o.st.Close(), o.logFile.Close(), o.lock.Close())
 }
