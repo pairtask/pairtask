@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/firstcontact"
@@ -47,7 +48,7 @@ func (h *Hub) noticePass(ctx context.Context, pool *syncPool) {
 // deliverNotice attempts n when this side holds the peer's address and no
 // other session with the contact runs.
 func (h *Hub) deliverNotice(ctx context.Context, n store.NoticeDue) {
-	c, ok := h.noticeContact(ctx, n.Contact)
+	c, routes, ok := h.noticeContact(ctx, n.Contact)
 	if !ok {
 		return // it stays pending: the peer learns when it next connects
 	}
@@ -56,27 +57,38 @@ func (h *Hub) deliverNotice(ctx context.Context, n store.NoticeDue) {
 		return
 	}
 	defer end(false)
-	h.controlDial(ctx, c, n.Gen)
+	h.controlDial(ctx, c, routes, n.Gen)
 }
 
-// noticeContact is the contact when this side can dial it.
-func (h *Hub) noticeContact(ctx context.Context, contact string) (peer.Contact, bool) {
+// noticeContact is the contact when this side can dial it, and where: its
+// saved address, else every route a space both are in says it has now, in
+// the space's order. A side that answered a space connect keeps no address
+// of its own, and its notice would otherwise wait for the peer to dial
+// (#531). The space's routes are for this attempt only: nothing is stored.
+func (h *Hub) noticeContact(ctx context.Context, contact string) (peer.Contact, []string, bool) {
 	if !h.canDial() {
-		return peer.Contact{}, false
+		return peer.Contact{}, nil, false
 	}
 	c, found, err := h.store.Contact(ctx, contact)
-	return c, err == nil && found && c.Destination != ""
+	if err != nil || !found {
+		return peer.Contact{}, nil, false
+	}
+	if c.Destination != "" {
+		return c, []string{c.Destination}, true
+	}
+	routes := h.spaceRoutes(ctx, contact)
+	return c, routes, len(routes) > 0
 }
 
-// controlDial runs one dialled control session with c, within the
-// contact's bound, and records the attempt: on the notice that went out,
-// else on scheduled, the notice it was for (0: none). The caller holds the
-// contact's claim.
-func (h *Hub) controlDial(ctx context.Context, c peer.Contact, scheduled int64) {
+// controlDial runs one dialled control session with c at the first of
+// routes that answers, within the contact's bound, and records the attempt
+// once: on the notice that went out, else on scheduled, the notice it was
+// for (0: none). The caller holds the contact's claim.
+func (h *Hub) controlDial(ctx context.Context, c peer.Contact, routes []string, scheduled int64) {
 	if !h.takeControl(c.IdentityKey) {
 		return
 	}
-	run, err := h.dialControl(ctx, c)
+	run, err := h.dialControl(ctx, c, routes)
 	if err != nil {
 		h.log.Info("control session failed", "class", classifySync(err))
 	}
@@ -100,7 +112,7 @@ func (h *Hub) takeControl(contact string) bool {
 
 // dialControl dials c on ControlALPN and runs the dialing side. The network
 // is bounded by MessageBudget; the store is given PairingGrace beyond it.
-func (h *Hub) dialControl(ctx context.Context, c peer.Contact) (controlRun, error) {
+func (h *Hub) dialControl(ctx context.Context, c peer.Contact, routes []string) (controlRun, error) {
 	netCtx, cancelNet := context.WithTimeout(ctx, MessageBudget)
 	defer cancelNet()
 	storeCtx, cancelStore := context.WithTimeout(context.WithoutCancel(ctx), MessageBudget+PairingGrace)
@@ -110,7 +122,7 @@ func (h *Hub) dialControl(ctx context.Context, c peer.Contact) (controlRun, erro
 	if err != nil {
 		return failed, err
 	}
-	conn, err := h.openControl(netCtx, c)
+	conn, err := h.openControl(netCtx, c, routes)
 	if err != nil {
 		return failed, err
 	}
@@ -120,9 +132,40 @@ func (h *Hub) dialControl(ctx context.Context, c peer.Contact) (controlRun, erro
 	return s.run(r), err
 }
 
-// openControl reaches c and pins its identity on ControlALPN.
-func (h *Hub) openControl(ctx context.Context, c peer.Contact) (*firstcontact.Conn, error) {
-	raw, err := h.pair.cfg.Dial(ctx, c.Destination)
+// openControl reaches c at the first of routes that answers and pins its
+// identity on ControlALPN; a route that can't be dialled or doesn't
+// complete the handshake gives way to the next, within ctx's budget.
+func (h *Hub) openControl(ctx context.Context, c peer.Contact, routes []string) (*firstcontact.Conn, error) {
+	var errs []error
+	for i, route := range routes {
+		routeCtx, cancel := routeBudget(ctx, len(routes)-i)
+		conn, err := h.openControlAt(routeCtx, c, route)
+		cancel() // the connection outlives it: dial and handshake bound only themselves
+		if err == nil {
+			return conn, nil
+		}
+		errs = append(errs, err)
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, errors.Join(errs...)
+}
+
+// routeBudget bounds one route of left still to try: the last one takes
+// what remains of ctx, as a single address always has; an earlier one an
+// equal share of it with one share kept for the control exchange, so a
+// route that silently drops its connection can't use up the rest.
+func routeBudget(ctx context.Context, left int) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if left <= 1 || !ok {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, time.Until(deadline)/time.Duration(left+1))
+}
+
+func (h *Hub) openControlAt(ctx context.Context, c peer.Contact, route string) (*firstcontact.Conn, error) {
+	raw, err := h.pair.cfg.Dial(ctx, route)
 	if err != nil {
 		return nil, errUnreachable{err}
 	}
