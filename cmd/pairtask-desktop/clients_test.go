@@ -467,33 +467,53 @@ func TestConnectRefusesAChannelElsewhere(t *testing.T) {
 }
 
 // Claude Desktop's pairtask extension is reported while its folder is
-// there, with the build its manifest names; no other client carries it.
+// there; no other client carries it.
 func TestClientsReportClaudeExtension(t *testing.T) {
 	e := testEnv(t)
-	desktop, err := e.client("claude-desktop")
-	if err != nil {
-		t.Fatal(err)
-	}
+	desktop := mustClient(t, e, "claude-desktop")
 	if got := e.status(desktop).Extension; got != nil {
 		t.Fatalf("no extension yet, got %+v", got)
 	}
 	dir := filepath.Join(desktop.Home, "Claude Extensions", extensionID)
+	writeFile(t, filepath.Join(dir, "manifest.json"), `{"version":"1.1294.0"}`)
+	if got := e.status(desktop).Extension; got == nil || got.Path != dir {
+		t.Fatalf("extension = %+v, want %s", got, dir)
+	}
+	if got := e.status(mustClient(t, e, "claude-code")).Extension; got != nil {
+		t.Fatalf("claude-code carries %+v", got)
+	}
+}
+
+// The build comes from the manifest's version as releases have written it:
+// 1.N.P (the published v1294 bundle's 1.1294.0) and 0.0.0-build.N.P before
+// (the home Mac's 0.0.0-build.1144.1); anything else reads as unknown.
+func TestManifestBuild(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "manifest.json")
 	for manifest, build := range map[string]int{
+		`{"version":"1.1294.0"}`:           1294,
+		`{"version":"1.1297.0"}`:           1297, // the published v1297 bundle's, exactly
+		`{"version":"1.1297.2"}`:           1297,
 		`{"version":"0.0.0-build.1144.1"}`: 1144,
-		`{"version":"1.2.3"}`:              0,
+		`{"version":"2.1294.0"}`:           0,
+		`{"version":"1.1294"}`:             0,
+		`{"version":"1.0.0"}`:              0,
 		`not json`:                         0,
 	} {
-		writeFile(t, filepath.Join(dir, "manifest.json"), manifest)
-		got := e.status(desktop).Extension
-		if got == nil || got.Path != dir || got.Build != build {
-			t.Fatalf("%s: extension = %+v, want %s build %d", manifest, got, dir, build)
+		writeFile(t, path, manifest)
+		if got := manifestBuild(path); got != build {
+			t.Errorf("%s: build %d, want %d", manifest, got, build)
 		}
 	}
-	code, err := e.client("claude-code")
+	if got := manifestBuild(filepath.Join(t.TempDir(), "absent.json")); got != 0 {
+		t.Errorf("absent manifest: build %d", got)
+	}
+}
+
+func mustClient(t *testing.T, e clientEnv, id clientID) client {
+	t.Helper()
+	c, err := e.client(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := e.status(code).Extension; got != nil {
-		t.Fatalf("claude-code carries %+v", got)
-	}
+	return c
 }

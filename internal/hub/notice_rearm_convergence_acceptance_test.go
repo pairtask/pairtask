@@ -42,7 +42,7 @@ func TestNoticeRearmAcceptanceRosterReturnRepairsBothEpochs(t *testing.T) {
 	if len(pending) != 1 || pending[0].Attempts != 5 {
 		t.Fatalf("roster did not re-arm the exhausted notice: %+v", pending)
 	}
-	oldID := deliverEndNotice(ctx, t, local, remote, lowKey, highKey)
+	oldID := deliverEndNotice(ctx, t, controlEnds{local, remote, lowKey, highKey})
 
 	messageWorkerOK(t, high.responder.accept(ctx, lowKey, next))
 	messageWorkerOK(t, low.dialer.install(ctx, next, savedRoute))
@@ -79,13 +79,21 @@ func unpairUnheard(ctx context.Context, t *testing.T, h *Hub, peer string) {
 	}
 }
 
-// deliverEndNotice runs one real control session from local (dialing) to
-// remote (serving) and answers the pairing ID local held before it.
-func deliverEndNotice(ctx context.Context, t *testing.T, local, remote *Hub, localKey, remoteKey string) []byte {
+// controlEnds are the two sides of a control session: local dials, remote
+// serves, each named by its key.
+type controlEnds struct {
+	local, remote       *Hub
+	localKey, remoteKey string
+}
+
+// deliverEndNotice runs one real control session between the ends and
+// answers the pairing ID the dialing side held before it.
+func deliverEndNotice(ctx context.Context, t *testing.T, ends controlEnds) []byte {
 	t.Helper()
-	dialStore, err := local.store.PeerMessages().AdmitControl(ctx, remoteKey)
+	localKey, remoteKey := ends.localKey, ends.remoteKey
+	dialStore, err := ends.local.store.PeerMessages().AdmitControl(ctx, remoteKey)
 	messageWorkerOK(t, err)
-	serveStore, err := remote.store.PeerMessages().AdmitControl(ctx, localKey)
+	serveStore, err := ends.remote.store.PeerMessages().AdmitControl(ctx, localKey)
 	messageWorkerOK(t, err)
 	oldID, err := dialStore.PairingID(ctx)
 	messageWorkerOK(t, err)
