@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/space"
 	"github.com/pairtask/pairtask/internal/store"
 )
 
@@ -31,6 +32,30 @@ func TestControlHubWorkerAcceptanceExactlyFiveAttemptsNoSixth(t *testing.T) {
 	messageSyncEqual(t, state, "undelivered")
 	w.advance(3600)
 	w.noDial(t)
+}
+
+// #529: a notice that ran out of attempts while the peer was away (an
+// unpair, there; any notice re-arms alike) is sent again when a space's
+// roster shows the machine online, and not while it shows it offline.
+func TestControlHubWorkerAcceptanceRosterReturnRearmsUndeliveredNotice(t *testing.T) {
+	w := newControlWorkerFixture(t)
+	w.run(t)
+	gen := w.change(t, "pause", "control-rearm")
+	awaitMessageWorkerDial(t, w.started)
+	w.attempts(t, gen, 1)
+	for count := 2; count <= 5; count++ {
+		w.advance(3600)
+		awaitMessageWorkerDial(t, w.started)
+		w.attempts(t, gen, count)
+	}
+	w.advance(3600)
+	w.noDial(t)
+	ctx := context.Background()
+	w.h.rearmSeen(ctx, []space.PersonStatus{{Workspaces: []space.WorkspaceStatus{{Workspace: w.key, Online: false}}}})
+	w.noDial(t)
+	w.h.rearmSeen(ctx, []space.PersonStatus{{Workspaces: []space.WorkspaceStatus{{Workspace: w.key, Online: true}}}})
+	awaitMessageWorkerDial(t, w.started)
+	w.attempts(t, gen, 6)
 }
 func TestControlHubWorkerAcceptanceReplacementWakeCannotBypassMinuteBound(t *testing.T) {
 	w := newControlWorkerFixture(t)

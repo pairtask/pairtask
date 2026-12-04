@@ -208,6 +208,11 @@ var laterColumns = []struct{ table, column, decl string }{
 	// A space connect's pairing ID (Pairbook), as both members derived it;
 	// NULL for a code exchange, whose pairing ID hashes its transcript.
 	{"pairing_exchanges", "space_pairing_id", "BLOB"},
+	// A contact notice's attempt budget (#529): maxNoticeAttempts, raised by
+	// that much each time an undelivered notice is re-armed.
+	{"contact_notices_out", "budget", "INTEGER NOT NULL DEFAULT 5"},
+	// When it was last re-armed; NULL for never.
+	{"contact_notices_out", "rearmed_at", "TEXT"},
 }
 
 // columnAdded runs once, in the transaction that adds its column: what the
