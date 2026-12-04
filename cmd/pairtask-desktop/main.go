@@ -32,8 +32,9 @@ func main() {
 	}
 }
 
-// run dispatches the subcommand: daemon (the always-on agent), status
-// (who runs the node, and its settings), clients, connect and disconnect
+// run dispatches the subcommand: daemon (the always-on agent), version
+// (this binary's release and exact build), status (who runs the node, and
+// its settings), clients, connect and disconnect
 // (add pairtask to an agent client's MCP servers, or take it out), agent
 // (install it as a login item), or mcp, which is also what no subcommand
 // means, so Claude Desktop's extension keeps working as it is.
@@ -45,6 +46,8 @@ func run(args []string, log *slog.Logger) error {
 		return runAgent(args[1:], hostAgentEnv(), os.Stdout)
 	case "status":
 		return runStatus(args[1:], hostAgentEnv(), os.Stdout)
+	case "version", "--version":
+		return printVersion(os.Stdout)
 	case "clients":
 		return runClients(args[1:], hostClientEnv(), os.Stdout)
 	case "connect":
@@ -207,6 +210,18 @@ func dataDir(dir string) (string, error) {
 
 // version is the release this binary is, as people name it ("v1254").
 func version() string { return buildinfo.Version() }
+
+// printVersion says what this binary is without starting anything: its
+// release, and its exact build when that says more (home Mac, 2026-12-04:
+// a stale copy on disk couldn't be told apart).
+func printVersion(w io.Writer) error {
+	line := "pairtask-desktop " + version()
+	if b := build(); b != "" {
+		line += " (" + b + ")"
+	}
+	_, err := fmt.Fprintln(w, line)
+	return err
+}
 
 // build is the exact build behind version, when it says more.
 func build() string { return buildinfo.BuildBeside() }
