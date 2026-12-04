@@ -39,7 +39,7 @@ func TestNoticeSpaceRouteAcceptanceResponderReachesThePeer(t *testing.T) {
 	if !found || c.Destination != "" {
 		t.Fatalf("the responder keeps an address: %+v", c)
 	}
-	if _, ok := responder.noticeContact(ctx, lowKey); ok {
+	if _, _, ok := responder.noticeContact(ctx, lowKey); ok {
 		t.Fatal("a route with none in the space")
 	}
 
@@ -47,9 +47,9 @@ func TestNoticeSpaceRouteAcceptanceResponderReachesThePeer(t *testing.T) {
 	responder.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) {
 		return hostingDirectory{addr: where}, nil
 	}})
-	got, ok := responder.noticeContact(ctx, lowKey)
-	if !ok || got.Destination != where {
-		t.Fatalf("notice contact = %+v %v, want the space's %s", got, ok, where)
+	_, routes, ok := responder.noticeContact(ctx, lowKey)
+	if !ok || len(routes) != 1 || routes[0] != where {
+		t.Fatalf("notice routes = %v %v, want the space's %s", routes, ok, where)
 	}
 	stored, _, err := responder.store.Contact(ctx, lowKey)
 	messageWorkerOK(t, err)
