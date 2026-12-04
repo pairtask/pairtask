@@ -56,3 +56,51 @@ func TestNoticeRearmAcceptanceUnknownContactIsANoOp(t *testing.T) {
 	pairOK(t, err)
 	pairEqual(t, rearmed, false)
 }
+
+// exhaust spends gen's five attempts, the last at the hour after from.
+func exhaust(t *testing.T, f *operatorContactFixture, gen int64, from time.Time) time.Time {
+	t.Helper()
+	last := from
+	for attempt := 1; attempt <= 5; attempt++ {
+		last = from.Add(time.Duration(attempt) * time.Hour)
+		noticeAttempt(t, f, store.NoticeAttempt{Contact: f.contact, Gen: gen, Outcome: store.NoticeFailed, At: last, Next: last.Add(time.Minute)})
+	}
+	pairEqual(t, noticeDeliveryState(t, f, gen), "undelivered")
+	return last
+}
+
+// A pause that ran out, then a later resume or unpair in the same pairing:
+// only the newest notice is ever re-armed, so the peer never hears the
+// stale pause after the newer state (codex-1, #529).
+func TestNoticeRearmAcceptanceOnlyTheNewestNoticeRevives(t *testing.T) {
+	for _, later := range []string{"resume", "unpair"} {
+		t.Run(later, func(t *testing.T) {
+			ctx := context.Background()
+			f, pause := noticeScheduleFixture(t)
+			pm := f.db.PeerMessages()
+			last := exhaust(t, f, pause.Gen, messageAt)
+			if later == "resume" {
+				pauseApply(t, f, pauseRequest(t, f, "rearm-resume", false))
+			} else {
+				_, _, err := f.db.UnpairContact(ctx, unpairRequest(t, f, "rearm-unpair"))
+				pairOK(t, err)
+			}
+			newer := noticeDueOne(t, f, last)
+			if newer.Gen == pause.Gen {
+				t.Fatal("the later change queued no newer notice")
+			}
+			rearmed, err := pm.RearmNotice(ctx, f.contact, last.Add(time.Hour))
+			pairOK(t, err)
+			pairEqual(t, rearmed, false) // the newest is pending: nothing to re-arm
+			pairEqual(t, noticeDeliveryState(t, f, pause.Gen), "undelivered")
+
+			last = exhaust(t, f, newer.Gen, last.Add(time.Hour))
+			rearmed, err = pm.RearmNotice(ctx, f.contact, last.Add(time.Hour))
+			pairOK(t, err)
+			pairEqual(t, rearmed, true)
+			pairEqual(t, noticeDeliveryState(t, f, pause.Gen), "undelivered") // the stale pause stays out
+			due := noticeDueOne(t, f, last.Add(time.Hour))
+			pairEqual(t, due.Gen, newer.Gen)
+		})
+	}
+}

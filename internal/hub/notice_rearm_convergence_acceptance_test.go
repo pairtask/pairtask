@@ -1,0 +1,126 @@
+package hub
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"testing"
+	"time"
+
+	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/space"
+	"github.com/pairtask/pairtask/internal/store"
+)
+
+// #529 end to end (fixture by codex-1): an unpair notice that ran out while
+// the peer was away keeps the peer on the old pairing, which refuses a new
+// one; the roster shows the peer online, the notice is re-armed and sent
+// in a real control session between both stores, and the two then install
+// one fresh pairing.
+func TestNoticeRearmAcceptanceRosterReturnRepairsBothEpochs(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	low, high := newDialOrderPair(t)
+	lowKey, highKey := low.dialer.id.Fingerprint(), high.dialer.id.Fingerprint()
+	retired := space.ConnectRequest{Space: hubSpaceID, ConnectID: [16]byte{1}}
+	next := space.ConnectRequest{Space: hubSpaceID, ConnectID: [16]byte{2}}
+	savedRoute := "127.0.0.1:8001"
+	messageWorkerOK(t, high.responder.accept(ctx, lowKey, retired))
+	messageWorkerOK(t, low.dialer.install(ctx, retired, savedRoute))
+	requireMatchingPairing(t, retired, low, high)
+
+	now := time.Now().UTC()
+	local, remote := low.dialer.h, high.dialer.h
+	audit, err := local.store.RecordOperatorAudit(ctx, store.OperatorAudit{
+		Action: "contact unpair", MessageID: "rearm-unpair", Scope: highKey, Result: store.AuditPending,
+	})
+	messageWorkerOK(t, err)
+	ended, _, err := local.store.UnpairContact(ctx, store.ContactUnpair{
+		OperationID: "rearm-unpair", Contact: highKey, Confirm: highKey, SeenEpoch: 1, AuditID: audit, At: now,
+	})
+	messageWorkerOK(t, err)
+	notices := local.store.PeerMessages()
+	for attempt := range 5 {
+		_, err = notices.RecordNoticeAttempt(ctx, store.NoticeAttempt{
+			Contact: highKey, Gen: ended.Generation, Outcome: store.NoticeFailed, At: now.Add(time.Duration(attempt) * time.Second),
+		})
+		messageWorkerOK(t, err)
+	}
+	pending, err := notices.PendingNotices(ctx, now)
+	messageWorkerOK(t, err)
+	if len(pending) != 0 {
+		t.Fatalf("exhausted notice is still scheduled: %+v", pending)
+	}
+	if err := high.responder.accept(ctx, lowKey, next); err == nil {
+		t.Fatal("remote replaced its old pairing before learning it ended")
+	}
+
+	local.rearmSeen(ctx, []space.PersonStatus{{Workspaces: []space.WorkspaceStatus{{Workspace: highKey, Online: true}}}})
+	pending, err = notices.PendingNotices(ctx, time.Now())
+	messageWorkerOK(t, err)
+	if len(pending) != 1 || pending[0].Attempts != 5 {
+		t.Fatalf("roster did not re-arm the exhausted notice: %+v", pending)
+	}
+	dialStore, err := notices.AdmitControl(ctx, highKey)
+	messageWorkerOK(t, err)
+	serveStore, err := remote.store.PeerMessages().AdmitControl(ctx, lowKey)
+	messageWorkerOK(t, err)
+	oldID, err := dialStore.PairingID(ctx)
+	messageWorkerOK(t, err)
+
+	sent, received := make(chan []byte, 8), make(chan []byte, 8)
+	observed := make(chan error, 1)
+	go func() {
+		_, err := (messaging.ControlSession{Frames: pipeFrames{ctx, received, sent}, Store: serveStore, Contact: lowKey}).Serve(ctx)
+		close(received)
+		observed <- err
+	}()
+	result, err := (messaging.ControlSession{Frames: pipeFrames{ctx, sent, received}, Store: dialStore, Contact: highKey}).Dial(ctx)
+	if err != nil && !errors.Is(err, io.EOF) {
+		t.Fatal(err)
+	}
+	messageWorkerOK(t, <-observed)
+	if !result.Sent {
+		t.Fatal("end notice was not sent")
+	}
+
+	messageWorkerOK(t, high.responder.accept(ctx, lowKey, next))
+	messageWorkerOK(t, low.dialer.install(ctx, next, savedRoute))
+	requireMatchingPairing(t, next, low, high)
+	current, err := local.store.PeerMessages().AdmitControl(ctx, highKey)
+	messageWorkerOK(t, err)
+	freshID, err := current.PairingID(ctx)
+	messageWorkerOK(t, err)
+	if bytes.Equal(oldID, freshID) {
+		t.Fatal("reconnection reused retired pairing")
+	}
+}
+
+// pipeFrames carries control frames between two sessions in memory.
+type pipeFrames struct {
+	ctx    context.Context
+	output chan<- []byte
+	input  <-chan []byte
+}
+
+func (f pipeFrames) Send(frame []byte) error {
+	select {
+	case f.output <- append([]byte(nil), frame...):
+		return nil
+	case <-f.ctx.Done():
+		return f.ctx.Err()
+	}
+}
+
+func (f pipeFrames) Recv() ([]byte, error) {
+	select {
+	case frame, open := <-f.input:
+		if !open {
+			return nil, io.EOF
+		}
+		return frame, nil
+	case <-f.ctx.Done():
+		return nil, f.ctx.Err()
+	}
+}
