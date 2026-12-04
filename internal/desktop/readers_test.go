@@ -46,8 +46,8 @@ func readersListed(n *Node) []string {
 		return nil
 	}
 	var names []string
-	for _, a := range own.leases.agents() {
-		if !a.Default || a.State != "connected" {
+	for _, a := range own.leases.readers() {
+		if a.State != "connected" {
 			return []string{"bad entry " + a.Name}
 		}
 		names = append(names, a.Name)
@@ -74,16 +74,16 @@ func TestReaderLeasesCountPerName(t *testing.T) {
 	r := newReaderLeases(func() { changes++ })
 	first := r.attach("Claude Desktop")
 	second := r.attach("Claude Desktop")
-	if got := r.agents(); len(got) != 1 || got[0].Name != "Claude Desktop" {
+	if got := r.readers(); len(got) != 1 || got[0].Name != "Claude Desktop" {
 		t.Fatalf("agents %+v, want one Claude Desktop", got)
 	}
 	first()
 	first() // a release counts once
-	if got := r.agents(); len(got) != 1 {
+	if got := r.readers(); len(got) != 1 {
 		t.Fatalf("one session left, listed %+v", got)
 	}
 	second()
-	if got := r.agents(); len(got) != 0 {
+	if got := r.readers(); len(got) != 0 {
 		t.Fatalf("no session left, listed %+v", got)
 	}
 	if changes != 2 {
@@ -136,8 +136,9 @@ func TestReaderLeaseComesBackAfterOwnerRestart(t *testing.T) {
 }
 
 // An owner that predates leases answers with an error: the session goes on
-// unlisted and doesn't keep asking.
-func TestReaderLeaseStopsAtAnOlderOwner(t *testing.T) {
+// unlisted, the old owner is asked once and then only watched, and once it
+// stops (an upgrade) the lease is opened with the new owner.
+func TestReaderLeaseWaitsOutAnOlderOwner(t *testing.T) {
 	dir := readerDir(t)
 	sock, err := socketPath(dir)
 	if err != nil {
@@ -147,35 +148,43 @@ func TestReaderLeaseStopsAtAnOlderOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
-	asked := make(chan struct{}, 8)
+	asked := make(chan net.Conn, 8)
 	go refuseLeases(ln, asked)
 	client := &Node{cfg: Config{Dir: dir}}
-	stopped := make(chan struct{})
-	go func() { client.holdReaderLease("Codex", make(chan struct{})); close(stopped) }()
+	done := make(chan struct{})
+	defer close(done)
+	go client.holdReaderLease("Codex", done)
+	var old net.Conn
 	select {
-	case <-stopped:
+	case old = <-asked:
 	case <-time.After(5 * time.Second):
-		t.Fatal("kept trying an owner that refuses leases")
+		t.Fatal("never asked")
 	}
-	if len(asked) != 1 {
-		t.Fatalf("asked %d times, want once", len(asked))
+	time.Sleep(3 * leaseRetryMin)
+	if len(asked) != 0 {
+		t.Fatalf("asked the older owner again %d times", len(asked))
 	}
+	ln.Close() // the older owner stops
+	old.Close()
+	os.Remove(sock)
+	owner := startReaderOwner(t, dir)
+	defer owner.Close()
+	eventuallyListed(t, owner, "Codex")
 }
 
-// refuseLeases answers every request as an owner that predates leases.
-func refuseLeases(ln net.Listener, asked chan<- struct{}) {
+// refuseLeases answers every request as an owner that predates leases, and
+// keeps the connection open as that owner does.
+func refuseLeases(ln net.Listener, asked chan<- net.Conn) {
 	for {
 		c, err := ln.Accept()
 		if err != nil {
 			return
 		}
-		asked <- struct{}{}
 		if bufio.NewScanner(c).Scan() {
 			b, _ := json.Marshal(protocol.Message{Type: protocol.TypeError, Code: "malformed_frame", Detail: "unknown type"})
 			_, _ = c.Write(append(b, '\n'))
 		}
-		c.Close()
+		asked <- c
 	}
 }
 
@@ -183,13 +192,33 @@ func refuseLeases(ln net.Listener, asked chan<- struct{}) {
 func TestReaderName(t *testing.T) {
 	long := strings.Repeat("a", 80)
 	for in, want := range map[string]string{
-		"  claude-ai ":      "claude-ai",
-		"bad\x00name\nhere": "badnamehere",
-		long:                long[:maxReaderName],
-		"\x01\x02":          "",
+		"  claude-ai ":          "claude-ai",
+		"bad\x00name\nhere":     "badnamehere",
+		long:                    long[:maxReaderName],
+		strings.Repeat("é", 40): strings.Repeat("é", 32), // 64 bytes, cut between characters
+		"\x01\x02":              "",
 	} {
 		if got := readerName(in); got != want {
 			t.Errorf("readerName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A lease for a name with nothing usable in it is refused: the connection
+// closes and nothing is listed.
+func TestReaderLeaseRefusesAnEmptyName(t *testing.T) {
+	dir := readerDir(t)
+	owner := startReaderOwner(t, dir)
+	defer owner.Close()
+	f, err := dialOwner(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.close()
+	if out, err := f.call(context.Background(), protocol.Message{Type: readerAttachType, Detail: " \x01 "}); err == nil {
+		t.Fatalf("attached an empty name: %+v", out)
+	}
+	if got := readersListed(owner); len(got) != 0 {
+		t.Fatalf("listed %v", got)
 	}
 }

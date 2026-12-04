@@ -171,8 +171,13 @@ func (h *Hub) publishAllAgents(ctx context.Context) {
 	}
 }
 
-// publishAgents sends pin's space the agents listed there, with their roles.
+// publishAgents sends pin's space the agents listed there, with their roles,
+// and this machine's default readers apart. One publish runs at a time, and
+// each reads what it sends only once it runs, so a slow earlier one can't
+// land after a later one and bring back a reader that already left.
 func (h *Hub) publishAgents(ctx context.Context, pin space.Pin) error {
+	h.readers.publishing.Lock()
+	defer h.readers.publishing.Unlock()
 	st, ok := h.statuser(pin)
 	if !ok {
 		return space.ErrNoStatus
@@ -181,7 +186,7 @@ func (h *Hub) publishAgents(ctx context.Context, pin space.Pin) error {
 	if err != nil {
 		return err
 	}
-	err = st.PublishAgents(ctx, pin, agents)
+	err = st.PublishAgents(ctx, pin, agents, h.defaultReaders())
 	h.noStatus.note(pin.Base, err, h.authority.now())
 	return err
 }
@@ -199,7 +204,7 @@ func (h *Hub) listedAgents(ctx context.Context, id string) ([]space.Agent, error
 	for _, n := range names {
 		out = append(out, space.Agent{Name: n, Role: roles[n]})
 	}
-	return append(out, h.defaultReaders()...), nil
+	return out, nil
 }
 
 // mapShare lists an agent in a space and sends the list at once.
@@ -356,6 +361,9 @@ func workspaceView(w space.WorkspaceStatus) protocol.SpaceWorkspace {
 	v := protocol.SpaceWorkspace{Workspace: w.Workspace, Online: w.Online, LastSeen: w.LastSeen}
 	for _, a := range w.Agents {
 		v.Agents = append(v.Agents, protocol.SpaceAgent{Name: a.Name, Role: a.Role, Summary: a.Summary})
+	}
+	for _, r := range w.Readers {
+		v.Readers = append(v.Readers, protocol.SpaceReader{Name: r.Name, State: r.State})
 	}
 	return v
 }
