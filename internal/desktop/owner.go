@@ -71,9 +71,11 @@ type owner struct {
 	dir    string
 	notify atomic.Bool // the stored notifications setting, followed while running
 
-	// doorOpen: the invite door is open, so invite requests come only
-	// through it (option B); the node socket refuses them.
-	doorOpen atomic.Bool
+	// appOnly: this build's policy is that invite requests come only
+	// through the invite door (option B). Set before the node socket
+	// serves, whether or not the door opens or its key can be read: a
+	// missing, locked or failed door leaves invites refused, never open.
+	appOnly  atomic.Bool
 	inviteLn net.Listener // the invite door, nil when this build has none
 }
 
@@ -91,6 +93,7 @@ func startOwner(ctx, base context.Context, cfg Config) (*owner, error) {
 		return nil, err
 	}
 	o := &owner{st: st, lock: lock, log: cfg.Log, conns: map[net.Conn]struct{}{}, dir: cfg.Dir}
+	o.appOnly.Store(cfg.InviteKeys != nil) // before o.run and o.share: no client sees invites open first
 	if err := o.run(ctx, base, cfg); err != nil {
 		return nil, errors.Join(err, st.Close(), lock.Close())
 	}
@@ -101,7 +104,6 @@ func startOwner(ctx, base context.Context, cfg Config) (*owner, error) {
 		return nil, errors.Join(err, o.close())
 	}
 	if err := o.openInviteDoor(cfg.Dir, cfg.InviteKeys); err != nil {
-		o.doorOpen.Store(true) // the door failed: invites stay closed, not open to every client
 		o.log.Warn("the invite door isn't open; invites are unavailable", "error", err)
 	}
 	if err := (nodeFiles{cfg.Dir}).recordOwner(cfg); err != nil {
@@ -324,7 +326,7 @@ func (o *owner) call(ctx context.Context, msg protocol.Message) protocol.Message
 	if msg.Type == applySettingsType {
 		return o.applied()
 	}
-	if o.doorOpen.Load() && doorOnly(msg) {
+	if o.appOnly.Load() && doorOnly(msg) {
 		return protocol.Message{Type: protocol.TypeError, MessageID: msg.MessageID, Code: protocol.ErrInvite, Detail: errDoorOnly.Error()}
 	}
 	return o.hub.SubmitOperator(ctx, os.Getuid(), msg)

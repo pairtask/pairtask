@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -99,7 +100,7 @@ func TestDoorHandlerStopsAtARefusal(t *testing.T) {
 // sends them, before the broker sees them.
 func TestOwnerRefusesDoorRequestsWhileTheDoorIsOpen(t *testing.T) {
 	o := &owner{}
-	o.doorOpen.Store(true)
+	o.appOnly.Store(true)
 	reply := o.call(context.Background(), protocol.Message{Type: protocol.TypeOperatorInvite, InviteOp: protocol.InviteOpCreate, MessageID: "m1"})
 	if reply.Type != protocol.TypeError || reply.Code != protocol.ErrInvite || reply.MessageID != "m1" || reply.Detail != errDoorOnly.Error() {
 		t.Fatalf("reply %+v", reply)
@@ -110,9 +111,8 @@ type doorKeys struct{}
 
 func (doorKeys) DoorKey() ([]byte, error) { return make([]byte, invitedoor.KeySize), nil }
 
-// Without a key source (any build but the signed Mac one) nothing changes:
-// no door, invites as they were. With one, the door's socket is this
-// user's alone and the node socket refuses invite requests from then on.
+// Without a key source (any build but the signed Mac one) there is no
+// door; with one, the door's socket is this user's alone.
 func TestInviteDoorOpensOnlyWithAKeySource(t *testing.T) {
 	dir, err := os.MkdirTemp("/tmp", "door-")
 	if err != nil {
@@ -122,8 +122,8 @@ func TestInviteDoorOpensOnlyWithAKeySource(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	o := &owner{ctx: ctx, log: slog.New(slog.DiscardHandler)}
-	if err := o.openInviteDoor(dir, nil); err != nil || o.doorOpen.Load() {
-		t.Fatalf("no key source: err %v, door open %v", err, o.doorOpen.Load())
+	if err := o.openInviteDoor(dir, nil); err != nil {
+		t.Fatalf("no key source: %v", err)
 	}
 	if _, err := os.Stat(InviteSocketPath(dir)); !os.IsNotExist(err) {
 		t.Fatal("a door socket without a key source")
@@ -132,9 +132,6 @@ func TestInviteDoorOpensOnlyWithAKeySource(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer o.closeInviteDoor()
-	if !o.doorOpen.Load() {
-		t.Fatal("door opened but the node socket still takes invite requests")
-	}
 	info, err := os.Stat(InviteSocketPath(dir))
 	if err != nil {
 		t.Fatal(err)
@@ -150,5 +147,35 @@ func TestInviteDoorOpensOnlyWithAKeySource(t *testing.T) {
 	challenge := make([]byte, invitedoor.BootIDSize+invitedoor.NonceSize)
 	if _, err := io.ReadFull(c, challenge); err != nil {
 		t.Fatalf("no challenge from the door: %v", err)
+	}
+}
+
+// The app-only policy refuses invite requests on the node socket from the
+// owner's start, whether the door opened or not (codex-1): here the door's
+// socket path can't be bound, and invites still stay closed.
+func TestAppOnlyHoldsWhenTheDoorFails(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(InviteSocketPath(dir), 0o700); err != nil { // a folder where the socket goes
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(InviteSocketPath(dir), "keep"), nil, 0o600); err != nil { // not empty: it can't be removed
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	o := &owner{ctx: ctx, log: slog.New(slog.DiscardHandler)}
+	o.appOnly.Store(true)
+	if err := o.openInviteDoor(dir, doorKeys{}); err == nil {
+		o.closeInviteDoor()
+		t.Fatal("the door opened where it can't")
+	}
+	for _, m := range []protocol.Message{
+		{Type: protocol.TypeOperatorInvite, InviteOp: protocol.InviteOpCreate},
+		{Type: protocol.TypeOperatorInvite, InviteOp: protocol.InviteOpLink},
+		{Type: protocol.TypeOperatorPairing, PairingOp: protocol.PairingOpAccept},
+	} {
+		if reply := o.call(ctx, m); reply.Type != protocol.TypeError || reply.Detail != errDoorOnly.Error() {
+			t.Errorf("%s %s%s went through: %+v", m.Type, m.InviteOp, m.PairingOp, reply)
+		}
 	}
 }

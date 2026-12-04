@@ -17,9 +17,9 @@ const inviteSocketName = "invite.sock"
 // InviteSocketPath is the invite door's socket for the node in dir.
 func InviteSocketPath(dir string) string { return filepath.Join(dir, inviteSocketName) }
 
-// openInviteDoor serves the invite door when this build can read its key,
-// and from then on refuses invite requests on the node socket. A new boot
-// ID per owner binds every request to this owner instance.
+// openInviteDoor serves the invite door in a build with a key source; the
+// node socket's refusal doesn't depend on it (appOnly, set before). A new
+// boot ID per owner binds every request to this owner instance.
 func (o *owner) openInviteDoor(dir string, keys invitedoor.KeySource) error {
 	if keys == nil {
 		return nil
@@ -36,7 +36,6 @@ func (o *owner) openInviteDoor(dir string, keys invitedoor.KeySource) error {
 	if err != nil {
 		return err
 	}
-	o.doorOpen.Store(true) // before the first request: the door alone, from now on
 	o.inviteLn = ln
 	o.wg.Add(1)
 	go func() {
