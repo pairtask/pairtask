@@ -24,6 +24,30 @@ def deletion_only(plan):
     return ["delete"] in actions and all(a in (["delete"], ["no-op"]) for a in actions)
 
 
+# TOOL_INSTANCES are the containers a rollout installs sandbox tools in.
+TOOL_INSTANCES = ("workspace", "secured")
+
+
+def created_instances(plan):
+    """The tool-bearing containers (workspace, secured) the plan creates or
+    replaces, sorted: each starts without sandbox tools until a rollout
+    activates them (incident 2026-12-02). The connector carries none."""
+    changes = plan.get("resource_changes") if isinstance(plan, dict) else None
+    if not isinstance(changes, list):
+        return []
+    instances = [change for change in changes if is_instance(change)]
+    tools = [change for change in instances if change.get("name") in TOOL_INSTANCES]
+    return sorted({change["name"] for change in tools if creates(change)})
+
+
+def is_instance(change):
+    return isinstance(change, dict) and change.get("type") == "incus_instance"
+
+
+def creates(change):
+    return "create" in (change_actions(change) or [])
+
+
 def change_actions(change):
     """A resource change's actions, or None when it has none readable."""
     detail = change.get("change") if isinstance(change, dict) else None

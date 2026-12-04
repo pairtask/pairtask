@@ -38,7 +38,10 @@ def recover(args, directory, server):
         operator.cleanup()
         for name in (PENDING, PLAN, IDENTITY):
             (directory / name).unlink(missing_ok=True)
-        print(f"Recovered host state in {directory}; run plan again.")
+        print(f"Recovered host state in {directory}; run plan again. If the interrupted apply had already "
+              "recreated a container, finish with sandbox-provision.py rollout (pairtask upgrade) after the "
+              "apply: a recreated container's sandbox tools, and so its broker, stay stopped until a rollout "
+              "activates them.")
 
 
 def recover_state(operator, directory):
