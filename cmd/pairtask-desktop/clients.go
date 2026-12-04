@@ -262,13 +262,14 @@ func (e clientEnv) status(c client) clientStatus {
 const extensionID = "local.mcpb.pairtask.pairtask"
 
 // claudeExtension is the installed extension: its folder, and its build
-// from its manifest's version (0.0.0-build.N.P); 0 when unreadable.
+// from its manifest's version, as releases have written it, 1.N.P now
+// (v1294's is 1.1294.0) and 0.0.0-build.N.P before; 0 when unreadable.
 type claudeExtension struct {
 	Path  string `json:"path"`
 	Build int    `json:"build,omitempty"`
 }
 
-var extensionBuild = regexp.MustCompile(`build\.([1-9][0-9]{0,8})`)
+var extensionBuild = regexp.MustCompile(`^(?:1\.|0\.0\.0-build\.)([1-9][0-9]{0,8})\.[0-9]{1,4}$`)
 
 // installedExtension is Claude Desktop's pairtask extension when it is
 // installed; nil otherwise, and for every other client.
