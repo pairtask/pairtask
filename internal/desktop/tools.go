@@ -620,9 +620,16 @@ func addNodeTools(s *mcp.Server, n *Node) {
 		})
 }
 
-// clientConnected notes the name a client gives when it connects.
+// clientConnected notes the name a client gives when it connects, and
+// holds a reader lease for it while its session lives (#497): a session of
+// this server reads this Mac's own inbox.
 func (n *Node) clientConnected(_ context.Context, req *mcp.InitializedRequest) {
-	if p := req.Session.InitializeParams(); p != nil && p.ClientInfo != nil {
-		n.noteClient(p.ClientInfo.Name)
+	p := req.Session.InitializeParams()
+	if p == nil || p.ClientInfo == nil {
+		return
+	}
+	n.noteClient(p.ClientInfo.Name)
+	if name := readerName(p.ClientInfo.Name); name != "" {
+		go n.holdReaderLease(name, sessionDone(req.Session))
 	}
 }

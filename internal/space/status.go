@@ -23,6 +23,12 @@ type Agent struct {
 	Name    string `json:"name"`
 	Role    string `json:"role,omitempty"`
 	Summary string `json:"summary,omitempty"`
+	// Default marks the app that reads this machine's own inbox (#497): a
+	// Desktop's MCP client in "shares your inbox" mode. State is whether a
+	// session of it is attached now: "connected", or absent. Older
+	// Pairbooks drop both.
+	Default bool   `json:"default,omitempty"`
+	State   string `json:"state,omitempty"`
 }
 
 // WorkspaceStatus is one workspace's status as the Pairbook reports it.

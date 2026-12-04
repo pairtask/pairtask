@@ -199,7 +199,7 @@ func (h *Hub) listedAgents(ctx context.Context, id string) ([]space.Agent, error
 	for _, n := range names {
 		out = append(out, space.Agent{Name: n, Role: roles[n]})
 	}
-	return out, nil
+	return append(out, h.defaultReaders()...), nil
 }
 
 // mapShare lists an agent in a space and sends the list at once.
