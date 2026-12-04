@@ -175,7 +175,7 @@ func (o *owner) run(ctx, base context.Context, cfg Config) error {
 	}
 	h.SetSpaces(hub.SpaceConfig{})
 	o.leases = newReaderLeases(h.DefaultReadersChanged)
-	h.SetDefaultReaders(o.leases.agents)
+	h.SetDefaultReaders(o.leases.readers)
 	if s, err := ReadSettings(cfg.Dir); err == nil {
 		h.SetPaused(s.paused()) // before anything dials or listens
 	}
@@ -307,10 +307,11 @@ func (o *owner) handle(c net.Conn) {
 			return
 		}
 		if msg.Type == readerAttachType {
-			if release != nil || o.leases == nil {
-				return // one lease per connection
+			name := readerName(msg.Detail)
+			if release != nil || o.leases == nil || name == "" {
+				return // one lease per connection, and only for a usable name
 			}
-			release = o.leases.attach(readerName(msg.Detail))
+			release = o.leases.attach(name)
 			if writeLine(c, protocol.Message{Type: readerAttachedType}) != nil {
 				return
 			}

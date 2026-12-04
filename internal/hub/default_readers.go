@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -10,21 +11,22 @@ import (
 
 // The default readers (#497): the apps reading this machine's own inbox
 // that have a session attached now. A Desktop's owner knows them and hands
-// them to the hub, which lists them in every space it publishes agents to,
-// beside the shared agents. Being listed grants nothing: it says only who
-// reads this machine's messages.
+// them to the hub, which publishes them to every space apart from the
+// shared agents, never as one. Being listed grants nothing: it says only
+// who reads this machine's messages.
 
 // readersSettle coalesces reader changes into one publish.
 const readersSettle = time.Second
 
 type readerSource struct {
-	list    atomic.Pointer[func() []space.Agent]
-	pending atomic.Bool
+	list       atomic.Pointer[func() []space.Reader]
+	pending    atomic.Bool
+	publishing sync.Mutex // one agents publish at a time, so they land in order
 }
 
 // SetDefaultReaders sets where the hub reads the default readers from; nil
 // lists none. Safe from any goroutine.
-func (h *Hub) SetDefaultReaders(list func() []space.Agent) {
+func (h *Hub) SetDefaultReaders(list func() []space.Reader) {
 	if list == nil {
 		h.readers.list.Store(nil)
 		return
@@ -44,7 +46,7 @@ func (h *Hub) DefaultReadersChanged() {
 	})
 }
 
-func (h *Hub) defaultReaders() []space.Agent {
+func (h *Hub) defaultReaders() []space.Reader {
 	if list := h.readers.list.Load(); list != nil {
 		return (*list)()
 	}

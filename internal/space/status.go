@@ -23,12 +23,15 @@ type Agent struct {
 	Name    string `json:"name"`
 	Role    string `json:"role,omitempty"`
 	Summary string `json:"summary,omitempty"`
-	// Default marks the app that reads this machine's own inbox (#497): a
-	// Desktop's MCP client in "shares your inbox" mode. State is whether a
-	// session of it is attached now: "connected", or absent. Older
-	// Pairbooks drop both.
-	Default bool   `json:"default,omitempty"`
-	State   string `json:"state,omitempty"`
+}
+
+// Reader is an app reading a machine's own inbox (#497): a Desktop's MCP
+// client in "shares your inbox" mode, with a session attached now. Readers
+// travel apart from the agents a workspace shares, so no client can take
+// one for a shared agent; a Pairbook that doesn't know them ignores them.
+type Reader struct {
+	Name  string `json:"name"`
+	State string `json:"state"` // "connected"
 }
 
 // WorkspaceStatus is one workspace's status as the Pairbook reports it.
@@ -37,6 +40,7 @@ type WorkspaceStatus struct {
 	Online    bool      `json:"online"`
 	LastSeen  time.Time `json:"last_seen,omitzero"`
 	Agents    []Agent   `json:"agents,omitempty"`
+	Readers   []Reader  `json:"readers,omitempty"` // its default readers (#497)
 }
 
 // PersonStatus is one person and the workspaces of theirs shown to this
@@ -51,7 +55,7 @@ type PersonStatus struct {
 // Statuser is the status calls of a v1 Pairbook.
 type Statuser interface {
 	Heartbeat(ctx context.Context, pin Pin) error
-	PublishAgents(ctx context.Context, pin Pin, agents []Agent) error
+	PublishAgents(ctx context.Context, pin Pin, agents []Agent, readers []Reader) error
 	Status(ctx context.Context, pin Pin) ([]PersonStatus, error)
 }
 
@@ -107,14 +111,19 @@ func (c *Client) Presence(ctx context.Context, pin Pin, p Presence) (PresenceRep
 // ClientVersion is the version this binary was built as, or "dev".
 func ClientVersion() string { return buildinfo.Version() }
 
-// PublishAgents replaces the agents this workspace lists in pin's space.
-func (c *Client) PublishAgents(ctx context.Context, pin Pin, agents []Agent) error {
+// PublishAgents replaces the agents this workspace lists in pin's space,
+// and its default readers beside them.
+func (c *Client) PublishAgents(ctx context.Context, pin Pin, agents []Agent, readers []Reader) error {
 	if agents == nil {
 		agents = []Agent{}
 	}
+	if readers == nil {
+		readers = []Reader{} // an empty list clears them
+	}
 	body := struct {
-		Agents []Agent `json:"agents"`
-	}{agents}
+		Agents  []Agent  `json:"agents"`
+		Readers []Reader `json:"readers"`
+	}{agents, readers}
 	return statusErr(c.v1(ctx, pin, request{method: http.MethodPut, path: mapPath(pin, "/agents"), body: body}, nil))
 }
 

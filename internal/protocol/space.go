@@ -123,6 +123,16 @@ type SpaceWorkspace struct {
 	Online    bool         `json:"online"`
 	LastSeen  time.Time    `json:"last_seen,omitzero"`
 	Agents    []SpaceAgent `json:"agents,omitempty"`
+	// Readers are the apps reading that machine's own inbox now (#497),
+	// never among its shared Agents.
+	Readers []SpaceReader `json:"readers,omitempty"`
+}
+
+// SpaceReader is an app reading a machine's own inbox, as its space lists
+// it.
+type SpaceReader struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
 }
 
 // SpaceAgent is an agent a workspace lists in a space.

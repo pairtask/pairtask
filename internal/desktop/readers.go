@@ -2,12 +2,12 @@ package desktop
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -29,7 +29,8 @@ const (
 	readerAttachedType = "desktop_reader_attached"
 )
 
-// maxReaderName bounds a client's name as a lease carries it.
+// maxReaderName bounds a client's name as a lease carries it, in bytes,
+// as the Pairbook bounds an agent's name.
 const maxReaderName = 64
 
 // readerLeases are the open leases per client name.
@@ -70,9 +71,9 @@ func (r *readerLeases) detach(name string) {
 	}
 }
 
-// agents lists every client with an open lease as this Mac's default
+// readers lists every client with an open lease as this Mac's default
 // reader, connected, sorted by name.
-func (r *readerLeases) agents() []space.Agent {
+func (r *readerLeases) readers() []space.Reader {
 	r.mu.Lock()
 	names := make([]string, 0, len(r.open))
 	for n := range r.open {
@@ -80,26 +81,26 @@ func (r *readerLeases) agents() []space.Agent {
 	}
 	r.mu.Unlock()
 	slices.Sort(names)
-	out := make([]space.Agent, len(names))
+	out := make([]space.Reader, len(names))
 	for i, n := range names {
-		out[i] = space.Agent{Name: n, Default: true, State: "connected"}
+		out[i] = space.Reader{Name: n, State: "connected"}
 	}
 	return out
 }
 
 // readerName is a client's name as a lease carries it: printable, trimmed,
-// at most maxReaderName runes; "" when nothing usable is left.
+// at most maxReaderName bytes, cut between characters; "" when nothing
+// usable is left.
 func readerName(raw string) string {
 	var b strings.Builder
-	n := 0
 	for _, r := range strings.TrimSpace(raw) {
-		if n == maxReaderName {
+		if !unicode.IsPrint(r) {
+			continue
+		}
+		if b.Len()+utf8.RuneLen(r) > maxReaderName {
 			break
 		}
-		if unicode.IsPrint(r) {
-			b.WriteRune(r)
-			n++
-		}
+		b.WriteRune(r)
 	}
 	return strings.TrimSpace(b.String())
 }
@@ -112,20 +113,20 @@ const (
 	leaseRetryMax = 30 * time.Second
 )
 
-// errOlderOwner: the node is run by a copy that predates reader leases.
-// The session goes on as before; it just isn't listed.
-var errOlderOwner = errors.New("the running node doesn't take reader leases")
-
 // holdReaderLease keeps a lease for name while the session lives (until
 // done closes), opening it again with backoff whenever its connection ends
-// early. An owner that refuses leases ends the attempts; nothing here can
-// fail the session.
+// early. An owner that predates leases is watched, not asked again: once
+// it stops (an upgrade restarts the node), the lease is opened with the new
+// one. Nothing here can fail the session.
 func (n *Node) holdReaderLease(name string, done <-chan struct{}) {
 	wait := leaseRetryMin
 	for {
-		err := n.leaseOnce(name, done)
-		if errors.Is(err, errOlderOwner) || isDone(done) {
+		held := n.leaseOnce(name, done)
+		if isDone(done) {
 			return
+		}
+		if held {
+			wait = leaseRetryMin // it was up: start the backoff over
 		}
 		select {
 		case <-done:
@@ -136,23 +137,23 @@ func (n *Node) holdReaderLease(name string, done <-chan struct{}) {
 	}
 }
 
-// leaseOnce opens one lease and holds it until its connection ends or the
-// session does.
-func (n *Node) leaseOnce(name string, done <-chan struct{}) error {
+// leaseOnce opens one lease and holds its connection until the owner ends
+// it or the session ends, and reports whether it got that far. An owner
+// that refuses the lease (one that predates leases) is held the same way,
+// so the next attempt waits for that owner to stop instead of asking it
+// again.
+func (n *Node) leaseOnce(name string, done <-chan struct{}) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	f, err := dialOwner(ctx, n.cfg.Dir)
 	if err != nil {
 		cancel()
-		return err
+		return false
 	}
 	defer f.close()
-	out, err := f.call(ctx, protocol.Message{Type: readerAttachType, Detail: name})
+	_, err = f.call(ctx, protocol.Message{Type: readerAttachType, Detail: name})
 	cancel()
 	if err != nil {
-		return err
-	}
-	if out.Type != readerAttachedType {
-		return errOlderOwner
+		return false
 	}
 	ended := make(chan struct{})
 	go func() { f.waitClosed(); close(ended) }()
@@ -160,7 +161,7 @@ func (n *Node) leaseOnce(name string, done <-chan struct{}) error {
 	case <-done:
 	case <-ended:
 	}
-	return nil
+	return true
 }
 
 func isDone(done <-chan struct{}) bool {
