@@ -29,11 +29,13 @@ type rotatingFile struct {
 	size int64
 }
 
-func openRotating(path string) (*rotatingFile, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+// openRotating opens the broker log in dir's logs folder.
+func openRotating(dir string) (*rotatingFile, error) {
+	logs := filepath.Join(dir, "logs")
+	if err := os.MkdirAll(logs, 0o700); err != nil {
 		return nil, err
 	}
-	r := &rotatingFile{path: path}
+	r := &rotatingFile{path: filepath.Join(logs, brokerLogName)}
 	return r, r.open()
 }
 
@@ -42,13 +44,31 @@ func (r *rotatingFile) open() error {
 	if err != nil {
 		return err
 	}
-	info, err := f.Stat()
+	size, err := private(f)
 	if err != nil {
 		f.Close()
 		return err
 	}
-	r.f, r.size = f, info.Size()
+	r.f, r.size = f, size
 	return nil
+}
+
+// private makes sure f is a regular file only its owner reads, whatever
+// mode an older file had, and answers its size.
+func private(f *os.File) (int64, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, fmt.Errorf("%s isn't a regular file", f.Name())
+	}
+	if info.Mode().Perm() != 0o600 {
+		if err := f.Chmod(0o600); err != nil {
+			return 0, err
+		}
+	}
+	return info.Size(), nil
 }
 
 func (r *rotatingFile) Write(p []byte) (int, error) {
@@ -59,7 +79,7 @@ func (r *rotatingFile) Write(p []byte) (int, error) {
 	}
 	if r.size > 0 && r.size+int64(len(p)) > brokerLogMax {
 		if err := r.rotate(); err != nil {
-			return 0, err
+			return 0, err // nothing appended past the cap
 		}
 	}
 	n, err := r.f.Write(p)
@@ -68,23 +88,32 @@ func (r *rotatingFile) Write(p []byte) (int, error) {
 }
 
 // rotate shifts broker.log.N up by one, dropping the oldest, and starts an
-// empty broker.log.
+// empty broker.log. When the live file can't move, nothing more is written
+// to it: the write fails, and the next one tries again.
 func (r *rotatingFile) rotate() error {
 	if err := r.f.Close(); err != nil {
 		return err
 	}
 	r.f = nil
 	for i := brokerLogKeep - 1; i >= 1; i-- {
-		renameIfThere(fmt.Sprintf("%s.%d", r.path, i), fmt.Sprintf("%s.%d", r.path, i+1))
+		_ = r.shift(i) // a missing older file is the usual case
 	}
-	renameIfThere(r.path, r.path+".1")
+	if err := r.shift(0); err != nil {
+		return errors.Join(err, r.open())
+	}
 	return r.open()
 }
 
-// renameIfThere moves from to to; a missing file is the usual case for the
-// older names, and one that can't move is left for the next rotation.
-func renameIfThere(from, to string) {
-	_ = os.Rename(from, to)
+// shift moves the file numbered i (0: the live one) to i+1.
+func (r *rotatingFile) shift(i int) error {
+	return os.Rename(r.numbered(i), r.numbered(i+1))
+}
+
+func (r *rotatingFile) numbered(i int) string {
+	if i == 0 {
+		return r.path
+	}
+	return fmt.Sprintf("%s.%d", r.path, i)
 }
 
 // Close closes the file; a nil one, never opened, closes as nothing.
@@ -130,7 +159,7 @@ func (t teeHandler) WithGroup(name string) slog.Handler {
 // brokerLog is log also written to dir's logs/broker.log, and the file to
 // close when the owner stops; when the file can't be opened, log alone.
 func brokerLog(log *slog.Logger, dir string) (*slog.Logger, *rotatingFile) {
-	f, err := openRotating(filepath.Join(dir, "logs", brokerLogName))
+	f, err := openRotating(dir)
 	if err != nil {
 		log.Warn("the broker's log file can't be written; logging to stderr only", "error", err)
 		return log, nil

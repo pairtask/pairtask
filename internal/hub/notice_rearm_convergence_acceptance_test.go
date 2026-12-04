@@ -25,25 +25,50 @@ func TestNoticeRearmAcceptanceRosterReturnRepairsBothEpochs(t *testing.T) {
 	lowKey, highKey := low.dialer.id.Fingerprint(), high.dialer.id.Fingerprint()
 	retired := space.ConnectRequest{Space: hubSpaceID, ConnectID: [16]byte{1}}
 	next := space.ConnectRequest{Space: hubSpaceID, ConnectID: [16]byte{2}}
-	savedRoute := "127.0.0.1:8001"
+	const savedRoute = "127.0.0.1:8001"
 	messageWorkerOK(t, high.responder.accept(ctx, lowKey, retired))
 	messageWorkerOK(t, low.dialer.install(ctx, retired, savedRoute))
 	requireMatchingPairing(t, retired, low, high)
 
-	now := time.Now().UTC()
 	local, remote := low.dialer.h, high.dialer.h
-	audit, err := local.store.RecordOperatorAudit(ctx, store.OperatorAudit{
-		Action: "contact unpair", MessageID: "rearm-unpair", Scope: highKey, Result: store.AuditPending,
+	unpairUnheard(ctx, t, local, highKey)
+	if err := high.responder.accept(ctx, lowKey, next); err == nil {
+		t.Fatal("remote replaced its old pairing before learning it ended")
+	}
+
+	local.rearmSeen(ctx, []space.PersonStatus{{Workspaces: []space.WorkspaceStatus{{Workspace: highKey, Online: true}}}})
+	pending, err := local.store.PeerMessages().PendingNotices(ctx, time.Now())
+	messageWorkerOK(t, err)
+	if len(pending) != 1 || pending[0].Attempts != 5 {
+		t.Fatalf("roster did not re-arm the exhausted notice: %+v", pending)
+	}
+	oldID := deliverEndNotice(ctx, t, local, remote, lowKey, highKey)
+
+	messageWorkerOK(t, high.responder.accept(ctx, lowKey, next))
+	messageWorkerOK(t, low.dialer.install(ctx, next, savedRoute))
+	requireMatchingPairing(t, next, low, high)
+	if bytes.Equal(oldID, pairingIDOf(ctx, t, local, highKey)) {
+		t.Fatal("reconnection reused retired pairing")
+	}
+}
+
+// unpairUnheard unpairs peer on h and spends its notice's five attempts,
+// as if the peer was away for all of them.
+func unpairUnheard(ctx context.Context, t *testing.T, h *Hub, peer string) {
+	t.Helper()
+	now := time.Now().UTC()
+	audit, err := h.store.RecordOperatorAudit(ctx, store.OperatorAudit{
+		Action: "contact unpair", MessageID: "rearm-unpair", Scope: peer, Result: store.AuditPending,
 	})
 	messageWorkerOK(t, err)
-	ended, _, err := local.store.UnpairContact(ctx, store.ContactUnpair{
-		OperationID: "rearm-unpair", Contact: highKey, Confirm: highKey, SeenEpoch: 1, AuditID: audit, At: now,
+	ended, _, err := h.store.UnpairContact(ctx, store.ContactUnpair{
+		OperationID: "rearm-unpair", Contact: peer, Confirm: peer, SeenEpoch: 1, AuditID: audit, At: now,
 	})
 	messageWorkerOK(t, err)
-	notices := local.store.PeerMessages()
+	notices := h.store.PeerMessages()
 	for attempt := range 5 {
 		_, err = notices.RecordNoticeAttempt(ctx, store.NoticeAttempt{
-			Contact: highKey, Gen: ended.Generation, Outcome: store.NoticeFailed, At: now.Add(time.Duration(attempt) * time.Second),
+			Contact: peer, Gen: ended.Generation, Outcome: store.NoticeFailed, At: now.Add(time.Duration(attempt) * time.Second),
 		})
 		messageWorkerOK(t, err)
 	}
@@ -52,31 +77,26 @@ func TestNoticeRearmAcceptanceRosterReturnRepairsBothEpochs(t *testing.T) {
 	if len(pending) != 0 {
 		t.Fatalf("exhausted notice is still scheduled: %+v", pending)
 	}
-	if err := high.responder.accept(ctx, lowKey, next); err == nil {
-		t.Fatal("remote replaced its old pairing before learning it ended")
-	}
+}
 
-	local.rearmSeen(ctx, []space.PersonStatus{{Workspaces: []space.WorkspaceStatus{{Workspace: highKey, Online: true}}}})
-	pending, err = notices.PendingNotices(ctx, time.Now())
+// deliverEndNotice runs one real control session from local (dialing) to
+// remote (serving) and answers the pairing ID local held before it.
+func deliverEndNotice(ctx context.Context, t *testing.T, local, remote *Hub, localKey, remoteKey string) []byte {
+	t.Helper()
+	dialStore, err := local.store.PeerMessages().AdmitControl(ctx, remoteKey)
 	messageWorkerOK(t, err)
-	if len(pending) != 1 || pending[0].Attempts != 5 {
-		t.Fatalf("roster did not re-arm the exhausted notice: %+v", pending)
-	}
-	dialStore, err := notices.AdmitControl(ctx, highKey)
-	messageWorkerOK(t, err)
-	serveStore, err := remote.store.PeerMessages().AdmitControl(ctx, lowKey)
+	serveStore, err := remote.store.PeerMessages().AdmitControl(ctx, localKey)
 	messageWorkerOK(t, err)
 	oldID, err := dialStore.PairingID(ctx)
 	messageWorkerOK(t, err)
-
 	sent, received := make(chan []byte, 8), make(chan []byte, 8)
 	observed := make(chan error, 1)
 	go func() {
-		_, err := (messaging.ControlSession{Frames: pipeFrames{ctx, received, sent}, Store: serveStore, Contact: lowKey}).Serve(ctx)
+		_, err := (messaging.ControlSession{Frames: pipeFrames{ctx, received, sent}, Store: serveStore, Contact: localKey}).Serve(ctx)
 		close(received)
 		observed <- err
 	}()
-	result, err := (messaging.ControlSession{Frames: pipeFrames{ctx, sent, received}, Store: dialStore, Contact: highKey}).Dial(ctx)
+	result, err := (messaging.ControlSession{Frames: pipeFrames{ctx, sent, received}, Store: dialStore, Contact: remoteKey}).Dial(ctx)
 	if err != nil && !errors.Is(err, io.EOF) {
 		t.Fatal(err)
 	}
@@ -84,17 +104,16 @@ func TestNoticeRearmAcceptanceRosterReturnRepairsBothEpochs(t *testing.T) {
 	if !result.Sent {
 		t.Fatal("end notice was not sent")
 	}
+	return oldID
+}
 
-	messageWorkerOK(t, high.responder.accept(ctx, lowKey, next))
-	messageWorkerOK(t, low.dialer.install(ctx, next, savedRoute))
-	requireMatchingPairing(t, next, low, high)
-	current, err := local.store.PeerMessages().AdmitControl(ctx, highKey)
+func pairingIDOf(ctx context.Context, t *testing.T, h *Hub, peer string) []byte {
+	t.Helper()
+	current, err := h.store.PeerMessages().AdmitControl(ctx, peer)
 	messageWorkerOK(t, err)
-	freshID, err := current.PairingID(ctx)
+	id, err := current.PairingID(ctx)
 	messageWorkerOK(t, err)
-	if bytes.Equal(oldID, freshID) {
-		t.Fatal("reconnection reused retired pairing")
-	}
+	return id
 }
 
 // pipeFrames carries control frames between two sessions in memory.

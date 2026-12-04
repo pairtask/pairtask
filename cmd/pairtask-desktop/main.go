@@ -39,25 +39,25 @@ func main() {
 // (install it as a login item), or mcp, which is also what no subcommand
 // means, so Claude Desktop's extension keeps working as it is.
 func run(args []string, log *slog.Logger) error {
-	switch first(args) {
-	case "daemon":
-		return runDaemon(args[1:], log)
-	case "agent":
-		return runAgent(args[1:], hostAgentEnv(), os.Stdout)
-	case "status":
-		return runStatus(args[1:], hostAgentEnv(), os.Stdout)
-	case "version", "--version":
-		return printVersion(os.Stdout)
-	case "clients":
-		return runClients(args[1:], hostClientEnv(), os.Stdout)
-	case "connect":
-		return runConnect(args[1:], hostClientEnv(), os.Stdout, add)
-	case "disconnect":
-		return runConnect(args[1:], hostClientEnv(), os.Stdout, remove)
-	case "mcp":
+	if cmd, ok := subcommands[first(args)]; ok {
+		return cmd(args[1:], log)
+	}
+	if first(args) == "mcp" {
 		args = args[1:]
 	}
 	return runMCP(args, log)
+}
+
+// subcommands are run's commands other than mcp, by name.
+var subcommands = map[string]func(args []string, log *slog.Logger) error{
+	"daemon":     runDaemon,
+	"agent":      func(args []string, _ *slog.Logger) error { return runAgent(args, hostAgentEnv(), os.Stdout) },
+	"status":     func(args []string, _ *slog.Logger) error { return runStatus(args, hostAgentEnv(), os.Stdout) },
+	"clients":    func(args []string, _ *slog.Logger) error { return runClients(args, hostClientEnv(), os.Stdout) },
+	"connect":    func(args []string, _ *slog.Logger) error { return runConnect(args, hostClientEnv(), os.Stdout, add) },
+	"disconnect": func(args []string, _ *slog.Logger) error { return runConnect(args, hostClientEnv(), os.Stdout, remove) },
+	"version":    func([]string, *slog.Logger) error { return printVersion(os.Stdout) },
+	"--version":  func([]string, *slog.Logger) error { return printVersion(os.Stdout) },
 }
 
 func first(args []string) string {
