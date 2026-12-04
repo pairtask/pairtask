@@ -34,11 +34,7 @@ func TestNoticeSpaceRouteAcceptanceResponderReachesThePeer(t *testing.T) {
 	responder := high.dialer.h
 	responder.SetPairing(PairingConfig{Dial: func(context.Context, string) (net.Conn, error) { return nil, net.ErrClosed }})
 
-	c, found, err := responder.store.Contact(ctx, lowKey)
-	messageWorkerOK(t, err)
-	if !found || c.Destination != "" {
-		t.Fatalf("the responder keeps an address: %+v", c)
-	}
+	requireNoAddress(t, responder, lowKey)
 	if _, _, ok := responder.noticeContact(ctx, lowKey); ok {
 		t.Fatal("a route with none in the space")
 	}
@@ -55,5 +51,18 @@ func TestNoticeSpaceRouteAcceptanceResponderReachesThePeer(t *testing.T) {
 	messageWorkerOK(t, err)
 	if stored.Destination != "" {
 		t.Fatalf("the space's route was stored: %q", stored.Destination)
+	}
+}
+
+// requireNoAddress: h holds contact peer with no saved address.
+func requireNoAddress(t *testing.T, h *Hub, peer string) {
+	t.Helper()
+	c, found, err := h.store.Contact(context.Background(), peer)
+	messageWorkerOK(t, err)
+	if !found {
+		t.Fatal("no contact")
+	}
+	if c.Destination != "" {
+		t.Fatalf("the responder keeps an address: %q", c.Destination)
 	}
 }
