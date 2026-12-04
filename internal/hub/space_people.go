@@ -92,6 +92,9 @@ func (h *Hub) presencePass(ctx context.Context) {
 		if st, ok := h.statuser(pin); ok {
 			h.noStatus.note(pin.Base, h.heartbeat(ctx, pin, st), h.authority.now())
 			h.fetchStatus(ctx, pin, st)
+			if h.readers.agentsDue(pin.Space, h.authority.now()) {
+				_ = h.publishAgents(ctx, pin) // sent again before the Pairbook counts it stale
+			}
 		}
 	}
 }
@@ -188,6 +191,9 @@ func (h *Hub) publishAgents(ctx context.Context, pin space.Pin) error {
 	}
 	err = st.PublishAgents(ctx, pin, agents, h.defaultReaders())
 	h.noStatus.note(pin.Base, err, h.authority.now())
+	if err == nil {
+		h.readers.published.Store(pin.Space, h.authority.now())
+	}
 	return err
 }
 

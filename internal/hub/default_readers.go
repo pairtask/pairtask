@@ -19,9 +19,22 @@ import (
 const readersSettle = time.Second
 
 type readerSource struct {
-	list    atomic.Pointer[func() []space.Reader]
-	pending atomic.Bool
-	slots   sync.Map // space ID → *sync.Mutex: one agents publish per space at a time
+	list      atomic.Pointer[func() []space.Reader]
+	pending   atomic.Bool
+	slots     sync.Map // space ID → *sync.Mutex: one agents publish per space at a time
+	published sync.Map // space ID → time.Time of its last agents publish that landed
+}
+
+// agentsRepublish is how often a space is sent its agents again with no
+// change: a Pairbook shows a member only lists fresher than a day
+// (agentsFresh there), so a quiet machine would read "lists no agents"
+// (the home Mac's audit, 2026-12-04).
+const agentsRepublish = 12 * time.Hour
+
+// agentsDue: space's agents haven't landed within agentsRepublish.
+func (r *readerSource) agentsDue(spaceID string, now time.Time) bool {
+	last, ok := r.published.Load(spaceID)
+	return !ok || now.Sub(last.(time.Time)) >= agentsRepublish
 }
 
 // publishSlot holds space's publish slot until the returned func is

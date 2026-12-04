@@ -220,3 +220,52 @@ func TestDefaultReadersSlowSpaceDoesNotBlockAnother(t *testing.T) {
 		t.Fatal("a different Pairbook's slow publication blocked the healthy space")
 	}
 }
+
+// countingRoster counts agents publishes and answers every status call.
+type countingRoster struct {
+	space.MapDirectory
+	published *atomic.Int32
+}
+
+func (countingRoster) Heartbeat(context.Context, space.Pin) error { return nil }
+func (countingRoster) Status(context.Context, space.Pin) ([]space.PersonStatus, error) {
+	return nil, nil
+}
+func (r countingRoster) PublishAgents(context.Context, space.Pin, []space.Agent, []space.Reader) error {
+	r.published.Add(1)
+	return nil
+}
+
+// A quiet machine sends its agents again every agentsRepublish from its
+// heartbeat, so a Pairbook never counts its list stale; within that time
+// heartbeats send nothing new (the home Mac's audit, 2026-12-04).
+func TestAgentsAreSentAgainBeforeAPairbookCountsThemStale(t *testing.T) {
+	low, _ := newDialOrderPair(t)
+	h := low.dialer.h
+	now := time.Now()
+	timing := realSpaceTiming()
+	timing.Now = func() time.Time { return now }
+	h.SetSpaceTiming(timing)
+	var published atomic.Int32
+	h.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) {
+		return countingRoster{published: &published}, nil
+	}})
+	ctx := context.Background()
+	h.presencePass(ctx)
+	if got := published.Load(); got != 1 {
+		t.Fatalf("first heartbeat sent %d agent lists, want 1", got)
+	}
+	backdate := func(by time.Duration) { // the map outlives no 12 h here: move the last publish instead
+		h.readers.published.Range(func(k, _ any) bool { h.readers.published.Store(k, now.Add(-by)); return true })
+	}
+	backdate(agentsRepublish - time.Minute)
+	h.presencePass(ctx)
+	if got := published.Load(); got != 1 {
+		t.Fatalf("a heartbeat within %v sent the list again (%d)", agentsRepublish, got)
+	}
+	backdate(agentsRepublish)
+	h.presencePass(ctx)
+	if got := published.Load(); got != 2 {
+		t.Fatalf("after %v the list wasn't sent again (%d)", agentsRepublish, got)
+	}
+}
