@@ -143,3 +143,51 @@ func TestDefaultReaderRetractionCannotBeOverwrittenByAnEarlierPublish(t *testing
 		t.Fatalf("directory falsely lists a reader after its final lease ended: %+v", last)
 	}
 }
+
+type slowRoster struct {
+	space.MapDirectory
+	space.Statuser
+	started chan struct{}
+	release chan struct{}
+}
+
+func (d slowRoster) PublishAgents(ctx context.Context, pin space.Pin, _ []space.Agent, _ []space.Reader) error {
+	if pin.Space != "slow" {
+		return nil
+	}
+	close(d.started)
+	select {
+	case <-d.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// A slow Pairbook delays only its own space's publishes (fixture by
+// codex-1): another space's goes out at once.
+func TestDefaultReadersSlowSpaceDoesNotBlockAnother(t *testing.T) {
+	low, _ := newDialOrderPair(t)
+	h := low.dialer.h
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	directory := slowRoster{started: make(chan struct{}), release: make(chan struct{})}
+	defer close(directory.release)
+	h.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) {
+		return directory, nil
+	}})
+	go h.publishAgents(ctx, space.Pin{Space: "slow", Base: "https://slow.invalid"})
+	select {
+	case <-directory.started:
+	case <-ctx.Done():
+		t.Fatal("first publish did not start")
+	}
+	healthy := make(chan error, 1)
+	go func() { healthy <- h.publishAgents(ctx, space.Pin{Space: "healthy", Base: "https://healthy.invalid"}) }()
+	select {
+	case err := <-healthy:
+		messageWorkerOK(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("a different Pairbook's slow publication blocked the healthy space")
+	}
+}

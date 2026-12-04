@@ -172,12 +172,12 @@ func (h *Hub) publishAllAgents(ctx context.Context) {
 }
 
 // publishAgents sends pin's space the agents listed there, with their roles,
-// and this machine's default readers apart. One publish runs at a time, and
-// each reads what it sends only once it runs, so a slow earlier one can't
-// land after a later one and bring back a reader that already left.
+// and this machine's default readers apart. One publish per space runs at a
+// time, and each reads what it sends only once it runs, so a slow earlier
+// one can't land after a later one and bring back a reader that already
+// left; another space's publish never waits for it.
 func (h *Hub) publishAgents(ctx context.Context, pin space.Pin) error {
-	h.readers.publishing.Lock()
-	defer h.readers.publishing.Unlock()
+	defer h.readers.publishSlot(pin.Space)()
 	st, ok := h.statuser(pin)
 	if !ok {
 		return space.ErrNoStatus
