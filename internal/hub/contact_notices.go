@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/firstcontact"
@@ -136,8 +137,10 @@ func (h *Hub) dialControl(ctx context.Context, c peer.Contact, routes []string) 
 // complete the handshake gives way to the next, within ctx's budget.
 func (h *Hub) openControl(ctx context.Context, c peer.Contact, routes []string) (*firstcontact.Conn, error) {
 	var errs []error
-	for _, route := range routes {
-		conn, err := h.openControlAt(ctx, c, route)
+	for i, route := range routes {
+		routeCtx, cancel := routeBudget(ctx, len(routes)-i)
+		conn, err := h.openControlAt(routeCtx, c, route)
+		cancel() // the connection outlives it: dial and handshake bound only themselves
 		if err == nil {
 			return conn, nil
 		}
@@ -147,6 +150,18 @@ func (h *Hub) openControl(ctx context.Context, c peer.Contact, routes []string) 
 		}
 	}
 	return nil, errors.Join(errs...)
+}
+
+// routeBudget bounds one route of left still to try: the last one takes
+// what remains of ctx, as a single address always has; an earlier one an
+// equal share of it with one share kept for the control exchange, so a
+// route that silently drops its connection can't use up the rest.
+func routeBudget(ctx context.Context, left int) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if left <= 1 || !ok {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, time.Until(deadline)/time.Duration(left+1))
 }
 
 func (h *Hub) openControlAt(ctx context.Context, c peer.Contact, route string) (*firstcontact.Conn, error) {
