@@ -59,13 +59,24 @@ func (h *Hub) deliverNotice(ctx context.Context, n store.NoticeDue) {
 	h.controlDial(ctx, c, n.Gen)
 }
 
-// noticeContact is the contact when this side can dial it.
+// noticeContact is the contact when this side can dial it: at its saved
+// address, else where a space both are in says it is now. A side that
+// answered a space connect keeps no address of its own, and its notice
+// would otherwise wait for the peer to dial (#531).
 func (h *Hub) noticeContact(ctx context.Context, contact string) (peer.Contact, bool) {
 	if !h.canDial() {
 		return peer.Contact{}, false
 	}
 	c, found, err := h.store.Contact(ctx, contact)
-	return c, err == nil && found && c.Destination != ""
+	if err != nil || !found {
+		return peer.Contact{}, false
+	}
+	if c.Destination != "" {
+		return c, true
+	}
+	dest, ok := h.spaceRoute(ctx, contact)
+	c.Destination = dest // for this session only: nothing is stored
+	return c, ok
 }
 
 // controlDial runs one dialled control session with c, within the
