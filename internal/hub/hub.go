@@ -42,6 +42,7 @@ type Inbound struct {
 // Hub routes messages between connected clients. All state mutations happen
 // in the single Run goroutine, so no locking is required.
 type Hub struct {
+	readers readerSource // the default readers a Desktop's owner lists (#497)
 	// appVersion is the Desktop app this broker ships in ("1.1254.0"),
 	// reported in heartbeats (pairbook#23); "" outside one. Set before Run.
 	appVersion string

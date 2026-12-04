@@ -56,6 +56,7 @@ func socketPath(dir string) (string, error) {
 // owner is the copy that holds the database's lock: it runs the broker and
 // answers the other copies' calls on the socket.
 type owner struct {
+	leases *readerLeases // the default readers' open leases (#497)
 	hub    *hub.Hub
 	st     *store.Store
 	lock   *store.DatabaseLock
@@ -173,6 +174,8 @@ func (o *owner) run(ctx, base context.Context, cfg Config) error {
 		h.SetAppVersion(buildinfo.AppVersion(exe)) // the app this agent ships in, for the Pairbook
 	}
 	h.SetSpaces(hub.SpaceConfig{})
+	o.leases = newReaderLeases(h.DefaultReadersChanged)
+	h.SetDefaultReaders(o.leases.agents)
 	if s, err := ReadSettings(cfg.Dir); err == nil {
 		h.SetPaused(s.paused()) // before anything dials or listens
 	}
@@ -292,10 +295,26 @@ func (o *owner) handle(c net.Conn) {
 	}
 	in := bufio.NewScanner(c)
 	in.Buffer(make([]byte, 0, 64<<10), maxLine)
+	var release func() // this connection's reader lease, at most one
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	for in.Scan() {
 		var msg protocol.Message
 		if err := json.Unmarshal(in.Bytes(), &msg); err != nil {
 			return
+		}
+		if msg.Type == readerAttachType {
+			if release != nil || o.leases == nil {
+				return // one lease per connection
+			}
+			release = o.leases.attach(readerName(msg.Detail))
+			if writeLine(c, protocol.Message{Type: readerAttachedType}) != nil {
+				return
+			}
+			continue
 		}
 		if err := writeLine(c, o.call(o.ctx, msg)); err != nil {
 			return
