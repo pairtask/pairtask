@@ -53,7 +53,33 @@ func (h *Hub) fetchStatus(ctx context.Context, pin space.Pin, st space.Statuser)
 	h.noStatus.note(pin.Base, err, h.authority.now())
 	if err == nil {
 		h.statusCache.put(pin.Space, people, h.authority.now())
+		h.rearmSeen(ctx, people)
 	}
+}
+
+// rearmSeen gives each machine the roster shows online its undelivered
+// notice again, so an unpair it never heard of while it was away still
+// reaches it (#529); the store re-arms one at most once per half hour.
+func (h *Hub) rearmSeen(ctx context.Context, people []space.PersonStatus) {
+	armed := false
+	for _, p := range people {
+		for _, w := range p.Workspaces {
+			if w.Online && h.rearm(ctx, w.Workspace) {
+				armed = true
+			}
+		}
+	}
+	if armed {
+		h.noticesDue()
+	}
+}
+
+func (h *Hub) rearm(ctx context.Context, workspace string) bool {
+	ok, err := h.store.PeerMessages().RearmNotice(ctx, workspace, h.contactNow()) // the notices' own clock
+	if err != nil {
+		h.log.Info("contact notice not re-armed", "err", err)
+	}
+	return ok
 }
 
 // spacePeople answers an agent's space_people_get.
