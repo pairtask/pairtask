@@ -13,6 +13,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"github.com/pairtask/pairtask/internal/invitedoor"
 	"log/slog"
 	"net"
 	"sync"
@@ -51,6 +52,11 @@ type Config struct {
 	// Build is the exact build behind Version, for bug reports; "" when
 	// it is the same.
 	Build string
+	// InviteKeys reads the invite door's key (option B): non-nil only in a
+	// build that can prove the app, the signed Mac build. With it, the
+	// owner opens the invite door and invite requests come only through
+	// it; nil leaves invites as they were.
+	InviteKeys invitedoor.KeySource
 }
 
 // Node is this copy's way to the broker: the broker itself while it owns

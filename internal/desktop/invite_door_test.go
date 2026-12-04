@@ -3,6 +3,10 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
+	"net"
+	"os"
 	"strings"
 	"testing"
 
@@ -99,5 +103,52 @@ func TestOwnerRefusesDoorRequestsWhileTheDoorIsOpen(t *testing.T) {
 	reply := o.call(context.Background(), protocol.Message{Type: protocol.TypeOperatorInvite, InviteOp: protocol.InviteOpCreate, MessageID: "m1"})
 	if reply.Type != protocol.TypeError || reply.Code != protocol.ErrInvite || reply.MessageID != "m1" || reply.Detail != errDoorOnly.Error() {
 		t.Fatalf("reply %+v", reply)
+	}
+}
+
+type doorKeys struct{}
+
+func (doorKeys) DoorKey() ([]byte, error) { return make([]byte, invitedoor.KeySize), nil }
+
+// Without a key source (any build but the signed Mac one) nothing changes:
+// no door, invites as they were. With one, the door's socket is this
+// user's alone and the node socket refuses invite requests from then on.
+func TestInviteDoorOpensOnlyWithAKeySource(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "door-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	o := &owner{ctx: ctx, log: slog.New(slog.DiscardHandler)}
+	if err := o.openInviteDoor(dir, nil); err != nil || o.doorOpen.Load() {
+		t.Fatalf("no key source: err %v, door open %v", err, o.doorOpen.Load())
+	}
+	if _, err := os.Stat(InviteSocketPath(dir)); !os.IsNotExist(err) {
+		t.Fatal("a door socket without a key source")
+	}
+	if err := o.openInviteDoor(dir, doorKeys{}); err != nil {
+		t.Fatal(err)
+	}
+	defer o.closeInviteDoor()
+	if !o.doorOpen.Load() {
+		t.Fatal("door opened but the node socket still takes invite requests")
+	}
+	info, err := os.Stat(InviteSocketPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 || info.Mode().Type() != os.ModeSocket {
+		t.Fatalf("socket mode %v", info.Mode())
+	}
+	c, err := net.Dial("unix", InviteSocketPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	challenge := make([]byte, invitedoor.BootIDSize+invitedoor.NonceSize)
+	if _, err := io.ReadFull(c, challenge); err != nil {
+		t.Fatalf("no challenge from the door: %v", err)
 	}
 }

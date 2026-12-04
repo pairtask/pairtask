@@ -74,6 +74,7 @@ type owner struct {
 	// doorOpen: the invite door is open, so invite requests come only
 	// through it (option B); the node socket refuses them.
 	doorOpen atomic.Bool
+	inviteLn net.Listener // the invite door, nil when this build has none
 }
 
 // startOwner takes the lock, opens the database, runs the broker under
@@ -98,6 +99,10 @@ func startOwner(ctx, base context.Context, cfg Config) (*owner, error) {
 	}
 	if err := o.openAgentDoor(cfg.Dir); err != nil {
 		return nil, errors.Join(err, o.close())
+	}
+	if err := o.openInviteDoor(cfg.Dir, cfg.InviteKeys); err != nil {
+		o.doorOpen.Store(true) // the door failed: invites stay closed, not open to every client
+		o.log.Warn("the invite door isn't open; invites are unavailable", "error", err)
 	}
 	if err := (nodeFiles{cfg.Dir}).recordOwner(cfg); err != nil {
 		o.log.Warn("couldn't record this copy as the node's owner", "error", err)
@@ -329,6 +334,7 @@ func (o *owner) call(ctx context.Context, msg protocol.Message) protocol.Message
 // no copy reaches a stopping broker), then stops the broker.
 func (o *owner) close() error {
 	o.closeAgentDoor()
+	o.closeInviteDoor()
 	if o.ln != nil {
 		o.ln.Close()
 		os.Remove(o.sock)
