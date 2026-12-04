@@ -161,9 +161,17 @@ func validDirection(e protocol.HistoryEntry) bool {
 	case "sent":
 		return e.Message.Origin == protocol.OriginOperator && validStages(e.Recipients)
 	case "received":
-		return e.Message.To == protocol.OperatorID && validStage(e.OperatorStage)
+		// To the operator, or to everyone: a public message reaches the
+		// operator's inbox too (the Square or a room).
+		return receivedByOperator(e.Message.To) && validStage(e.OperatorStage)
 	}
 	return false
+}
+
+// receivedByOperator: a message addressed this way lands in the operator's
+// inbox.
+func receivedByOperator(to string) bool {
+	return to == protocol.OperatorID || to == protocol.Broadcast
 }
 
 func validStages(stages []protocol.RecipientStage) bool {
