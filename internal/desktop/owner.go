@@ -295,31 +295,44 @@ func (o *owner) handle(c net.Conn) {
 	}
 	in := bufio.NewScanner(c)
 	in.Buffer(make([]byte, 0, 64<<10), maxLine)
-	var release func() // this connection's reader lease, at most one
-	defer func() {
-		if release != nil {
-			release()
-		}
-	}()
+	var lease connLease
+	defer lease.end()
 	for in.Scan() {
 		var msg protocol.Message
 		if err := json.Unmarshal(in.Bytes(), &msg); err != nil {
 			return
 		}
-		if msg.Type == readerAttachType {
-			name := readerName(msg.Detail)
-			if release != nil || o.leases == nil || name == "" {
-				return // one lease per connection, and only for a usable name
-			}
-			release = o.leases.attach(name)
-			if writeLine(c, protocol.Message{Type: readerAttachedType}) != nil {
-				return
-			}
-			continue
-		}
-		if err := writeLine(c, o.call(o.ctx, msg)); err != nil {
+		if !o.answer(c, msg, &lease) {
 			return
 		}
+	}
+}
+
+// answer answers one request on c; false ends the connection.
+func (o *owner) answer(c net.Conn, msg protocol.Message, lease *connLease) bool {
+	if msg.Type == readerAttachType {
+		return lease.take(o.leases, readerName(msg.Detail)) && writeLine(c, protocol.Message{Type: readerAttachedType}) == nil
+	}
+	return writeLine(c, o.call(o.ctx, msg)) == nil
+}
+
+// connLease is one connection's reader lease: at most one, ended with the
+// connection.
+type connLease struct{ release func() }
+
+// take opens the lease for name; false for a second lease on the
+// connection, an unusable name, or no lease count to keep it in.
+func (l *connLease) take(leases *readerLeases, name string) bool {
+	if l.release != nil || leases == nil || name == "" {
+		return false
+	}
+	l.release = leases.attach(name)
+	return true
+}
+
+func (l *connLease) end() {
+	if l.release != nil {
+		l.release()
 	}
 }
 
