@@ -147,7 +147,7 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	}
 	result, live, err := h.dialSession(ctx, c)
 	if refusedAtTLS(err) {
-		h.controlDial(ctx, c, 0) // D9: the peer may hold no address for this side (#276)
+		h.controlDial(ctx, c, []string{c.Destination}, 0) // D9: the peer may hold no address for this side (#276)
 	}
 	end(result.Moved())
 	h.ConsentConflicts(contact, result.ConsentConflicts)
