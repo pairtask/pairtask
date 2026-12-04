@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/space"
 )
 
@@ -44,8 +45,11 @@ func TestWorkspaceViewKeepsReadersApart(t *testing.T) {
 	if len(v.Agents) != 1 || v.Agents[0].Name != "codex-1" {
 		t.Fatalf("agents %+v", v.Agents)
 	}
-	if len(v.Readers) != 1 || v.Readers[0].Name != "Claude Desktop" || v.Readers[0].State != "connected" {
-		t.Fatalf("readers %+v", v.Readers)
+	if len(v.Readers) != 1 {
+		t.Fatalf("readers %+v, want one", v.Readers)
+	}
+	if want := (protocol.SpaceReader{Name: "Claude Desktop", State: "connected"}); v.Readers[0] != want {
+		t.Fatalf("reader %+v, want %+v", v.Readers[0], want)
 	}
 }
 
