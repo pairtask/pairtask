@@ -17,7 +17,7 @@ func TestGroupCopiesKeepOrgMembers(t *testing.T) {
 		"cloneGroups": cloneGroups([]pairbook.Group{group})[0],
 		"newWorking":  newWorking(pairbook.SpaceMap{Groups: []pairbook.Group{group}}).sm.Groups[0],
 	} {
-		if got.Name != group.Name || !slices.Equal(got.Members, group.Members) || !slices.Equal(got.OrgMembers, group.OrgMembers) {
+		if !sameGroup(got, group) {
 			t.Fatalf("%s: %+v, want %+v", name, got, group)
 		}
 		got.OrgMembers[0] = pairbook.PersonID{9}
@@ -25,4 +25,8 @@ func TestGroupCopiesKeepOrgMembers(t *testing.T) {
 			t.Fatalf("%s: the copy shares its org members with the original", name)
 		}
 	}
+}
+
+func sameGroup(a, b pairbook.Group) bool {
+	return a.Name == b.Name && slices.Equal(a.Members, b.Members) && slices.Equal(a.OrgMembers, b.OrgMembers)
 }
