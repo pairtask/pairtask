@@ -323,7 +323,10 @@ type connLease struct{ release func() }
 // take opens the lease for name; false for a second lease on the
 // connection, an unusable name, or no lease count to keep it in.
 func (l *connLease) take(leases *readerLeases, name string) bool {
-	if l.release != nil || leases == nil || name == "" {
+	if leases == nil {
+		return false
+	}
+	if l.release != nil || name == "" {
 		return false
 	}
 	l.release = leases.attach(name)
