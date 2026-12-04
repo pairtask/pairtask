@@ -10,7 +10,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -165,11 +167,12 @@ type clientStatus struct {
 	// LastSeen is when the client last started this node's MCP server:
 	// configured but never seen means it hasn't been restarted yet.
 	LastSeen *time.Time `json:"last_seen,omitempty"`
-	// LegacyExtension is the folder of Claude Desktop's old pairtask
-	// extension (the .mcpb from before the app), when it is still there:
-	// it carries its own, older broker that takes the node over when the
-	// app isn't running (home Mac, 2026-12-04). Removing it is the person's.
-	LegacyExtension string `json:"legacy_extension,omitempty"`
+	// Extension is Claude Desktop's pairtask extension (the .mcpb), when it
+	// is installed: an extension runs its own broker, which takes the node
+	// over while the app isn't running, so an older build than the app's
+	// is worth saying (home Mac, 2026-12-04). Presence only: removing it
+	// is the person's.
+	Extension *claudeExtension `json:"claude_extension,omitempty"`
 }
 
 // runClients lists the clients and whether pairtask is in each.
@@ -240,7 +243,7 @@ func (c client) named(name clientName) bool {
 
 // status reads one client's config.
 func (e clientEnv) status(c client) clientStatus {
-	s := clientStatus{ID: c.ID, Label: c.Label, Config: c.Config, Installed: c.installed(), LegacyExtension: legacyExtension(c)}
+	s := clientStatus{ID: c.ID, Label: c.Label, Config: c.Config, Installed: c.installed(), Extension: installedExtension(c)}
 	data, err := c.read()
 	if data == nil || err != nil {
 		s.Error = errText(err)
@@ -254,21 +257,51 @@ func (e clientEnv) status(c client) clientStatus {
 	return s
 }
 
-// legacyExtensionID is the folder Claude Desktop installed the old
-// pairtask .mcpb extension in.
-const legacyExtensionID = "local.mcpb.pairtask.pairtask"
+// extensionID is the folder Claude Desktop installs the pairtask .mcpb
+// extension in, whatever its build.
+const extensionID = "local.mcpb.pairtask.pairtask"
 
-// legacyExtension is the old extension's folder when Claude Desktop still
-// has it; "" otherwise, and for every other client.
-func legacyExtension(c client) string {
+// claudeExtension is the installed extension: its folder, and its build
+// from its manifest's version (0.0.0-build.N.P); 0 when unreadable.
+type claudeExtension struct {
+	Path  string `json:"path"`
+	Build int    `json:"build,omitempty"`
+}
+
+var extensionBuild = regexp.MustCompile(`build\.([1-9][0-9]{0,8})`)
+
+// installedExtension is Claude Desktop's pairtask extension when it is
+// installed; nil otherwise, and for every other client.
+func installedExtension(c client) *claudeExtension {
 	if c.ID != "claude-desktop" {
-		return ""
+		return nil
 	}
-	dir := filepath.Join(c.Home, "Claude Extensions", legacyExtensionID)
+	dir := filepath.Join(c.Home, "Claude Extensions", extensionID)
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return ""
+		return nil
 	}
-	return dir
+	return &claudeExtension{Path: dir, Build: manifestBuild(filepath.Join(dir, "manifest.json"))}
+}
+
+// manifestBuild is the build in a manifest's version; 0 when it can't be
+// read.
+func manifestBuild(path string) int {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	var m struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(data, &m) != nil {
+		return 0
+	}
+	match := extensionBuild.FindStringSubmatch(m.Version)
+	if match == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(match[1])
+	return n
 }
 
 // configured is the client's pairtask entry, if it has one.
