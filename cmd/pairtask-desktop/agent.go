@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/desktop"
 )
@@ -36,7 +37,8 @@ type agentEnv struct {
 	uid       int
 	home      string
 	exe       string
-	version   string // this build's, which a running agent should be
+	version   string        // this build's, which a running agent should be
+	settle    time.Duration // refresh: how long the new agent has to take the node; 0 is agentSettle
 	launchctl func(args ...string) ([]byte, error)
 }
 
@@ -222,7 +224,7 @@ func (e agentEnv) state() string {
 	b, err := e.launchctl("print", e.domain()+"/"+agentLabel)
 	switch {
 	case err != nil:
-		return "installed, not loaded: run `pairtask-desktop agent install` again"
+		return notLoadedState
 	case bytes.Contains(b, []byte("state = running")):
 		return "running"
 	}
@@ -231,6 +233,9 @@ func (e agentEnv) state() string {
 
 // stoppedState: the job is loaded, but its process isn't running.
 const stoppedState = "installed, not running"
+
+// notLoadedState: the plist is there, but launchd doesn't run it.
+const notLoadedState = "installed, not loaded: run `pairtask-desktop agent install` again"
 
 // agentSpec is what the LaunchAgent runs: this program as the agent for
 // a data directory, logging to a file.
