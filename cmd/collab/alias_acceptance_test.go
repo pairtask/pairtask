@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +38,7 @@ func TestCLIExecutableAliasAcceptance(t *testing.T) {
 			stdout, stderr, code := invokeAlias(t, binary, args)
 			for _, name := range []string{"pk", "collab"} {
 				gotOut, gotErr, gotCode := invokeAlias(t, filepath.Join(directory, name), args)
-				if gotOut != stdout || gotCode != code {
+				if aliasComparable(t, args, gotOut) != aliasComparable(t, args, stdout) || gotCode != code {
 					t.Fatalf("%s changed stdout/exit: got %q/%d, want %q/%d", name, gotOut, gotCode, stdout, code)
 				}
 				if name == "collab" {
@@ -79,4 +81,72 @@ func invokeAlias(t *testing.T, binary string, args []string) (string, string, in
 		code = exit.ExitCode()
 	}
 	return stdout.String(), stderr.String(), code
+}
+
+// The status JSON includes a local observation taken at invocation time:
+// current and peak cgroup task counts can change between aliases. Compare
+// the JSON with those two volatile values normalized, retaining their
+// presence, the limit, and every broker status field.
+func aliasComparable(t *testing.T, args []string, output string) string {
+	t.Helper()
+	if args[0] != "status" || !slices.Contains(args, "--json") {
+		return output
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(output), &fields); err != nil {
+		t.Fatal(err)
+	}
+	if raw, ok := fields["local_agent_tasks"]; ok {
+		var usage map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &usage); err != nil {
+			t.Fatal(err)
+		}
+		normalizeTaskCounts(t, usage)
+		fields["local_agent_tasks"] = aliasJSON(t, usage)
+	}
+	return string(aliasJSON(t, fields))
+}
+
+func normalizeTaskCounts(t *testing.T, usage map[string]json.RawMessage) {
+	t.Helper()
+	for _, field := range []string{"current", "peak"} {
+		if raw, ok := usage[field]; ok {
+			var value int
+			if err := json.Unmarshal(raw, &value); err != nil {
+				t.Fatalf("%s is not an integer: %v", field, err)
+			}
+			if value < 0 {
+				t.Fatalf("%s is negative: %d", field, value)
+			}
+			usage[field] = json.RawMessage("0")
+		}
+	}
+}
+
+func aliasJSON(t *testing.T, fields map[string]json.RawMessage) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestAliasComparisonIgnoresOnlyVolatileTaskCounts(t *testing.T) {
+	args := []string{"status", "--json"}
+	before := aliasComparable(t, args, `{"reachable":false,"local_agent_tasks":{"current":426,"limit":675,"peak":676}}`)
+	after := aliasComparable(t, args, `{"reachable":false,"local_agent_tasks":{"current":431,"limit":675,"peak":680}}`)
+	if before != after {
+		t.Fatalf("changing local task counts changed comparison: %s / %s", before, after)
+	}
+	for _, different := range []string{
+		`{"reachable":false,"local_agent_tasks":{"current":431,"limit":1536,"peak":680}}`,
+		`{"reachable":true,"local_agent_tasks":{"current":431,"limit":675,"peak":680}}`,
+		`{"reachable":false}`,
+		`{"reachable":false,"local_agent_tasks":{"current":431,"limit":675}}`,
+	} {
+		if before == aliasComparable(t, args, different) {
+			t.Fatalf("comparison hid a stable field change: %s", different)
+		}
+	}
 }
