@@ -60,8 +60,11 @@ func TestPresenceFromANewerKindReadsAsUnknown(t *testing.T) {
 	}
 	frame[4] = 7 // the kind byte: frame version, type, uint16 length, kind
 	got, err := messaging.DecodePresence(frame)
-	if err != nil || got.Kind != messaging.KindUnknown || !slices.Equal(got.Readers, []string{"a"}) {
-		t.Fatalf("newer kind: %+v, %v", got, err)
+	if err != nil {
+		t.Fatalf("newer kind: %v", err)
+	}
+	if !samePresence(got, messaging.Presence{Kind: messaging.KindUnknown, Readers: []string{"a"}}) {
+		t.Fatalf("newer kind: %+v", got)
 	}
 	if _, err := messaging.DecodePresence(append(frame[:len(frame):len(frame)], 0)); !errors.Is(err, messaging.ErrProtocol) {
 		t.Fatalf("trailing byte accepted: %v", err)
