@@ -50,7 +50,7 @@ func TestLeaveWordingNamesThePersonAndEachMachine(t *testing.T) {
 func TestUnbindWordingSaysWhoStays(t *testing.T) {
 	l := leaving{space: "eb680f17aa", machines: []string{"sha256:aa", "sha256:bb", "sha256:cc"}}
 	got := l.unbindText("sha256:bb")
-	spaceCommandCheck(t, got == "Take sha256:bb out of space eb680f17? Only that machine leaves; you and your other 2 machines stay. Direct pairings stay.", "unbind text %q", got)
+	spaceCommandCheck(t, got == "Take your machine sha256:bb out of space eb680f17? Only that machine leaves; you stay with your other 2 machines. Direct pairings stay.", "unbind text %q", got)
 	last := leaving{space: "eb680f17aa", machines: []string{"sha256:aa"}}.unbindText("sha256:aa")
-	spaceCommandCheck(t, last == "Take sha256:aa out of space eb680f17? Only that machine leaves. Direct pairings stay.", "last machine %q", last)
+	spaceCommandCheck(t, last == "Take your machine sha256:aa out of space eb680f17? Only that machine leaves; you stay in the space. Direct pairings stay.", "last machine %q", last)
 }

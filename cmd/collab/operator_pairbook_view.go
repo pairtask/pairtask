@@ -263,10 +263,6 @@ func (s *pairbookSession) leaving(ctx context.Context, id string) (leaving, erro
 	if err != nil {
 		return leaving{}, err
 	}
-	me, err := s.person()
-	if err != nil {
-		return leaving{}, err
-	}
 	cur, err := s.current(ctx, pin.Space)
 	if err != nil {
 		return leaving{}, err
@@ -274,6 +270,11 @@ func (s *pairbookSession) leaving(ctx context.Context, id string) (leaving, erro
 	l := leaving{space: pin.Space, spaceName: pin.Name}
 	if cur.Map.Format == pairbook.MapFormatOrg {
 		return l, fmt.Errorf("%s is managed by its Pairbook: an admin removes people and machines there, so ask one", l.label())
+	}
+	// Only now the person: a company-account member may have no local key.
+	me, err := s.person()
+	if err != nil {
+		return l, err
 	}
 	found := false
 	for _, p := range cur.Map.People {
@@ -318,10 +319,15 @@ func (l leaving) leaveText() string {
 }
 
 func (l leaving) unbindText(workspace string) string {
-	others := len(l.machines) - 1
-	text := fmt.Sprintf("Take %s out of %s? Only that machine leaves", workspace, l.label())
-	if others > 0 {
-		text += fmt.Sprintf("; you and your other %s stay", plural(others, "machine", "machines"))
+	you := "you"
+	if l.name != "" {
+		you = "you (" + l.name + ")"
+	}
+	text := fmt.Sprintf("Take your machine %s out of %s? Only that machine leaves; %s stay", workspace, l.label(), you)
+	if others := len(l.machines) - 1; others > 0 {
+		text += fmt.Sprintf(" with your other %s", plural(others, "machine", "machines"))
+	} else {
+		text += " in the space"
 	}
 	return text + ". Direct pairings stay."
 }
