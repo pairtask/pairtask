@@ -10,7 +10,7 @@ import sys
 from sandbox_secured_checks import Deployment
 from sandbox_operator_config import file_sha
 from sandbox_storage_checks import check_data
-from sandbox_workspace_checks import wait_for_broker
+from sandbox_workspace_checks import check_agent_task_limit, wait_for_broker
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,5 +70,7 @@ def verify(args, directory, project):
     if (ssh / "known_hosts").read_bytes() == previous_host:
         raise ValueError("Rollout did not renew the replaced workspace host key")
     check_data(Deployment(args, directory, project))
-    wait_for_broker(["ssh", "-F", str(ssh / "config"), "workspace"])
+    login = ["ssh", "-F", str(ssh / "config"), "workspace"]
+    wait_for_broker(login)
+    check_agent_task_limit(login)
     print("PASS: different-image upgrade retains projects/home and login key; renewed SSH reaches the broker.", flush=True)

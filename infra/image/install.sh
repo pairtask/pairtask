@@ -110,6 +110,7 @@ install -m 0755 infra/image/pairtask-docker-setup /usr/local/lib/pairtask/pairta
 install -m 0644 infra/image/pairtask-docker-{session,setup}.service /etc/systemd/system/
 install -d /etc/systemd/system/user@1001.service.d
 install -m 0644 infra/image/pairtask-user-workspace.conf /etc/systemd/system/user@1001.service.d/
+install -D -m 0644 infra/image/pairtask-agent-tasks.conf /etc/systemd/system/user-1001.slice.d/50-pairtask-tasks.conf
 printf 'd /run/sshd 0755 root root -\n' >/etc/tmpfiles.d/pairtask-ssh.conf
 printf 'DISABLE_UPDATES=1\nDISABLE_AUTOUPDATER=1\n' >>/etc/environment
 printf 'export DISABLE_UPDATES=1 DISABLE_AUTOUPDATER=1\ncd /workspace\n' >/etc/profile.d/pairtask.sh
