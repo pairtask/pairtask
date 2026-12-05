@@ -104,40 +104,63 @@ func (f leaveReviewFixture) invoke(t *testing.T, args ...string) (int, string, [
 	return code, stderr.String(), submissions
 }
 
-func TestLeaveReviewConfirmations(t *testing.T) {
+func TestLeaveReviewPreviewsAndForeignUnbind(t *testing.T) {
 	f := leaveReviewMember(t, false)
 	for _, tc := range []struct {
-		name             string
-		args             []string
-		action, spacekey string
-		want             []string
+		name       string
+		args, want []string
 	}{
-		{"leave preview", []string{"leave"}, "", "", []string{"Fixture Space", "Fixture Member", f.own[0], f.own[1], "Direct pairings stay", "--yes", "--space " + commandSpaceID}},
-		{"confirmed leave", []string{"leave", "--yes"}, pairbook.ChangeLeave, "", nil},
-		{"unbind preview", []string{"unbind", f.own[0]}, "", "", []string{"Fixture Space", "Fixture Member", f.own[0], "other 1 machine", "Direct pairings stay", "--yes"}},
-		{"confirmed unbind", []string{"unbind", f.own[0], "--yes"}, pairbook.ChangeUnbind, f.own[0], nil},
-		{"foreign unbind", []string{"unbind", f.foreign, "--yes"}, "", "", []string{"isn't one of your machines"}},
+		{"leave preview", []string{"leave"}, []string{"Fixture Space", "Fixture Member", f.own[0], f.own[1], "Direct pairings stay", "--yes", "--space " + commandSpaceID}},
+		{"unbind preview", []string{"unbind", f.own[0]}, []string{"Fixture Space", "Fixture Member", f.own[0], "other 1 machine", "Direct pairings stay", "--yes"}},
+		{"foreign unbind", []string{"unbind", f.foreign, "--yes"}, []string{"isn't one of your machines"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, stderr, submissions := f.invoke(t, tc.args...)
+			requireLeaveRefused(t, code, submissions)
 			for _, want := range tc.want {
 				if !strings.Contains(stderr, want) {
 					t.Errorf("stderr %q lacks %q", stderr, want)
 				}
 			}
-			if tc.action == "" {
-				if code == 0 || len(submissions) != 0 {
-					t.Fatalf("unconfirmed/refused command: code %d submits %d", code, len(submissions))
-				}
-				return
+		})
+	}
+}
+
+func requireLeaveRefused(t *testing.T, code int, submissions []protocol.SpaceRequest) {
+	t.Helper()
+	if code == 0 {
+		t.Fatal("unconfirmed/refused command exited 0")
+	}
+	if len(submissions) != 0 {
+		t.Fatalf("unconfirmed/refused command submitted %d changes", len(submissions))
+	}
+}
+
+func TestLeaveReviewConfirmedCommands(t *testing.T) {
+	f := leaveReviewMember(t, false)
+	for _, tc := range []struct {
+		name              string
+		args              []string
+		change, workspace string
+	}{
+		{"confirmed leave", []string{"leave", "--yes"}, pairbook.ChangeLeave, ""},
+		{"confirmed unbind", []string{"unbind", f.own[0], "--yes"}, pairbook.ChangeUnbind, f.own[0]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stderr, submissions := f.invoke(t, tc.args...)
+			if code != 0 {
+				t.Fatalf("confirmed command exited %d: %q", code, stderr)
 			}
-			if code != 0 || len(submissions) != 1 {
-				t.Fatalf("confirmed command: code %d submits %d, stderr %q", code, len(submissions), stderr)
+			if len(submissions) != 1 {
+				t.Fatalf("confirmed command submitted %d changes", len(submissions))
 			}
 			var ch pairbook.SignedChange
 			offlineOK(t, json.Unmarshal(submissions[0].Record, &ch))
-			if ch.Action != tc.action || ch.Workspace != tc.spacekey {
-				t.Fatalf("wrong submitted change: %s %s", ch.Action, ch.Workspace)
+			if ch.Action != tc.change {
+				t.Fatalf("wrong submitted action: %s", ch.Action)
+			}
+			if ch.Workspace != tc.workspace {
+				t.Fatalf("wrong submitted workspace: %s", ch.Workspace)
 			}
 			offlineOK(t, f.verified.CheckChange(ch, time.Now()))
 		})
