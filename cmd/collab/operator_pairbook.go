@@ -25,7 +25,7 @@ import (
 // run where the person key lives and sign there; the broker only checks,
 // keeps and sends the signed records. members and status sign nothing.
 
-const operatorPairbookUsage = `usage: pairtask space COMMAND [--space ID] [--socket PATH] [--json] [--timeout 30s]
+const operatorPairbookUsage = `usage: pairtask space COMMAND [--space ID|NAME|PREFIX] [--socket PATH] [--json] [--timeout 30s]
   create [NAME] --pairbook URL   a new space, owned by you (NAME: your name in it; default this machine's); everyone can connect
   invite [--for 168h]            a one-time invite link (shown once)
   join LINK [--name NAME]        ask to join (named after this machine unless --name); in once the owner approves
@@ -43,7 +43,7 @@ const operatorPairbookUsage = `usage: pairtask space COMMAND [--space ID] [--soc
                                  show, remove, approve, deny, admission, audit, logout
   share AGENT / unshare AGENT     list an agent in the space, or stop; listing only advertises it,
                                  who may message it is still your contact sharing (/pair share)
---space may be left out when exactly one space is pinned.
+--space selects an exact ID, a unique name or ID prefix (at least 4 hex characters); omit it only when exactly one space is pinned.
 v0 spaces: pairtask space v0 COMMAND (list, publish, revoke and delete also work without v0).`
 
 // pairbookArgs are a pairbook command's words and flags.
@@ -100,7 +100,7 @@ func parsePairbook(args []string, call *operatorCall, stderr io.Writer) (pairboo
 	var a pairbookArgs
 	flags := flag.NewFlagSet("space", flag.ContinueOnError)
 	call.register(flags)
-	flags.StringVar(&a.space, "space", "", "space ID; may be left out when exactly one is pinned")
+	flags.StringVar(&a.space, "space", "", "space ID, unique name or ID prefix (4+ hex characters); omit when exactly one is pinned")
 	flags.StringVar(&a.directory, "pairbook", "", "create: the Pairbook directory, https://HOST[:PORT]")
 	flags.StringVar(&a.name, "name", "", "create, join: your name in the space (default: the name this machine pairs under)")
 	flags.DurationVar(&a.valid, "for", 7*24*time.Hour, "invite: how long the link is valid")
