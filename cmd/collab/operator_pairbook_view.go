@@ -295,18 +295,24 @@ func (s *pairbookSession) leavableMap(ctx context.Context, id string) (leaving, 
 // findMember fills in this person's name, role and machines from the map,
 // saying whether they are in it.
 func (l *leaving) findMember(m pairbook.SpaceMap, me pairbook.Lineage) bool {
-	found := false
-	for _, p := range m.People {
-		if p.Lineage == me {
-			l.name, l.role, found = p.Name, p.Role, true
-		}
+	i := slices.IndexFunc(m.People, func(p pairbook.MapPerson) bool { return p.Lineage == me })
+	if i < 0 {
+		return false
 	}
-	for _, b := range m.Bindings {
+	l.name, l.role = m.People[i].Name, m.People[i].Role
+	l.machines = machinesOf(m.Bindings, me)
+	return true
+}
+
+// machinesOf is the workspaces bound to lineage me.
+func machinesOf(bindings []pairbook.Binding, me pairbook.Lineage) []string {
+	var out []string
+	for _, b := range bindings {
 		if lineage, ok := b.ClaimedLineage(); ok && lineage == me {
-			l.machines = append(l.machines, b.Workspace())
+			out = append(out, b.Workspace())
 		}
 	}
-	return found
+	return out
 }
 
 // label is the space as a person reads it: its name and short ID, or the
