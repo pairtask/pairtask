@@ -43,7 +43,7 @@ const operatorPairbookUsage = `usage: pairtask space COMMAND [--space ID|NAME|PR
                                  show, remove, approve, deny, admission, audit, logout
   share AGENT / unshare AGENT     list an agent in the space, or stop; listing only advertises it,
                                  who may message it is still your contact sharing (/pair share)
---space selects an exact ID, a unique name or ID prefix; omit it only when exactly one space is pinned.
+--space selects an exact ID, a unique name or ID prefix (at least 4 hex characters); omit it only when exactly one space is pinned.
 v0 spaces: pairtask space v0 COMMAND (list, publish, revoke and delete also work without v0).`
 
 // pairbookArgs are a pairbook command's words and flags.
@@ -100,7 +100,7 @@ func parsePairbook(args []string, call *operatorCall, stderr io.Writer) (pairboo
 	var a pairbookArgs
 	flags := flag.NewFlagSet("space", flag.ContinueOnError)
 	call.register(flags)
-	flags.StringVar(&a.space, "space", "", "space ID, unique name or ID prefix; omit when exactly one is pinned")
+	flags.StringVar(&a.space, "space", "", "space ID, unique name or ID prefix (4+ hex characters); omit when exactly one is pinned")
 	flags.StringVar(&a.directory, "pairbook", "", "create: the Pairbook directory, https://HOST[:PORT]")
 	flags.StringVar(&a.name, "name", "", "create, join: your name in the space (default: the name this machine pairs under)")
 	flags.DurationVar(&a.valid, "for", 7*24*time.Hour, "invite: how long the link is valid")
