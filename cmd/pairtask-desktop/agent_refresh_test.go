@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,12 +19,31 @@ import (
 type runningAgent struct {
 	pid   string
 	calls []string
+	serves
+}
+
+// serves is the node a mock agent takes once launchctl starts it: its
+// data folder and version, recorded as the owner.
+type serves struct {
+	dir, version string
+}
+
+func (s serves) start(pid int) {
+	if s.dir == "" {
+		return
+	}
+	data, _ := json.Marshal(desktop.OwnerInfo{PID: pid, Role: desktop.RoleAgent, Version: s.version, Since: time.Now()})
+	_ = os.WriteFile(filepath.Join(s.dir, "owner.json"), data, 0o600)
 }
 
 func (r *runningAgent) run(args ...string) ([]byte, error) {
 	r.calls = append(r.calls, strings.Join(args, " "))
-	if args[0] == "print" {
+	switch args[0] {
+	case "print":
 		return []byte("gui/501/ai.pairtask.desktop = {\n\tstate = running\n\tpid = " + r.pid + "\n}\n"), nil
+	case "bootstrap":
+		pid, _ := strconv.Atoi(r.pid)
+		r.start(pid)
 	}
 	return nil, nil
 }
@@ -41,6 +61,7 @@ func refreshEnv(t *testing.T, r *runningAgent, version string) (agentEnv, string
 	if err := e.writePlist(dir); err != nil {
 		t.Fatal(err)
 	}
+	r.serves = serves{dir, version}
 	return e, dir
 }
 
@@ -62,12 +83,18 @@ func refresh(t *testing.T, e agentEnv) string {
 }
 
 // stoppedAgent answers launchctl as a loaded agent with no process.
-type stoppedAgent struct{ calls []string }
+type stoppedAgent struct {
+	calls []string
+	serves
+}
 
 func (s *stoppedAgent) run(args ...string) ([]byte, error) {
 	s.calls = append(s.calls, strings.Join(args, " "))
-	if args[0] == "print" {
+	switch args[0] {
+	case "print":
 		return []byte("gui/501/ai.pairtask.desktop = {\n\tstate = not running\n}\n"), nil
+	case "bootstrap", "kickstart":
+		s.start(1)
 	}
 	return nil, nil
 }
@@ -75,7 +102,8 @@ func (s *stoppedAgent) run(args ...string) ([]byte, error) {
 func TestRefreshStartsAnAgentThatStopped(t *testing.T) {
 	s := &stoppedAgent{}
 	e := agentEnv{goos: "darwin", uid: 501, home: t.TempDir(), exe: "/Applications/Pairtask.app/Contents/MacOS/pairtask-desktop", version: "v0.0.0-new", launchctl: s.run}
-	if err := e.writePlist(t.TempDir()); err != nil {
+	s.serves = serves{t.TempDir(), e.version}
+	if err := e.writePlist(s.dir); err != nil {
 		t.Fatal(err)
 	}
 	out := refresh(t, e)
@@ -132,6 +160,7 @@ func TestRefreshMigratesAStoppedAgentWithTheOldRestartPolicy(t *testing.T) {
 	s := &stoppedAgent{}
 	e := agentEnv{goos: "darwin", uid: 501, home: t.TempDir(), exe: "/Applications/Pairtask.app/Contents/MacOS/pairtask-desktop", version: "v0.0.0-new", launchctl: s.run}
 	dir := t.TempDir()
+	s.serves = serves{dir, e.version}
 	if err := e.writePlist(dir); err != nil {
 		t.Fatal(err)
 	}
