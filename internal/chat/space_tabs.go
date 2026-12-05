@@ -71,8 +71,12 @@ func (m *Model) spaceTabsBaseline() tea.Cmd {
 	return tea.Batch(m.readSpaceTabs(), m.spaceTabsTicker())
 }
 
+func (m *Model) spaceTabsReady() bool {
+	return m.ready() && m.session.HasCapability(protocol.CapabilitySpaceTabs)
+}
+
 func (m *Model) spaceTabsTicker() tea.Cmd {
-	if !m.ready() || m.spaceTabs.ticking || !m.session.HasCapability(protocol.CapabilitySpaceTabs) {
+	if !m.spaceTabsReady() || m.spaceTabs.ticking {
 		return nil
 	}
 	m.spaceTabs.ticking = true
@@ -89,7 +93,7 @@ func (m *Model) onSpaceTabsTick(t SpaceTabsTick) tea.Cmd {
 }
 
 func (m *Model) readSpaceTabs() tea.Cmd {
-	if !m.ready() || !m.session.HasCapability(protocol.CapabilitySpaceTabs) || m.requested(kindSpaceTabs, "all") {
+	if !m.spaceTabsReady() || m.requested(kindSpaceTabs, "all") {
 		return nil
 	}
 	return m.request(kindSpaceTabs, protocol.Message{Type: protocol.TypeOperatorSpace, SpaceRequest: &protocol.SpaceRequest{Op: protocol.SpaceOpMapStatus}}, "all")
@@ -217,7 +221,10 @@ func sameSpaceMap(a, b spaceTab) bool {
 }
 
 func sameSpacePin(a, b protocol.SpacePin) bool {
-	return a.JoinedAt.Equal(b.JoinedAt) && a.Owner == b.Owner && a.Directory == b.Directory
+	if !a.JoinedAt.Equal(b.JoinedAt) {
+		return false
+	}
+	return a.Owner == b.Owner && a.Directory == b.Directory
 }
 
 func (m *Model) clearSpaceRoster() {
@@ -226,9 +233,13 @@ func (m *Model) clearSpaceRoster() {
 	s.readAt = time.Time{}
 }
 
+func (m *Model) rosterReady() bool {
+	return m.ready() && m.spaceTabs.loaded
+}
+
 func (m *Model) spaceRosterFollowUp() tea.Cmd {
 	key := m.conv.selected
-	if !key.isSpace() || !m.ready() || !m.spaceTabs.loaded {
+	if !key.isSpace() || !m.rosterReady() {
 		return nil
 	}
 	tab, ok := m.spaceTab(key.spaceID)
@@ -245,12 +256,23 @@ func (m *Model) spaceRosterFollowUp() tea.Cmd {
 	return m.request(kindSpaceRoster, protocol.Message{Type: protocol.TypeOperatorSpace, SpaceRequest: &protocol.SpaceRequest{Op: protocol.SpaceOpMapPeople, Space: key.spaceID}}, key.spaceID, fmt.Sprint(tab.rosterGen))
 }
 
-func (m *Model) spaceRosterResult(req pendingRequest, resp protocol.Message) tea.Cmd {
-	if req.epoch != m.epoch || len(req.ids) != 2 || m.conv.selected.spaceID != req.ids[0] {
-		return nil
+func (m *Model) currentRosterRequest(req pendingRequest) bool {
+	if req.epoch != m.epoch || len(req.ids) != 2 {
+		return false
+	}
+	if m.conv.selected.spaceID != req.ids[0] {
+		return false
 	}
 	tab, ok := m.spaceTab(req.ids[0])
-	if !ok || tab.status.State != "active" || fmt.Sprint(tab.rosterGen) != req.ids[1] {
+	return ok && tab.matchesRoster(req.ids[1])
+}
+
+func (t spaceTab) matchesRoster(gen string) bool {
+	return t.status.State == "active" && fmt.Sprint(t.rosterGen) == gen
+}
+
+func (m *Model) spaceRosterResult(req pendingRequest, resp protocol.Message) tea.Cmd {
+	if !m.currentRosterRequest(req) {
 		return nil
 	}
 	s := &m.spaceTabs
@@ -271,7 +293,7 @@ func (m *Model) spaceCard(height int) []string {
 		return []string{"This space is no longer pinned."}
 	}
 	rows := []string{titleStyle.Render(m.spaceTitle(key.spaceID)), safe(t.pin.Directory)}
-	if !m.ready() || !m.spaceTabs.loaded {
+	if !m.rosterReady() {
 		return append(rows, "Space status unknown · waiting for broker")
 	}
 	rows = append(rows, spaceStateLine(t.status))
