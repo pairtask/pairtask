@@ -11,6 +11,8 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
+const minSpaceIDPrefix = 4
+
 // pin resolves the person's selection once, from the pins this broker
 // actually holds. The label is a convenience for selecting a pin, not a
 // replacement for its signed identity; callers use the returned Space ID.
@@ -28,23 +30,33 @@ func (s *pairbookSession) pin(ctx context.Context, id string) (protocol.SpacePin
 
 func selectSpacePin(pins []protocol.SpacePin, selection string) (protocol.SpacePin, error) {
 	if selection == "" {
-		if len(pins) == 1 {
-			return pins[0], nil
-		}
-		return protocol.SpacePin{}, errors.New("name the space with --space")
+		return onlySpacePin(pins)
 	}
-	// A full ID is an explicit identity, never a label. This also prevents
-	// a second read by a destructive command from selecting a different
-	// space if its originally resolved pin disappeared and a label now
-	// equals that ID. Everything else must match exactly one pin.
+	// A full ID is an explicit identity, never a label. A second read
+	// cannot redirect a command when its originally resolved pin vanished.
+	if fullSpaceID(selection) {
+		return exactSpacePin(pins, selection)
+	}
+	return matchingSpacePin(pins, selection)
+}
+
+func onlySpacePin(pins []protocol.SpacePin) (protocol.SpacePin, error) {
+	if len(pins) == 1 {
+		return pins[0], nil
+	}
+	return protocol.SpacePin{}, errors.New("name the space with --space")
+}
+
+func exactSpacePin(pins []protocol.SpacePin, selection string) (protocol.SpacePin, error) {
 	for _, p := range pins {
 		if strings.EqualFold(p.Space, selection) {
 			return p, nil
 		}
 	}
-	if fullSpaceID(selection) {
-		return protocol.SpacePin{}, fmt.Errorf("no pinned space matches --space %q", selection)
-	}
+	return protocol.SpacePin{}, noSpaceMatch(selection)
+}
+
+func matchingSpacePin(pins []protocol.SpacePin, selection string) (protocol.SpacePin, error) {
 	var matches []protocol.SpacePin
 	for _, p := range pins {
 		if matchesSpacePin(p, selection) {
@@ -53,7 +65,7 @@ func selectSpacePin(pins []protocol.SpacePin, selection string) (protocol.SpaceP
 	}
 	switch len(matches) {
 	case 0:
-		return protocol.SpacePin{}, fmt.Errorf("no pinned space matches --space %q", selection)
+		return protocol.SpacePin{}, noSpaceMatch(selection)
 	case 1:
 		return matches[0], nil
 	default:
@@ -69,8 +81,18 @@ func fullSpaceID(value string) bool {
 	return err == nil
 }
 
+func noSpaceMatch(selection string) error {
+	if len(selection) < minSpaceIDPrefix {
+		return fmt.Errorf("no pinned space matches --space %q; ID prefixes need at least %d hex characters", selection, minSpaceIDPrefix)
+	}
+	return fmt.Errorf("no pinned space matches --space %q", selection)
+}
+
 func matchesSpacePin(p protocol.SpacePin, selection string) bool {
-	return strings.EqualFold(p.Name, selection) || strings.HasPrefix(strings.ToLower(p.Space), strings.ToLower(selection))
+	if strings.EqualFold(p.Name, selection) {
+		return true
+	}
+	return len(selection) >= minSpaceIDPrefix && strings.HasPrefix(strings.ToLower(p.Space), strings.ToLower(selection))
 }
 
 // spaceChoices makes an ambiguous or missing selection actionable. Status
@@ -80,21 +102,32 @@ func (s *pairbookSession) spaceChoices(ctx context.Context, pins []protocol.Spac
 	if len(pins) == 0 {
 		return "  none"
 	}
-	states := map[string]string{}
-	if res, err := s.space(ctx, protocol.SpaceRequest{Op: protocol.SpaceOpMapStatus}); err == nil {
-		for _, st := range res.Maps {
-			states[st.Space] = st.State
-		}
-	}
-	var b strings.Builder
+	states := s.spaceChoiceStates(ctx)
+	lines := make([]string, 0, len(pins))
 	for _, p := range pins {
-		name := p.Name
-		if name == "" {
-			name = "(unnamed)"
-		}
-		fmt.Fprintf(&b, "  %q (%s) · %s · %s\n", name, p.Space, spaceChoiceHost(p.Directory), spaceChoiceState(states[p.Space]))
+		lines = append(lines, spaceChoiceLine(p, states[p.Space]))
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return strings.Join(lines, "\n")
+}
+
+func (s *pairbookSession) spaceChoiceStates(ctx context.Context) map[string]string {
+	states := map[string]string{}
+	res, err := s.space(ctx, protocol.SpaceRequest{Op: protocol.SpaceOpMapStatus})
+	if err != nil {
+		return states
+	}
+	for _, st := range res.Maps {
+		states[st.Space] = st.State
+	}
+	return states
+}
+
+func spaceChoiceLine(p protocol.SpacePin, state string) string {
+	name := p.Name
+	if name == "" {
+		name = "(unnamed)"
+	}
+	return fmt.Sprintf("  %q (%s) · %s · %s", name, p.Space, spaceChoiceHost(p.Directory), spaceChoiceState(state))
 }
 
 func spaceChoiceHost(directory string) string {
