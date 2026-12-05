@@ -86,13 +86,24 @@ func TestMapStatusIncludesNamedPendingPin(t *testing.T) {
 	}
 	h.refreshLabel(ctx, labelPairbook{label: "Engineering"}, pin)
 	step, rerr := h.mapStatus(ctx, protocol.SpaceRequest{})
-	if rerr != nil || len(step.now.Pins) != 1 || len(step.now.Maps) != 1 {
+	if rerr != nil {
+		t.Fatalf("map status: %v", rerr)
+	}
+	if len(step.now.Pins) != 1 || len(step.now.Maps) != 1 {
 		t.Fatalf("map status: %+v %v", step.now, rerr)
 	}
-	if p := step.now.Pins[0]; p.Space != pin.Space || p.Name != "Engineering" || p.Directory != pin.Base {
+	checkNamedPendingPin(t, pin, step.now.Pins[0], step.now.Maps[0])
+}
+
+func checkNamedPendingPin(t *testing.T, pin space.Pin, p protocol.SpacePin, m protocol.SpaceMapStatus) {
+	t.Helper()
+	if p.Space != pin.Space || p.Name != "Engineering" {
 		t.Fatalf("pin: %+v", p)
 	}
-	if m := step.now.Maps[0]; m.Space != pin.Space || m.State != "pending" {
+	if p.Directory != pin.Base {
+		t.Fatalf("directory: %q", p.Directory)
+	}
+	if m.Space != pin.Space || m.State != "pending" {
 		t.Fatalf("map: %+v", m)
 	}
 }

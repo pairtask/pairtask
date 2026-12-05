@@ -134,7 +134,17 @@ func (m *Model) spaceTabsResult(req pendingRequest, resp protocol.Message) tea.C
 		m.clearSpaceRoster()
 		return nil
 	}
-	res := resp.SpaceResult
+	wasLoaded := m.spaceTabs.loaded
+	next, newest := m.buildSpaceTabs(resp.SpaceResult)
+	m.spaceTabs.tabs, m.spaceTabs.loaded = next, true
+	m.reconcileSpaceSelection()
+	if wasLoaded {
+		m.openNewSpace(newest)
+	}
+	return nil
+}
+
+func (m *Model) buildSpaceTabs(res *protocol.SpaceResult) ([]spaceTab, spaceTab) {
 	next := make([]spaceTab, 0, len(res.Pins))
 	var newest spaceTab
 	statuses := make(map[string]protocol.SpaceMapStatus, len(res.Maps))
@@ -145,27 +155,35 @@ func (m *Model) spaceTabsResult(req pendingRequest, resp protocol.Message) tea.C
 		if p.Space == "" {
 			continue
 		}
-		t := spaceTab{pin: p, status: protocol.SpaceMapStatus{Space: p.Space}}
-		if st, ok := statuses[p.Space]; ok {
-			t.status = st
-		}
+		t := spaceTab{pin: p, status: statuses[p.Space]}
+		t.status.Space = p.Space
 		prior, exists := m.spaceTab(p.Space)
-		if exists && sameSpaceMap(prior, t) {
-			t.rosterGen = prior.rosterGen
-		} else {
-			m.spaceTabs.mapGen++
-			t.rosterGen = m.spaceTabs.mapGen
-			if m.spaceTabs.rosterFor == p.Space {
-				m.clearSpaceRoster()
-			}
-		}
+		m.bindSpaceRoster(&t, prior, exists)
 		next = append(next, t)
-		if !exists && (newest.pin.Space == "" || p.JoinedAt.After(newest.pin.JoinedAt)) {
+		if !exists && newerSpace(t, newest) {
 			newest = t
 		}
 	}
-	wasLoaded := m.spaceTabs.loaded
-	m.spaceTabs.tabs, m.spaceTabs.loaded = next, true
+	return next, newest
+}
+
+func newerSpace(t, previous spaceTab) bool {
+	return previous.pin.Space == "" || t.pin.JoinedAt.After(previous.pin.JoinedAt)
+}
+
+func (m *Model) bindSpaceRoster(t *spaceTab, prior spaceTab, exists bool) {
+	if exists && sameSpaceMap(prior, *t) {
+		t.rosterGen = prior.rosterGen
+		return
+	}
+	m.spaceTabs.mapGen++
+	t.rosterGen = m.spaceTabs.mapGen
+	if m.spaceTabs.rosterFor == t.pin.Space {
+		m.clearSpaceRoster()
+	}
+}
+
+func (m *Model) reconcileSpaceSelection() {
 	if _, ok := m.spaceTab(m.spaceTabs.rosterFor); !ok {
 		m.clearSpaceRoster()
 	}
@@ -174,27 +192,32 @@ func (m *Model) spaceTabsResult(req pendingRequest, resp protocol.Message) tea.C
 			m.selectView(allKey)
 		}
 	}
-	// Initial population is quiet: old pending pins are still visible.
-	// A new pin observed afterwards opens its tab, preserving the draft
-	// through the ordinary conversation switch.
-	if wasLoaded && newest.pin.Space != "" {
-		id := newest.pin.Space
-		m.refreshDirectory()
-		if m.selectView(spaceKey(id)) {
-			m.status = "Space added: " + m.spaceTitle(id)
-		}
+}
+
+// Initial population is quiet. A new pin observed afterwards opens its tab,
+// preserving the draft through the ordinary conversation switch.
+func (m *Model) openNewSpace(t spaceTab) {
+	if t.pin.Space == "" {
+		return
 	}
-	return nil
+	m.refreshDirectory()
+	if m.selectView(spaceKey(t.pin.Space)) {
+		m.status = "Space added: " + m.spaceTitle(t.pin.Space) + " · Tab returns to conversations"
+	}
 }
 
 func sameSpaceMap(a, b spaceTab) bool {
-	if a.status.State != b.status.State || !a.pin.JoinedAt.Equal(b.pin.JoinedAt) || a.pin.Owner != b.pin.Owner || a.pin.Directory != b.pin.Directory {
+	if a.status.State != b.status.State || !sameSpacePin(a.pin, b.pin) {
 		return false
 	}
 	if a.status.Mark == nil || b.status.Mark == nil {
 		return a.status.Mark == b.status.Mark
 	}
 	return *a.status.Mark == *b.status.Mark
+}
+
+func sameSpacePin(a, b protocol.SpacePin) bool {
+	return a.JoinedAt.Equal(b.JoinedAt) && a.Owner == b.Owner && a.Directory == b.Directory
 }
 
 func (m *Model) clearSpaceRoster() {
