@@ -72,6 +72,13 @@ def check_agent_aliases(ssh, lock):
             raise ValueError("Interactive agent aliases did not reach the installed native tools")
 
 
+def check_agent_task_limit(ssh):
+    actual = run(ssh + ["systemctl show --property=TasksMax --value user-1001.slice"],
+                 capture_output=True, text=True).stdout.strip()
+    if actual != "1536":
+        raise ValueError(f"Workspace agent slice TasksMax is {actual!r}, expected 1536")
+
+
 def check_workspace(args, directory, project, manifest):
     target = f"{args.remote}:workspace"
     execute = ["incus", "--project", project, "exec", target, "-T", "--"]
@@ -83,6 +90,7 @@ def check_workspace(args, directory, project, manifest):
     uid = run(ssh + ["id -u"], capture_output=True, text=True).stdout.strip()
     if uid == "0":
         raise ValueError("SSH must log in as an unprivileged user")
+    check_agent_task_limit(ssh)
     check_versions(ssh, manifest["tools"])
     sandbox_skill_checks.verify(ssh, manifest)
     run(["ssh", "-tt", "-F", str(ssh_dir / "config"), "workspace", "test -t 0 && test -t 1"],
