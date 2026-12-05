@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"html"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/desktop"
 )
@@ -17,9 +21,12 @@ import (
 // started until logout, and an install from before desktop#51 restarts it
 // only after a failure. Either is put back with this program and plist, as
 // install would; a stopped agent is started; a current one is left alone.
+// Whatever it restarts counts only once this version's agent runs the node
+// (home Mac, 2026-12-05: an unloaded job left Claude Desktop's v1302 copy
+// running the node through two app updates, unnoticed).
 func (e agentEnv) refresh(out io.Writer) error {
 	state := e.state()
-	if state != "running" && state != stoppedState {
+	if state == "not installed" {
 		fmt.Fprintln(out, state)
 		return nil
 	}
@@ -36,25 +43,49 @@ func (e agentEnv) refresh(out io.Writer) error {
 		return fmt.Errorf("agent refresh: %w; nothing was changed", err)
 	}
 	if why == "" {
-		return e.keepRunning(state, out)
+		return e.keepRunning(state, dir, out)
 	}
 	if err := e.replace(dir); err != nil {
 		return err
+	}
+	if err := e.settled(dir); err != nil {
+		return fmt.Errorf("agent refresh: %s, so it was started again, but %w", why, err)
 	}
 	fmt.Fprintf(out, "restarted: %s; it runs this version now\n", why)
 	return nil
 }
 
-// whyReplace is why the installed agent must be put back, or "": its plist
-// restarts it only after a failure, or it runs another build.
+// whyReplace is why the installed agent must be put back, or "": launchd
+// doesn't run it, its plist runs another copy of the app or restarts it
+// only after a failure, or it runs another build.
 func (e agentEnv) whyReplace(state string, plist []byte, dir string) (string, error) {
-	if !alwaysRestarts(plist) {
+	exe := installedExe(plist)
+	switch {
+	case state == notLoadedState:
+		return "its login item wasn't loaded", nil
+	case exe != "" && exe != e.exe:
+		return "its login item ran " + exe, nil
+	case !alwaysRestarts(plist):
 		return "its login item restarted it only after a failure", nil
-	}
-	if state != "running" {
+	case state != "running":
 		return "", nil
 	}
 	return e.stale(dir)
+}
+
+// installedExe is the program an installed agent's plist runs.
+func installedExe(plist []byte) string {
+	const key = "<key>ProgramArguments</key>"
+	i := bytes.Index(plist, []byte(key))
+	if i < 0 {
+		return ""
+	}
+	rest := plist[i+len(key):]
+	open, end := bytes.Index(rest, []byte("<string>")), bytes.Index(rest, []byte("</string>"))
+	if open < 0 || end < open {
+		return ""
+	}
+	return html.UnescapeString(strings.TrimSpace(string(rest[open+len("<string>") : end])))
 }
 
 // alwaysRestarts: the plist's KeepAlive restarts the agent whenever it exits.
@@ -64,9 +95,9 @@ func alwaysRestarts(plist []byte) bool { return alwaysRestartsKey.Match(plist) }
 
 // keepRunning answers for an agent that needs no replacing: running, or
 // started again if it had stopped.
-func (e agentEnv) keepRunning(state string, out io.Writer) error {
+func (e agentEnv) keepRunning(state, dir string, out io.Writer) error {
 	if state == stoppedState {
-		return e.kickstart(out)
+		return e.kickstart(dir, out)
 	}
 	fmt.Fprintln(out, "running")
 	return nil
@@ -74,9 +105,12 @@ func (e agentEnv) keepRunning(state string, out io.Writer) error {
 
 // kickstart starts a loaded agent whose process stopped, so the app never
 // runs the node itself only because the agent exited (desktop#51).
-func (e agentEnv) kickstart(out io.Writer) error {
+func (e agentEnv) kickstart(dir string, out io.Writer) error {
 	if b, err := e.launchctl("kickstart", e.domain()+"/"+agentLabel); err != nil {
 		return fmt.Errorf("agent refresh: the agent had stopped and didn't start again: %s", strings.TrimSpace(string(b)))
+	}
+	if err := e.settled(dir); err != nil {
+		return fmt.Errorf("agent refresh: the agent had stopped and was started again, but %w", err)
 	}
 	fmt.Fprintln(out, "restarted: the agent had stopped; it runs again")
 	return nil
@@ -129,4 +163,50 @@ func orUnknown(v string) string {
 		return "unknown"
 	}
 	return v
+}
+
+// agentSettle is how long a restarted agent has to take the node: a copy
+// running it hands it over within a second of the agent asking (yieldPoll).
+const agentSettle = 10 * time.Second
+
+// settlePoll is how often refresh looks at the owner record meanwhile.
+const settlePoll = 100 * time.Millisecond
+
+// settled waits until this version's agent runs dir's node, as the owner
+// record says, or says who runs it instead.
+func (e agentEnv) settled(dir string) error {
+	wait := e.settle
+	if wait <= 0 {
+		wait = agentSettle
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		owner, ok, err := desktop.ReadOwnerInfo(dir)
+		if err == nil && ok && e.runsNode(owner) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return notSettled(owner, ok, err)
+		}
+		time.Sleep(settlePoll)
+	}
+}
+
+// runsNode: owner is this build's agent, the process launchd runs.
+func (e agentEnv) runsNode(owner desktop.OwnerInfo) bool {
+	current := e.version == "dev" || owner.Version == e.version
+	return owner.Role == desktop.RoleAgent && current && !e.notOwner(owner.PID)
+}
+
+// notSettled is who runs the node instead of this version's agent.
+func notSettled(owner desktop.OwnerInfo, ok bool, err error) error {
+	switch {
+	case err != nil:
+		return fmt.Errorf("the node's owner record can't be read: %w", err)
+	case !ok:
+		return errors.New("no copy of pairtask runs this Mac's node yet")
+	case owner.Role != desktop.RoleAgent:
+		return fmt.Errorf("another copy of pairtask (version %s, process %d) still runs this Mac's node", orUnknown(owner.Version), owner.PID)
+	}
+	return fmt.Errorf("this Mac's node is still run by agent %s (process %d)", orUnknown(owner.Version), owner.PID)
 }
