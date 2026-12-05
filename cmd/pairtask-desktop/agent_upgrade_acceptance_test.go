@@ -14,13 +14,17 @@ import (
 	"github.com/pairtask/pairtask/internal/desktop"
 )
 
+type upgradeJobState string
+type upgradeLaunchVerb string
+type upgradeOwnerRole string
+
 // upgradeJob is launchd's observable state, not a real service. A bootstrap
 // can succeed without starting a new owner (for example, while an extension
 // holds the data directory). Tests never touch the host's actual launchd job.
 type upgradeJob struct {
 	t       *testing.T
 	dir     string
-	state   string
+	state   upgradeJobState
 	pid     int
 	onStart func()
 	calls   []string
@@ -47,16 +51,16 @@ func (j *upgradeJob) launch(args ...string) ([]byte, error) {
 	return nil, nil
 }
 
-func (j *upgradeJob) called(verb string) bool {
+func (j *upgradeJob) called(verb upgradeLaunchVerb) bool {
 	for _, call := range j.calls {
-		if strings.HasPrefix(call, verb+" ") {
+		if strings.HasPrefix(call, string(verb)+" ") {
 			return true
 		}
 	}
 	return false
 }
 
-func agentUpgradeFixture(t *testing.T, state string, oldPath bool) (agentEnv, *upgradeJob) {
+func agentUpgradeFixture(t *testing.T, state upgradeJobState, oldPath bool) (agentEnv, *upgradeJob) {
 	t.Helper()
 	j := &upgradeJob{t: t, dir: t.TempDir(), state: state, pid: 142}
 	e := agentEnv{goos: "darwin", uid: 501, home: t.TempDir(), exe: "/Applications/Pairtask.app/Contents/MacOS/pairtask-desktop", version: "v1332", launchctl: j.launch, settle: 250 * time.Millisecond}
@@ -132,13 +136,25 @@ func TestAgentUpgradeDoesNotConfuseClientOwnerWithNewAgent(t *testing.T) {
 	if err == nil || strings.Contains(out.String(), "it runs this version now") {
 		t.Fatalf("client still owns old broker, but refresh reported success: err=%v out=%q", err, out.String())
 	}
+	requireUpgradeOwner(t, j, desktop.OwnerInfo{PID: 99, Role: "client", Version: "v1302"})
+}
+
+func requireUpgradeOwner(t *testing.T, j *upgradeJob, want desktop.OwnerInfo) {
+	t.Helper()
 	owner, ok, err := desktop.ReadOwnerInfo(j.dir)
-	if err != nil || !ok || owner.PID != 99 || owner.Role != "client" || owner.Version != "v1302" {
-		t.Fatalf("competing owner's record was modified: %+v ok=%v err=%v", owner, ok, err)
+	if err != nil {
+		t.Fatalf("reading competing owner's record: %v", err)
+	}
+	if !ok {
+		t.Fatal("competing owner's record was removed")
+	}
+	got := desktop.OwnerInfo{PID: owner.PID, Role: owner.Role, Version: owner.Version}
+	if got != want {
+		t.Fatalf("competing owner's record was modified: got %+v, want %+v", got, want)
 	}
 }
 
-func rewriteUpgradeOwnerRole(dir, role string) error {
+func rewriteUpgradeOwnerRole(dir string, role upgradeOwnerRole) error {
 	name := filepath.Join(dir, "owner.json")
 	b, err := os.ReadFile(name)
 	if err != nil {
@@ -148,7 +164,7 @@ func rewriteUpgradeOwnerRole(dir, role string) error {
 	if err := json.Unmarshal(b, &owner); err != nil {
 		return err
 	}
-	owner.Role = role
+	owner.Role = string(role)
 	b, err = json.Marshal(owner)
 	if err != nil {
 		return err
@@ -160,7 +176,17 @@ func TestAgentUpgradeLeavesMatchingAgentAlone(t *testing.T) {
 	e, j := agentUpgradeFixture(t, "running", false)
 	recordOwner(t, j.dir, j.pid, e.version)
 	out := refresh(t, e)
-	if out != "running\n" || j.called("bootout") || j.called("bootstrap") || j.called("kickstart") {
-		t.Fatalf("already current matching agent was disturbed: %q; calls %v", out, j.calls)
+	if out != "running\n" {
+		t.Fatalf("already current matching agent: wanted running, got %q", out)
+	}
+	requireUntouchedUpgradeJob(t, j)
+}
+
+func requireUntouchedUpgradeJob(t *testing.T, j *upgradeJob) {
+	t.Helper()
+	for _, verb := range []upgradeLaunchVerb{"bootout", "bootstrap", "kickstart"} {
+		if j.called(verb) {
+			t.Fatalf("already current matching agent was disturbed by %s: %v", verb, j.calls)
+		}
 	}
 }
