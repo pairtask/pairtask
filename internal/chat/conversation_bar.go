@@ -18,17 +18,7 @@ func (m *Model) conversationViews() []ConversationView {
 	out := []ConversationView{{All: true, Position: 1, Unread: m.unreadIn(allKey), Selected: m.conv.selected.common(), Draft: m.savedDraft(allKey)}}
 	position := 1
 	for _, key := range m.conv.order {
-		v := ConversationView{ID: viewID(key), Group: key.group(), Hidden: m.conv.hidden[key], Unread: m.unreadIn(key),
-			Selected: m.conv.selected == key, Draft: m.savedDraft(key), Contact: key.contact}
-		if key.isSpace() {
-			v.Label = m.spaceTitle(key.spaceID)
-		}
-		if key.isContact() {
-			v.Label = "⇄ " + safe(m.contactTitle(key)) + m.unpairedTab(key.contact) + m.heldTab(key.contact)
-			if m.contactAcksAvailable() {
-				v.Unread = m.ackSummary(key.contact).Unacked
-			}
-		}
+		v := m.conversationView(key)
 		if !v.Hidden {
 			position++
 			v.Position = position
@@ -36,6 +26,21 @@ func (m *Model) conversationViews() []ConversationView {
 		out = append(out, v)
 	}
 	return out
+}
+
+func (m *Model) conversationView(key viewKey) ConversationView {
+	v := ConversationView{ID: viewID(key), Group: key.group(), Hidden: m.conv.hidden[key], Unread: m.unreadIn(key),
+		Selected: m.conv.selected == key, Draft: m.savedDraft(key), Contact: key.contact}
+	switch {
+	case key.isSpace():
+		v.Label = m.spaceTitle(key.spaceID)
+	case key.isContact():
+		v.Label = "⇄ " + safe(m.contactTitle(key)) + m.unpairedTab(key.contact) + m.heldTab(key.contact)
+		if m.contactAcksAvailable() {
+			v.Unread = m.ackSummary(key.contact).Unacked
+		}
+	}
+	return v
 }
 
 // viewID is a conversation's ID in the state view: the agent ID of a 1:1, or
