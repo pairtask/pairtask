@@ -88,7 +88,7 @@ func (p *PeerMessages) Admit(ctx context.Context, contact string) (*PeerMessages
 	case s.paused:
 		return nil, ErrPaused
 	}
-	return &PeerMessages{db: p.db, fence: &linkFence{contact: contact, sessionAuthority: s.sessionAuthority}, gate: p.gate}, nil
+	return &PeerMessages{db: p.db, fence: &linkFence{contact: contact, sessionAuthority: s.sessionAuthority}, gate: p.gate, own: p.own}, nil
 }
 
 // Fence is the contact and generation this store is bound to; bound is

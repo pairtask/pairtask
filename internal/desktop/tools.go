@@ -109,6 +109,9 @@ type Conversation struct {
 	Name             string   `json:"name"`
 	Directory        []string `json:"directory,omitempty"`
 	Shared           []string `json:"shared,omitempty"` // this Mac's agents shared with it (#503)
+	// Presence is what the peer last said it is and who reads its inbox
+	// (#497); absent until it says.
+	Presence *protocol.ContactPresence `json:"presence,omitempty"`
 	Unread           int      `json:"unread"`
 	UnreadIncomplete bool     `json:"unread_incomplete,omitempty"`
 	// Warning says their messages are about to be held, or already are:

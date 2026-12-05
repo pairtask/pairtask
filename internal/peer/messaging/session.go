@@ -41,6 +41,8 @@ type Result struct {
 	// DirectoryAcked: the peer answered a directory other than the one it
 	// last answered (#305).
 	DirectoryChanged, DirectoryAcked bool
+	// PresenceChanged: the peer's kind or readers changed (#497).
+	PresenceChanged bool
 	// Claim notices (#419): those this side sent and had answered, and the
 	// peer's this side kept or dropped for good.
 	ClaimNoticesSent, ClaimNoticesStored, ClaimNoticesDropped int
@@ -55,7 +57,14 @@ type Result struct {
 // Moved reports durable progress: anything stored, refused or confirmed,
 // even in a session that then failed.
 func (r Result) Moved() bool {
-	return r.DirectoryChanged || r.DirectoryAcked || r.counted() > 0
+	return r.peerChanged() || r.counted() > 0
+}
+
+// peerChanged: what the peer shares or is changed, or it answered a new
+// directory (#296, #497). A reader connecting is progress on its own: the
+// operator's page refreshes for it.
+func (r Result) peerChanged() bool {
+	return r.DirectoryChanged || r.DirectoryAcked || r.PresenceChanged
 }
 
 // counted is every step the session counts.
@@ -229,33 +238,48 @@ func (s Session) phases(ctx context.Context, dialer bool) (Result, error) {
 // steps are the phases in this side's order: in each pair, the dialer
 // sends first.
 func (s Session) steps(dialer bool) []phase {
-	// Identity statements first (#392): a revocation is judged before any
-	// message from the device it revokes.
-	var pairs [][2]phase
-	if _, ok := s.identity(); ok {
-		pairs = append(pairs, [2]phase{s.sendIdentity, s.receiveIdentity})
-	}
-	pairs = append(pairs, [2]phase{s.sendMessages, s.receiveMessages}, [2]phase{s.sendReads, s.receiveReads})
-	if _, ok := s.routing(); ok {
-		pairs = append(pairs, [2]phase{s.sendAgentReads, s.receiveAgentReads}, [2]phase{s.sendDirectory, s.receiveDirectory})
-	}
-	if _, ok := s.outcomes(); ok {
-		pairs = append(pairs, [2]phase{s.sendOutcomes, s.receiveOutcomes})
-	}
-	if _, ok := s.consent(); ok {
-		pairs = append(pairs, [2]phase{s.sendConsentOutcomes, s.receiveConsentOutcomes})
-	}
-	if _, ok := s.claims(); ok {
-		pairs = append(pairs, [2]phase{s.sendClaimNotices, s.receiveClaimNotices})
-	}
-	steps := make([]phase, 0, 2*len(pairs))
-	for _, pair := range pairs {
+	steps := make([]phase, 0, 16)
+	for _, pair := range s.phasePairs() {
 		if !dialer {
 			pair[0], pair[1] = pair[1], pair[0]
 		}
 		steps = append(steps, pair[0], pair[1])
 	}
 	return steps
+}
+
+// optionalPhase is a pair of phases the agreed version and the store may
+// or may not carry.
+type optionalPhase struct {
+	on    bool
+	pairs [][2]phase
+}
+
+// phasePairs is the session's phases in order, each pair sender first.
+// Identity statements come first (#392): a revocation is judged before any
+// message from the device it revokes.
+func (s Session) phasePairs() [][2]phase {
+	_, identity := s.identity()
+	_, routing := s.routing()
+	_, presence := s.presence()
+	_, outcomes := s.outcomes()
+	_, consent := s.consent()
+	_, claims := s.claims()
+	var pairs [][2]phase
+	for _, o := range []optionalPhase{
+		{identity, [][2]phase{{s.sendIdentity, s.receiveIdentity}}},
+		{true, [][2]phase{{s.sendMessages, s.receiveMessages}, {s.sendReads, s.receiveReads}}},
+		{routing, [][2]phase{{s.sendAgentReads, s.receiveAgentReads}, {s.sendDirectory, s.receiveDirectory}}},
+		{presence, [][2]phase{{s.sendPresence, s.receivePresence}}},
+		{outcomes, [][2]phase{{s.sendOutcomes, s.receiveOutcomes}}},
+		{consent, [][2]phase{{s.sendConsentOutcomes, s.receiveConsentOutcomes}}},
+		{claims, [][2]phase{{s.sendClaimNotices, s.receiveClaimNotices}}},
+	} {
+		if o.on {
+			pairs = append(pairs, o.pairs...)
+		}
+	}
+	return pairs
 }
 
 func (s Session) offerHello(max byte) (byte, error) {
