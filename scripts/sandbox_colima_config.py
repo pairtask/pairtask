@@ -78,6 +78,16 @@ def check_settings(path, expected):
     require_settings(settings, expected, "", path)
 
 
+def check_dns_recovery(path, expected, servers):
+    """Allow exactly the resolver change from an interrupted DNS apply."""
+    try:
+        check_settings(path, expected)
+    except ValueError:
+        if servers is None:
+            raise
+        check_settings(path, with_dns(expected, servers))
+
+
 def check_kubernetes(config, path):
     if config is None:
         return
