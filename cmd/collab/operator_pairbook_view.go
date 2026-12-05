@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -205,8 +206,17 @@ func pairbookUnpublish(ctx context.Context, s *pairbookSession, a pairbookArgs) 
 	return done("No longer hosting; members reach this workspace through the relay from their next connect."), nil
 }
 
-// pairbookLeave asks the owner to take this person out of the space.
+// pairbookLeave asks the owner to take this person out of the space, with
+// every machine of theirs in it (#501). Without --yes it only says who and
+// which machines would leave.
 func pairbookLeave(ctx context.Context, s *pairbookSession, a pairbookArgs) (any, error) {
+	l, err := s.leaving(ctx, a.space)
+	if err != nil {
+		return nil, err
+	}
+	if !a.yes {
+		return nil, unconfirmed(l.leaveText())
+	}
 	return s.request(ctx, a.space, spaceowner.Request{Action: pairbook.ChangeLeave})
 }
 
@@ -215,7 +225,90 @@ func pairbookUnbind(ctx context.Context, s *pairbookSession, a pairbookArgs) (an
 	if len(a.words) != 1 {
 		return nil, errors.New("unbind needs the WORKSPACE key ID")
 	}
+	l, err := s.leaving(ctx, a.space)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(l.machines, a.words[0]) {
+		return nil, fmt.Errorf("%s isn't one of your machines in space %s", a.words[0], shortSpace(l.space))
+	}
+	if !a.yes {
+		return nil, unconfirmed(l.unbindText(a.words[0]))
+	}
 	return s.request(ctx, a.space, spaceowner.Request{Action: pairbook.ChangeUnbind, Workspace: a.words[0]})
+}
+
+// unconfirmed is a leave or unbind not sent: what it would do, and how to
+// send it.
+func unconfirmed(what string) error {
+	return errors.New(what + " Nothing was sent; run it again with --yes to send it.")
+}
+
+// leaving is who would leave a space: this person, by name, and their
+// machines in its current map.
+type leaving struct {
+	space, name string
+	machines    []string
+}
+
+func (s *pairbookSession) leaving(ctx context.Context, id string) (leaving, error) {
+	pin, err := s.pin(ctx, id)
+	if err != nil {
+		return leaving{}, err
+	}
+	me, err := s.person()
+	if err != nil {
+		return leaving{}, err
+	}
+	cur, err := s.current(ctx, pin.Space)
+	if err != nil {
+		return leaving{}, err
+	}
+	l := leaving{space: pin.Space}
+	for _, p := range cur.Map.People {
+		if p.Lineage == me.Lineage {
+			l.name = p.Name
+		}
+	}
+	for _, b := range cur.Map.Bindings {
+		if lineage, ok := b.ClaimedLineage(); ok && lineage == me.Lineage {
+			l.machines = append(l.machines, b.Workspace())
+		}
+	}
+	return l, nil
+}
+
+func (l leaving) leaveText() string {
+	who := "You"
+	if l.name != "" {
+		who = "You (" + l.name + ")"
+	}
+	text := fmt.Sprintf("Leave space %s? %s and your %s leave", shortSpace(l.space), who, plural(len(l.machines), "machine", "machines"))
+	if len(l.machines) > 0 {
+		text += ": " + strings.Join(l.machines, ", ")
+	}
+	text += ". Direct pairings stay."
+	if len(l.machines) > 1 {
+		text += " To take out only one machine: pairtask space unbind WORKSPACE."
+	}
+	return text
+}
+
+func (l leaving) unbindText(workspace string) string {
+	others := len(l.machines) - 1
+	text := fmt.Sprintf("Take %s out of space %s? Only that machine leaves", workspace, shortSpace(l.space))
+	if others > 0 {
+		text += fmt.Sprintf("; you and your other %s stay", plural(others, "machine", "machines"))
+	}
+	return text + ". Direct pairings stay."
+}
+
+// shortSpace is a space ID's first 8 characters, as a person reads it.
+func shortSpace(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
 }
 
 // request signs r against the space's current map and sends it.
@@ -238,4 +331,12 @@ func (s *pairbookSession) request(ctx context.Context, id string, r spaceowner.R
 		return nil, err
 	}
 	return done("Sent; it takes effect when the owner next syncs the space."), nil
+}
+
+// plural is n and the noun for n: "1 machine", "3 machines".
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
