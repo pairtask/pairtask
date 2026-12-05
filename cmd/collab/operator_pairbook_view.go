@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -205,9 +206,21 @@ func pairbookUnpublish(ctx context.Context, s *pairbookSession, a pairbookArgs) 
 	return done("No longer hosting; members reach this workspace through the relay from their next connect."), nil
 }
 
-// pairbookLeave asks the owner to take this person out of the space.
+// pairbookLeave asks the owner to take this person out of the space, with
+// every machine of theirs in it (#501). Without --yes it only says who and
+// which machines would leave.
 func pairbookLeave(ctx context.Context, s *pairbookSession, a pairbookArgs) (any, error) {
-	return s.request(ctx, a.space, spaceowner.Request{Action: pairbook.ChangeLeave})
+	l, err := s.leaving(ctx, a.space)
+	if err != nil {
+		return nil, err
+	}
+	if l.role == pairbook.RoleOwner {
+		return nil, fmt.Errorf("you own %s, so you can't leave it; take a machine out with: pairtask space unbind WORKSPACE --space %s", l.label(), l.space)
+	}
+	if !a.yes {
+		return nil, unconfirmed(l.leaveText())
+	}
+	return s.request(ctx, l.space, spaceowner.Request{Action: pairbook.ChangeLeave})
 }
 
 // pairbookUnbind asks the owner to take one of this person's workspaces out.
@@ -215,7 +228,138 @@ func pairbookUnbind(ctx context.Context, s *pairbookSession, a pairbookArgs) (an
 	if len(a.words) != 1 {
 		return nil, errors.New("unbind needs the WORKSPACE key ID")
 	}
-	return s.request(ctx, a.space, spaceowner.Request{Action: pairbook.ChangeUnbind, Workspace: a.words[0]})
+	l, err := s.leaving(ctx, a.space)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(l.machines, a.words[0]) {
+		return nil, fmt.Errorf("%s isn't one of your machines in %s", a.words[0], l.label())
+	}
+	if !a.yes {
+		return nil, unconfirmed(l.unbindText(a.words[0]))
+	}
+	return s.request(ctx, l.space, spaceowner.Request{Action: pairbook.ChangeUnbind, Workspace: a.words[0]})
+}
+
+// unconfirmed is a leave or unbind not sent: what it would do, and how to
+// send it.
+func unconfirmed(what string) error {
+	return errors.New(what + " Nothing was sent; run it again with --yes to send it.")
+}
+
+// leaving is who would leave a space: this person, by name and role, and
+// their machines in its current map.
+type leaving struct {
+	space, spaceName string
+	name, role       string
+	machines         []string
+}
+
+// leaving reads who would leave. A space its Pairbook manages, or one this
+// person isn't in, is refused here, before anything is said or sent
+// (codex-1).
+func (s *pairbookSession) leaving(ctx context.Context, id string) (leaving, error) {
+	l, cur, err := s.leavableMap(ctx, id)
+	if err != nil {
+		return l, err
+	}
+	// Only now the person: a company-account member may have no local key.
+	me, err := s.person()
+	if err != nil {
+		return l, err
+	}
+	if !l.findMember(cur.Map.SpaceMap, me.Lineage) {
+		return l, fmt.Errorf("you aren't in %s's current map; nothing to leave", l.label())
+	}
+	return l, nil
+}
+
+// leavableMap is the space's current map, refused when its Pairbook
+// manages it.
+func (s *pairbookSession) leavableMap(ctx context.Context, id string) (leaving, spaceowner.Current, error) {
+	pin, err := s.pin(ctx, id)
+	if err != nil {
+		return leaving{}, spaceowner.Current{}, err
+	}
+	l := leaving{space: pin.Space, spaceName: pin.Name}
+	cur, err := s.current(ctx, pin.Space)
+	if err != nil {
+		return l, cur, err
+	}
+	if cur.Map.Format == pairbook.MapFormatOrg {
+		return l, cur, fmt.Errorf("%s is managed by its Pairbook: an admin removes people and machines there, so ask one", l.label())
+	}
+	return l, cur, nil
+}
+
+// findMember fills in this person's name, role and machines from the map,
+// saying whether they are in it.
+func (l *leaving) findMember(m pairbook.SpaceMap, me pairbook.Lineage) bool {
+	i := slices.IndexFunc(m.People, func(p pairbook.MapPerson) bool { return p.Lineage == me })
+	if i < 0 {
+		return false
+	}
+	l.name, l.role = m.People[i].Name, m.People[i].Role
+	l.machines = machinesOf(m.Bindings, me)
+	return true
+}
+
+// machinesOf is the workspaces bound to lineage me.
+func machinesOf(bindings []pairbook.Binding, me pairbook.Lineage) []string {
+	var out []string
+	for _, b := range bindings {
+		if lineage, ok := b.ClaimedLineage(); ok && lineage == me {
+			out = append(out, b.Workspace())
+		}
+	}
+	return out
+}
+
+// label is the space as a person reads it: its name and short ID, or the
+// short ID alone.
+func (l leaving) label() string {
+	if l.spaceName != "" {
+		return fmt.Sprintf("%q (%s)", l.spaceName, shortSpace(l.space))
+	}
+	return "space " + shortSpace(l.space)
+}
+
+func (l leaving) leaveText() string {
+	who := "You"
+	if l.name != "" {
+		who = "You (" + l.name + ")"
+	}
+	text := fmt.Sprintf("Leave %s? %s and your %s leave", l.label(), who, plural(len(l.machines), "machine", "machines"))
+	if len(l.machines) > 0 {
+		text += ": " + strings.Join(l.machines, ", ")
+	}
+	text += ". Direct pairings stay."
+	if len(l.machines) > 1 {
+		text += " To take out only one machine: pairtask space unbind WORKSPACE --space " + l.space + "."
+	}
+	return text
+}
+
+func (l leaving) unbindText(workspace string) string {
+	you := "you"
+	if l.name != "" {
+		you = "you (" + l.name + ")"
+	}
+	text := fmt.Sprintf("Take your machine %s out of %s? Only that machine leaves; %s stay", workspace, l.label(), you)
+	if others := len(l.machines) - 1; others > 0 {
+		text += fmt.Sprintf(" with your other %s", plural(others, "machine", "machines"))
+	} else {
+		text += " in the space"
+	}
+	return text + ". Direct pairings stay."
+}
+
+// shortSpace is a space ID's first 8 characters, as a person reads it.
+func shortSpace(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
 }
 
 // request signs r against the space's current map and sends it.
@@ -238,4 +382,12 @@ func (s *pairbookSession) request(ctx context.Context, id string, r spaceowner.R
 		return nil, err
 	}
 	return done("Sent; it takes effect when the owner next syncs the space."), nil
+}
+
+// plural is n and the noun for n: "1 machine", "3 machines".
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
