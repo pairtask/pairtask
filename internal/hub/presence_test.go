@@ -33,26 +33,49 @@ func TestOwnPresenceIsABrokerUntilADesktopSetsReaders(t *testing.T) {
 // A contact page carries what the contact last said, current only while
 // fresh; nothing at all before the contact says (an older version).
 func TestContactPresenceIsCurrentOnlyWhileFresh(t *testing.T) {
-	h := newTestHub(t)
-	ctx := context.Background()
-	peer := h.store.PeerMessages()
-	const contact = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-	if p, err := h.contactPresence(ctx, peer, contact); err != nil || p != nil {
-		t.Fatalf("before the contact said anything: %+v, %v", p, err)
+	c := newPresenceContact(t)
+	if p := c.page(t); p != nil {
+		t.Fatalf("before the contact said anything: %+v", p)
 	}
-	now := h.pair.cfg.Clock()
-	said := messaging.Presence{Kind: messaging.KindDesktop, Readers: []string{"Claude Desktop"}}
-	if _, err := peer.SetPeerPresence(ctx, contact, said, now.Add(-time.Minute)); err != nil {
-		t.Fatal(err)
+	c.say(t, time.Minute)
+	p := c.page(t)
+	if p == nil || !p.Current {
+		t.Fatalf("a fresh report isn't current: %+v", p)
 	}
-	p, err := h.contactPresence(ctx, peer, contact)
-	if err != nil || p == nil || p.Kind != "desktop" || !slices.Equal(p.Readers, said.Readers) || !p.Current {
-		t.Fatalf("a fresh report: %+v, %v", p, err)
+	if p.Kind != "desktop" || !slices.Equal(p.Readers, []string{"Claude Desktop"}) {
+		t.Fatalf("a fresh report reads %+v", p)
 	}
-	if _, err := peer.SetPeerPresence(ctx, contact, said, now.Add(-protocol.ContactPresenceFresh-time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	if p, _ := h.contactPresence(ctx, peer, contact); p == nil || p.Current {
+	c.say(t, protocol.ContactPresenceFresh+time.Second)
+	if p := c.page(t); p == nil || p.Current {
 		t.Fatalf("an old report still current: %+v", p)
 	}
+}
+
+// presenceContact is one contact whose presence a hub test sets and reads.
+type presenceContact struct {
+	h   *Hub
+	key string
+}
+
+func newPresenceContact(t *testing.T) presenceContact {
+	t.Helper()
+	return presenceContact{newTestHub(t), "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}
+}
+
+// say records the contact saying it's a Desktop read by Claude Desktop, ago.
+func (c presenceContact) say(t *testing.T, ago time.Duration) {
+	t.Helper()
+	said := messaging.Presence{Kind: messaging.KindDesktop, Readers: []string{"Claude Desktop"}}
+	if _, err := c.h.store.PeerMessages().SetPeerPresence(context.Background(), c.key, said, c.h.pair.cfg.Clock().Add(-ago)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (c presenceContact) page(t *testing.T) *protocol.ContactPresence {
+	t.Helper()
+	p, err := c.h.contactPresence(context.Background(), c.h.store.PeerMessages(), c.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

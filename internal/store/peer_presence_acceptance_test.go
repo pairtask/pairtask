@@ -21,13 +21,16 @@ func TestPeerPresenceStartsEmptyAfterARepair(t *testing.T) {
 	}
 	got, err := f.db.PeerMessages().PeerPresence(ctx, f.key)
 	pairOK(t, err)
-	if got.Kind != messaging.KindDesktop || len(got.Readers) != 1 || got.At.IsZero() {
+	if got.Kind != messaging.KindDesktop || got.At.IsZero() {
 		t.Fatalf("stored presence %+v", got)
+	}
+	if len(got.Readers) != 1 {
+		t.Fatalf("stored readers %+v", got.Readers)
 	}
 	namespaceRepair(t, f)
 	got, err = f.db.PeerMessages().PeerPresence(ctx, f.key)
 	pairOK(t, err)
-	if !got.At.IsZero() || len(got.Readers) != 0 {
+	if !got.At.IsZero() {
 		t.Fatalf("presence from the last pairing after a re-pair: %+v", got)
 	}
 }

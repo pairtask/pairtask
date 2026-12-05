@@ -26,8 +26,11 @@ func TestPresenceCodecRoundTrips(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := messaging.DecodePresence(frame)
-		if err != nil || got.Kind != p.Kind || !slices.Equal(got.Readers, p.Readers) {
-			t.Fatalf("round trip of %+v: %+v, %v", p, got, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !samePresence(got, p) {
+			t.Fatalf("round trip of %+v: %+v", p, got)
 		}
 	}
 }
@@ -255,4 +258,8 @@ func TestPresenceIsNeverExchangedWithAVersion12Peer(t *testing.T) {
 			}
 		}
 	}
+}
+
+func samePresence(a, b messaging.Presence) bool {
+	return a.Kind == b.Kind && slices.Equal(a.Readers, b.Readers)
 }
