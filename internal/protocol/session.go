@@ -38,6 +38,9 @@ func SessionCapabilitiesFor(version int) []string {
 		return SessionCapabilities
 	}
 	caps := append(slices.Clone(SessionCapabilities), CapabilityPairingHistory)
+	if version >= SpacePeopleVersion {
+		caps = append(caps, CapabilitySpaceTabs)
+	}
 	if version >= ReviewSupersedeVersion {
 		caps = append(caps, CapabilityReviewSupersede) // #259
 	}

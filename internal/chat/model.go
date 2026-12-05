@@ -144,11 +144,12 @@ type Model struct {
 	lookup    remoteLookup  // a change looked up for a paired workspace's review (#297)
 	sections  reviewPending // /reviews' paged sections (#286)
 	claims    claimView
-	rooms     []protocol.RoomInfo     // rooms and members, from the snapshot (bounded)
-	roomsCut  bool                    // the snapshot left rooms out
-	pairing   pairingView             // the last /pair snapshot, never its code
-	discovery discoveryView           // the last /pair find snapshot (#284)
-	reviews   reviewState             // review requests (#201): the last list and a request in flight
+	rooms     []protocol.RoomInfo // rooms and members, from the snapshot (bounded)
+	roomsCut  bool                // the snapshot left rooms out
+	pairing   pairingView         // the last /pair snapshot, never its code
+	discovery discoveryView       // the last /pair find snapshot (#284)
+	reviews   reviewState         // review requests (#201): the last list and a request in flight
+	spaceTabs spaceTabsState
 	contacts  contactState            // messages with paired workspaces (#210)
 	holds     map[string]contactHolds // each contact's held messages, either way, as last read (#511)
 	unpair    unpairState             // an unpair's card and its one request (#276)
@@ -313,10 +314,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.terminalUpdate(msg)
 	}
 	m.checkUnpairCard()
-	if follow := m.contactFollowUp(); follow != nil {
-		return m, tea.Batch(cmd, follow)
-	}
-	return m, cmd
+	return m, tea.Batch(cmd, m.contactFollowUp(), m.spaceRosterFollowUp())
 }
 
 // connectionUpdate handles broker connection messages.
@@ -345,6 +343,8 @@ func (m *Model) tickUpdate(msg tea.Msg) (tea.Cmd, bool) {
 	switch msg := msg.(type) {
 	case statusTick:
 		return m.onStatusTick(), true
+	case SpaceTabsTick:
+		return m.onSpaceTabsTick(msg), true
 	case ReviewBlinkMsg:
 		return m.onReviewBlink(), true
 	case remoteLookupMsg:
@@ -494,6 +494,7 @@ func (m *Model) newEpoch(epoch string) {
 	}
 	m.epoch, m.revision = epoch, 0
 	m.pairing = pairingView{} // a restarted broker dropped the invitation
+	m.resetSpaceTabs()
 	m.resetSequenceState()
 }
 

@@ -52,6 +52,8 @@ const (
 
 	// CapabilitySpaces: the broker serves operator_space.
 	CapabilitySpaces = "spaces"
+	// CapabilitySpaceTabs: map_status also returns named pins for the chat.
+	CapabilitySpaceTabs = "space_tabs"
 )
 
 // SpaceRequest is one space operation. Space may be empty when exactly one
@@ -83,13 +85,13 @@ type SpaceRequest struct {
 
 // SpaceResult answers a space operation.
 type SpaceResult struct {
-	Pins     []SpacePin    `json:"pins,omitempty"`     // list, create, join
+	Pins []SpacePin `json:"pins,omitempty"` // list, create, join, map_status
 	// SpaceName is the space's label as kept after this read (#515):
 	// map_people reads it again with the roster, so a rename shows at once.
-	SpaceName string `json:"space_name,omitempty"`
-	Invite   string        `json:"invite,omitempty"`   // invite: the link, a secret shown to the operator only
-	Members  []SpaceMember `json:"members,omitempty"`  // members: verified against the pin
-	Requests []SpaceMember `json:"requests,omitempty"` // requests: verified pending requests
+	SpaceName string        `json:"space_name,omitempty"`
+	Invite    string        `json:"invite,omitempty"`   // invite: the link, a secret shown to the operator only
+	Members   []SpaceMember `json:"members,omitempty"`  // members: verified against the pin
+	Requests  []SpaceMember `json:"requests,omitempty"` // requests: verified pending requests
 
 	// v1 results.
 	Record       json.RawMessage   `json:"record,omitempty"`        // map_current, map_invite_fetch

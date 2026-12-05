@@ -83,10 +83,14 @@ type chatDialResult struct {
 }
 
 func newChatHarness(t *testing.T, bounds chat.Bounds) *chatHarness {
+	return newChatHarnessCaps(t, bounds, protocol.SessionCapabilities)
+}
+
+func newChatHarnessCaps(t *testing.T, bounds chat.Bounds, caps []string) *chatHarness {
 	t.Helper()
 	s := newChatScript()
 	h := &chatHarness{t: t, wire: s, results: make(chan tea.Msg, 128), done: make(chan struct{}), dials: make(chan chatDialResult, 8)}
-	h.dials <- chatDialResult{wire: s, session: protocol.SessionInfo{SessionID: "owner", Epoch: "epoch", Capabilities: protocol.SessionCapabilities, OpenedAt: time.Now()}}
+	h.dials <- chatDialResult{wire: s, session: protocol.SessionInfo{SessionID: "owner", Epoch: "epoch", Capabilities: caps, OpenedAt: time.Now()}}
 	h.m = chat.New(chat.Options{Bounds: bounds, Backoff: chat.BackoffPolicy{Base: time.Millisecond, Max: 5 * time.Millisecond, Healthy: time.Minute}, Dial: func(context.Context) (chat.Transport, protocol.SessionInfo, error) {
 		select {
 		case result := <-h.dials:
