@@ -123,6 +123,32 @@ class PreparedLifecycleTests(unittest.TestCase):
         self.assertIn("local:base", self.init_calls()[0])
         self.assertTrue(any("apt-get" in command and "update" in command for command in self.calls))
 
+    def test_bad_dns_stops_both_prepared_and_cold_operators_before_install(self):
+        def resolver_times_out(command, **kwargs):
+            if command[-1] == "registry.terraform.io":
+                self.assertIn("10s", command)
+                self.assertEqual(kwargs.get("timeout"), 15)
+                raise subprocess.CalledProcessError(124, command)
+            return self.run_incus(command, **kwargs)
+
+        for use_cache in (True, False):
+            with self.subTest(use_cache=use_cache):
+                self.calls.clear()
+                operator = self.operator().using(incus=resolver_times_out,
+                                                 prepared_store=self.store if use_cache else None)
+                with self.assertRaisesRegex(ValueError, "cannot resolve registry.terraform.io.*Incus network 'network'"):
+                    operator.create()
+                self.assertEqual(len(self.init_calls()), 1)
+                self.assertFalse(any("apt-get" in command for command in self.calls))
+
+    def test_incus_timeout_during_dns_check_names_the_remote(self):
+        def incus_times_out(command, **kwargs):
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+        operator = self.operator().using(incus=incus_times_out)
+        with self.assertRaisesRegex(ValueError, "Incus did not finish .* within 15 seconds.*local:"):
+            operator.check_registry_dns()
+
 
 class PreparedStoreBoundaryTests(unittest.TestCase):
     def test_published_recipe_alias_fits_incus_limit_and_can_be_found_and_discarded(self):
