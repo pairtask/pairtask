@@ -41,6 +41,8 @@ type Result struct {
 	// DirectoryAcked: the peer answered a directory other than the one it
 	// last answered (#305).
 	DirectoryChanged, DirectoryAcked bool
+	// PresenceChanged: the peer's kind or readers changed (#497).
+	PresenceChanged bool
 	// Claim notices (#419): those this side sent and had answered, and the
 	// peer's this side kept or dropped for good.
 	ClaimNoticesSent, ClaimNoticesStored, ClaimNoticesDropped int
@@ -55,7 +57,14 @@ type Result struct {
 // Moved reports durable progress: anything stored, refused or confirmed,
 // even in a session that then failed.
 func (r Result) Moved() bool {
-	return r.DirectoryChanged || r.DirectoryAcked || r.counted() > 0
+	return r.peerChanged() || r.counted() > 0
+}
+
+// peerChanged: what the peer shares or is changed, or it answered a new
+// directory (#296, #497). A reader connecting is progress on its own: the
+// operator's page refreshes for it.
+func (r Result) peerChanged() bool {
+	return r.DirectoryChanged || r.DirectoryAcked || r.PresenceChanged
 }
 
 // counted is every step the session counts.
@@ -238,6 +247,9 @@ func (s Session) steps(dialer bool) []phase {
 	pairs = append(pairs, [2]phase{s.sendMessages, s.receiveMessages}, [2]phase{s.sendReads, s.receiveReads})
 	if _, ok := s.routing(); ok {
 		pairs = append(pairs, [2]phase{s.sendAgentReads, s.receiveAgentReads}, [2]phase{s.sendDirectory, s.receiveDirectory})
+	}
+	if _, ok := s.presence(); ok {
+		pairs = append(pairs, [2]phase{s.sendPresence, s.receivePresence})
 	}
 	if _, ok := s.outcomes(); ok {
 		pairs = append(pairs, [2]phase{s.sendOutcomes, s.receiveOutcomes})

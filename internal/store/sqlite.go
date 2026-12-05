@@ -58,6 +58,7 @@ type Store struct {
 	db   *sql.DB
 	path string
 	gate *consentGate // session admission, shared by every PeerMessages (#293)
+	own  *ownPresence // what this node tells contacts it is (#497)
 }
 
 // Open opens (creating if necessary) the database at path and applies the schema.
@@ -93,7 +94,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply invite schema: %w", err)
 	}
-	return &Store{db: db, path: path, gate: &consentGate{}}, nil
+	return &Store{db: db, path: path, gate: &consentGate{}, own: &ownPresence{}}, nil
 }
 
 // afterTransition runs once the epoch transition has succeeded: tables
@@ -101,7 +102,7 @@ func Open(path string) (*Store, error) {
 // refused transition leaves no new schema object behind; then the
 // one-time and every-open steps that need them.
 func afterTransition(db *sql.DB) error {
-	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema + inboundHoldsSchema + spaceLabelsSchema); err != nil {
+	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema + inboundHoldsSchema + spaceLabelsSchema + peerPresenceSchema); err != nil {
 		return fmt.Errorf("apply classifier schema: %w", err)
 	}
 	if err := resetAttentionEnforcement(db); err != nil {

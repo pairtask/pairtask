@@ -68,12 +68,15 @@ type PeerMessages struct {
 	fence *linkFence   // nil for the root store; set by Admit (#276)
 	gate  *consentGate // the store's session admission gate (#293)
 	moved bool         // a session through it changed its contact's version (#115)
+	own   *ownPresence // this node's kind and readers, shared (#497)
 }
 
 var _ messaging.Store = (*PeerMessages)(nil)
 
 // PeerMessages is the messaging store over this database.
-func (s *Store) PeerMessages() *PeerMessages { return &PeerMessages{db: s.db, gate: s.gate} }
+func (s *Store) PeerMessages() *PeerMessages {
+	return &PeerMessages{db: s.db, gate: s.gate, own: s.own}
+}
 
 // confirmedContact: a contact row whose pairing wasn't ended since (#276)
 // and whose pairing is confirmed: one installed through the exchange

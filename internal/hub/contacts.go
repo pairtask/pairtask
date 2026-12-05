@@ -444,8 +444,27 @@ func (h *Hub) routingViews(ctx context.Context, page *protocol.ContactMessagePag
 	if page.Directory, err = peer.PeerDirectory(ctx, page.Contact); err != nil {
 		return err
 	}
+	if page.Presence, err = h.contactPresence(ctx, peer, page.Contact); err != nil {
+		return err
+	}
 	page.Acks, err = h.ackSummary(ctx, page.Contact)
 	return err
+}
+
+// contactPresence is what the contact last said it is, or nil if it never
+// did in this pairing.
+func (h *Hub) contactPresence(ctx context.Context, peer *store.PeerMessages, contact string) (*protocol.ContactPresence, error) {
+	p, err := peer.PeerPresence(ctx, contact)
+	if err != nil || p.At.IsZero() {
+		return nil, err
+	}
+	kinds := map[byte]string{messaging.KindDesktop: "desktop", messaging.KindBroker: "broker"}
+	return &protocol.ContactPresence{
+		Kind:    kinds[p.Kind],
+		Readers: p.Readers,
+		At:      p.At,
+		Current: h.pair.cfg.Clock().Sub(p.At) < protocol.ContactPresenceFresh,
+	}, nil
 }
 
 // messageView is a message as the operator reads it, with what else this
