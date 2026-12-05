@@ -73,11 +73,15 @@ func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	ctx, cancel := context.WithTimeout(ctx, cfg.timeout)
 	defer cancel()
 	out, queryErr := status.Fetch(ctx, cfg.socket)
+	tasks := localAgentTasks()
 	var writeErr error
 	if cfg.asJSON {
-		writeErr = json.NewEncoder(stdout).Encode(out)
+		writeErr = json.NewEncoder(stdout).Encode(statusOutput{out, tasks})
 	} else {
 		writeErr = status.WriteText(stdout, out)
+		if writeErr == nil && tasks != nil {
+			_, writeErr = fmt.Fprintln(stdout, tasks)
+		}
 	}
 	if writeErr != nil {
 		fmt.Fprintln(stderr, writeErr)
