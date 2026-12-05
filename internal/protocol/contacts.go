@@ -247,6 +247,9 @@ type ContactMessagePage struct {
 	// what the contact last said it shares, a hint for addressing (#222).
 	Shared    []string `json:"shared,omitempty"`
 	Directory []string `json:"directory,omitempty"`
+	// Presence is what the contact last said it is (#497), from a broker
+	// serving contact_presence; absent until the contact says.
+	Presence *ContactPresence `json:"presence,omitempty"`
 	// ReviewGrants are what the contact may ask of agents here (#235).
 	ReviewGrants []ReviewGrantView `json:"review_grants,omitempty"`
 	// Acks are the operator's acknowledgments of this contact's messages
@@ -299,6 +302,24 @@ func DirectoryDigest(agents []string) string {
 // CapabilityContactShareSync: contact pages say whether the contact has
 // what this side shares (#305).
 const CapabilityContactShareSync = "contact_share_sync"
+
+// CapabilityContactPresence: contact pages carry the contact's kind and
+// default readers (#497).
+const CapabilityContactPresence = "contact_presence"
+
+// ContactPresence is a contact's kind ("desktop", "broker" or "") and the
+// apps reading its operator inbox, as it last said. Current: it said so
+// within the last ContactPresenceFresh; a client shows its readers as
+// connected only then, and otherwise as last reported at At.
+type ContactPresence struct {
+	Kind    string    `json:"kind,omitempty"`
+	Readers []string  `json:"readers,omitempty"`
+	At      time.Time `json:"at"`
+	Current bool      `json:"current"`
+}
+
+// ContactPresenceFresh is how long a contact's presence counts as current.
+const ContactPresenceFresh = 15 * time.Minute
 
 // CapabilityReviewAskRefs: operator_review asked also reads given requests
 // by contact and ask ID (#305).

@@ -114,6 +114,9 @@ func New(st *store.Store, startSeq uint64, log *slog.Logger) *Hub {
 	h.pairing, _ = peer.NewInvitations(peer.DefaultInvitationPolicy(), time.Now, rand.Reader, h.pairingStore())
 	h.pair.changed = make(chan struct{}, 1)
 	h.msgs.init(h.pair.changed)
+	if st != nil {
+		st.SetOwnPresence(h.ownPresence)
+	}
 	return h
 }
 

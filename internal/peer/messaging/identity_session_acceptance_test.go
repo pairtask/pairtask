@@ -13,14 +13,16 @@ type identityEnabled struct{ *store.PeerMessages }
 
 func (identityEnabled) ExchangesIdentity() bool { return true }
 
-func TestIdentityExchangeDefaultsToVersion12(t *testing.T) {
+// A default store speaks presence (13), never identity (14), even with a
+// peer that offers identity (#497 moved identity from 13 to 14).
+func TestIdentityExchangeDefaultsToPresenceVersion(t *testing.T) {
 	db, _ := sessionFixture(t)
 	bound, err := db.PeerMessages().Admit(context.Background(), sessionContact)
 	sessionOK(t, err)
-	frames := &scriptFrames{input: [][]byte{epochSessionHello(t, 13), epochSessionID(t, bound.PairingID())}}
+	frames := &scriptFrames{input: [][]byte{epochSessionHello(t, 14), epochSessionID(t, bound.PairingID())}}
 	_, version, _ := sessionSide(frames, bound).OpenServe(context.Background())
-	if version != 12 {
-		t.Fatalf("default broker negotiated %d with a v13 peer", version)
+	if version != messaging.PresenceVersion {
+		t.Fatalf("default broker negotiated %d with a v14 peer", version)
 	}
 }
 
@@ -32,9 +34,9 @@ func TestIdentityPhaseRefusesEarlyMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	msg := messaging.Message{ID: "early", N: 1, CreatedAt: sessionAt, Text: "before identity end"}
-	frames := &scriptFrames{input: [][]byte{epochSessionHello(t, 13), epochSessionID(t, bound.PairingID()), sessionMessage(t, msg)}}
+	frames := &scriptFrames{input: [][]byte{epochSessionHello(t, 14), epochSessionID(t, bound.PairingID()), sessionMessage(t, msg)}}
 	_, version, err := sessionSide(frames, identityEnabled{bound}).OpenServe(ctx)
-	if version != 13 || !errors.Is(err, messaging.ErrProtocol) {
+	if version != messaging.IdentityVersion || !errors.Is(err, messaging.ErrProtocol) {
 		t.Fatalf("negotiated %d, error %v", version, err)
 	}
 	rows, _, err := db.PeerMessages().Page(ctx, sessionContact, 0, 10)
