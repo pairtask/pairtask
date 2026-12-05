@@ -184,3 +184,23 @@ func TestSpaceSelectionLabelAndPrefixCollisionRefuses(t *testing.T) {
 	}
 	requireSpaceSelectionReadOnly(t, ops)
 }
+
+// A short label is valid, but a one-character ID prefix is too easy to
+// mistype for a command that acts on a space.
+func TestSpaceSelectionRequiresFourHexDigitsForPrefix(t *testing.T) {
+	pins := selectionPins()
+	code, _, stderr, ops := selectionRequests(t, pins, nil, "f")
+	if code == 0 {
+		t.Fatal("one-character prefix selected a space")
+	}
+	if !strings.Contains(stderr, "at least 4 hex characters") {
+		t.Fatalf("unexpected refusal %q", stderr)
+	}
+	requireSpaceSelectionReadOnly(t, ops)
+	pins[0].Name = "f"
+	code, _, stderr, ops = selectionRequests(t, pins, nil, "F")
+	if code != 0 {
+		t.Fatalf("short exact label refused: %q", stderr)
+	}
+	requireSpaceShareTarget(t, ops, selectionFirst)
+}
