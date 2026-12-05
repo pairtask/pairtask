@@ -81,6 +81,11 @@ func membersKey(ids []string) (viewKey, error) {
 // changes, and new traffic or /chat shows it again.
 func (m *Model) closeCommand(argument) tea.Cmd {
 	key := m.conv.selected
+	if key.isSpace() {
+		m.selectView(allKey)
+		m.status = "Pinned space tabs stay visible"
+		return nil
+	}
 	if key.common() {
 		m.status = "All can't be closed"
 		return nil
@@ -99,6 +104,9 @@ func (m *Model) forgetCommand(argument) tea.Cmd {
 	switch {
 	case key.common():
 		m.status = "All can't be forgotten"
+		return nil
+	case key.isSpace():
+		m.status = "Pinned space tabs follow membership"
 		return nil
 	case key.isRoom():
 		m.status = "use /close, or /room delete " + key.room

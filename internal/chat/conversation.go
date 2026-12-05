@@ -27,6 +27,7 @@ type viewKey struct {
 	members string // a group: its sorted, unique member IDs as JSON; empty otherwise
 	room    string // a room (#153); empty otherwise
 	contact string // a paired workspace's identity fingerprint (#178); empty otherwise
+	spaceID string // a pinned Pairbook space; empty otherwise
 }
 
 var allKey = viewKey{}
@@ -71,6 +72,8 @@ func (k viewKey) label() string {
 		return "#" + safe(k.room)
 	case k.isContact():
 		return contactLabel(k.contact)
+	case k.isSpace():
+		return "Team space " + safe(shortID(k.spaceID))
 	case k.isGroup():
 		names := k.group()
 		for i, id := range names {
@@ -185,7 +188,7 @@ func nameless(key viewKey) bool {
 }
 
 // oneToOne reports All or a 1:1: no group, room or contact.
-func (k viewKey) oneToOne() bool { return k.members+k.room+k.contact == "" }
+func (k viewKey) oneToOne() bool { return k.members+k.room+k.contact+k.spaceID == "" }
 
 // reservedID is an ID that never names a conversation.
 func reservedID(id string) bool {
@@ -209,6 +212,7 @@ func (m *Model) liveViews() keySet {
 		live.add(roomKey(r.ID))
 	}
 	live.addAll(m.contactViews())
+	live.addAll(m.spaceViews())
 	live.add(m.conv.selected)
 	live.addAll(m.protectedViews())
 	return live
@@ -358,6 +362,9 @@ func (m *Model) freshComposer() composer {
 func (m *Model) placeholder() string {
 	if m.conv.selected.common() {
 		return "Message everyone · @agent for one · / for commands"
+	}
+	if m.conv.selected.isSpace() {
+		return "Read-only space · Tab for messages · / for commands"
 	}
 	if m.conv.selected.isContact() {
 		return "Message " + safe(m.contactTitle(m.conv.selected)) + "'s operator · @agent for theirs · / for commands"
