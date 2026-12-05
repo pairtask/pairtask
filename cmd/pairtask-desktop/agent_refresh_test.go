@@ -84,7 +84,8 @@ func refresh(t *testing.T, e agentEnv) string {
 
 // stoppedAgent answers launchctl as a loaded agent with no process.
 type stoppedAgent struct {
-	calls []string
+	calls   []string
+	started bool // launchctl started it: it runs as process 7 now
 	serves
 }
 
@@ -92,9 +93,13 @@ func (s *stoppedAgent) run(args ...string) ([]byte, error) {
 	s.calls = append(s.calls, strings.Join(args, " "))
 	switch args[0] {
 	case "print":
+		if s.started {
+			return []byte("gui/501/ai.pairtask.desktop = {\n\tstate = running\n\tpid = 7\n}\n"), nil
+		}
 		return []byte("gui/501/ai.pairtask.desktop = {\n\tstate = not running\n}\n"), nil
 	case "bootstrap", "kickstart":
-		s.start(1)
+		s.started = true
+		s.start(7)
 	}
 	return nil, nil
 }

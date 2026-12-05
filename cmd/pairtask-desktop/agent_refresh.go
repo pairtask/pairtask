@@ -127,7 +127,9 @@ func (e agentEnv) stale(dir string) (string, error) {
 		return "", fmt.Errorf("the node's owner record can't be read: %w", err)
 	case !ok:
 		return "the running agent predates this version (it records no owner)", nil
-	case e.notOwner(owner.PID):
+	case owner.Role != desktop.RoleAgent:
+		return "another copy of pairtask runs this node, not the agent", nil
+	case !e.isAgent(owner.PID):
 		return "the running agent isn't the copy serving this node", nil
 	case e.version != "dev" && owner.Version != e.version:
 		return fmt.Sprintf("the running agent was version %s", orUnknown(owner.Version)), nil
@@ -135,10 +137,10 @@ func (e agentEnv) stale(dir string) (string, error) {
 	return "", nil
 }
 
-// notOwner: launchctl names the agent's process, and it isn't pid.
-func (e agentEnv) notOwner(pid int) bool {
-	agent := e.agentPID()
-	return agent != 0 && agent != pid
+// isAgent: launchctl names the agent's process, and it is pid. A process
+// launchctl doesn't name is never taken for the agent (codex-1).
+func (e agentEnv) isAgent(pid int) bool {
+	return pid > 0 && e.agentPID() == pid
 }
 
 // pidLine is launchctl print's line for the job's process.
@@ -195,7 +197,7 @@ func (e agentEnv) settled(dir string) error {
 // runsNode: owner is this build's agent, the process launchd runs.
 func (e agentEnv) runsNode(owner desktop.OwnerInfo) bool {
 	current := e.version == "dev" || owner.Version == e.version
-	return owner.Role == desktop.RoleAgent && current && !e.notOwner(owner.PID)
+	return owner.Role == desktop.RoleAgent && current && e.isAgent(owner.PID)
 }
 
 // notSettled is who runs the node instead of this version's agent.
