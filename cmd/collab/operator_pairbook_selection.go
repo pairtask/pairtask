@@ -127,7 +127,8 @@ func spaceChoiceLine(p protocol.SpacePin, state string) string {
 	if name == "" {
 		name = "(unnamed)"
 	}
-	return fmt.Sprintf("  %q (%s) · %s · %s", name, p.Space, spaceChoiceHost(p.Directory), spaceChoiceState(state))
+	label := fmt.Sprintf("  %q (%s)", name, p.Space)
+	return strings.Join([]string{label, spaceChoiceHost(p.Directory), spaceChoiceState(state)}, " · ")
 }
 
 func spaceChoiceHost(directory string) string {
