@@ -69,6 +69,9 @@ func parsePrefix(draft string) prefix {
 // draft goes to everyone unless it mentions agents or carries a reply or /to
 // audience; in a 1:1 it goes to that agent, and mentions of anyone else block.
 func (m *Model) resolveAudience() audience {
+	if m.conv.selected.isSpace() {
+		return audience{err: "space tabs are read-only; switch to an agent or workspace to send"}
+	}
 	if key := m.conv.selected; key.isContact() {
 		return audience{err: "messages to a workspace are sent from its ⇄ tab"}
 	}

@@ -28,13 +28,18 @@ func (h *Hub) mapStatus(ctx context.Context, _ protocol.SpaceRequest) (spaceStep
 	if err != nil {
 		return spaceStep{}, spaceRefusal(err.Error())
 	}
-	out := &protocol.SpaceResult{Maps: []protocol.SpaceMapStatus{}}
+	labels, err := h.store.SpaceLabels(ctx)
+	if err != nil {
+		h.log.Warn("spaces: labels unavailable", "err", err)
+	}
+	out := &protocol.SpaceResult{Maps: []protocol.SpaceMapStatus{}, Pins: []protocol.SpacePin{}}
 	for _, pin := range pins {
 		st, err := h.spaceMapStatus(ctx, pin.Space, local)
 		if err != nil {
 			return spaceStep{}, spaceRefusal(err.Error())
 		}
 		out.Maps = append(out.Maps, st)
+		out.Pins = append(out.Pins, h.labelledPinView(pin, labels))
 	}
 	return spaceStep{now: out}, nil
 }
