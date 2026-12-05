@@ -38,12 +38,13 @@ func (e agentEnv) refresh(out io.Writer) error {
 	if !filepath.IsAbs(dir) {
 		return fmt.Errorf("agent refresh: can't tell the data folder from %s; nothing was changed. Run `pairtask-desktop agent install` to set it up again", e.plistPath())
 	}
-	why, err := e.whyReplace(state, plist, dir)
+	job := installedJob{state: state, plist: plist, dir: dir}
+	why, err := e.whyReplace(job)
 	if err != nil {
 		return fmt.Errorf("agent refresh: %w; nothing was changed", err)
 	}
 	if why == "" {
-		return e.keepRunning(state, dir, out)
+		return e.keepRunning(job, out)
 	}
 	if err := e.replace(dir); err != nil {
 		return err
@@ -58,19 +59,27 @@ func (e agentEnv) refresh(out io.Writer) error {
 // whyReplace is why the installed agent must be put back, or "": launchd
 // doesn't run it, its plist runs another copy of the app or restarts it
 // only after a failure, or it runs another build.
-func (e agentEnv) whyReplace(state string, plist []byte, dir string) (string, error) {
-	exe := installedExe(plist)
+func (e agentEnv) whyReplace(job installedJob) (string, error) {
+	exe := installedExe(job.plist)
 	switch {
-	case state == notLoadedState:
+	case job.state == notLoadedState:
 		return "its login item wasn't loaded", nil
 	case exe != "" && exe != e.exe:
 		return "its login item ran " + exe, nil
-	case !alwaysRestarts(plist):
+	case !alwaysRestarts(job.plist):
 		return "its login item restarted it only after a failure", nil
-	case state != "running":
+	case job.state != "running":
 		return "", nil
 	}
-	return e.stale(dir)
+	return e.stale(job.dir)
+}
+
+// installedJob is the login item as refresh finds it: launchd's state, its
+// plist and the data folder that plist serves.
+type installedJob struct {
+	state string
+	plist []byte
+	dir   string
 }
 
 // installedExe is the program an installed agent's plist runs.
@@ -95,9 +104,9 @@ func alwaysRestarts(plist []byte) bool { return alwaysRestartsKey.Match(plist) }
 
 // keepRunning answers for an agent that needs no replacing: running, or
 // started again if it had stopped.
-func (e agentEnv) keepRunning(state, dir string, out io.Writer) error {
-	if state == stoppedState {
-		return e.kickstart(dir, out)
+func (e agentEnv) keepRunning(job installedJob, out io.Writer) error {
+	if job.state == stoppedState {
+		return e.kickstart(job.dir, out)
 	}
 	fmt.Fprintln(out, "running")
 	return nil
@@ -183,15 +192,30 @@ func (e agentEnv) settled(dir string) error {
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		owner, ok, err := desktop.ReadOwnerInfo(dir)
-		if err == nil && ok && e.runsNode(owner) {
+		owner, err := recordedOwner(dir)
+		if err == nil && e.runsNode(owner) {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return notSettled(owner, ok, err)
+			return notSettled(owner, err)
 		}
 		time.Sleep(settlePoll)
 	}
+}
+
+// errNoOwner: no copy of pairtask has recorded running the node.
+var errNoOwner = errors.New("no copy of pairtask runs this Mac's node yet")
+
+// recordedOwner is the node's owner record, errNoOwner when there is none.
+func recordedOwner(dir string) (desktop.OwnerInfo, error) {
+	owner, ok, err := desktop.ReadOwnerInfo(dir)
+	switch {
+	case err != nil:
+		return owner, fmt.Errorf("the node's owner record can't be read: %w", err)
+	case !ok:
+		return owner, errNoOwner
+	}
+	return owner, nil
 }
 
 // runsNode: owner is this build's agent, the process launchd runs.
@@ -201,12 +225,10 @@ func (e agentEnv) runsNode(owner desktop.OwnerInfo) bool {
 }
 
 // notSettled is who runs the node instead of this version's agent.
-func notSettled(owner desktop.OwnerInfo, ok bool, err error) error {
+func notSettled(owner desktop.OwnerInfo, err error) error {
 	switch {
 	case err != nil:
-		return fmt.Errorf("the node's owner record can't be read: %w", err)
-	case !ok:
-		return errors.New("no copy of pairtask runs this Mac's node yet")
+		return err
 	case owner.Role != desktop.RoleAgent:
 		return fmt.Errorf("another copy of pairtask (version %s, process %d) still runs this Mac's node", orUnknown(owner.Version), owner.PID)
 	}
