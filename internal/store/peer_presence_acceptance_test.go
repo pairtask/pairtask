@@ -33,4 +33,7 @@ func TestPeerPresenceStartsEmptyAfterARepair(t *testing.T) {
 	if !got.At.IsZero() {
 		t.Fatalf("presence from the last pairing after a re-pair: %+v", got)
 	}
+	if len(got.Readers) != 0 {
+		t.Fatalf("readers from the last pairing: %+v", got.Readers)
+	}
 }
