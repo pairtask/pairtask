@@ -1,5 +1,6 @@
 """Read managed Colima settings, including Colima's expanded YAML format."""
 
+import ipaddress
 import json
 import subprocess
 
@@ -18,6 +19,33 @@ DEFAULTS = {
     },
 }
 YAML_TO_JSON = "require 'yaml'; require 'json'; puts JSON.generate(YAML.safe_load(STDIN.read, aliases: false))"
+
+
+def resolver_ip(value):
+    if not isinstance(value, str) or "%" in value:
+        raise ValueError("DNS resolvers must be IPv4 or IPv6 addresses")
+    return str(ipaddress.ip_address(value))
+
+
+def configured_dns(config):
+    """The explicit resolvers previously recorded by the profile owner."""
+    network = config.get("network")
+    if not isinstance(network, dict):
+        raise ValueError("The managed Colima configuration needs a network mapping")
+    servers = network.get("dns", [])
+    if not isinstance(servers, list):
+        raise ValueError("The managed Colima DNS configuration must be a list of IP addresses")
+    return [resolver_ip(server) for server in servers]
+
+
+def with_dns(config, servers):
+    """Overlay only the operator's resolver selection, keeping every other setting."""
+    network = dict(config["network"])
+    if servers:
+        network["dns"] = [resolver_ip(server) for server in servers]
+    else:
+        network.pop("dns", None)
+    return {**config, "network": network}
 
 
 def read_settings(path):

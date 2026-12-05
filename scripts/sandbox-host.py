@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 from sandbox_mounts import colima_mounts, mount_variables, read_mounts, write_json
-from sandbox_colima_config import check_settings
+from sandbox_colima_config import check_settings, configured_dns, resolver_ip, with_dns
 from sandbox_incus_version import check as check_server_version, query_server
 from sandbox_remote import PROFILE, REMOTE
 import sandbox_vm_size
@@ -36,20 +36,22 @@ def desired_config():
     return sandbox_vm_size.overlay(installed_config(), sandbox_vm_size.read_choice())
 
 
-def profile_config(directory):
+def profile_config(directory, recovery_dns=None):
     base = desired_config()
     if not directory.exists():
         return base
-    # Check ownership and drift before adopting only the managed mount list.
+    # Check ownership and drift before adopting the managed mounts and DNS selection.
     check_profile_files(directory)
     config = json.loads((directory / "pairtask-owner.json").read_text())["config"]
+    base = with_dns(base, configured_dns(config))
     if {**config, "mounts": None} != base:
         raise ValueError("Host settings changed; reconcile the existing profile explicitly before proceeding")
-    check_profile(directory, config)
+    alternate = None if recovery_dns is None else with_dns(config, recovery_dns)
+    check_profile(directory, config, alternate=alternate)
     return config
 
 
-def check_profile(directory, config):
+def check_profile(directory, config, alternate=None):
     check_profile_files(directory)
     if not directory.exists():
         return
@@ -57,7 +59,14 @@ def check_profile(directory, config):
     settings = directory / "colima.yaml"
     if json.loads(marker.read_text()) != {"schema": 1, "config": config}:
         raise ValueError("Host settings changed; reconcile the existing profile explicitly before proceeding")
-    check_settings(settings, config)
+    try:
+        check_settings(settings, config)
+    except ValueError:
+        # A DNS apply may have written colima.yaml just before interruption.
+        # The owner marker must still be valid, and only the requested DNS may differ.
+        if alternate is None:
+            raise
+        check_settings(settings, alternate)
 
 
 def check_profile_files(directory):
@@ -174,6 +183,29 @@ def configure_profile_mounts(mounts):
     write_json(directory / "pairtask-owner.json", {"schema": 1, "config": desired})
 
 
+def configure_dns(args):
+    if platform.system() != "Darwin":
+        raise ValueError("The managed VM's DNS configuration is for macOS")
+    directory = host_directory()
+    if not directory.exists():
+        raise ValueError("No managed pairtask VM yet; pairtask vm apply first")
+    servers = args.dns or []
+    current = profile_config(directory, recovery_dns=servers)
+    desired = with_dns(current, servers)
+    before = ", ".join(configured_dns(current)) or "Colima default"
+    after = ", ".join(servers) or "Colima default"
+    print(f"VM DNS: {before} → {after}", flush=True)
+    if args.action == "dns-plan":
+        print("Preview only. Stop the dedicated VM before dns-apply.")
+        return
+    if desired == current:
+        print("Resolver selection already saved.")
+        return
+    require_stopped()
+    sandbox_vm_size.rewrite_profile(directory, desired)
+    print("Resolver selection saved. Start the dedicated VM with pairtask vm apply.")
+
+
 def configure_mounts(args):
     if args.mounts_file is None:
         raise ValueError("--mounts-file is required for mount configuration")
@@ -201,14 +233,25 @@ def mount_output(args):
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["plan", "apply", "mounts-plan", "mounts-apply", "incus-plan", "incus-apply"])
+    parser.add_argument("action", choices=["plan", "apply", "mounts-plan", "mounts-apply", "incus-plan", "incus-apply",
+                                           "dns-plan", "dns-apply"])
     parser.add_argument("--mounts-file", type=Path, help="JSON list of project_name/host_path/container_mount_path/container_readonly mount objects")
     parser.add_argument("--output", type=Path, help="Override the discovered deployment mount-variable file")
     parser.add_argument("--project", default="pairtask", help="Deployment project for automatic state discovery")
     parser.add_argument("--share-user", help="Dedicated local Linux sharing account; required for writable mounts")
     parser.add_argument("--manifest", type=Path, help="incus-plan writes, incus-apply reads, this upgrade manifest")
     parser.add_argument("--yes", action="store_true", help="incus-apply: change the VM's Incus as the manifest plans")
-    return parser.parse_args()
+    dns = parser.add_mutually_exclusive_group()
+    dns.add_argument("--dns", action="append", type=resolver_ip, help="Resolver IP for dns-plan or dns-apply; repeat for multiple resolvers")
+    dns.add_argument("--default-dns", action="store_true", help="Restore Colima's default DNS forwarding")
+    args = parser.parse_args()
+    has_dns_choice = bool(args.dns or args.default_dns)
+    if args.action.startswith("dns-"):
+        if not has_dns_choice:
+            parser.error("dns-plan and dns-apply require --dns IP or --default-dns")
+    elif has_dns_choice:
+        parser.error("--dns and --default-dns apply only to dns-plan and dns-apply")
+    return args
 
 
 def main():
@@ -217,6 +260,8 @@ def main():
         configure_mounts(args)
     elif args.action.startswith("incus-"):
         incus_upgrade(args)
+    elif args.action.startswith("dns-"):
+        configure_dns(args)
     else:
         bootstrap(args)
 
