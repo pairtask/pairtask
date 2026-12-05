@@ -148,8 +148,14 @@ func exchangeResult(t *testing.T, dialer, server presenceSide) (byte, messaging.
 	}()
 	_, version, err := messaging.Session{Frames: a, Store: dialer.store, Contact: dialer.about, Now: func() time.Time { return sessionAt }}.OpenDial(ctx)
 	got := <-served
-	if err != nil || got.err != nil || got.version != version {
-		t.Fatalf("round: dialer %d %v, server %d %v", version, err, got.version, got.err)
+	if err != nil {
+		t.Fatalf("round: dialer %v", err)
+	}
+	if got.err != nil {
+		t.Fatalf("round: server %v", got.err)
+	}
+	if got.version != version {
+		t.Fatalf("round: dialer agreed %d, server %d", version, got.version)
 	}
 	return version, got.result
 }
@@ -157,8 +163,14 @@ func exchangeResult(t *testing.T, dialer, server presenceSide) (byte, messaging.
 func expectPresence(t *testing.T, side presenceSide, want messaging.Presence) {
 	t.Helper()
 	got, err := side.db.PeerMessages().PeerPresence(context.Background(), side.about)
-	if err != nil || got.Kind != want.Kind || !slices.Equal(got.Readers, want.Readers) || got.At.IsZero() {
-		t.Fatalf("presence of %s: %+v, %v; want %+v", side.about, got, err, want)
+	if err != nil {
+		t.Fatalf("presence of %s: %v", side.about, err)
+	}
+	if !samePresence(got.Presence, want) {
+		t.Fatalf("presence of %s: %+v; want %+v", side.about, got.Presence, want)
+	}
+	if got.At.IsZero() {
+		t.Fatalf("presence of %s has no time", side.about)
 	}
 }
 
@@ -256,7 +268,10 @@ func TestPresenceIsNeverExchangedWithAVersion12Peer(t *testing.T) {
 		}
 		for _, side := range []presenceSide{current, old} {
 			got, err := side.db.PeerMessages().PeerPresence(context.Background(), side.about)
-			if err != nil || !got.At.IsZero() {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !got.At.IsZero() {
 				t.Fatalf("new side dials %v: %s kept presence %+v, %v", newDials, side.about, got, err)
 			}
 		}
