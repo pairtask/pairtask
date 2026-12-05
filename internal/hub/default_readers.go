@@ -53,8 +53,10 @@ func (h *Hub) DefaultReadersChanged() {
 	}
 	time.AfterFunc(readersSettle, func() {
 		h.readers.pending.Store(false)
-		h.publishAllAgents(context.Background())
+		// Contacts first: waking them is quick, while a slow Pairbook can
+		// hold the space publishes (codex-1).
 		h.syncAllContacts(context.Background())
+		h.publishAllAgents(context.Background())
 	})
 }
 
