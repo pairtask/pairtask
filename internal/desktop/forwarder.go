@@ -97,6 +97,16 @@ func (f *forwarder) exchange(msg protocol.Message) (protocol.Message, error) {
 	return out, json.Unmarshal(f.in.Bytes(), &out)
 }
 
+// waitClosed returns once the owner closes the connection or it is closed
+// here; nothing it may send meanwhile is read as an answer.
+func (f *forwarder) waitClosed() {
+	f.mu.Lock()
+	in := f.in
+	f.mu.Unlock()
+	for in.Scan() {
+	}
+}
+
 // close drops the connection.
 func (f *forwarder) close() {
 	f.mu.Lock()

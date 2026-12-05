@@ -171,8 +171,13 @@ func (h *Hub) publishAllAgents(ctx context.Context) {
 	}
 }
 
-// publishAgents sends pin's space the agents listed there, with their roles.
+// publishAgents sends pin's space the agents listed there, with their roles,
+// and this machine's default readers apart. One publish per space runs at a
+// time, and each reads what it sends only once it runs, so a slow earlier
+// one can't land after a later one and bring back a reader that already
+// left; another space's publish never waits for it.
 func (h *Hub) publishAgents(ctx context.Context, pin space.Pin) error {
+	defer h.readers.publishSlot(pin.Space)()
 	st, ok := h.statuser(pin)
 	if !ok {
 		return space.ErrNoStatus
@@ -181,7 +186,7 @@ func (h *Hub) publishAgents(ctx context.Context, pin space.Pin) error {
 	if err != nil {
 		return err
 	}
-	err = st.PublishAgents(ctx, pin, agents)
+	err = st.PublishAgents(ctx, pin, agents, h.defaultReaders())
 	h.noStatus.note(pin.Base, err, h.authority.now())
 	return err
 }
@@ -356,6 +361,9 @@ func workspaceView(w space.WorkspaceStatus) protocol.SpaceWorkspace {
 	v := protocol.SpaceWorkspace{Workspace: w.Workspace, Online: w.Online, LastSeen: w.LastSeen}
 	for _, a := range w.Agents {
 		v.Agents = append(v.Agents, protocol.SpaceAgent{Name: a.Name, Role: a.Role, Summary: a.Summary})
+	}
+	for _, r := range w.Readers {
+		v.Readers = append(v.Readers, protocol.SpaceReader{Name: r.Name, State: r.State})
 	}
 	return v
 }
