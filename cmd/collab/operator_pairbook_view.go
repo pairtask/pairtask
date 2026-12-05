@@ -259,38 +259,54 @@ type leaving struct {
 // person isn't in, is refused here, before anything is said or sent
 // (codex-1).
 func (s *pairbookSession) leaving(ctx context.Context, id string) (leaving, error) {
-	pin, err := s.pin(ctx, id)
+	l, cur, err := s.leavableMap(ctx, id)
 	if err != nil {
-		return leaving{}, err
-	}
-	cur, err := s.current(ctx, pin.Space)
-	if err != nil {
-		return leaving{}, err
-	}
-	l := leaving{space: pin.Space, spaceName: pin.Name}
-	if cur.Map.Format == pairbook.MapFormatOrg {
-		return l, fmt.Errorf("%s is managed by its Pairbook: an admin removes people and machines there, so ask one", l.label())
+		return l, err
 	}
 	// Only now the person: a company-account member may have no local key.
 	me, err := s.person()
 	if err != nil {
 		return l, err
 	}
+	if !l.findMember(cur.Map.SpaceMap, me.Lineage) {
+		return l, fmt.Errorf("you aren't in %s's current map; nothing to leave", l.label())
+	}
+	return l, nil
+}
+
+// leavableMap is the space's current map, refused when its Pairbook
+// manages it.
+func (s *pairbookSession) leavableMap(ctx context.Context, id string) (leaving, spaceowner.Current, error) {
+	pin, err := s.pin(ctx, id)
+	if err != nil {
+		return leaving{}, spaceowner.Current{}, err
+	}
+	l := leaving{space: pin.Space, spaceName: pin.Name}
+	cur, err := s.current(ctx, pin.Space)
+	if err != nil {
+		return l, cur, err
+	}
+	if cur.Map.Format == pairbook.MapFormatOrg {
+		return l, cur, fmt.Errorf("%s is managed by its Pairbook: an admin removes people and machines there, so ask one", l.label())
+	}
+	return l, cur, nil
+}
+
+// findMember fills in this person's name, role and machines from the map,
+// saying whether they are in it.
+func (l *leaving) findMember(m pairbook.SpaceMap, me pairbook.Lineage) bool {
 	found := false
-	for _, p := range cur.Map.People {
-		if p.Lineage == me.Lineage {
+	for _, p := range m.People {
+		if p.Lineage == me {
 			l.name, l.role, found = p.Name, p.Role, true
 		}
 	}
-	if !found {
-		return l, fmt.Errorf("you aren't in %s's current map; nothing to leave", l.label())
-	}
-	for _, b := range cur.Map.Bindings {
-		if lineage, ok := b.ClaimedLineage(); ok && lineage == me.Lineage {
+	for _, b := range m.Bindings {
+		if lineage, ok := b.ClaimedLineage(); ok && lineage == me {
 			l.machines = append(l.machines, b.Workspace())
 		}
 	}
-	return l, nil
+	return found
 }
 
 // label is the space as a person reads it: its name and short ID, or the
