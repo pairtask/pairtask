@@ -79,24 +79,29 @@ type routeFixture struct {
 
 func newRouteFixture(t *testing.T, tc routeCase) *routeFixture {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	t.Cleanup(cancel)
 	low, high := newDialOrderPair(t)
-	f := &routeFixture{t: t, ctx: ctx, tc: tc, low: low, local: high.dialer.h, remote: low.dialer.h,
+	// Fixture setup uses two real stores, and can be slow under -race.
+	// Keep its deadline independent of the actual notice-delivery budget.
+	setup, finishSetup := context.WithTimeout(context.Background(), 30*time.Second)
+	defer finishSetup()
+	f := &routeFixture{t: t, tc: tc, low: low, local: high.dialer.h, remote: low.dialer.h,
 		localKey: high.dialer.id.Fingerprint(), remoteKey: low.dialer.id.Fingerprint(), result: make(chan controlObserved, 1)}
 	req := space.ConnectRequest{Space: hubSpaceID, ConnectID: [16]byte{1}}
-	messageWorkerOK(t, high.responder.accept(ctx, f.remoteKey, req))
-	messageWorkerOK(t, low.dialer.install(ctx, req, "127.0.0.1:8001"))
+	messageWorkerOK(t, high.responder.accept(setup, f.remoteKey, req))
+	messageWorkerOK(t, low.dialer.install(setup, req, "127.0.0.1:8001"))
 	requireMatchingPairing(t, req, low, high)
 	f.local.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) {
 		return routeListDirectory{addresses: tc.addresses}, nil
 	}})
 	f.local.SetPairing(PairingConfig{Dial: f.dial})
-	c, ok, err := f.local.store.Contact(ctx, f.remoteKey)
+	c, ok, err := f.local.store.Contact(setup, f.remoteKey)
 	messageWorkerOK(t, err)
 	if !ok || c.Destination != "" {
 		t.Fatalf("responder does not start with an address: %+v", c)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	t.Cleanup(cancel)
+	f.ctx = ctx
 	return f
 }
 

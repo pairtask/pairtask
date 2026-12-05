@@ -184,10 +184,15 @@ func wrapSealed(st Store, sealed sealSessionStore) Store {
 		return sealed
 	}
 	cs := claimSessionStore{sealed, claims}
-	if is, ok := st.(IdentityStore); ok {
-		return identitySessionStore{cs, is}
+	ps, ok := st.(PresenceStore)
+	if !ok {
+		return cs // identity rides only over presence (sealVersionFor)
 	}
-	return cs
+	pss := presenceSessionStore{cs, ps}
+	if is, ok := st.(IdentityStore); ok {
+		return identitySessionStore{pss, is}
+	}
+	return pss
 }
 
 type routingSessionStore struct {

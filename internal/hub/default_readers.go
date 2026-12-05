@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/space"
 )
 
@@ -52,8 +53,40 @@ func (h *Hub) DefaultReadersChanged() {
 	}
 	time.AfterFunc(readersSettle, func() {
 		h.readers.pending.Store(false)
+		// Contacts first: waking them is quick, while a slow Pairbook can
+		// hold the space publishes (codex-1).
+		h.syncAllContacts(context.Background())
 		h.publishAllAgents(context.Background())
 	})
+}
+
+// ownPresence is what this node tells its contacts (#497): a Desktop (its
+// owner sets the readers source) with the apps reading its inbox now, or
+// a broker, which has none.
+func (h *Hub) ownPresence() messaging.Presence {
+	if h.readers.list.Load() == nil {
+		return messaging.Presence{Kind: messaging.KindBroker}
+	}
+	p := messaging.Presence{Kind: messaging.KindDesktop}
+	for _, r := range h.defaultReaders() {
+		if r.State == "connected" {
+			p.Readers = append(p.Readers, r.Name)
+		}
+	}
+	return p
+}
+
+// syncAllContacts starts a session with every contact, so each hears the
+// readers now rather than at its next scheduled sync.
+func (h *Hub) syncAllContacts(ctx context.Context) {
+	contacts, err := h.store.Contacts(ctx)
+	if err != nil {
+		h.log.Warn("presence: contacts unreadable", "err", err)
+		return
+	}
+	for _, c := range contacts {
+		h.SyncMessages(c.IdentityKey)
+	}
 }
 
 func (h *Hub) defaultReaders() []space.Reader {
