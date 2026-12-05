@@ -21,8 +21,11 @@ func TestOwnPresenceIsABrokerUntilADesktopSetsReaders(t *testing.T) {
 	}
 	readers := []space.Reader{{Name: "Claude Desktop", State: "connected"}, {Name: "Old", State: "idle"}}
 	h.SetDefaultReaders(func() []space.Reader { return readers })
-	if p := h.ownPresence(); p.Kind != messaging.KindDesktop || !slices.Equal(p.Readers, []string{"Claude Desktop"}) {
-		t.Fatalf("a Desktop says %+v", p)
+	if p := h.ownPresence(); !slices.Equal(p.Readers, []string{"Claude Desktop"}) {
+		t.Fatalf("a Desktop lists readers %+v", p.Readers)
+	}
+	if p := h.ownPresence(); p.Kind != messaging.KindDesktop {
+		t.Fatalf("a Desktop says it is kind %d", p.Kind)
 	}
 	readers = nil
 	if p := h.ownPresence(); p.Kind != messaging.KindDesktop || len(p.Readers) != 0 {
@@ -42,8 +45,11 @@ func TestContactPresenceIsCurrentOnlyWhileFresh(t *testing.T) {
 	if p == nil || !p.Current {
 		t.Fatalf("a fresh report isn't current: %+v", p)
 	}
-	if p.Kind != "desktop" || !slices.Equal(p.Readers, []string{"Claude Desktop"}) {
-		t.Fatalf("a fresh report reads %+v", p)
+	if p.Kind != "desktop" {
+		t.Fatalf("a fresh report says kind %q", p.Kind)
+	}
+	if !slices.Equal(p.Readers, []string{"Claude Desktop"}) {
+		t.Fatalf("a fresh report lists %+v", p.Readers)
 	}
 	c.say(t, protocol.ContactPresenceFresh+time.Second)
 	if p := c.page(t); p == nil || p.Current {
