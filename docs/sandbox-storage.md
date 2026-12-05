@@ -98,6 +98,33 @@ symlink in the profile or another remote than `colima-pairtask` are refused.
 With Incus down it still takes larger CPUs and RAM; a decrease or a disk
 grow waits until the VM answers.
 
+### Repair DNS forwarding in the VM
+
+If the Mac can resolve a hostname but the dedicated Colima VM cannot,
+identify a DNS resolver reachable from the VM and use the managed profile
+commands. For example, if `192.168.5.2` has been verified from that VM:
+
+```sh
+pairtask vm dns-plan --dns 192.168.5.2
+colima stop pairtask
+pairtask vm dns-apply --dns 192.168.5.2
+pairtask vm apply
+colima ssh -p pairtask -- getent hosts registry.terraform.io
+```
+
+Stopping the VM ends running sessions. Repeat `--dns` for multiple known
+resolvers. The selection is recorded in the profile's owner marker and
+Colima's `network.dns` setting, so VM starts, resizes and mount changes
+preserve it. Custom resolvers replace Colima's default DNS forwarding.
+Use resolvers that also handle the private names the workspace needs.
+Verify the lookup from the VM and retry the provisioning operation.
+[Colima's DNS configuration](https://github.com/abiosoft/colima/blob/main/environment/vm/lima/yaml.go).
+
+To restore Colima's forwarding, preview with `pairtask vm dns-plan
+--default-dns`, stop the VM, apply with `pairtask vm dns-apply
+--default-dns`, then start the VM again. If an apply is interrupted while
+writing the profile, retry the same resolver selection.
+
 ## Back up and restore
 
 The commands below export projects and agent home. For Docker, stop its workloads
