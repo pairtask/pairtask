@@ -73,6 +73,11 @@ and shows the plan; `size apply` carries it out. Read the plan before you
 apply it: it should only change resources, and any replacement means data on
 a root disk would be rebuilt. The volumes refuse to be destroyed.
 
+The temporary provisioning container gives DNS 10 seconds to resolve
+`registry.terraform.io`, where OpenTofu looks up the Incus provider. If it
+fails, verify that the named Incus network can reach its DNS server. On macOS,
+check the forwarder inside the Colima VM even if the lookup works on the Mac.
+
 The workspace can't use more than the VM has. On macOS, grow the VM first:
 
 ```sh
