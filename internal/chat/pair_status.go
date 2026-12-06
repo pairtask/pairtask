@@ -109,6 +109,9 @@ func (m *Model) joinRow(j protocol.PairingJoinView) string {
 		state = safe(j.State)
 	}
 	row := fmt.Sprintf("  → %s  %s · started %s · updated %s", safe(j.Destination), state, when(j.CreatedAt), when(j.UpdatedAt))
+	if j.RedeemError != "" {
+		row += ": " + safe(j.RedeemError)
+	}
 	if j.SettleError != "" {
 		row += ": " + safe(j.SettleError)
 	}
