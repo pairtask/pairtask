@@ -33,7 +33,7 @@ func TestAFirstRefusalInAnIdleSessionMarksThePairingChanged(t *testing.T) {
 	end(false) // the refusal moved nothing
 	messageSyncEqual(t, h.pair.dirty.Load(), true)
 	snapshot := protocol.PairingSnapshot{}
-	messageWorkerOK(t, h.contactsSnapshot(ctx, &snapshot, nil))
+	messageWorkerOK(t, h.contactsSnapshot(ctx, &snapshot))
 	var held *protocol.HeldFromView
 	for _, c := range snapshot.Contacts {
 		if c.IdentityKey == key && c.Summary != nil {
