@@ -69,6 +69,8 @@ class ImageTests(unittest.TestCase):
                 self.assertIn("infra/image/pairtask-supervised-codex", names)
                 self.assertIn("infra/image/pairtask-dev-executor.socket", names)
                 self.assertIn("infra/image/secured-environments.toml", names)
+                self.assertTrue("infra/image/pairtask-agent-tasks.conf" in names,
+                                "image source archive lacks the agent TasksMax drop-in")
                 self.assertNotIn(".git/config", names)
                 self.assertNotIn("infra/incus/sandbox.auto.tfvars", names)
                 self.assertNotIn("scripts/sandbox-image.py", names)
