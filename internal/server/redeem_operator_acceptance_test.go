@@ -104,6 +104,27 @@ func TestRedeemOperatorAcceptanceShutdownSettlesSQLiteAndReplaySurvivesRestart(t
 	operatorEqual(t, "one durable operation", restarted.count("peer_joins"), 1)
 }
 
+func TestRedeemOperatorAcceptanceFailedCauseSurvivesRestartAndReplay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "failure.db")
+	cfg := redeemConfig()
+	cfg.Dial = func(context.Context, string) (net.Conn, error) {
+		return nil, errors.Join(context.DeadlineExceeded, errors.New("private provider detail"))
+	}
+	f := newRedeemOperator(t, cfg, path)
+	redeemReply(t, redeemCommand(f, "failed-cause", "host:443", "739-281"))
+	row := awaitRedeemState(t, f, "failed-cause", peer.JoinFailed)
+	operatorEqual(t, "failure recorded with final state", row.RedeemError, "timeout")
+	status := pairingCommand(f.operatorFixture, "status", "failed-cause")
+	operatorEqual(t, "exact operation cause", redeemReply(t, status).RedeemError, "timeout")
+	operatorEqual(t, "provider text not exposed", strings.Contains(sessionJSON(status), "private provider detail"), false)
+	f.stop()
+	restarted := newRedeemOperator(t, cfg, path)
+	snapshot := settleSnapshot(t, pairingCommand(restarted.operatorFixture, "status", ""))
+	operatorEqual(t, "listed failure survives restart", snapshot.Joins[0].RedeemError, "timeout")
+	replay := redeemReply(t, redeemCommand(restarted, "failed-cause", "host:443", "739-281"))
+	operatorEqual(t, "replay shows original cause", replay.RedeemError, "timeout")
+}
+
 func TestRedeemOperatorAcceptanceUnavailableAndInvalidInputsNeverDial(t *testing.T) {
 	cfg := redeemConfig()
 	cfg.Dial = nil

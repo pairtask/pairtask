@@ -49,6 +49,18 @@ func TestPairStatusSummaryAcceptanceHonestConnectionStates(t *testing.T) {
 	}
 }
 
+func TestPairStatusSummaryAcceptanceUnpairedIsNotPending(t *testing.T) {
+	c := contactChatRow("sha256:"+strings.Repeat("a", 64), "Remote", false)
+	at := time.Now()
+	c.UnpairedAt = &at
+	c.Summary = &protocol.PairingContactSummary{}
+	_, view := pairSummaryView(t, c)
+	v3Contains(t, view, "unpaired")
+	if strings.Contains(view, "pending: not confirmed") {
+		t.Fatal("unpaired contact was presented as pending")
+	}
+}
+
 func TestPairStatusSummaryAcceptanceReviewsVisibleBeforeOpeningContact(t *testing.T) {
 	c := contactChatRow("sha256:"+strings.Repeat("b", 64), "Office", true)
 	c.Summary = &protocol.PairingContactSummary{ReviewsAwaiting: 3}

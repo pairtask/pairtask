@@ -154,6 +154,9 @@ func reportSettled(stdout, stderr io.Writer, asJSON bool, join protocol.PairingJ
 	if explanation, ok := settleStates[join.State]; ok {
 		fmt.Fprintln(stderr, explanation)
 	}
+	if join.RedeemError != "" {
+		fmt.Fprintf(stderr, "redemption cause: %q\n", join.RedeemError)
+	}
 	if join.SettleError != "" {
 		fmt.Fprintf(stderr, "last settlement: %q\n", join.SettleError)
 	}

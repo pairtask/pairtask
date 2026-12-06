@@ -49,6 +49,17 @@ var refusalReasons = map[error]string{
 	ErrInviteLimited:       "invite_paused",
 }
 
+// SafeReason returns only a known refusal token: the reason on the wire
+// is peer-supplied data and must not be copied to logs or durable status.
+func (r *JoinRefusal) SafeReason() string {
+	for _, reason := range refusalReasons {
+		if r.Reason == reason {
+			return reason
+		}
+	}
+	return "refused"
+}
+
 func refusalReason(err error) string {
 	for known, reason := range refusalReasons {
 		if errors.Is(err, known) {
@@ -60,12 +71,13 @@ func refusalReason(err error) string {
 
 // Joiner redeems other workspaces' codes.
 type Joiner struct {
-	mu     sync.Mutex // serialises Begin's lookup and write
-	ex     Exchanger
-	store  JoinStore
-	self   *WorkspaceIdentity
-	clock  func() time.Time
-	random io.Reader
+	mu           sync.Mutex // serialises Begin's lookup and write
+	ex           Exchanger
+	store        JoinStore
+	self         *WorkspaceIdentity
+	clock        func() time.Time
+	random       io.Reader
+	failureCause func(error) string // maps errors to fixed diagnostic tokens only
 }
 
 // NewJoiner returns a joiner; with a nil Exchanger every join is refused.
@@ -76,6 +88,12 @@ func NewJoiner(ex Exchanger, store JoinStore, self *WorkspaceIdentity, clock fun
 		return nil, errors.New("peer: a joiner needs a store, an identity, a clock and randomness")
 	}
 	return &Joiner{ex: ex, store: store, self: self, clock: clock, random: random}, nil
+}
+
+// SetFailureCause configures a classifier of fixed, non-secret diagnostic
+// tokens for failed redemptions. Call before serving any joins.
+func (j *Joiner) SetFailureCause(classify func(error) string) {
+	j.failureCause = classify
 }
 
 // JoinInput is what a join needs from the operator and the connection. The
@@ -438,7 +456,11 @@ func (j *Joiner) settle(ctx context.Context, f Frames, opID string) (JoinRecord,
 }
 
 func (j *Joiner) fail(ctx context.Context, opID string, cause error) (JoinRecord, error) {
-	r, err := j.store.FailJoin(ctx, opID, j.clock())
+	var reason string
+	if j.failureCause != nil {
+		reason = j.failureCause(cause)
+	}
+	r, err := j.store.FailJoin(ctx, opID, j.clock(), reason)
 	return r, errors.Join(cause, err)
 }
 
