@@ -53,7 +53,7 @@ const sendDescription = "Send a text message with a stable ID and optional in_re
 	"shared with that workspace, or holding the reply your operator assigned you. The result's peer_delivery says queued, or not_sent with not_shared, paused or contact_removed, when the reply stays here only. " +
 	"The result's held says earlier messages to that workspace still wait because its inbox is full: yours waits behind them and arrives once it has room, so tell your operator instead of resending. " +
 	"conversation, peer_delivery and contact_held are set by the broker; never send them. " +
-	"Returns written status; correlated acceptance, receipt, and routing errors arrive through receive/wait."
+	"Local public and operator sends also return broker_outcome: accepted, rejected (with capacity error code/detail), or unconfirmed. Accepted public sends name excluded saturated agents. Acceptance is not delivery. Correlated acceptance, receipts, and routing errors remain available through receive/wait."
 
 func newMCP(c messagingClient, options *mcp.ServerOptions) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "pairtask", Version: "0.5.0"}, options)
