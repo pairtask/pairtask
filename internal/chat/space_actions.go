@@ -17,7 +17,14 @@ import (
 // SpaceAction runs one space command for the tab's space. Its text is shown
 // to the operator once, in this chat's status line: it may hold an invite
 // link, so it is never logged, kept or sent on to anyone.
-type SpaceAction func(ctx context.Context, req SpaceActionRequest) (string, error)
+type SpaceAction func(ctx context.Context, req SpaceActionRequest) (SpaceActionResult, error)
+
+// SpaceActionResult is what a space command answers: its text, and for a
+// /leave preview the map that text describes.
+type SpaceActionResult struct {
+	Text string
+	Mark string // leave preview: the space map it was read from
+}
 
 // SpaceActionRequest is one command for one space.
 type SpaceActionRequest struct {
@@ -25,14 +32,16 @@ type SpaceActionRequest struct {
 	Space   string   // the space's full ID
 	Words   []string // the verb's argument, if it takes one
 	Confirm bool     // leave: leave, not only say what would leave
+	Mark    string   // a confirmed leave: the map its preview described; leave only while the space is still at it
 }
 
 // SpaceActionDone is a space command's outcome.
 type SpaceActionDone struct {
 	Request SpaceActionRequest
-	Text    string
+	Result  SpaceActionResult
 	Err     error
 	seq     uint64 // the command it answers; see spaceActionState
+	gen     uint64 // the space's map generation when it started
 }
 
 // spaceActionTimeout bounds one command; signing and a directory round
@@ -76,6 +85,9 @@ func (m *Model) spaceGate(argument) error {
 	if m.opts.SpaceAction == nil {
 		return errors.New("isn't available in this chat")
 	}
+	if !m.rosterReady() {
+		return errors.New("waits for the broker; try again once connected")
+	}
 	return nil
 }
 
@@ -90,10 +102,12 @@ type spaceActionState struct {
 }
 
 // leavePermit: /leave showed what would leave this space, at this map.
-// Typing the space's name leaves only while both still hold.
+// Typing the space's name leaves only while both still hold, and the host
+// leaves only while the space is still at mark.
 type leavePermit struct {
 	space string
 	gen   uint64
+	mark  string
 }
 
 func (m *Model) spaceCommandRun(verb string, arg argument) tea.Cmd {
@@ -129,8 +143,7 @@ func (m *Model) leaveRequest(req SpaceActionRequest, arg argument) (SpaceActionR
 		m.status = "/leave: type the space's name exactly to leave: /leave " + safe(name)
 		return req, false
 	}
-	m.spaceAction.leave = leavePermit{}
-	req.Confirm = true
+	req.Confirm, req.Mark = true, m.spaceAction.leave.mark
 	return req, true
 }
 
@@ -152,19 +165,23 @@ func (m *Model) spaceName(id string) string {
 
 // startSpaceAction runs the command under the chat's own lifetime, so
 // quitting cancels it.
+// Any command ends a /leave preview's permission: a confirmed leave has
+// already taken its mark.
 func (m *Model) startSpaceAction(req SpaceActionRequest) tea.Cmd {
 	m.status = "/" + req.Verb + " …"
 	if m.panel != nil && m.panel.kind == panelSpace {
 		m.panel = nil // the last result gives way to the next command's
 	}
+	t, _ := m.spaceTab(req.Space)
+	m.spaceAction.leave = leavePermit{}
 	m.spaceAction.running = true
 	m.spaceAction.seq++
-	run, ctx, seq := m.opts.SpaceAction, m.ctx, m.spaceAction.seq
+	run, ctx, seq, gen := m.opts.SpaceAction, m.ctx, m.spaceAction.seq, t.rosterGen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, spaceActionTimeout)
 		defer cancel()
-		text, err := run(ctx, req)
-		return SpaceActionDone{Request: req, Text: text, Err: err, seq: seq}
+		res, err := run(ctx, req)
+		return SpaceActionDone{Request: req, Result: res, Err: err, seq: seq, gen: gen}
 	}
 }
 
@@ -186,6 +203,10 @@ func (m *Model) onSpaceActionDone(d SpaceActionDone) tea.Cmd {
 	if d.seq != m.spaceAction.seq || m.conv.selected.spaceID != d.Request.Space {
 		return nil
 	}
+	if !m.sameMap(d) {
+		m.status = "/" + d.Request.Verb + ": the space changed while it ran; run it again"
+		return nil
+	}
 	if d.Err != nil {
 		m.status = "/" + d.Request.Verb + ": " + spaceActionError(d.Request.Verb, d.Err)
 		return nil
@@ -200,6 +221,16 @@ func (m *Model) onSpaceActionDone(d SpaceActionDone) tea.Cmd {
 	}
 	m.spaceTabs.readAt = time.Time{}
 	return tea.Batch(m.readSpaceTabs(), m.spaceRosterFollowUp())
+}
+
+// sameMap: a /leave preview describes the space as it still stands; any
+// other command's outcome holds whatever the map did meanwhile.
+func (m *Model) sameMap(d SpaceActionDone) bool {
+	if d.Request.Verb != "leave" || d.Request.Confirm {
+		return true
+	}
+	t, ok := m.spaceTab(d.Request.Space)
+	return ok && t.rosterGen == d.gen
 }
 
 // shown: the outcome is text to read in full (an invite, the requests, what
@@ -226,7 +257,7 @@ func (d SpaceActionDone) changes() bool {
 }
 
 func spaceActionLine(d SpaceActionDone) string {
-	if text := oneLine(d.Text); text != "" {
+	if text := oneLine(d.Result.Text); text != "" {
 		return text
 	}
 	return "/" + d.Request.Verb + ": done"

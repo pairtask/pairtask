@@ -19,6 +19,7 @@ import (
 type spaceAnswer struct {
 	text string
 	err  error
+	mark string // a leave preview's map
 }
 
 // fakeSpaces stands in for `pairtask space` on the host: it records each
@@ -34,18 +35,18 @@ func newFakeSpaces(answers map[string]spaceAnswer) *fakeSpaces {
 	return &fakeSpaces{asked: make(chan chat.SpaceActionRequest, 8), answers: answers}
 }
 
-func (f *fakeSpaces) run(ctx context.Context, req chat.SpaceActionRequest) (string, error) {
+func (f *fakeSpaces) run(ctx context.Context, req chat.SpaceActionRequest) (chat.SpaceActionResult, error) {
 	f.asked <- req
 	if f.hold != nil {
 		select {
 		case <-f.hold:
 		case <-ctx.Done():
 			close(f.cancelled)
-			return "", ctx.Err()
+			return chat.SpaceActionResult{}, ctx.Err()
 		}
 	}
 	a := f.answers[req.Verb]
-	return a.text, a.err
+	return chat.SpaceActionResult{Text: a.text, Mark: a.mark}, a.err
 }
 
 func (f *fakeSpaces) next(t *testing.T) chat.SpaceActionRequest {
@@ -192,7 +193,7 @@ func TestSpaceLeaveShowsEveryMachineThenNeedsTheSpacesName(t *testing.T) {
 	for _, m := range []string{"ada-macbook", "ada-sandbox", "ada-travel-laptop", "ada-desktop-at-home", "ada-build-box", "ada-old-mini"} {
 		preview += "\n  " + m
 	}
-	f := newFakeSpaces(map[string]spaceAnswer{"leave": {text: preview}})
+	f := newFakeSpaces(map[string]spaceAnswer{"leave": {text: preview, mark: "2:aa"}})
 	h := spaceActionHarness(t, f)
 	v2Command(h, "/leave")
 	for _, line := range strings.Split(preview, "\n") {
@@ -204,7 +205,9 @@ func TestSpaceLeaveShowsEveryMachineThenNeedsTheSpacesName(t *testing.T) {
 	f.none(t)
 	f.answers["leave"] = spaceAnswer{text: "Left Engineering. Direct pairings stay."}
 	spaceRun(h, "/leave Engineering", "Left Engineering")
-	chatEqual(t, "the name confirms", f.next(t).Confirm, true)
+	confirm := f.next(t)
+	chatEqual(t, "the name confirms", confirm.Confirm, true)
+	chatEqual(t, "it leaves only at the previewed map", confirm.Mark, "2:aa")
 }
 
 func TestSpaceLeaveNameWithoutAPreviewLeavesNothing(t *testing.T) {
@@ -300,4 +303,68 @@ func TestSpaceCommandsNeedTheHost(t *testing.T) {
 	h := spaceActionHarness(t, nil)
 	v2Command(h, "/invite")
 	h.await(func() bool { return strings.Contains(h.m.State().Status, "isn't available in this chat") })
+}
+
+// A preview read while the map changed must not let the name confirm the
+// newer map (codex-1).
+func TestSpacePreviewCannotBlessANewerMap(t *testing.T) {
+	f := newFakeSpaces(map[string]spaceAnswer{"leave": {text: "Leave Engineering: you (Ada) with 1 machine.", mark: "1:aa"}})
+	f.hold, f.cancelled = make(chan struct{}), make(chan struct{})
+	h := spaceActionHarness(t, f)
+	v2Command(h, "/leave")
+	f.next(t)
+	updateSpaceTab(h, "active", 2)
+	h.reply(h.take(protocol.TypeOperatorSpace), spacePeople("Ada"))
+	close(f.hold)
+	h.await(func() bool { return strings.Contains(h.m.State().Status, "the space changed while it ran") })
+	v2Command(h, "/leave Engineering")
+	h.await(func() bool { return strings.Contains(h.m.State().Status, "run /leave first") })
+	f.none(t)
+}
+
+func TestSpaceAnyOtherCommandEndsTheLeavePreview(t *testing.T) {
+	f := newFakeSpaces(map[string]spaceAnswer{"leave": {text: "Leave Engineering.", mark: "1:aa"}, "share": {text: "Listed"}})
+	h := spaceActionHarness(t, f)
+	v2Command(h, "/leave")
+	shows(h, "Leave Engineering.")
+	f.next(t)
+	spaceRun(h, "/share codex-1", "Listed")
+	f.next(t)
+	v2Command(h, "/leave Engineering")
+	h.await(func() bool { return strings.Contains(h.m.State().Status, "run /leave first") })
+	f.none(t)
+}
+
+// A lost link ends the space tab's result panel and its copy, refuses new
+// commands until the broker is back, and drops a late outcome.
+func TestSpaceDisconnectClearsTheResultAndLateOutcomes(t *testing.T) {
+	f := newFakeSpaces(map[string]spaceAnswer{"invite": {text: "Invite link (one-time; send it privately):\n  https://book.example/join#gone-with-the-link"}})
+	h := spaceActionHarness(t, f)
+	v2Command(h, "/invite")
+	shows(h, "gone-with-the-link")
+	f.next(t)
+	f.hold, f.cancelled = make(chan struct{}), make(chan struct{})
+	h.input(chat.ClosedMsg{Gen: 1, Err: errors.New("link lost")})
+	h.await(func() bool { return !strings.Contains(screen(h), "gone-with-the-link") })
+	h.input(tea.KeyPressMsg{Code: 'c', Text: "c"})
+	if h.m.State().Status == "Invite link copied" {
+		t.Fatal("a closed panel's link was copied")
+	}
+	v2Command(h, "/invite")
+	h.await(func() bool { return strings.Contains(h.m.State().Status, "waits for the broker") })
+	f.none(t)
+}
+
+func TestSpaceOutcomeAcrossADisconnectIsDropped(t *testing.T) {
+	f := newFakeSpaces(map[string]spaceAnswer{"invite": {text: "https://book.example/join#late-link"}})
+	f.hold, f.cancelled = make(chan struct{}), make(chan struct{})
+	h := spaceActionHarness(t, f)
+	v2Command(h, "/invite")
+	f.next(t)
+	h.input(chat.ClosedMsg{Gen: 1, Err: errors.New("link lost")})
+	close(f.hold)
+	h.await(func() bool { return !strings.Contains(h.m.State().Status, "/invite") })
+	if strings.Contains(screen(h), "late-link") || h.m.State().Panel != "" {
+		t.Fatal("an outcome from before the disconnect was shown")
+	}
 }

@@ -62,12 +62,15 @@ on the host, signed with your keys there:
   `/approve PERSON`
   admits one (a lineage or request prefix from `/requests`). Only the space's
   owner can; a space its Pairbook manages approves joins in its admin pages.
-- `/leave` shows who and which machines would leave. Right after that, and
-  only for the same space as it stands, `/leave` followed by the space's name
-  leaves. Your direct pairings stay. The space's owner can't
+- `/leave` shows who and which machines would leave. Right after that, with
+  no other command in between and only while the space is exactly as it was
+  shown, `/leave` followed by the space's name leaves. If the space changed,
+  you're asked to preview again. Your direct pairings stay. The space's owner can't
   leave it and is pointed to `pairtask space unbind` instead.
 
-One of these runs at a time, and quitting the chat stops it. A broker too old
+One of these runs at a time, only while the chat is connected, and quitting
+the chat stops it. A lost connection closes the result panel and drops a
+preview. A broker too old
 for one of these says so and asks you to update Pairtask.
 
 For pairing across hosts, start with the

@@ -447,6 +447,7 @@ func (m *Model) closed(gen uint64, err error) tea.Cmd {
 	m.contactsDisconnected()
 	m.bulkDisconnected()
 	m.dropPairingCode()
+	m.dropSpaceAction() // a space result, a /leave preview and late outcomes end with the link
 	if isMalformed(err) {
 		return m.stop(err)
 	}
