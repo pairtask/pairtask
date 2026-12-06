@@ -44,7 +44,19 @@ func TestChatSpaceCommandErrorIsItsLastLine(t *testing.T) {
 // broker socket: the pin is read, the share goes to the tab's space, and
 // the CLI's own answer comes back.
 func TestChatShareGoesThroughTheSpaceCommand(t *testing.T) {
-	path, seen := pairingCLISocket(t, func(req map[string]any) map[string]any {
+	path, seen := pairingCLISocket(t, shareReplies(t))
+	out, err := shareFromChat(path)
+	if err != nil || !strings.Contains(out.Text, "Listed in "+commandSpaceID+": codex-1") {
+		t.Fatalf("share: %q, %v", out, err)
+	}
+	if share := sharedRequest(t, seen); share.Space != commandSpaceID || share.Agent != "codex-1" {
+		t.Fatalf("share request: %+v", share)
+	}
+}
+
+// shareReplies answers the pin list and a share; anything else is refused.
+func shareReplies(t *testing.T) func(map[string]any) map[string]any {
+	return func(req map[string]any) map[string]any {
 		switch decodeSpaceCLI(t, req).Op {
 		case protocol.SpaceOpList:
 			return spaceCLIResult()
@@ -52,21 +64,25 @@ func TestChatShareGoesThroughTheSpaceCommand(t *testing.T) {
 			return map[string]any{"type": protocol.TypeOperatorSpaceResult, "space_result": map[string]any{"shares": []any{"codex-1"}}}
 		}
 		return map[string]any{"type": protocol.TypeError, "code": protocol.ErrSpace, "detail": "unexpected"}
-	})
-	action := chatSpaceAction(chatConfig{socket: path, timeout: 5 * time.Second})
-	out, err := action(context.Background(), chat.SpaceActionRequest{Verb: "share", Space: commandSpaceID, Words: []string{"codex-1"}})
-	if err != nil || !strings.Contains(out.Text, "Listed in "+commandSpaceID+": codex-1") {
-		t.Fatalf("share: %q, %v", out, err)
 	}
+}
+
+// shareFromChat runs the chat's /share codex-1 for the fixture's space.
+func shareFromChat(path string) (chat.SpaceActionResult, error) {
+	action := chatSpaceAction(chatConfig{socket: path, timeout: 5 * time.Second})
+	return action(context.Background(), chat.SpaceActionRequest{Verb: "share", Space: commandSpaceID, Words: []string{"codex-1"}})
+}
+
+// sharedRequest is the share the broker was sent, of all it received.
+func sharedRequest(t *testing.T, seen <-chan map[string]any) protocol.SpaceRequest {
+	t.Helper()
 	var share protocol.SpaceRequest
 	for len(seen) > 0 {
 		if r := decodeSpaceCLI(t, <-seen); r.Op == protocol.SpaceOpMapShare {
 			share = r
 		}
 	}
-	if share.Space != commandSpaceID || share.Agent != "codex-1" {
-		t.Fatalf("share request: %+v", share)
-	}
+	return share
 }
 
 // A refusal from the broker comes back as the command's error, without the
@@ -78,11 +94,18 @@ func TestChatSpaceCommandRefusalIsItsError(t *testing.T) {
 		}
 		return map[string]any{"type": protocol.TypeError, "code": protocol.ErrMalformedFrame, "detail": "unknown space op map_share"}
 	})
-	action := chatSpaceAction(chatConfig{socket: path, timeout: 5 * time.Second})
-	_, err := action(context.Background(), chat.SpaceActionRequest{Verb: "share", Space: commandSpaceID, Words: []string{"codex-1"}})
-	if err == nil || !strings.Contains(err.Error(), "unknown space op map_share") || strings.HasPrefix(err.Error(), "space share:") {
+	_, err := shareFromChat(path)
+	if err == nil {
+		t.Fatal("a refused share answered without an error")
+	}
+	if !refusalOnly(err.Error()) {
 		t.Fatalf("refusal: %v", err)
 	}
+}
+
+// refusalOnly: the broker's refusal, without the CLI's "space share:" prefix.
+func refusalOnly(msg string) bool {
+	return strings.Contains(msg, "unknown space op map_share") && !strings.HasPrefix(msg, "space share:")
 }
 
 // socket answers a leave fixture's pin and current map, and records the
