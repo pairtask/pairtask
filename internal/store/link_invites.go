@@ -502,10 +502,14 @@ func shownRepair(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, o
 	if err != nil {
 		return false, err
 	}
-	if request.Kind != peer.KindRepair && (!found || x.Kind != peer.KindRepair) {
+	namedRepair := found && x.Kind == peer.KindRepair
+	if request.Kind != peer.KindRepair && !namedRepair {
 		return false, nil
 	}
-	if op != request.OperationID || !found || x.State != peer.ExchangeOpen {
+	if op != request.OperationID {
+		return true, peer.ErrStaleDecision
+	}
+	if !found || x.State != peer.ExchangeOpen {
 		return true, peer.ErrStaleDecision
 	}
 	return true, nil
