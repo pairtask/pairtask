@@ -304,6 +304,17 @@ class VMSizeAcceptance(unittest.TestCase):
         self.assertEqual(json.loads((self.profile / "pairtask-owner.json").read_text())["config"]["disk"], 80)
         self.assertEqual(json.loads((self.profile / "colima.yaml").read_text())["disk"], 80)
 
+    def test_resize_preserves_the_managed_dns_selection(self):
+        dns = ["192.168.5.2"]
+        self.current["network"]["dns"] = dns
+        vm.rewrite_profile(self.profile, self.current)
+        code, _, error = self.invoke("--memory", "12", "--apply")
+        self.assertEqual((code, error), (0, ""))
+        settings = json.loads((self.profile / "colima.yaml").read_text())
+        self.assertEqual(settings["network"]["dns"], dns)
+        self.assertEqual(settings["memory"], 12)
+        self.assertEqual(vm.read_profile(self.profile / "pairtask-owner.json"), settings)
+
     def test_pool_failure_keeps_absolute_target_and_retry_does_not_add_again(self):
         self.fail_pool = True
         code, _output, error = self.invoke("--disk", "80", "--apply")
