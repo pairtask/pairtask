@@ -97,10 +97,13 @@ and `reset` fixes a terminal that is already in that state.
 | `command codex` / `command claude` | Native CLI for login/setup |
 
 Use one session per ID; extra sessions need separate identities. Scripts use native
-binaries, not these aliases. The image installs the `collab-ai` skill for both
-agents from `/usr/local/share/pairtask/SKILL.md`; ask them to use it when they
-start collaborating. Copy only `SKILL.md` and `references/` when installing the
-skill elsewhere.
+binaries, not these aliases. The image automatically registers the complete `pairtask` skill for both
+agents from `/usr/local/share/pairtask`: Codex sees it in
+`/etc/codex/skills/pairtask`, Claude Code in
+`/etc/claude-code/.claude/skills/pairtask`. These admin-scope links work even
+when the user's personal skills folder is empty. The MCP servers also offer
+the bundled documentation through `pairtask_skill` for clients without a
+native skill picker.
 
 Starship settings go in persistent `~/.config/starship.toml`. Older containers need
 an [image update](sandbox-storage.md#replace-dev-retain-data).

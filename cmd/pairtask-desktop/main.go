@@ -54,6 +54,7 @@ var subcommands = map[string]func(args []string, log *slog.Logger) error{
 	"agent":      func(args []string, _ *slog.Logger) error { return runAgent(args, hostAgentEnv(), os.Stdout) },
 	"status":     func(args []string, _ *slog.Logger) error { return runStatus(args, hostAgentEnv(), os.Stdout) },
 	"clients":    func(args []string, _ *slog.Logger) error { return runClients(args, hostClientEnv(), os.Stdout) },
+	"skills":     func(args []string, _ *slog.Logger) error { return runSkills(args, hostClientEnv(), os.Stdout) },
 	"connect":    func(args []string, _ *slog.Logger) error { return runConnect(args, hostClientEnv(), os.Stdout, add) },
 	"disconnect": func(args []string, _ *slog.Logger) error { return runConnect(args, hostClientEnv(), os.Stdout, remove) },
 	"version":    func([]string, *slog.Logger) error { return printVersion(os.Stdout) },
