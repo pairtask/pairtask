@@ -116,6 +116,7 @@ func New(st *store.Store, startSeq uint64, log *slog.Logger) *Hub {
 	h.msgs.init(h.pair.changed)
 	if st != nil {
 		st.SetOwnPresence(h.ownPresence)
+		st.SetOwnNameRecord(h.ownNameWire)
 	}
 	return h
 }

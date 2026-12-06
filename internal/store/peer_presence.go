@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS peer_presence (
 type ownPresence struct {
 	mu   sync.Mutex
 	read func() messaging.Presence
+	name func(context.Context) []byte // this machine's signed name record (#557); nil until the hub sets it
 }
 
 // SetOwnPresence sets what this node tells contacts it is, read at each

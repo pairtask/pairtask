@@ -19,7 +19,7 @@ import (
 
 const (
 	// IdentityVersion is the first version that carries identity statements.
-	IdentityVersion byte = 14
+	IdentityVersion byte = 15
 	// FrameIdentity is one signed identity statement, as marshalled.
 	FrameIdentity byte = 34
 	// FrameIdentityStored answers it: the statement's digest and what the
@@ -198,7 +198,7 @@ func (s Session) answerStatement(ctx context.Context, is IdentityStore, frame []
 
 // identitySessionStore marks the identity half's store errors too.
 type identitySessionStore struct {
-	presenceSessionStore
+	nameSessionStore
 	is IdentityStore
 }
 
