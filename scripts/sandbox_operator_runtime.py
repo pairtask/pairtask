@@ -84,6 +84,7 @@ class Operator:
     def create(self, repo=DEFAULT_REPO):
         self.create_project()
         if self.prepared is not None and self.launch_prepared(repo):
+            self.check_registry_dns()
             return
         start = time.monotonic()
         self.launch(ensure_base(Store(self.remote[:-1], self.project), self.base_fingerprint(), repo).ref)
@@ -91,10 +92,30 @@ class Operator:
         print(f"operator: full bootstrap in {time.monotonic() - start:.1f}s (before the tofu install)", flush=True)
 
     def bootstrap(self):
+        self.check_registry_dns()
         self.execute("mkdir", "-p", "/operator/config", "/operator/bin")
         self.execute("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-o", "Acquire::Retries=3", "update", "-qq")
         self.execute("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
                      "--no-install-recommends", "python3", "ca-certificates")
+
+    def check_registry_dns(self):
+        # Both a fresh and a prepared operator install the provider into a new config.
+        # Give the guest network time to come up after Incus starts the instance.
+        registry = "registry.terraform.io"
+        try:
+            self.execute("timeout", "-k", "1s", "10s", "sh", "-c",
+                         'until getent ahosts "$1" >/dev/null; do sleep 1; done',
+                         "registry-dns", registry, timeout=15)
+        except subprocess.CalledProcessError as error:
+            if error.returncode not in (124, 137):
+                raise
+            remote = self.remote.rstrip(":")
+            raise ValueError(f"Provisioning operator on {remote} cannot resolve {registry} within 10 seconds. "
+                             f"Check DNS forwarding for the Incus network {self.network!r} and its host or VM, "
+                             "then retry the operation.") from error
+        except subprocess.TimeoutExpired as error:
+            raise ValueError(f"Incus did not finish the provisioning DNS check for {registry} within 15 seconds. "
+                             f"Check that {self.remote} responds to Incus commands and retry.") from error
 
     def launch_prepared(self, repo):
         """Launch from the run's prepared image. A failure to prepare, publish or
