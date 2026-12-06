@@ -138,3 +138,19 @@ func TestPairStatusSummaryAcceptanceActionSectionsBeforeHistory(t *testing.T) {
 		previous = at
 	}
 }
+
+// #561: the panel says who made each pairing, and what a space's link
+// depends on.
+func TestPairStatusSummaryAcceptanceNamesTheLinkKind(t *testing.T) {
+	direct := contactChatRow("sha256:"+strings.Repeat("a", 64), "Laptop sandbox", true)
+	_, view := pairSummaryView(t, direct)
+	v3Contains(t, view, "· direct ·")
+	if strings.Contains(view, "team space") {
+		t.Fatal("a direct pairing was presented as a space link")
+	}
+	viaSpace := contactChatRow("sha256:"+strings.Repeat("b", 64), "Colleague", true)
+	viaSpace.SpaceManaged = true
+	_, view = pairSummaryView(t, viaSpace)
+	v3Contains(t, view, "· via a team space ·")
+	v3Contains(t, view, "it ends if either machine leaves or is removed")
+}
