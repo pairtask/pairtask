@@ -115,6 +115,7 @@ func (s serverEntry) agent() string {
 // clientEnv is what the clients need from the host; tests replace it.
 type clientEnv struct {
 	goos, home, exe string
+	claudeConfigDir string
 	dir             string // this node's data folder, for the edit lock and the clients seen
 }
 
@@ -125,7 +126,7 @@ func hostClientEnv() clientEnv {
 		exe = resolved
 	}
 	dir, _ := dataDir("")
-	return clientEnv{goos: runtime.GOOS, home: home, exe: exe, dir: dir}
+	return clientEnv{goos: runtime.GOOS, home: home, exe: exe, dir: dir, claudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR")}
 }
 
 // clients is every supported client on this system.
@@ -362,6 +363,9 @@ func runConnect(args []string, env clientEnv, out io.Writer, act action) error {
 	}
 	if err := env.change(c, act, out); err != nil {
 		return err
+	}
+	if act != remove {
+		env.installConnectedSkill(c.ID, out)
 	}
 	if act == addChannel {
 		fmt.Fprint(out, channelNote)

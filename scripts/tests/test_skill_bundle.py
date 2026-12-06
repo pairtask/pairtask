@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -198,3 +199,30 @@ class SkillBundleTests(unittest.TestCase):
                     with self.subTest(document=name):
                         self.assertEqual(archive.extractfile(name).read(), contents)
                         self.assertEqual(manifest["files_sha256"][name], hashlib.sha256(contents).hexdigest())
+
+    def test_desktop_zip_matches_complete_canonical_skill(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            args = [sys.executable, str(ROOT / "scripts/build-skill.py"), "--out", str(directory)]
+            subprocess.run(args, check=True, capture_output=True, text=True)
+            path = directory / "pairtask-skill.zip"
+            first = path.read_bytes()
+            with zipfile.ZipFile(path) as archive:
+                expected = {"pairtask/" + relative.as_posix(): data
+                            for relative, data in markdown_files(SKILL).items()}
+                self.assertEqual(set(archive.namelist()), set(expected))
+                for name, data in expected.items():
+                    self.assertEqual(archive.read(name), data)
+            subprocess.run(args, check=True, capture_output=True, text=True)
+            self.assertEqual(path.read_bytes(), first)
+
+    def test_source_archive_contains_go_embedding_wrapper(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "source.tar"
+            sandbox_source.source_archive(output)
+            name = "docs/skills/pairtask/bundle.go"
+            with tarfile.open(output) as archive:
+                data = (ROOT / name).read_bytes()
+                self.assertEqual(archive.extractfile(name).read(), data)
+                manifest = json.load(archive.extractfile("build-source.json"))
+                self.assertEqual(manifest["files_sha256"][name], hashlib.sha256(data).hexdigest())
