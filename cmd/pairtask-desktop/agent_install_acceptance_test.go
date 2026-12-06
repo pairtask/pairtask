@@ -96,6 +96,8 @@ func (f *agentFixture) launchctl(t *testing.T, args []string) ([]byte, error) {
 			return []byte("Could not find service"), fmt.Errorf("not loaded")
 		}
 		f.loaded = false
+	case slices.Equal(args, []string{"enable", target}):
+		// an explicit install clears a macOS "disabled" mark; nothing to model
 	case slices.Equal(args, []string{"print", target}):
 		if f.loaded {
 			return []byte("state = running"), nil

@@ -50,7 +50,7 @@ func (e agentEnv) refresh(out io.Writer) error {
 	e.note("refresh: %s (login item %s); replacing it", why, state)
 	if e.disabled() {
 		e.note("refresh: macOS has the login item disabled; nothing was changed")
-		return fmt.Errorf("agent refresh: %s, but macOS has its login item disabled (launchctl print-disabled %s); nothing was changed. Turn on \"Start Pairtask when I log in\" in Settings, or run `launchctl enable %s/%s`", why, e.domain(), e.domain(), agentLabel)
+		return fmt.Errorf("agent refresh: %s, but macOS has its login item disabled (launchctl print-disabled %s); nothing was changed. In Settings, turn \"Start Pairtask when I log in\" off and on again, or run `launchctl enable %s/%s` and reopen Pairtask", why, e.domain(), e.domain(), agentLabel)
 	}
 	if err := e.replace(dir); err != nil {
 		e.note("refresh: %v", err)

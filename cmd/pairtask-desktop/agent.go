@@ -104,6 +104,7 @@ func (e agentEnv) install(args []string, out io.Writer) error {
 	if dir, err = filepath.Abs(dir); err != nil { // launchd starts it elsewhere
 		return err
 	}
+	e.enable() // an explicit install turns on a login item macOS has disabled
 	if err := e.replace(dir); err != nil {
 		return err
 	}
@@ -204,8 +205,7 @@ func installedDir(plist []byte) string {
 func (e agentEnv) stop() error {
 	b, err := e.launchctl("bootout", e.domain()+"/"+agentLabel)
 	if err == nil {
-		e.awaitGone()
-		return nil
+		return e.awaitGone()
 	}
 	if _, loaded := e.launchctl("print", e.domain()+"/"+agentLabel); loaded != nil {
 		return nil // it wasn't loaded
