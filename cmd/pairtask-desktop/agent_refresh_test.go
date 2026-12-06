@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 type runningAgent struct {
 	pid   string
 	calls []string
+	gone  bool // booted out, not yet bootstrapped again
 	serves
 }
 
@@ -40,8 +42,14 @@ func (r *runningAgent) run(args ...string) ([]byte, error) {
 	r.calls = append(r.calls, strings.Join(args, " "))
 	switch args[0] {
 	case "print":
+		if r.gone {
+			return []byte("Could not find service"), errors.New("not loaded")
+		}
 		return []byte("gui/501/ai.pairtask.desktop = {\n\tstate = running\n\tpid = " + r.pid + "\n}\n"), nil
+	case "bootout":
+		r.gone = true // launchd tears the job down
 	case "bootstrap":
+		r.gone = false
 		pid, _ := strconv.Atoi(r.pid)
 		r.start(pid)
 	}
@@ -86,19 +94,31 @@ func refresh(t *testing.T, e agentEnv) string {
 type stoppedAgent struct {
 	calls   []string
 	started bool // launchctl started it: it runs as process 7 now
+	gone    bool // booted out, not yet bootstrapped again
 	serves
+}
+
+// print is launchctl's view of the job: gone, running, or loaded without
+// a process.
+func (s *stoppedAgent) print() ([]byte, error) {
+	switch {
+	case s.gone:
+		return []byte("Could not find service"), errors.New("not loaded")
+	case s.started:
+		return []byte("gui/501/ai.pairtask.desktop = {\n\tstate = running\n\tpid = 7\n}\n"), nil
+	}
+	return []byte("gui/501/ai.pairtask.desktop = {\n\tstate = not running\n}\n"), nil
 }
 
 func (s *stoppedAgent) run(args ...string) ([]byte, error) {
 	s.calls = append(s.calls, strings.Join(args, " "))
 	switch args[0] {
 	case "print":
-		if s.started {
-			return []byte("gui/501/ai.pairtask.desktop = {\n\tstate = running\n\tpid = 7\n}\n"), nil
-		}
-		return []byte("gui/501/ai.pairtask.desktop = {\n\tstate = not running\n}\n"), nil
+		return s.print()
+	case "bootout":
+		s.gone = true // launchd tears the job down
 	case "bootstrap", "kickstart":
-		s.started = true
+		s.started, s.gone = true, false
 		s.start(7)
 	}
 	return nil, nil

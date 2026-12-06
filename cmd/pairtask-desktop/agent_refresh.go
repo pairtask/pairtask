@@ -41,17 +41,26 @@ func (e agentEnv) refresh(out io.Writer) error {
 	job := installedJob{state: state, plist: plist, dir: dir}
 	why, err := e.whyReplace(job)
 	if err != nil {
+		e.note("refresh: %v; nothing was changed", err)
 		return fmt.Errorf("agent refresh: %w; nothing was changed", err)
 	}
 	if why == "" {
 		return e.keepRunning(job, out)
 	}
+	e.note("refresh: %s (login item %s); replacing it", why, state)
+	if e.disabled() {
+		e.note("refresh: macOS has the login item disabled; nothing was changed")
+		return fmt.Errorf("agent refresh: %s, but macOS has its login item disabled (launchctl print-disabled %s); nothing was changed. In Settings, turn \"Start Pairtask when I log in\" off and on again, or run `launchctl enable %s/%s` and reopen Pairtask", why, e.domain(), e.domain(), agentLabel)
+	}
 	if err := e.replace(dir); err != nil {
+		e.note("refresh: %v", err)
 		return err
 	}
 	if err := e.settled(dir); err != nil {
+		e.note("refresh: started again, but %v", err)
 		return fmt.Errorf("agent refresh: %s, so it was started again, but %w", why, err)
 	}
+	e.note("refresh: restarted: %s; it runs this version now", why)
 	fmt.Fprintf(out, "restarted: %s; it runs this version now\n", why)
 	return nil
 }
