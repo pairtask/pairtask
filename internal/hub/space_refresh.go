@@ -12,43 +12,57 @@ import (
 
 // Refreshing a space's map (Pairbook v1): fetch the current map from the
 // space's directory, then keep it as any map is kept (verified against the
-// pin and the durable mark, then active). A refusal or an outage changes
-// no authority: the kept map stays active until it expires. Its cause is
-// kept for status, and the next successful refresh clears it.
+// pin and the durable mark, then active). An explicit 403 from that
+// directory suspends its map; other outages keep it until expiry. A
+// verified successful refresh clears the suspension.
 
 var errSpacesOff = errors.New("hub: spaces aren't configured")
 
 // RefreshSpace fetches and keeps id's current map.
 func (h *Hub) RefreshSpace(ctx context.Context, id string) error {
-	err := h.refreshSpace(ctx, id)
-	h.authority.noteRefresh(spaceKey(id), err)
+	k := spaceKey(id)
+	unlock := h.authority.lockRefresh(k)
+	notify, err := h.refreshSpace(ctx, id)
+	h.authority.noteRefresh(k, err)
+	unlock()
+	h.authority.tell(notify, k)
 	return err
 }
 
-func (h *Hub) refreshSpace(ctx context.Context, id string) error {
+func (h *Hub) refreshSpace(ctx context.Context, id string) ([]func(string), error) {
 	if h.spaces == nil || h.store == nil {
-		return errSpacesOff
+		return nil, errSpacesOff
 	}
 	pin, ok, err := h.store.SpacePin(ctx, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !ok {
-		return errors.New("hub: space " + id + " isn't pinned here")
+		return nil, errors.New("hub: space " + id + " isn't pinned here")
 	}
 	d, err := h.mapDirectory(pin.Base)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	mark, err := h.store.SpaceMapMark(ctx, id)
+	if err != nil {
+		return nil, err
 	}
 	m, err := d.Map(ctx, pin)
 	if err != nil {
-		return err
+		var refusal *space.Refusal
+		if errors.As(err, &refusal) && refusal.Status == http.StatusForbidden {
+			notify, suspended := h.suspendSpaceMap(ctx, pin, mark)
+			return notify, errors.Join(err, suspended)
+		}
+		return nil, err
 	}
-	if err := h.KeepSpaceMap(ctx, id, m); err != nil {
-		return err
+	notify, err := h.keepSpaceMap(ctx, id, m, &pin)
+	if err != nil {
+		return nil, err
 	}
 	h.refreshLabel(ctx, d, pin)
-	return nil
+	return notify, nil
 }
 
 // rosterLabel reads the space's label with its roster and answers the one
@@ -106,17 +120,12 @@ func (a *spaceAuthority) noteRefresh(k spaceKey, err error) {
 	defer a.mu.Unlock()
 	if err == nil {
 		delete(a.refused, k)
-		delete(a.forbidden, k)
 		return
 	}
 	a.refused[k] = err.Error()
-	var r *space.Refusal
-	if errors.As(err, &r) && r.Status == http.StatusForbidden {
-		a.forbidden[k] = true
-	}
 }
 
-// refusedByDirectory: k's last refresh was answered 403.
+// refusedByDirectory: k is suspended after an explicit directory refusal.
 func (a *spaceAuthority) refusedByDirectory(k spaceKey) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()

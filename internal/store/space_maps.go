@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/space"
 	"github.com/pairtask/pairtask/pairbook"
 )
 
@@ -27,6 +28,9 @@ CREATE TABLE IF NOT EXISTS space_maps (
     version TEXT NOT NULL,
     digest  BLOB NOT NULL,
     kept_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS space_map_suspensions (
+    space TEXT PRIMARY KEY
 );
 `
 
@@ -52,7 +56,44 @@ func (s *Store) KeepSpaceMap(ctx context.Context, space string, m pairbook.Signe
 	if err != nil {
 		return pairbook.VerifiedMap{}, err
 	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM space_map_suspensions WHERE space = ?", space); err != nil {
+		return pairbook.VerifiedMap{}, err
+	}
 	return v, tx.Commit()
+}
+
+// SuspendSpaceMap records an authoritative directory refusal without
+// discarding the signed map or its anti-rollback mark. Do not apply a
+// response for a replaced pin or a map that moved while the request ran.
+func (s *Store) SuspendSpaceMap(ctx context.Context, pin space.Pin, mark pairbook.Mark) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	held, found, err := spacePin(ctx, tx, pin.Space)
+	if err != nil || !found {
+		return false, err
+	}
+	if held.Owner != pin.Owner || held.Base != pin.Base || !held.JoinedAt.Equal(pin.JoinedAt) {
+		return false, nil
+	}
+	current, err := spaceMark(ctx, tx, pin.Space)
+	if err != nil || current.Mark != mark {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO space_map_suspensions (space) VALUES (?) ON CONFLICT DO NOTHING", pin.Space); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// SpaceMapSuspended reports a directory refusal that has not been cleared
+// by a successful verified map read or publication.
+func (s *Store) SpaceMapSuspended(ctx context.Context, id string) (bool, error) {
+	var suspended bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM space_map_suspensions WHERE space=?)", id).Scan(&suspended)
+	return suspended, err
 }
 
 // mapWrite is a map to keep: its expected space, the map, and when.
@@ -101,6 +142,12 @@ WHERE space_maps.version = ?6 AND space_maps.digest = ?7`,
 		return errors.Join(pairbook.ErrRollback, err) // another writer moved the mark first
 	}
 	return nil
+}
+
+// SpaceMapMark returns the last durable mark, zero before a map is kept.
+func (s *Store) SpaceMapMark(ctx context.Context, id string) (pairbook.Mark, error) {
+	mark, err := spaceMark(ctx, s.db, id)
+	return mark.Mark, err
 }
 
 // spaceMark is space's stored mark.
