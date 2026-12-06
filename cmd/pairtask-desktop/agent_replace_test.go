@@ -54,8 +54,10 @@ func TestAgentReplaceRestoresOnBootstrapFailure(t *testing.T) {
 	if got := plistText(t, e); !strings.Contains(got, "/old/data") || strings.Contains(got, "/new/data") {
 		t.Fatalf("the previous plist wasn't restored:\n%s", got)
 	}
-	if n := strings.Count(strings.Join(failing.calls, "\n"), "bootstrap "); n != 2 {
-		t.Fatalf("bootstrap calls %d, want the new one and the restored one: %v", n, failing.calls)
+	// Each bootstrap is tried bootstrapTries times, as launchd may still be
+	// letting go of the job before it: the new one, then the restored one.
+	if n := strings.Count(strings.Join(failing.calls, "\n"), "bootstrap "); n != 2*bootstrapTries {
+		t.Fatalf("bootstrap calls %d, want %d tries for the new one and the restored one: %v", n, 2*bootstrapTries, failing.calls)
 	}
 }
 
