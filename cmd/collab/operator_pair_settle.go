@@ -149,7 +149,11 @@ func reportSettled(stdout, stderr io.Writer, asJSON bool, join protocol.PairingJ
 			return code
 		}
 	} else {
-		fmt.Fprintf(stdout, "redemption %q: %s%s\n", join.OperationID, join.State, confirmation(join))
+		fmt.Fprintf(stdout, "redemption %q: %s%s\n", join.OperationID, redemptionState(join), confirmation(join))
+	}
+	if join.RetiredAt != nil {
+		fmt.Fprintln(stderr, "this redemption was retired; its history is kept")
+		return 1
 	}
 	if explanation, ok := settleStates[join.State]; ok {
 		fmt.Fprintln(stderr, explanation)
@@ -165,6 +169,9 @@ func reportSettled(stdout, stderr io.Writer, asJSON bool, join protocol.PairingJ
 
 // confirmation labels a decided join honestly.
 func confirmation(join protocol.PairingJoinView) string {
+	if join.RetiredAt != nil {
+		return ""
+	}
 	if join.State != string(peer.JoinContact) && join.State != string(peer.JoinDeclined) {
 		return ""
 	}

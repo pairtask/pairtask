@@ -210,6 +210,9 @@ type PairingJoinView struct {
 	// Kind and RepairsUnpairedAt are as on a request (#276).
 	Kind              string     `json:"kind,omitempty"`
 	RepairsUnpairedAt *time.Time `json:"repairs_unpaired_at,omitempty"`
+	// RetiredAt is set when this join's pairing was ended or replaced.
+	// A retired redemption is history, not a pending acceptance.
+	RetiredAt *time.Time `json:"retired_at,omitempty"`
 }
 
 // InvitationView describes the open invitation. Code is set only in the
