@@ -2,6 +2,7 @@ package pairbook
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ed25519"
 	"errors"
 )
@@ -47,6 +48,21 @@ func (r NameRecord) SigningBytes() []byte {
 // that key's ID; Verify refuses any other.
 func SignName(machine ed25519.PrivateKey, r NameRecord) SignedName {
 	return SignedName{NameRecord: r, Key: publicOf(machine), Sig: sign(machine, r.SigningBytes())}
+}
+
+// SignNameWith is SignName for a key that stays behind a crypto.Signer
+// (a machine's identity never hands out its private key). The signer must
+// be Ed25519.
+func SignNameWith(machine crypto.Signer, r NameRecord) (SignedName, error) {
+	pub, ok := machine.Public().(ed25519.PublicKey)
+	if !ok {
+		return SignedName{}, ErrInvalid
+	}
+	sig, err := machine.Sign(nil, r.SigningBytes(), crypto.Hash(0))
+	if err != nil {
+		return SignedName{}, err
+	}
+	return SignedName{NameRecord: r, Key: pub, Sig: sig}, nil
 }
 
 // Verify checks the record is about workspace (the key ID the reader
