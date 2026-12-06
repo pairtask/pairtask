@@ -128,7 +128,6 @@ var addedColumns = []struct{ table, column, decl string }{
 	{"message_metadata", "room", "TEXT"},              // NULL is the Square
 	{"message_metadata", "mentions", "TEXT"},          // a JSON array; NULL is none (#164)
 	{"message_metadata", "review_id", "TEXT"},         // a review notice's review (#220); NULL for any other message
-	{"peer_joins", "redeem_error", "TEXT"},            // fixed cause, NULL for older joins
 	{"peer_joins", "destination", "TEXT"},             // NULL for joins before operator redemption (#178)
 	{"peer_joins", "decision_confirmed_at", "TEXT"},   // NULL until the inviter confirms (#178)
 	{"peer_pairing_requests", "delivered_at", "TEXT"}, // NULL until the joiner acknowledges (#178)
@@ -194,6 +193,7 @@ var addedColumns = []struct{ table, column, decl string }{
 // laterColumns are added once the epoch transition has committed, so a
 // failed transition leaves a released database exactly as it was.
 var laterColumns = []struct{ table, column, decl string }{
+	{"peer_joins", "redeem_error", "TEXT"}, // fixed cause, NULL for older joins
 	// When an offline archive replaced the message's body (#119); NULL
 	// while it is kept. An archived ID stays reserved.
 	{"message_metadata", "archived_at", "TEXT"},
