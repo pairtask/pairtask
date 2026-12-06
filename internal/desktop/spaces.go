@@ -35,7 +35,7 @@ type SpaceMembersArgs struct {
 type SpaceMembersResult struct {
 	Members     []protocol.SpaceMember `json:"members"`
 	People      []protocol.SpacePerson `json:"people,omitempty"`
-	StatusKnown bool                   `json:"status_known,omitempty"`
+	StatusKnown *bool                  `json:"status_known,omitempty"` // a company space's only, false included
 	Name        string                 `json:"name,omitempty"`
 }
 
@@ -110,7 +110,7 @@ func membersOrPeople(members func() ([]protocol.SpaceMember, error), people func
 	if perr != nil {
 		return SpaceMembersResult{Members: []protocol.SpaceMember{}}, fmt.Errorf("%w (as a company space: %v); pairbook_spaces lists this machine's spaces and their IDs", err, perr)
 	}
-	return SpaceMembersResult{Members: []protocol.SpaceMember{}, People: nonNil(p.People), StatusKnown: p.StatusKnown, Name: p.Name}, nil
+	return SpaceMembersResult{Members: []protocol.SpaceMember{}, People: nonNil(p.People), StatusKnown: &p.StatusKnown, Name: p.Name}, nil
 }
 
 func nonNil[T any](list []T) []T {
