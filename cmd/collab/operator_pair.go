@@ -218,7 +218,9 @@ func writeContacts(w io.Writer, s *protocol.PairingSnapshot) {
 	fmt.Fprintf(w, "Contacts (%d):\n", s.ContactsTotal)
 	for _, c := range s.Contacts {
 		state := "confirmed"
-		if !c.Confirmed {
+		if c.UnpairedAt != nil {
+			state = "unpaired"
+		} else if !c.Confirmed {
 			state = "confirming"
 		}
 		fmt.Fprintf(w, "%q  %q  %s\n", c.IdentityKey, c.Name, state)

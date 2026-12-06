@@ -529,19 +529,13 @@ func (h *Hub) settleEnded(ctx context.Context, r peer.JoinRecord) *routingError 
 	return nil
 }
 
-// contactsSnapshot lists contacts newest first, each confirmed from the full
-// durable state: a delivered acceptance as inviter, or a confirmed contact
-// join as joiner. requests are all of them, not the listed ones.
-func (h *Hub) contactsSnapshot(ctx context.Context, snapshot *protocol.PairingSnapshot, requests []peer.PairingRequest) error {
+// contactsSnapshot lists contacts newest first, with confirmation from the
+// same durable pairing state used by peer messaging, including space links.
+func (h *Hub) contactsSnapshot(ctx context.Context, snapshot *protocol.PairingSnapshot) error {
 	contacts, err := h.store.Contacts(ctx)
 	if err != nil {
 		return err
 	}
-	joins, err := h.store.Joins(ctx)
-	if err != nil {
-		return err
-	}
-	confirmed := confirmedIdentities(requests, joins)
 	counts, err := h.contactCounts(ctx)
 	if err != nil {
 		return err
@@ -556,7 +550,11 @@ func (h *Hub) contactsSnapshot(ctx context.Context, snapshot *protocol.PairingSn
 		own = h.identity.Fingerprint()
 	}
 	for _, c := range contacts {
-		snapshot.Contacts = append(snapshot.Contacts, h.contactView(c, confirmed[c.IdentityKey], counts, own))
+		confirmed, err := h.store.PeerMessages().Confirmed(ctx, c.IdentityKey)
+		if err != nil {
+			return err
+		}
+		snapshot.Contacts = append(snapshot.Contacts, h.contactView(c, confirmed, counts, own))
 	}
 	snapshot.Blocked, err = h.blockedViews(ctx, snapshot.Contacts)
 	return err
@@ -616,25 +614,4 @@ func pausedAt(c peer.Contact) *time.Time {
 	}
 	at := c.PausedAt
 	return &at
-}
-
-// confirmedIdentities are those with a delivered acceptance or a confirmed
-// contact join; one is enough.
-func confirmedIdentities(requests []peer.PairingRequest, joins []peer.JoinRecord) map[string]bool {
-	out := map[string]bool{}
-	for _, r := range requests {
-		out[r.IdentityKey] = out[r.IdentityKey] || deliveredAcceptance(r)
-	}
-	for _, j := range joins {
-		out[j.Peer] = out[j.Peer] || confirmedContact(j)
-	}
-	return out
-}
-
-func deliveredAcceptance(r peer.PairingRequest) bool {
-	return r.State == peer.PairingAccepted && !r.DeliveredAt.IsZero()
-}
-
-func confirmedContact(j peer.JoinRecord) bool {
-	return j.State == peer.JoinContact && !j.DecisionConfirmedAt.IsZero()
 }
