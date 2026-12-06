@@ -2,16 +2,20 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/chat"
 	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/pairbook"
 )
 
 // A space tab's command is the CLI's own, for that space, on the chat's
-// socket; only a confirmed leave adds --yes.
+// socket.
 func TestChatSpaceCommandsAreTheCLIsForTheTabsSpace(t *testing.T) {
 	cfg := chatConfig{socket: "/run/op.sock", timeout: 5 * time.Second}
 	space := "0123456789abcdef0123456789abcdef"
@@ -20,8 +24,6 @@ func TestChatSpaceCommandsAreTheCLIsForTheTabsSpace(t *testing.T) {
 		want string
 	}{
 		{chat.SpaceActionRequest{Verb: "share", Space: space, Words: []string{"codex-1"}}, "share codex-1 --space " + space + " --socket /run/op.sock --timeout 5s"},
-		{chat.SpaceActionRequest{Verb: "leave", Space: space}, "leave --space " + space + " --socket /run/op.sock --timeout 5s"},
-		{chat.SpaceActionRequest{Verb: "leave", Space: space, Confirm: true}, "leave --space " + space + " --socket /run/op.sock --timeout 5s --yes"},
 	} {
 		if got := strings.Join(spaceActionArgs(cfg, tc.req), " "); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.req.Verb, got, tc.want)
@@ -53,7 +55,7 @@ func TestChatShareGoesThroughTheSpaceCommand(t *testing.T) {
 	})
 	action := chatSpaceAction(chatConfig{socket: path, timeout: 5 * time.Second})
 	out, err := action(context.Background(), chat.SpaceActionRequest{Verb: "share", Space: commandSpaceID, Words: []string{"codex-1"}})
-	if err != nil || !strings.Contains(out, "Listed in "+commandSpaceID+": codex-1") {
+	if err != nil || !strings.Contains(out.Text, "Listed in "+commandSpaceID+": codex-1") {
 		t.Fatalf("share: %q, %v", out, err)
 	}
 	var share protocol.SpaceRequest
@@ -80,5 +82,97 @@ func TestChatSpaceCommandRefusalIsItsError(t *testing.T) {
 	_, err := action(context.Background(), chat.SpaceActionRequest{Verb: "share", Space: commandSpaceID, Words: []string{"codex-1"}})
 	if err == nil || !strings.Contains(err.Error(), "unknown space op map_share") || strings.HasPrefix(err.Error(), "space share:") {
 		t.Fatalf("refusal: %v", err)
+	}
+}
+
+// socket answers a leave fixture's pin and current map, and records the
+// changes submitted.
+func (f leaveReviewFixture) socket(t *testing.T) (string, <-chan map[string]any) {
+	t.Helper()
+	pin := map[string]any{"space": commandSpaceID, "owner": pairbook.KeyID(f.signed.Owner), "directory": "https://directory.example", "name": "Fixture Space"}
+	record, err := json.Marshal(f.signed)
+	offlineOK(t, err)
+	mark := f.signed.SpaceMap.Mark()
+	current := map[string]any{"type": protocol.TypeOperatorSpaceResult, "space_result": map[string]any{"record": json.RawMessage(record), "mark": map[string]any{"version": mark.Version, "digest": hex.EncodeToString(mark.Digest[:])}}}
+	return pairingCLISocket(t, func(req map[string]any) map[string]any {
+		switch decodeSpaceCLI(t, req).Op {
+		case protocol.SpaceOpList:
+			return map[string]any{"type": protocol.TypeOperatorSpaceResult, "space_result": map[string]any{"pins": []any{pin}}}
+		case protocol.SpaceOpMapCurrent:
+			return current
+		case protocol.SpaceOpMapSubmit:
+			return map[string]any{"type": protocol.TypeOperatorSpaceResult}
+		}
+		return map[string]any{"type": protocol.TypeError, "code": protocol.ErrSpace}
+	})
+}
+
+func submitted(t *testing.T, seen <-chan map[string]any) []pairbook.SignedChange {
+	t.Helper()
+	var out []pairbook.SignedChange
+	for len(seen) > 0 {
+		if r := decodeSpaceCLI(t, <-seen); r.Op == protocol.SpaceOpMapSubmit {
+			var ch pairbook.SignedChange
+			offlineOK(t, json.Unmarshal(r.Record, &ch))
+			out = append(out, ch)
+		}
+	}
+	return out
+}
+
+// The chat's /leave goes through the real host path: the preview is the
+// CLI's own description with the map it read, sends nothing, and leaving
+// at that map submits one leave based on exactly it.
+func TestChatLeavePreviewsThenLeavesAtThatMap(t *testing.T) {
+	f := leaveReviewMember(t, false)
+	path, seen := f.socket(t)
+	action := chatSpaceAction(chatConfig{socket: path, timeout: 5 * time.Second})
+	preview, err := action(context.Background(), chat.SpaceActionRequest{Verb: "leave", Space: commandSpaceID})
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	for _, want := range []string{"Fixture Space", "Fixture Member", f.own[0], f.own[1], "Direct pairings stay"} {
+		if !strings.Contains(preview.Text, want) {
+			t.Errorf("preview %q lacks %q", preview.Text, want)
+		}
+	}
+	if preview.Mark != markText(f.signed.SpaceMap.Mark()) {
+		t.Fatalf("preview mark %q", preview.Mark)
+	}
+	if n := len(submitted(t, seen)); n != 0 {
+		t.Fatalf("the preview submitted %d changes", n)
+	}
+	if _, err := action(context.Background(), chat.SpaceActionRequest{Verb: "leave", Space: commandSpaceID, Confirm: true, Mark: preview.Mark}); err != nil {
+		t.Fatalf("leave: %v", err)
+	}
+	changes := submitted(t, seen)
+	if len(changes) != 1 || changes[0].Action != pairbook.ChangeLeave || changes[0].Base != f.signed.SpaceMap.Mark() {
+		t.Fatalf("leave submitted %+v", changes)
+	}
+	offlineOK(t, f.verified.CheckChange(changes[0], time.Now()))
+}
+
+// A map that moved since the preview refuses the leave, so a machine added
+// meanwhile is never taken out unseen.
+func TestChatLeaveRefusesAChangedMap(t *testing.T) {
+	f := leaveReviewMember(t, false)
+	path, seen := f.socket(t)
+	action := chatSpaceAction(chatConfig{socket: path, timeout: 5 * time.Second})
+	_, err := action(context.Background(), chat.SpaceActionRequest{Verb: "leave", Space: commandSpaceID, Confirm: true, Mark: "1:00"})
+	if !errors.Is(err, errSpaceChanged) {
+		t.Fatalf("changed map: %v", err)
+	}
+	if n := len(submitted(t, seen)); n != 0 {
+		t.Fatalf("a changed map submitted %d changes", n)
+	}
+}
+
+func TestChatLeaveRefusesTheOwner(t *testing.T) {
+	f := leaveReviewMember(t, true)
+	path, _ := f.socket(t)
+	action := chatSpaceAction(chatConfig{socket: path, timeout: 5 * time.Second})
+	_, err := action(context.Background(), chat.SpaceActionRequest{Verb: "leave", Space: commandSpaceID})
+	if err == nil || !strings.Contains(err.Error(), "pairtask space unbind") {
+		t.Fatalf("owner preview: %v", err)
 	}
 }

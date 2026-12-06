@@ -12,10 +12,9 @@ import (
 const panelSpace = "space result"
 
 func (m *Model) showSpaceResult(d SpaceActionDone) {
-	m.panel = &panel{kind: panelSpace, id: d.Request.Space, code: d.Text, copy: copyable(d)}
+	m.panel = &panel{kind: panelSpace, id: d.Request.Space, code: d.Result.Text, copy: copyable(d)}
 	if d.Request.Verb == "leave" {
-		t, _ := m.spaceTab(d.Request.Space)
-		m.spaceAction.leave = leavePermit{space: d.Request.Space, gen: t.rosterGen}
+		m.spaceAction.leave = leavePermit{space: d.Request.Space, gen: d.gen, mark: d.Result.Mark}
 	}
 	m.status = ""
 }
@@ -25,7 +24,7 @@ func copyable(d SpaceActionDone) string {
 	if d.Request.Verb != "invite" {
 		return ""
 	}
-	for _, l := range strings.Split(d.Text, "\n") {
+	for _, l := range strings.Split(d.Result.Text, "\n") {
 		if l = strings.TrimSpace(l); strings.Contains(l, "://") {
 			return l
 		}
