@@ -476,13 +476,10 @@ func (s *Store) RejectOperation(ctx context.Context, identityKey, op string) (pe
 // none, and keeps its decision by identity). A request already decided is
 // left to the decision's own replay rules.
 func shownStill(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, op string) error {
-	if op != "" && op != request.OperationID {
-		return peer.ErrStaleDecision
-	}
-	// A repair has its own candidate even when the historical mirror is
-	// already decided. A displayed repair operation is its exact pin.
-	if request.Kind == peer.KindRepair && op != "" {
-		return shownRepair(ctx, tx, op)
+	if op != "" {
+		if repair, err := shownRepair(ctx, tx, request, op); repair || err != nil {
+			return err
+		}
 	}
 	if request.State != peer.PairingPending {
 		return nil
@@ -497,18 +494,21 @@ func shownStill(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, op
 	return nil
 }
 
-// shownRepair pins the displayed decision to an open ledger candidate.
-// Other decision checks (including link use and the candidate's decision)
-// still run in decideShown; this never accepts a retired candidate.
-func shownRepair(ctx context.Context, tx *sql.Tx, op string) error {
+// shownRepair pins a repair decision to its displayed open candidate,
+// even if retirement cleared the request mirror. Legacy link invitations
+// still use their own operation, through the original link check.
+func shownRepair(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, op string) (bool, error) {
 	x, found, err := exchangeRow(ctx, tx, op)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if !found || x.State != peer.ExchangeOpen {
-		return peer.ErrStaleDecision
+	if request.Kind != peer.KindRepair && (!found || x.Kind != peer.KindRepair) {
+		return false, nil
 	}
-	return nil
+	if op != request.OperationID || !found || x.State != peer.ExchangeOpen {
+		return true, peer.ErrStaleDecision
+	}
+	return true, nil
 }
 
 // shownMatches: the named operation is the one the request waits on, or
