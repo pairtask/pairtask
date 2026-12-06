@@ -183,10 +183,24 @@ func install(ctx context.Context, tx *sql.Tx, in installing, c contactAuthority)
 	if err := installContact(ctx, tx, installedPairing{in.x, epoch, mark}); err != nil {
 		return peer.InstallResult{}, err
 	}
-	if err := installExchange(ctx, tx, in, epoch); err != nil {
+	if err := installExchangeOwnership(ctx, tx, in, epoch); err != nil {
 		return peer.InstallResult{}, err
 	}
 	return installedRow(ctx, tx, in.x.OperationID, epoch)
+}
+
+// installExchangeOwnership records the new exchange. A deliberate direct
+// install owns its new epoch independently of every space; clear the old
+// space ownership as part of the same transaction.
+func installExchangeOwnership(ctx context.Context, tx *sql.Tx, in installing, epoch int64) error {
+	if err := installExchange(ctx, tx, in, epoch); err != nil {
+		return err
+	}
+	if in.x.SpacePairingID != nil {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM space_contacts WHERE workspace = ?", in.x.IdentityKey)
+	return err
 }
 
 // admitReactivation refuses to pair an unpaired contact again beyond the
