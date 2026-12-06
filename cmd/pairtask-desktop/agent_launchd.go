@@ -25,15 +25,28 @@ const (
 	bootstrapBackoff = 250 * time.Millisecond
 )
 
-// awaitGone waits until launchd no longer knows the agent's job, or the
-// bound passes; the bootstrap that follows says whether it worked.
-func (e agentEnv) awaitGone() {
+// awaitGone waits until launchd no longer knows the agent's job. Still
+// there after the bound is an error, so nothing is written or bootstrapped
+// over a job that is still loaded (codex-1).
+func (e agentEnv) awaitGone() error {
 	deadline := time.Now().Add(teardownWait)
-	for time.Now().Before(deadline) {
+	for {
 		if _, err := e.launchctl("print", e.domain()+"/"+agentLabel); err != nil {
-			return
+			return nil
+		}
+		if time.Now().After(deadline) {
+			e.note("the old job was still loaded %s after bootout", teardownWait)
+			return fmt.Errorf("agent: the background agent was asked to stop but is still loaded after %s; nothing was changed. Try again in a moment", teardownWait)
 		}
 		time.Sleep(settlePoll)
+	}
+}
+
+// enable clears a macOS "disabled" mark on the login item. Only an
+// explicit install does this, never a refresh.
+func (e agentEnv) enable() {
+	if b, err := e.launchctl("enable", e.domain()+"/"+agentLabel); err != nil {
+		e.note("enable: %s", strings.TrimSpace(string(b)))
 	}
 }
 
