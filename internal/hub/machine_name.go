@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/pairtask/pairtask/internal/peer"
+	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/internal/space"
 	"github.com/pairtask/pairtask/pairbook"
 )
 
@@ -57,4 +59,31 @@ func (h *Hub) machineNames(ctx context.Context) map[string]string {
 		out[key] = r.Name
 	}
 	return out
+}
+
+// keepNames keeps the name records a Pairbook passed on with its status:
+// each is checked against the workspace it is listed under, and only a
+// newer verified one replaces the name kept. A bad record changes nothing.
+func (h *Hub) keepNames(ctx context.Context, people []space.PersonStatus) {
+	for _, p := range people {
+		for _, w := range p.Workspaces {
+			if w.NameRecord == nil {
+				continue
+			}
+			if _, err := h.store.KeepMachineName(ctx, w.Workspace, *w.NameRecord); err != nil {
+				h.log.Info("machine name not kept", "workspace", protocol.ShortKey(w.Workspace), "err", err)
+			}
+		}
+	}
+}
+
+// named gives each workspace of people its verified name.
+func (h *Hub) named(ctx context.Context, people []protocol.SpacePerson) []protocol.SpacePerson {
+	names := h.machineNames(ctx)
+	for i := range people {
+		for j := range people[i].Workspaces {
+			people[i].Workspaces[j].Name = names[people[i].Workspaces[j].Workspace]
+		}
+	}
+	return people
 }
