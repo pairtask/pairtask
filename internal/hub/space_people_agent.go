@@ -53,6 +53,7 @@ func (h *Hub) fetchStatus(ctx context.Context, pin space.Pin, st space.Statuser)
 	h.noStatus.note(pin.Base, err, h.authority.now())
 	if err == nil {
 		h.statusCache.put(pin.Space, people, h.authority.now())
+		h.keepNames(ctx, people)
 		h.rearmSeen(ctx, people)
 	}
 }
@@ -115,7 +116,7 @@ func (h *Hub) agentSpacePeople(ctx context.Context, req *protocol.SpaceRequest) 
 		return nil, spaceRefusal(err.Error())
 	}
 	if people, ok := h.statusCache.get(pin.Space, h.authority.now()); ok {
-		return &protocol.SpaceResult{People: peopleView(people, shown), StatusKnown: true}, nil
+		return &protocol.SpaceResult{People: h.named(ctx, peopleView(people, shown)), StatusKnown: true}, nil
 	}
 	res, err := h.mapOnlyPeople(ctx, pin.Space, shown)
 	if err != nil {

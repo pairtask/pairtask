@@ -109,6 +109,9 @@ func (h *Hub) heartbeat(ctx context.Context, pin space.Pin, st space.Statuser) e
 		return st.Heartbeat(ctx, pin)
 	}
 	presence := space.Presence{ClientVersion: space.ClientVersion(), Build: buildinfo.BuildBeside(), OS: buildinfo.OS(), AppVersion: h.appVersion}
+	if own, err := h.ownName(ctx); err == nil && !own.IsZero() {
+		presence.NameRecord = &own
+	}
 	if mark, kept := h.keptMark(ctx, pin.Space); kept {
 		presence.Mark = &space.MarkView{Version: mark.Version, Digest: hex.EncodeToString(mark.Digest[:])}
 	}
@@ -277,7 +280,8 @@ func (h *Hub) mapPeople(ctx context.Context, r protocol.SpaceRequest) (spaceStep
 		if !known {
 			return h.mapOnlyPeople(local, pin.Space, shown)
 		}
-		return &protocol.SpaceResult{People: peopleView(people, shown), StatusKnown: true, SpaceName: h.rosterLabel(net, local, pin)}, nil
+		h.keepNames(local, people)
+		return &protocol.SpaceResult{People: h.named(local, peopleView(people, shown)), StatusKnown: true, SpaceName: h.rosterLabel(net, local, pin)}, nil
 	}}, nil
 }
 
@@ -336,7 +340,7 @@ func (h *Hub) mapOnlyPeople(ctx context.Context, id string, shown map[string]boo
 		who := p.Selector()
 		people = append(people, space.PersonStatus{Person: who, Name: p.Name, Role: p.Role, Workspaces: bound[who]})
 	}
-	return &protocol.SpaceResult{People: peopleView(people, shown)}, nil
+	return &protocol.SpaceResult{People: h.named(ctx, peopleView(people, shown))}, nil
 }
 
 // peopleView is people with only the workspaces shown admits; a person

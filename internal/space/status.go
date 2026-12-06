@@ -41,6 +41,9 @@ type WorkspaceStatus struct {
 	LastSeen  time.Time `json:"last_seen,omitzero"`
 	Agents    []Agent   `json:"agents,omitempty"`
 	Readers   []Reader  `json:"readers,omitempty"` // its default readers (#497)
+	// NameRecord is the machine's own signed name (#557), passed on as the
+	// machine sent it; the reader verifies it against Workspace.
+	NameRecord *pairbook.SignedName `json:"name_record,omitempty"`
 }
 
 // PersonStatus is one person and the workspaces of theirs shown to this
@@ -80,6 +83,10 @@ type Presence struct {
 	AppVersion string                   `json:"app_version,omitempty"`
 	Mark       *MarkView                `json:"mark,omitempty"`
 	Proof      *pairbook.SignedOrgProof `json:"proof,omitempty"`
+	// NameRecord is this machine's name, signed by its own key (#557): the
+	// Pairbook keeps the newest and passes it on unchanged. An older
+	// Pairbook ignores it.
+	NameRecord *pairbook.SignedName `json:"name_record,omitempty"`
 }
 
 // MarkView is a map mark as the heartbeat names it.
