@@ -42,7 +42,7 @@ func runOperatorChat(ctx context.Context, args []string, stdout, stderr io.Write
 		return 1
 	}
 	opts := chat.Options{Dial: chat.SocketDialer(cfg.socket, cfg.timeout), Bounds: chat.Bounds{ResolveChange: changeLookup(forges), CheckPins: pinCheck(forges)},
-		Seal: seal}
+		Seal: seal, SpaceAction: chatSpaceAction(cfg)}
 	stopSync := startSpaceAutoSync(ctx, operatorCall{socket: cfg.socket, timeout: cfg.timeout}, spaceAutoSyncEvery)
 	m, err := chat.Run(ctx, opts, os.Stdin, output)
 	stopSync()

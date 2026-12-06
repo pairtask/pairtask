@@ -88,17 +88,27 @@ func newChatHarness(t *testing.T, bounds chat.Bounds) *chatHarness {
 
 func newChatHarnessCaps(t *testing.T, bounds chat.Bounds, caps []string) *chatHarness {
 	t.Helper()
+	return newChatHarnessWith(t, bounds, caps, nil)
+}
+
+// newChatHarnessWith is newChatHarnessCaps with options set by tweak.
+func newChatHarnessWith(t *testing.T, bounds chat.Bounds, caps []string, tweak func(*chat.Options)) *chatHarness {
+	t.Helper()
 	s := newChatScript()
 	h := &chatHarness{t: t, wire: s, results: make(chan tea.Msg, 128), done: make(chan struct{}), dials: make(chan chatDialResult, 8)}
 	h.dials <- chatDialResult{wire: s, session: protocol.SessionInfo{SessionID: "owner", Epoch: "epoch", Capabilities: caps, OpenedAt: time.Now()}}
-	h.m = chat.New(chat.Options{Bounds: bounds, Backoff: chat.BackoffPolicy{Base: time.Millisecond, Max: 5 * time.Millisecond, Healthy: time.Minute}, Dial: func(context.Context) (chat.Transport, protocol.SessionInfo, error) {
+	opts := chat.Options{Bounds: bounds, Backoff: chat.BackoffPolicy{Base: time.Millisecond, Max: 5 * time.Millisecond, Healthy: time.Minute}, Dial: func(context.Context) (chat.Transport, protocol.SessionInfo, error) {
 		select {
 		case result := <-h.dials:
 			return result.wire, result.session, result.err
 		case <-h.done:
 			return nil, protocol.SessionInfo{}, context.Canceled
 		}
-	}})
+	}}
+	if tweak != nil {
+		tweak(&opts)
+	}
+	h.m = chat.New(opts)
 	t.Cleanup(func() { close(h.done); s.Close() })
 	h.launch(h.m.Init())
 	return h
