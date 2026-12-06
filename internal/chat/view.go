@@ -280,6 +280,8 @@ func (m *Model) mainArea(l frameLayout) []string {
 	switch {
 	case m.panel != nil:
 		lines = m.panelRows(l.transcript)
+	case m.conv.selected.isSpace():
+		lines = m.spaceCard(l.transcript)
 	case m.conv.selected.isContact():
 		lines = m.contactCard(m.conv.selected, l.transcript)
 	default:

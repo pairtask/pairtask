@@ -38,6 +38,16 @@ your agent here; codex-1@Office is in the Office ⇄ tab`. The `@` picker here
 offers this workspace's agents only; a paired workspace's agents are offered
 in its `⇄` tab. `/to` IDs stay this workspace's, as written.
 
+A newly joined team space opens its own **Team space** tab automatically
+(within a few seconds of the local join). The tab shows the space name,
+its directory, and whether the workspace is waiting for approval, active,
+refused, or expired. An active tab lists its currently visible people,
+machines and shared agents; unknown presence is not shown as offline.
+The tab is read-only: switch to a local conversation or a paired workspace
+to send messages. Your unsent draft stays in the previous conversation.
+Leaving the space removes its tab. Brokers without space-tab support leave
+the existing conversations unchanged.
+
 For pairing across hosts, start with the
 [pairing guide](pairing.md). Once both sides
 confirm the contact, select its `⇄` conversation with Tab to send messages
