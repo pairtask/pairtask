@@ -106,11 +106,17 @@ func assertSuspended(t *testing.T, s *store.Store, id string, want bool) {
 	spacePinCheck(t, got == want, "suspension %t, want %t", got, want)
 }
 
-func assertMapSuspension(t *testing.T, s *store.Store, pin space.Pin, mark pairbook.Mark, want bool) {
+type suspensionCheck struct {
+	pin  space.Pin
+	mark pairbook.Mark
+	want bool
+}
+
+func assertMapSuspension(t *testing.T, s *store.Store, c suspensionCheck) {
 	t.Helper()
-	got, err := s.SuspendSpaceMap(context.Background(), pin, mark)
+	got, err := s.SuspendSpaceMap(context.Background(), c.pin, c.mark)
 	spacePinCheck(t, err == nil, "suspend: %v", err)
-	spacePinCheck(t, got == want, "applied %t, want %t", got, want)
+	spacePinCheck(t, got == c.want, "applied %t, want %t", got, c.want)
 }
 
 func keptPin(t *testing.T, s *store.Store, signed pairbook.SignedSpaceMap) space.Pin {
@@ -131,7 +137,7 @@ func TestSuspendedMapKeepsMarkAcrossRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "suspension.db")
 	s := openMapStore(t, path)
 	pin := keptPin(t, s, signed)
-	assertMapSuspension(t, s, pin, signed.Mark(), true)
+	assertMapSuspension(t, s, suspensionCheck{pin, signed.Mark(), true})
 	checkHeldMap(t, s, signed)
 	spacePinCheck(t, s.Close() == nil, "close")
 	s = openMapStore(t, path)
@@ -153,12 +159,12 @@ func TestSuspendedMapRejectsStalePinOrMarkAndClearsOnUnpin(t *testing.T) {
 	s := openMapStore(t, filepath.Join(t.TempDir(), "stale-refusal.db"))
 	defer s.Close()
 	pin := keptPin(t, s, signed)
-	assertMapSuspension(t, s, pin, pairbook.Mark{}, false)
+	assertMapSuspension(t, s, suspensionCheck{pin, pairbook.Mark{}, false})
 	stalePin := pin
 	stalePin.JoinedAt = pin.JoinedAt.Add(-time.Minute)
-	assertMapSuspension(t, s, stalePin, signed.Mark(), false)
+	assertMapSuspension(t, s, suspensionCheck{stalePin, signed.Mark(), false})
 	assertSuspended(t, s, m.Space, false)
-	assertMapSuspension(t, s, pin, signed.Mark(), true)
+	assertMapSuspension(t, s, suspensionCheck{pin, signed.Mark(), true})
 	spacePinCheck(t, s.UnpinSpace(context.Background(), pin.Space) == nil, "unpin")
 	assertSuspended(t, s, pin.Space, false)
 }

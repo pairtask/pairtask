@@ -37,12 +37,6 @@ type Pin struct {
 	JoinedAt time.Time // when pinned
 }
 
-// Equal compares the exact pin, including when it was established.
-func (p Pin) Equal(q Pin) bool {
-	p.JoinedAt, q.JoinedAt = p.JoinedAt.UTC(), q.JoinedAt.UTC()
-	return p == q
-}
-
 // Names: the pin is to the owner and directory the invite names.
 func (p Pin) Names(inv Invite) bool { return p.Owner == inv.Owner && p.Base == inv.Base }
 
