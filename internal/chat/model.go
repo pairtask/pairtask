@@ -68,6 +68,8 @@ type Options struct {
 	// Seal signs an operator_send with the operator's own key (#115); nil
 	// sends unsigned.
 	Seal func(protocol.Message) string
+	// SpaceAction runs a team space tab's commands (#500); nil offers none.
+	SpaceAction SpaceAction
 }
 
 // Connection states.
@@ -150,9 +152,11 @@ type Model struct {
 	discovery discoveryView       // the last /pair find snapshot (#284)
 	reviews   reviewState         // review requests (#201): the last list and a request in flight
 	spaceTabs spaceTabsState
-	contacts  contactState            // messages with paired workspaces (#210)
-	holds     map[string]contactHolds // each contact's held messages, either way, as last read (#511)
-	unpair    unpairState             // an unpair's card and its one request (#276)
+	// spaceAction is the space tab's one running command (#500).
+	spaceAction spaceActionState
+	contacts    contactState            // messages with paired workspaces (#210)
+	holds       map[string]contactHolds // each contact's held messages, either way, as last read (#511)
+	unpair      unpairState             // an unpair's card and its one request (#276)
 
 	compose   composer
 	conv      conversations
@@ -345,6 +349,8 @@ func (m *Model) tickUpdate(msg tea.Msg) (tea.Cmd, bool) {
 		return m.onStatusTick(), true
 	case SpaceTabsTick:
 		return m.onSpaceTabsTick(msg), true
+	case SpaceActionDone:
+		return m.onSpaceActionDone(msg), true
 	case ReviewBlinkMsg:
 		return m.onReviewBlink(), true
 	case remoteLookupMsg:
@@ -441,6 +447,7 @@ func (m *Model) closed(gen uint64, err error) tea.Cmd {
 	m.contactsDisconnected()
 	m.bulkDisconnected()
 	m.dropPairingCode()
+	m.dropSpaceAction() // a space result, a /leave preview and late outcomes end with the link
 	if isMalformed(err) {
 		return m.stop(err)
 	}

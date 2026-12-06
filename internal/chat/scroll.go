@@ -195,7 +195,8 @@ type panel struct {
 	id     string
 	offset int    // first visible row, moved with PgUp/PgDn
 	rows   int    // rows at the last render, to bound scrolling
-	code   string // a pairing panel's one-time code; gone with the panel
+	code   string // a pairing panel's one-time code, a space result's text; gone with the panel
+	copy   string // what "c" copies from a space result, if anything
 }
 
 // scroll moves the panel by a page. A panel taller than the window shows
