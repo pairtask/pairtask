@@ -49,6 +49,7 @@ func (k viewKey) isSpace() bool  { return k.spaceID != "" }
 type SpaceTabsTick struct{ Gen uint64 }
 
 func (m *Model) resetSpaceTabs() {
+	m.dropSpaceAction()
 	timerGen, ticking := m.spaceTabs.timerGen, m.spaceTabs.ticking
 	m.spaceTabs = spaceTabsState{timerGen: timerGen, ticking: ticking}
 	if m.conv.selected.isSpace() {
@@ -63,6 +64,7 @@ func (m *Model) spaceTabsBaseline() tea.Cmd {
 	// A baseline on a new connection starts a new timer; old timers carry
 	// their original generation and are disregarded.
 	if m.spaceTabs.timerGen != m.gen {
+		m.dropSpaceAction() // a resync starts the space tab afresh
 		m.spaceTabs.ticking = false
 		m.spaceTabs.timerGen = m.gen
 		m.spaceTabs.loaded = false

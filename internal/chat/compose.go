@@ -525,6 +525,8 @@ func (m *Model) panelKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case msg.String() == "esc":
 		m.panel = nil
+	case msg.Text == "c" && m.panel.kind == panelSpace:
+		return m.spacePanelCopy()
 	case msg.Text == "/":
 		m.openCommandLine()
 	}

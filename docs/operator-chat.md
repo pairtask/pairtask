@@ -48,6 +48,31 @@ to send messages. Your unsent draft stays in the previous conversation.
 Leaving the space removes its tab. Brokers without space-tab support leave
 the existing conversations unchanged.
 
+In a space's tab, these commands act on that space, as `pairtask space` does
+on the host, signed with your keys there:
+
+- `/share AGENT` and `/unshare AGENT` list this workspace's agent in the space,
+  or stop listing it. Listing only advertises the agent; who may message it is
+  still your contact sharing.
+- `/invite` makes a one-time invite link. It is shown once, in full, in a panel
+  of your own chat (`c` copies the link, Esc closes it). It is never sent to an
+  agent or kept, and it is gone once you close the panel, switch tabs or
+  reconnect.
+- `/requests` lists the join requests waiting for you, in the same panel, and
+  `/approve PERSON`
+  admits one (a lineage or request prefix from `/requests`). Only the space's
+  owner can; a space its Pairbook manages approves joins in its admin pages.
+- `/leave` shows who and which machines would leave. Right after that, with
+  no other command in between and only while the space is exactly as it was
+  shown, `/leave` followed by the space's name leaves. If the space changed,
+  you're asked to preview again. Your direct pairings stay. The space's owner can't
+  leave it and is pointed to `pairtask space unbind` instead.
+
+One of these runs at a time, only while the chat is connected, and quitting
+the chat stops it. A lost connection closes the result panel and drops a
+preview. A broker too old
+for one of these says so and asks you to update Pairtask.
+
 For pairing across hosts, start with the
 [pairing guide](pairing.md). Once both sides
 confirm the contact, select its `⇄` conversation with Tab to send messages

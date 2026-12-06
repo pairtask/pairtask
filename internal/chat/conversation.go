@@ -285,6 +285,7 @@ func (m *Model) selectView(key viewKey) bool {
 		return false
 	}
 	m.conv.uses++
+	m.dropSpaceAction() // a space's result or /leave preview stays with its tab
 	m.conv.saved[m.conv.selected] = &view{port: m.view, cutoff: m.cutoff, find: m.find, found: m.found, compose: m.compose, used: m.conv.uses}
 	m.conv.selected = key
 	if t := m.contacts.threads[key.contact]; key.isContact() && t != nil {
@@ -364,7 +365,7 @@ func (m *Model) placeholder() string {
 		return "Message everyone · @agent for one · / for commands"
 	}
 	if m.conv.selected.isSpace() {
-		return "Read-only space · Tab for messages · / for commands"
+		return "Read-only space · /share /invite /requests /approve /leave act on it · Tab for messages"
 	}
 	if m.conv.selected.isContact() {
 		return "Message " + safe(m.contactTitle(m.conv.selected)) + "'s operator · @agent for theirs · / for commands"

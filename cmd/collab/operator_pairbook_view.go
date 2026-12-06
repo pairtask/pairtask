@@ -214,8 +214,8 @@ func pairbookLeave(ctx context.Context, s *pairbookSession, a pairbookArgs) (any
 	if err != nil {
 		return nil, err
 	}
-	if l.role == pairbook.RoleOwner {
-		return nil, fmt.Errorf("you own %s, so you can't leave it; take a machine out with: pairtask space unbind WORKSPACE --space %s", l.label(), l.space)
+	if err := l.mayLeave(); err != nil {
+		return nil, err
 	}
 	if !a.yes {
 		return nil, unconfirmed(l.leaveText())
@@ -241,6 +241,14 @@ func pairbookUnbind(ctx context.Context, s *pairbookSession, a pairbookArgs) (an
 	return s.request(ctx, l.space, spaceowner.Request{Action: pairbook.ChangeUnbind, Workspace: a.words[0]})
 }
 
+// mayLeave refuses the space's owner, who unbinds machines instead.
+func (l leaving) mayLeave() error {
+	if l.role == pairbook.RoleOwner {
+		return fmt.Errorf("you own %s, so you can't leave it; take a machine out with: pairtask space unbind WORKSPACE --space %s", l.label(), l.space)
+	}
+	return nil
+}
+
 // unconfirmed is a leave or unbind not sent: what it would do, and how to
 // send it.
 func unconfirmed(what string) error {
@@ -259,19 +267,25 @@ type leaving struct {
 // person isn't in, is refused here, before anything is said or sent
 // (codex-1).
 func (s *pairbookSession) leaving(ctx context.Context, id string) (leaving, error) {
+	l, _, err := s.leavingAt(ctx, id)
+	return l, err
+}
+
+// leavingAt is leaving, with the map it was read from.
+func (s *pairbookSession) leavingAt(ctx context.Context, id string) (leaving, spaceowner.Current, error) {
 	l, cur, err := s.leavableMap(ctx, id)
 	if err != nil {
-		return l, err
+		return l, cur, err
 	}
 	// Only now the person: a company-account member may have no local key.
 	me, err := s.person()
 	if err != nil {
-		return l, err
+		return l, cur, err
 	}
 	if !l.findMember(cur.Map.SpaceMap, me.Lineage) {
-		return l, fmt.Errorf("you aren't in %s's current map; nothing to leave", l.label())
+		return l, cur, fmt.Errorf("you aren't in %s's current map; nothing to leave", l.label())
 	}
-	return l, nil
+	return l, cur, nil
 }
 
 // leavableMap is the space's current map, refused when its Pairbook
