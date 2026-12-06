@@ -94,20 +94,21 @@ func TestSpaceRefusalLifecycleRetiresOnlyLastSpaceGrant(t *testing.T) {
 	confirmed, err = h.store.PeerMessages().Confirmed(ctx, target)
 	messageWorkerOK(t, err)
 	messageSyncEqual(t, confirmed, false)
-	assertRegrantInstallsNewEpoch(t, h, first.Space, self, target, epoch)
+	regrant := spaceInstall{
+		contact: peer.Contact{IdentityKey: target, Name: "Peer", Invited: true, EstablishedAt: time.Now()},
+		req:     space.ConnectRequest{Space: first.Space, ConnectID: [16]byte{8}}, own: self, role: "inviter",
+	}
+	assertRegrantInstallsNewEpoch(t, h, regrant, epoch)
 }
 
-func assertRegrantInstallsNewEpoch(t *testing.T, h *Hub, id, self, target string, old int64) {
+func assertRegrantInstallsNewEpoch(t *testing.T, h *Hub, in spaceInstall, old int64) {
 	t.Helper()
 	ctx := context.Background()
-	messageWorkerOK(t, h.installGranted(ctx, spaceInstall{
-		contact: peer.Contact{IdentityKey: target, Name: "Peer", Invited: true, EstablishedAt: time.Now()},
-		req:     space.ConnectRequest{Space: id, ConnectID: [16]byte{8}}, own: self, role: "inviter",
-	}))
+	messageWorkerOK(t, h.installGranted(ctx, in))
 	managed, err := h.store.ManagedSpaceContacts(ctx)
 	messageWorkerOK(t, err)
-	messageSyncEqual(t, managed[target] > old, true)
-	confirmed, err := h.store.PeerMessages().Confirmed(ctx, target)
+	messageSyncEqual(t, managed[in.contact.IdentityKey] > old, true)
+	confirmed, err := h.store.PeerMessages().Confirmed(ctx, in.contact.IdentityKey)
 	messageWorkerOK(t, err)
 	messageSyncEqual(t, confirmed, true)
 }
