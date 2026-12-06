@@ -30,15 +30,10 @@ func (e agentEnv) refresh(out io.Writer) error {
 		fmt.Fprintln(out, state)
 		return nil
 	}
-	plist, err := os.ReadFile(e.plistPath())
+	job, err := e.installedJob(state)
 	if err != nil {
 		return err
 	}
-	dir := installedDir(plist)
-	if !filepath.IsAbs(dir) {
-		return fmt.Errorf("agent refresh: can't tell the data folder from %s; nothing was changed. Run `pairtask-desktop agent install` to set it up again", e.plistPath())
-	}
-	job := installedJob{state: state, plist: plist, dir: dir}
 	why, err := e.whyReplace(job)
 	if err != nil {
 		e.note("refresh: %v; nothing was changed", err)
@@ -47,16 +42,36 @@ func (e agentEnv) refresh(out io.Writer) error {
 	if why == "" {
 		return e.keepRunning(job, out)
 	}
-	e.note("refresh: %s (login item %s); replacing it", why, state)
+	return e.restartFor(job, why, out)
+}
+
+// installedJob reads the installed login item in state: its plist and the
+// data folder that plist serves, which must be absolute.
+func (e agentEnv) installedJob(state string) (installedJob, error) {
+	plist, err := os.ReadFile(e.plistPath())
+	if err != nil {
+		return installedJob{}, err
+	}
+	dir := installedDir(plist)
+	if !filepath.IsAbs(dir) {
+		return installedJob{}, fmt.Errorf("agent refresh: can't tell the data folder from %s; nothing was changed. Run `pairtask-desktop agent install` to set it up again", e.plistPath())
+	}
+	return installedJob{state: state, plist: plist, dir: dir}, nil
+}
+
+// restartFor puts the agent back for why, unless macOS has its login item
+// disabled, and counts it only once this version runs the node.
+func (e agentEnv) restartFor(job installedJob, why string, out io.Writer) error {
+	e.note("refresh: %s (login item %s); replacing it", why, job.state)
 	if e.disabled() {
 		e.note("refresh: macOS has the login item disabled; nothing was changed")
 		return fmt.Errorf("agent refresh: %s, but macOS has its login item disabled (launchctl print-disabled %s); nothing was changed. In Settings, turn \"Start Pairtask when I log in\" off and on again, or run `launchctl enable %s/%s` and reopen Pairtask", why, e.domain(), e.domain(), agentLabel)
 	}
-	if err := e.replace(dir); err != nil {
+	if err := e.replace(job.dir); err != nil {
 		e.note("refresh: %v", err)
 		return err
 	}
-	if err := e.settled(dir); err != nil {
+	if err := e.settled(job.dir); err != nil {
 		e.note("refresh: started again, but %v", err)
 		return fmt.Errorf("agent refresh: %s, so it was started again, but %w", why, err)
 	}
