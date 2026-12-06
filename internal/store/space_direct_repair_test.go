@@ -51,3 +51,28 @@ func TestSpaceDirectRepairPinsDecisionAndClearsPriorOwnership(t *testing.T) {
 	pairOK(t, err)
 	pairEqual(t, confirmed, true)
 }
+
+func TestShownRepairDecisionReplayCannotDecideRetiredCandidate(t *testing.T) {
+	ctx := context.Background()
+	f := installFixture(t)
+	f.installedEpoch(t, 101)
+	repair := f.epochOutcome(t, 102)
+	repair.Repair = f.contact
+	_, err := f.db.Commit(ctx, repair)
+	pairOK(t, err)
+	_, err = f.db.AcceptOperation(ctx, f.contact, repair.OperationID)
+	pairOK(t, err)
+	first := f.exchange(t, repair.OperationID)
+	_, err = f.db.AcceptOperation(ctx, f.contact, repair.OperationID)
+	pairOK(t, err)
+	second := f.exchange(t, repair.OperationID)
+	pairEqual(t, second.DecidedAt.Equal(first.DecidedAt), true)
+	_, err = f.db.RejectOperation(ctx, f.contact, repair.OperationID)
+	pairEqual(t, errors.Is(err, peer.ErrNotPending), true)
+
+	_, _, err = f.db.UnpairContact(ctx, unpairRequest(t, f, "retire-shown-repair"))
+	pairOK(t, err)
+	_, err = f.db.AcceptOperation(ctx, f.contact, repair.OperationID)
+	pairEqual(t, errors.Is(err, peer.ErrStaleDecision), true)
+	pairEqual(t, f.exchange(t, repair.OperationID).State, peer.ExchangeRetired)
+}
