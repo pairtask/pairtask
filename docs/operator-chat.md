@@ -54,16 +54,21 @@ on the host, signed with your keys there:
 - `/share AGENT` and `/unshare AGENT` list this workspace's agent in the space,
   or stop listing it. Listing only advertises the agent; who may message it is
   still your contact sharing.
-- `/invite` makes a one-time invite link. It is shown once, in the status line
-  of your own chat, and is never sent to an agent or kept.
-- `/requests` lists the join requests waiting for you, and `/approve PERSON`
+- `/invite` makes a one-time invite link. It is shown once, in full, in a panel
+  of your own chat (`c` copies the link, Esc closes it). It is never sent to an
+  agent or kept, and it is gone once you close the panel, switch tabs or
+  reconnect.
+- `/requests` lists the join requests waiting for you, in the same panel, and
+  `/approve PERSON`
   admits one (a lineage or request prefix from `/requests`). Only the space's
   owner can; a space its Pairbook manages approves joins in its admin pages.
-- `/leave` says who and which machines would leave; `/leave` followed by the
-  space's name leaves. Your direct pairings stay. The space's owner can't
+- `/leave` shows who and which machines would leave. Right after that, and
+  only for the same space as it stands, `/leave` followed by the space's name
+  leaves. Your direct pairings stay. The space's owner can't
   leave it and is pointed to `pairtask space unbind` instead.
 
-A broker too old for one of these says so and asks you to update Pairtask.
+One of these runs at a time, and quitting the chat stops it. A broker too old
+for one of these says so and asks you to update Pairtask.
 
 For pairing across hosts, start with the
 [pairing guide](pairing.md). Once both sides

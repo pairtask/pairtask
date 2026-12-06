@@ -32,6 +32,7 @@ type SpaceActionDone struct {
 	Request SpaceActionRequest
 	Text    string
 	Err     error
+	seq     uint64 // the command it answers; see spaceActionState
 }
 
 // spaceActionTimeout bounds one command; signing and a directory round
@@ -78,7 +79,28 @@ func (m *Model) spaceGate(argument) error {
 	return nil
 }
 
+// spaceActionState is the one space command that may run at a time, and
+// what /leave was shown. seq names the command whose outcome is still
+// wanted: a tab switch or reconnect moves it on, so a late outcome (an
+// invite above all) is dropped, never shown in another tab.
+type spaceActionState struct {
+	seq     uint64
+	running bool
+	leave   leavePermit
+}
+
+// leavePermit: /leave showed what would leave this space, at this map.
+// Typing the space's name leaves only while both still hold.
+type leavePermit struct {
+	space string
+	gen   uint64
+}
+
 func (m *Model) spaceCommandRun(verb string, arg argument) tea.Cmd {
+	if m.spaceAction.running {
+		m.status = "/" + verb + ": an action is running; wait for it to finish"
+		return nil
+	}
 	id := m.conv.selected.spaceID
 	req := SpaceActionRequest{Verb: verb, Space: id, Words: strings.Fields(string(arg))}
 	if verb == "leave" {
@@ -90,20 +112,33 @@ func (m *Model) spaceCommandRun(verb string, arg argument) tea.Cmd {
 	return m.startSpaceAction(req)
 }
 
-// leaveRequest: /leave alone only asks what would leave; /leave with the
-// space's own name leaves. Anything else is refused here.
+// leaveRequest: /leave alone shows what would leave; /leave with the
+// space's own name leaves, but only right after that preview, for the same
+// space and map.
 func (m *Model) leaveRequest(req SpaceActionRequest, arg argument) (SpaceActionRequest, bool) {
 	req.Words = nil
 	if arg.empty() {
 		return req, true
+	}
+	if !m.leaveShown(req.Space) {
+		m.status = "/leave: run /leave first to see who and which machines would leave"
+		return req, false
 	}
 	name := m.spaceName(req.Space)
 	if string(arg) != name {
 		m.status = "/leave: type the space's name exactly to leave: /leave " + safe(name)
 		return req, false
 	}
+	m.spaceAction.leave = leavePermit{}
 	req.Confirm = true
 	return req, true
+}
+
+// leaveShown: the last /leave preview was for this space at its current map.
+func (m *Model) leaveShown(id string) bool {
+	t, ok := m.spaceTab(id)
+	shown := m.spaceAction.leave
+	return ok && shown.space == id && shown.gen == t.rosterGen
 }
 
 // spaceName is what /leave asks the operator to type: the space's name, or
@@ -115,22 +150,48 @@ func (m *Model) spaceName(id string) string {
 	return id
 }
 
+// startSpaceAction runs the command under the chat's own lifetime, so
+// quitting cancels it.
 func (m *Model) startSpaceAction(req SpaceActionRequest) tea.Cmd {
 	m.status = "/" + req.Verb + " …"
-	run := m.opts.SpaceAction
+	if m.panel != nil && m.panel.kind == panelSpace {
+		m.panel = nil // the last result gives way to the next command's
+	}
+	m.spaceAction.running = true
+	m.spaceAction.seq++
+	run, ctx, seq := m.opts.SpaceAction, m.ctx, m.spaceAction.seq
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), spaceActionTimeout)
+		ctx, cancel := context.WithTimeout(ctx, spaceActionTimeout)
 		defer cancel()
 		text, err := run(ctx, req)
-		return SpaceActionDone{Request: req, Text: text, Err: err}
+		return SpaceActionDone{Request: req, Text: text, Err: err, seq: seq}
 	}
 }
 
-// onSpaceActionDone shows the outcome on one line and, when the space
-// changed, reads it again so the tab shows the change.
+// dropSpaceAction forgets what the space tab was showing or allowing: its
+// result panel, a /leave preview, and any outcome still on its way. A
+// running command still holds the one slot until it ends.
+func (m *Model) dropSpaceAction() {
+	m.spaceAction.seq++
+	m.spaceAction.leave = leavePermit{}
+	if m.panel != nil && m.panel.kind == panelSpace {
+		m.panel = nil
+	}
+}
+
+// onSpaceActionDone shows the outcome, in a panel when it is longer than
+// a line can hold, and re-reads the space when it changed.
 func (m *Model) onSpaceActionDone(d SpaceActionDone) tea.Cmd {
+	m.spaceAction.running = false
+	if d.seq != m.spaceAction.seq || m.conv.selected.spaceID != d.Request.Space {
+		return nil
+	}
 	if d.Err != nil {
 		m.status = "/" + d.Request.Verb + ": " + spaceActionError(d.Request.Verb, d.Err)
+		return nil
+	}
+	if d.shown() {
+		m.showSpaceResult(d)
 		return nil
 	}
 	m.status = spaceActionLine(d)
@@ -139,6 +200,18 @@ func (m *Model) onSpaceActionDone(d SpaceActionDone) tea.Cmd {
 	}
 	m.spaceTabs.readAt = time.Time{}
 	return tea.Batch(m.readSpaceTabs(), m.spaceRosterFollowUp())
+}
+
+// shown: the outcome is text to read in full (an invite, the requests, what
+// /leave would take), not a one-line confirmation.
+func (d SpaceActionDone) shown() bool {
+	switch d.Request.Verb {
+	case "invite", "requests":
+		return true
+	case "leave":
+		return !d.Request.Confirm
+	}
+	return false
 }
 
 // changes: the command changed the space, not only read it.
@@ -153,14 +226,10 @@ func (d SpaceActionDone) changes() bool {
 }
 
 func spaceActionLine(d SpaceActionDone) string {
-	text := oneLine(d.Text)
-	if d.Request.Verb == "leave" && !d.Request.Confirm {
-		return text + " · To leave, type /leave followed by the space's name."
+	if text := oneLine(d.Text); text != "" {
+		return text
 	}
-	if text == "" {
-		return "/" + d.Request.Verb + ": done"
-	}
-	return text
+	return "/" + d.Request.Verb + ": done"
 }
 
 // oneLine joins a command's lines for the status line.
