@@ -207,15 +207,15 @@ COMPOSITES = {"send": shortcut("send"), "inbox": shortcut("inbox"), "dnd": short
 
 def containers(action, remote, project, instances):
     """One Incus command per container that is not already in the wanted
-    state: secured starts before workspace and stops after it, and each waits
-    for the previous. The states come from the live list, at run time unless
-    given (a mapping name → status, or a set of names when states are unknown)."""
+    state: secured starts first and stops last, with the managed connector
+    between it and the workspace. The states come from the live list, at run
+    time unless given (a mapping name → status, or a set of names)."""
     wanted = "Running" if action == "start" else "Stopped"
 
     def resolve(lookup):
         present = lookup(remote, project)
         states = present if isinstance(present, dict) else {n: None for n in present}
-        names = [n for n in ("secured", "workspace") if n in states and states[n] != wanted]
+        names = [n for n in ("secured", "connector", "workspace") if n in states and states[n] != wanted]
         if action == "stop":
             names.reverse()
         return [incus(project, action, remote + ":" + n) for n in names]
@@ -225,10 +225,17 @@ def containers(action, remote, project, instances):
 
 
 def list_instances(remote, project):
-    """The containers of the project with their status, from Incus."""
+    """The containers in the project, excluding an unrelated connector."""
     out = subprocess.run(["incus", "--project", project, "list", remote + ":", "--format=json"],
                          check=True, capture_output=True, text=True).stdout
-    return {item["name"]: item.get("status") for item in json.loads(out)}
+    states = {}
+    for item in json.loads(out):
+        name = item["name"]
+        config = item.get("config") or {}
+        if name == "connector" and config.get("user.pairtask.role") != "pairing-connector":
+            continue
+        states[name] = item.get("status")
+    return states
 
 
 # The scripts' own argument parsers, by file, so every script step is parsed

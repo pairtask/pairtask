@@ -286,6 +286,29 @@ class HostRoutingTests(unittest.TestCase):
                 for command in commands:
                     self.assertEqual(command[command.index("--project") + 1], "other")
 
+    def test_start_and_stop_include_only_the_managed_connector(self):
+        cases = (
+            ("start", "Stopped", "pairing-connector", ["secured", "connector", "workspace"]),
+            ("stop", "Running", "pairing-connector", ["workspace", "connector", "secured"]),
+            ("start", "Stopped", "custom", ["secured", "workspace"]),
+        )
+        for action, state, role, expected in cases:
+            instances = [{"name": name, "status": state} for name in ("workspace", "secured")]
+            instances.append({"name": "connector", "status": state, "config": {"user.pairtask.role": role}})
+            mutations = []
+
+            def incus(argv, **kwargs):
+                if "--format=json" in argv:
+                    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(instances))
+                mutations.append(argv[-1].split(":")[-1])
+                return subprocess.CompletedProcess(argv, 0)
+
+            with self.subTest(action=action, role=role), \
+                    mock.patch.object(cli.platform, "system", return_value="Linux"), \
+                    mock.patch.object(cli.subprocess, "run", side_effect=incus):
+                self.assertEqual(cli.main([action]), 0)
+                self.assertEqual(mutations, expected)
+
     def test_start_stop_skip_containers_already_in_requested_state(self):
         cases = [("start", {"secured": "Running", "workspace": "Stopped"}, ["workspace"]),
                  ("stop", {"secured": "Running", "workspace": "Stopped"}, ["secured"]),
