@@ -152,9 +152,11 @@ type Model struct {
 	discovery discoveryView       // the last /pair find snapshot (#284)
 	reviews   reviewState         // review requests (#201): the last list and a request in flight
 	spaceTabs spaceTabsState
-	contacts  contactState            // messages with paired workspaces (#210)
-	holds     map[string]contactHolds // each contact's held messages, either way, as last read (#511)
-	unpair    unpairState             // an unpair's card and its one request (#276)
+	// spaceAction is the space tab's one running command (#500).
+	spaceAction spaceActionState
+	contacts    contactState            // messages with paired workspaces (#210)
+	holds       map[string]contactHolds // each contact's held messages, either way, as last read (#511)
+	unpair      unpairState             // an unpair's card and its one request (#276)
 
 	compose   composer
 	conv      conversations

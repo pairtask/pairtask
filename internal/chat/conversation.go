@@ -285,6 +285,7 @@ func (m *Model) selectView(key viewKey) bool {
 		return false
 	}
 	m.conv.uses++
+	m.dropSpaceAction() // a space's result or /leave preview stays with its tab
 	m.conv.saved[m.conv.selected] = &view{port: m.view, cutoff: m.cutoff, find: m.find, found: m.found, compose: m.compose, used: m.conv.uses}
 	m.conv.selected = key
 	if t := m.contacts.threads[key.contact]; key.isContact() && t != nil {

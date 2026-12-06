@@ -49,6 +49,7 @@ func (k viewKey) isSpace() bool  { return k.spaceID != "" }
 type SpaceTabsTick struct{ Gen uint64 }
 
 func (m *Model) resetSpaceTabs() {
+	m.dropSpaceAction()
 	timerGen, ticking := m.spaceTabs.timerGen, m.spaceTabs.ticking
 	m.spaceTabs = spaceTabsState{timerGen: timerGen, ticking: ticking}
 	if m.conv.selected.isSpace() {
