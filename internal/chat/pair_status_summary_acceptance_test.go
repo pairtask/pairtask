@@ -152,5 +152,9 @@ func TestPairStatusSummaryAcceptanceNamesTheLinkKind(t *testing.T) {
 	viaSpace.SpaceManaged = true
 	_, view = pairSummaryView(t, viaSpace)
 	v3Contains(t, view, "· via a team space ·")
-	v3Contains(t, view, "it ends if either machine leaves or is removed")
+	v3Contains(t, view, "it lasts while a space you share grants this machine")
+	v3Contains(t, view, "/pair invite --repair NAME")
+	if strings.Contains(view, "pair by code") {
+		t.Fatal("a plain code was offered as the way to a direct link")
+	}
 }
