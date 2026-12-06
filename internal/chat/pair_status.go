@@ -141,6 +141,18 @@ func (m *Model) pairedRows() []string {
 	return rows
 }
 
+// linkKind names who made the pairing (#561): the operators themselves,
+// by code or link, or a team space. A direct pairing never depends on a
+// space; a space's link ends when the space stops granting the machine.
+func linkKind(c protocol.PairingContactView) string {
+	if c.SpaceManaged {
+		return "via a team space"
+	}
+	return "direct"
+}
+
+const spaceLinkNote = "made by a team space: it ends if either machine leaves or is removed; pair by code for a direct link"
+
 // pairedRow is a paired workspace: how it stands and what this side calls
 // it, then its key, who dials and since when.
 func pairedRow(c protocol.PairingContactView) []string {
@@ -150,7 +162,10 @@ func pairedRow(c protocol.PairingContactView) []string {
 		dials = "this side dials " + safe(c.Destination)
 	}
 	rows := []string{standing(c).row(name),
-		fmt.Sprintf("      %s · %s · paired %s", protocol.ShortKey(c.IdentityKey), dials, when(c.EstablishedAt))}
+		fmt.Sprintf("      %s · %s · %s · paired %s", protocol.ShortKey(c.IdentityKey), linkKind(c), dials, when(c.EstablishedAt))}
+	if c.SpaceManaged {
+		rows = append(rows, mutedStyle.Render("      "+spaceLinkNote))
+	}
 	if pausedHere(c) {
 		rows = append(rows, warnStyle.Render("      "+pausedNote))
 	}
