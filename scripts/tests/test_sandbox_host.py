@@ -35,8 +35,8 @@ class HostTests(unittest.TestCase):
         mock.start()
         self.addCleanup(mock.stop)
 
-    def run_action(self, action):
-        with patch.object(host.sys, "argv", ["sandbox-host.py", action]), contextlib.redirect_stdout(io.StringIO()):
+    def run_action(self, action, *arguments):
+        with patch.object(host.sys, "argv", ["sandbox-host.py", action, *arguments]), contextlib.redirect_stdout(io.StringIO()):
             host.main()
 
     def test_plan_does_not_create_profile_or_invoke_commands(self):
@@ -116,6 +116,74 @@ class HostTests(unittest.TestCase):
                 self.assertRaises(subprocess.CalledProcessError):
             self.run_action("apply")
         host.check_profile(self.profile, host.desired_config())
+
+    def test_dns_plan_keeps_the_managed_profile_unchanged(self):
+        config = host.desired_config()
+        host.apply_profile(self.profile, config)
+        with patch.object(host.subprocess, "run") as run:
+            self.run_action("dns-plan", "--dns", "192.168.5.2")
+        run.assert_not_called()
+        host.check_profile(self.profile, config)
+
+    def test_dns_apply_persists_the_resolvers_and_can_restore_the_default(self):
+        config = host.desired_config()
+        host.apply_profile(self.profile, config)
+        with patch.object(host, "require_stopped") as stopped:
+            self.run_action("dns-apply", "--dns", "192.168.5.2", "--dns", "2001:db8::53")
+            stopped.assert_called_once()
+        desired = {**config, "network": {**config["network"], "dns": ["192.168.5.2", "2001:db8::53"]}}
+        self.assertEqual(host.profile_config(self.profile), desired)
+        host.check_profile(self.profile, desired)
+        with patch.object(host, "require_stopped") as stopped:
+            self.run_action("dns-apply", "--dns", "192.168.5.2", "--dns", "2001:db8::53")
+            stopped.assert_not_called()
+        with patch.object(host, "require_stopped"):
+            self.run_action("dns-apply", "--default-dns")
+        self.assertEqual(host.profile_config(self.profile), config)
+
+    def test_dns_selection_survives_a_mount_change(self):
+        host.apply_profile(self.profile, host.desired_config())
+        source = self.home / "source"
+        source.mkdir()
+        mounts = [{"project_name": "one", "host_path": str(source), "container_readonly": True}]
+        with patch.object(host, "require_stopped"):
+            self.run_action("dns-apply", "--dns", "192.168.5.2")
+            host.configure_profile_mounts(mounts)
+        actual = host.profile_config(self.profile)
+        self.assertEqual(actual["network"]["dns"], ["192.168.5.2"])
+        self.assertEqual(actual["mounts"], [{"location": str(source), "writable": False}])
+
+    def test_dns_apply_refuses_a_running_vm(self):
+        config = host.desired_config()
+        host.apply_profile(self.profile, config)
+        active = json.dumps({"name": host.PROFILE, "status": "Running"})
+        with patch.object(host.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, active)), \
+                self.assertRaisesRegex(ValueError, "Stop the dedicated VM"):
+            self.run_action("dns-apply", "--dns", "192.168.5.2")
+        host.check_profile(self.profile, config)
+
+    def test_dns_apply_only_recovers_the_requested_interrupted_profile_change(self):
+        config = host.desired_config()
+        host.apply_profile(self.profile, config)
+        desired = {**config, "network": {**config["network"], "dns": ["192.168.5.2"]}}
+        settings = self.profile / "colima.yaml"
+        settings.write_text(json.dumps(desired))
+        with patch.object(host, "require_stopped"):
+            self.run_action("dns-apply", "--dns", "192.168.5.2")
+        self.assertEqual(host.profile_config(self.profile), desired)
+        settings.write_text(json.dumps({**desired, "forwardAgent": True}))
+        with patch.object(host, "require_stopped") as stopped, self.assertRaisesRegex(ValueError, "drifted"):
+            self.run_action("dns-apply", "--default-dns")
+        stopped.assert_not_called()
+        self.assertTrue(json.loads(settings.read_text())["forwardAgent"])
+
+    def test_dns_arguments_require_an_explicit_resolver_choice(self):
+        for action, flags in (("dns-plan", []), ("dns-apply", ["--dns", "hostname"]),
+                              ("dns-plan", ["--dns", "192.168.5.2", "--default-dns"]),
+                              ("apply", ["--dns", "192.168.5.2"])):
+            with self.subTest(action=action, flags=flags), self.assertRaises(SystemExit):
+                self.run_action(action, *flags)
+        self.assertFalse(self.profile.exists())
 
 
 if __name__ == "__main__":

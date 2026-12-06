@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import Path
 
-from sandbox_colima_config import check_settings
+from sandbox_colima_config import check_settings, configured_dns, with_dns
 from sandbox_mounts import write_json
 
 VM_SIZE_FILE = Path.home() / ".local/state/pairtask/host/vm-size.json"
@@ -107,7 +107,7 @@ def check_profile(directory, current, choice, installed):
     resize never overwrites settings changed by hand. The one other state
     taken is a rewrite cut short between the two files: colima.yaml holding
     exactly the recorded sizes over the marker's."""
-    if unsized(current) != unsized(installed):
+    if unsized(current) != unsized(with_dns(installed, configured_dns(current))):
         raise ValueError("the VM's settings other than its sizes differ from the installed ones; "
                          "reconcile the profile before resizing")
     directory = Path(directory)
