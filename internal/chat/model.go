@@ -68,6 +68,8 @@ type Options struct {
 	// Seal signs an operator_send with the operator's own key (#115); nil
 	// sends unsigned.
 	Seal func(protocol.Message) string
+	// SpaceAction runs a team space tab's commands (#500); nil offers none.
+	SpaceAction SpaceAction
 }
 
 // Connection states.
@@ -345,6 +347,8 @@ func (m *Model) tickUpdate(msg tea.Msg) (tea.Cmd, bool) {
 		return m.onStatusTick(), true
 	case SpaceTabsTick:
 		return m.onSpaceTabsTick(msg), true
+	case SpaceActionDone:
+		return m.onSpaceActionDone(msg), true
 	case ReviewBlinkMsg:
 		return m.onReviewBlink(), true
 	case remoteLookupMsg:
