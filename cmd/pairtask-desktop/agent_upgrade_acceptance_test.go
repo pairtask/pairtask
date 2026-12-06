@@ -38,6 +38,8 @@ func (j *upgradeJob) launch(args ...string) ([]byte, error) {
 			return []byte("Could not find service"), errors.New("not loaded")
 		}
 		return []byte(fmt.Sprintf("gui/501/ai.pairtask.desktop = {\n\tstate = %s\n\tpid = %d\n}\n", j.state, j.pid)), nil
+	case "print-disabled":
+		return []byte("disabled services = {\n}\n"), nil // nothing disabled
 	case "bootout":
 		j.state = "unloaded"
 	case "bootstrap", "kickstart":

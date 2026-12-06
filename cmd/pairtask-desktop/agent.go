@@ -126,8 +126,9 @@ func (e agentEnv) replace(dir string) error {
 	if err := e.writePlist(dir); err != nil {
 		return errors.Join(err, e.restore(previous, had))
 	}
-	if b, err := e.launchctl("bootstrap", e.domain(), e.plistPath()); err != nil {
+	if b, err := e.bootstrap(); err != nil {
 		failed := fmt.Errorf("agent: launchctl bootstrap: %s", strings.TrimSpace(string(b)))
+		e.note("%v; putting the previous login item back", failed)
 		return errors.Join(failed, e.restore(previous, had))
 	}
 	return nil
@@ -145,7 +146,7 @@ func (e agentEnv) restore(previous []byte, had bool) error {
 	if err := os.WriteFile(e.plistPath(), previous, 0o644); err != nil {
 		return err
 	}
-	if b, err := e.launchctl("bootstrap", e.domain(), e.plistPath()); err != nil {
+	if b, err := e.bootstrap(); err != nil {
 		return fmt.Errorf("agent: the previous agent didn't start again either: %s", strings.TrimSpace(string(b)))
 	}
 	return nil
@@ -203,6 +204,7 @@ func installedDir(plist []byte) string {
 func (e agentEnv) stop() error {
 	b, err := e.launchctl("bootout", e.domain()+"/"+agentLabel)
 	if err == nil {
+		e.awaitGone()
 		return nil
 	}
 	if _, loaded := e.launchctl("print", e.domain()+"/"+agentLabel); loaded != nil {
