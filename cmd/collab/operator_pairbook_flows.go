@@ -19,36 +19,6 @@ import (
 	"github.com/pairtask/pairtask/pairbook"
 )
 
-// pin is the pinned space id names, or the only one when id is empty.
-func (s *pairbookSession) pin(ctx context.Context, id string) (protocol.SpacePin, error) {
-	res, err := s.space(ctx, protocol.SpaceRequest{Op: protocol.SpaceOpList})
-	if err != nil {
-		return protocol.SpacePin{}, err
-	}
-	for _, p := range res.Pins {
-		if chosen(p, id, len(res.Pins)) {
-			return p, nil
-		}
-	}
-	return protocol.SpacePin{}, errors.New("name the space with --space (pinned: " + pinList(res.Pins) + ")")
-}
-
-// chosen: id names p, or no id was given and p is the only pin.
-func chosen(p protocol.SpacePin, id string, pins int) bool {
-	if id == "" {
-		return pins == 1
-	}
-	return p.Space == id
-}
-
-func pinList(pins []protocol.SpacePin) string {
-	ids := make([]string, 0, len(pins))
-	for _, p := range pins {
-		ids = append(ids, p.Space)
-	}
-	return strings.Join(ids, ", ")
-}
-
 // inviteLink is a printed invite: the link holds the one-time secret.
 type inviteLink struct{ Link string }
 
