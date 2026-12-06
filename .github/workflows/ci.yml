@@ -75,7 +75,7 @@ jobs:
           PYTHONPATH: scripts/tests
         run: python3 -m unittest -v test_discovery_native_diagnostics test_discovery_multicast_acceptance test_discovery_named_host_acceptance
 
-  checks:
+  routine-checks:
     needs: [classify]
     if: needs.classify.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
@@ -97,15 +97,13 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-      # Each package gets 2700s under -race: internal/store took 820s and
-      # internal/server 810s on main, and a runner about 30% slower took
-      # store past the earlier 1200s (#276). On 2026-11-18 store ran past
-      # 1800s twice (main 39397e9, #406), each time inside fixture setup,
-      # while internal/server took about 1580s in the same runs: the suites
-      # grew, so 2700s restores the margin. Tests keep their own deadlines,
-      # so a hang still fails within the budget.
-      - if: needs.classify.outputs.go != 'false'
-        run: go test -race ./... -timeout=2700s
+      - name: Run the Go race suite outside internal/store and internal/server
+        if: needs.classify.outputs.go != 'false'
+        run: |
+          go list ./... > "$RUNNER_TEMP/go-packages"
+          mapfile -t packages < <(grep -vxE 'github\.com/pairtask/pairtask/internal/(store|server)' "$RUNNER_TEMP/go-packages")
+          test "${#packages[@]}" -gt 0
+          go test -race -timeout=2700s "${packages[@]}"
       - if: needs.classify.outputs.scripts != 'false'
         run: python3 -m unittest discover -s scripts/tests -v
       - name: Test the Pi extension
@@ -125,6 +123,55 @@ jobs:
           tofu -chdir=infra/incus fmt -check
           tofu -chdir=infra/incus validate
           tofu -chdir=infra/incus test
+
+  race-heavy:
+    # internal/store took 41m16s and internal/server 35m41s in the same
+    # job for #534. Give each package its own runner and timeout (#456).
+    needs: [classify]
+    if: needs.classify.outputs.go != 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [internal/store, internal/server]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.26.10'
+      - name: Run the package with the race detector
+        env:
+          TEST_PACKAGE: ${{ matrix.package }}
+        run: go test -race -timeout=3600s "./$TEST_PACKAGE"
+
+  checks:
+    # Keep the existing gate for images and releases. An unexpectedly
+    # skipped Go job cannot allow a release through.
+    needs: [classify, routine-checks, race-heavy]
+    if: >-
+      !cancelled() &&
+      (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the selected test jobs to pass
+        env:
+          CLASSIFY_RESULT: ${{ needs.classify.result }}
+          ROUTINE_RESULT: ${{ needs.routine-checks.result }}
+          RACE_RESULT: ${{ needs.race-heavy.result }}
+          GO_NEEDED: ${{ needs.classify.outputs.go }}
+        run: |
+          echo "Classify: $CLASSIFY_RESULT, routine checks: $ROUTINE_RESULT, race jobs: $RACE_RESULT"
+          test "$CLASSIFY_RESULT" = success
+          test "$ROUTINE_RESULT" = success
+          if [[ "$GO_NEEDED" == false ]]; then
+            test "$RACE_RESULT" = skipped
+          else
+            test "$RACE_RESULT" = success
+          fi
 
   pake-vectors:
     # The experimental CPace dependency (#178): its pinned upstream draft-21
