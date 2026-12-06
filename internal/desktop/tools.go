@@ -237,8 +237,8 @@ func NewServer(n *Node, version string) *mcp.Server {
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "space_members", Description: spaceMembersDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly, OpenWorldHint: &openWorld}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, args SpaceMembersArgs) (*mcp.CallToolResult, SpaceMembersResult, error) {
-			members, err := n.spaceMembers(ctx, args)
-			return nil, SpaceMembersResult{Members: members}, err
+			out, err := n.spaceMembers(ctx, args)
+			return nil, out, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "pairbook_join", Description: pairbookJoinDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive, OpenWorldHint: &openWorld}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, args PairbookJoinArgs) (*mcp.CallToolResult, PairbookJoinResult, error) {
