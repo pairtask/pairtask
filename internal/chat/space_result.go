@@ -42,18 +42,27 @@ func (m *Model) spaceResultRows() []string {
 		rows = append(rows, safe(strings.TrimRight(l, " ")))
 	}
 	if m.spaceAction.leave.space == m.panel.id {
-		rows = append(rows, "", "To leave, type /leave "+safe(m.spaceName(m.panel.id))+". Direct pairings stay.")
+		rows = append(rows, "", "To leave, type /leave "+safe(m.spaceName(spaceID(m.panel.id)))+". Direct pairings stay.")
 	}
 	return rows
 }
 
 // spacePanelCopy copies an invite's link, and only when asked with "c".
 func (m *Model) spacePanelCopy() tea.Cmd {
-	if m.panel == nil || m.panel.kind != panelSpace || m.panel.copy == "" {
+	link := m.copyableLink()
+	if link == "" {
 		return nil
 	}
 	m.status = "Invite link copied"
-	return tea.SetClipboard(m.panel.copy)
+	return tea.SetClipboard(link)
+}
+
+// copyableLink is the open space result's invite link, if it has one.
+func (m *Model) copyableLink() string {
+	if m.panel == nil || m.panel.kind != panelSpace {
+		return ""
+	}
+	return m.panel.copy
 }
 
 func init() { panelBuilders[panelSpace] = (*Model).spaceResultRows }
