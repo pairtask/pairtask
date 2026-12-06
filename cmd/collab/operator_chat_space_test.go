@@ -120,36 +120,66 @@ func submitted(t *testing.T, seen <-chan map[string]any) []pairbook.SignedChange
 	return out
 }
 
-// The chat's /leave goes through the real host path: the preview is the
-// CLI's own description with the map it read, sends nothing, and leaving
-// at that map submits one leave based on exactly it.
-func TestChatLeavePreviewsThenLeavesAtThatMap(t *testing.T) {
+// leaveHost is the chat's real host path for /leave against a test broker
+// holding a signed map with this person in it.
+type leaveHost struct {
+	f      leaveReviewFixture
+	seen   <-chan map[string]any
+	action chat.SpaceAction
+}
+
+func newLeaveHost(t *testing.T) leaveHost {
+	t.Helper()
 	f := leaveReviewMember(t, false)
 	path, seen := f.socket(t)
-	action := chatSpaceAction(chatConfig{socket: path, timeout: 5 * time.Second})
-	preview, err := action(context.Background(), chat.SpaceActionRequest{Verb: "leave", Space: commandSpaceID})
-	if err != nil {
-		t.Fatalf("preview: %v", err)
+	return leaveHost{f: f, seen: seen, action: chatSpaceAction(chatConfig{socket: path, timeout: 5 * time.Second})}
+}
+
+func (h leaveHost) preview(t *testing.T) chat.SpaceActionResult {
+	t.Helper()
+	res, err := h.action(context.Background(), chat.SpaceActionRequest{Verb: "leave", Space: commandSpaceID})
+	offlineOK(t, err)
+	return res
+}
+
+// isLeaveAt: changes is one leave based on exactly the map mark.
+func isLeaveAt(changes []pairbook.SignedChange, mark pairbook.Mark) bool {
+	if len(changes) != 1 {
+		return false
 	}
-	for _, want := range []string{"Fixture Space", "Fixture Member", f.own[0], f.own[1], "Direct pairings stay"} {
+	return changes[0].Action == pairbook.ChangeLeave && changes[0].Base == mark
+}
+
+// The chat's /leave preview is the CLI's own description, read from the
+// map it names, and sends nothing.
+func TestChatLeavePreviewNamesWhoLeavesAndItsMap(t *testing.T) {
+	h := newLeaveHost(t)
+	preview := h.preview(t)
+	for _, want := range []string{"Fixture Space", "Fixture Member", h.f.own[0], h.f.own[1], "Direct pairings stay"} {
 		if !strings.Contains(preview.Text, want) {
 			t.Errorf("preview %q lacks %q", preview.Text, want)
 		}
 	}
-	if preview.Mark != markText(f.signed.SpaceMap.Mark()) {
+	if preview.Mark != markText(h.f.signed.SpaceMap.Mark()) {
 		t.Fatalf("preview mark %q", preview.Mark)
 	}
-	if n := len(submitted(t, seen)); n != 0 {
+	if n := len(submitted(t, h.seen)); n != 0 {
 		t.Fatalf("the preview submitted %d changes", n)
 	}
-	if _, err := action(context.Background(), chat.SpaceActionRequest{Verb: "leave", Space: commandSpaceID, Confirm: true, Mark: preview.Mark}); err != nil {
-		t.Fatalf("leave: %v", err)
-	}
-	changes := submitted(t, seen)
-	if len(changes) != 1 || changes[0].Action != pairbook.ChangeLeave || changes[0].Base != f.signed.SpaceMap.Mark() {
+}
+
+// Leaving at the previewed map submits one leave based on exactly it.
+func TestChatLeaveAtThePreviewedMap(t *testing.T) {
+	h := newLeaveHost(t)
+	preview := h.preview(t)
+	submitted(t, h.seen)
+	_, err := h.action(context.Background(), chat.SpaceActionRequest{Verb: "leave", Space: commandSpaceID, Confirm: true, Mark: preview.Mark})
+	offlineOK(t, err)
+	changes := submitted(t, h.seen)
+	if !isLeaveAt(changes, h.f.signed.SpaceMap.Mark()) {
 		t.Fatalf("leave submitted %+v", changes)
 	}
-	offlineOK(t, f.verified.CheckChange(changes[0], time.Now()))
+	offlineOK(t, h.f.verified.CheckChange(changes[0], time.Now()))
 }
 
 // A map that moved since the preview refuses the leave, so a machine added

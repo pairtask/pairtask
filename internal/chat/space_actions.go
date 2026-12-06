@@ -48,22 +48,38 @@ type SpaceActionDone struct {
 // trip take a few seconds at most.
 const spaceActionTimeout = 30 * time.Second
 
-// spaceCommand is a command that acts on the selected space tab's space.
-func spaceCommand(name, usage, help string, check func(argument) error) command {
-	return command{name: name, usage: usage, help: help, check: check, gate: (*Model).spaceGate,
-		run: func(m *Model, arg argument) tea.Cmd { return m.spaceCommandRun(name, arg) }, available: (*Model).inSpaceTab}
+// spaceVerb is a space command's name: share, unshare, invite, requests,
+// approve or leave.
+type spaceVerb string
+
+// spaceSpec is a space command as /help lists it.
+type spaceSpec struct {
+	verb        spaceVerb
+	usage, help string
+	check       func(argument) error
 }
 
-var spaceCommands = []command{
-	spaceCommand("share", "AGENT", "in a space tab: list this workspace's agent in the space", oneWord("AGENT")),
-	spaceCommand("unshare", "AGENT", "in a space tab: stop listing this workspace's agent in the space", oneWord("AGENT")),
-	spaceCommand("invite", "", "in a space tab: a one-time invite link, shown once here", noArgs),
-	spaceCommand("requests", "", "in a space tab: the join requests waiting for you, the owner", noArgs),
-	spaceCommand("approve", "PERSON", "in a space tab: admit a join (a lineage or request prefix from /requests)", oneWord("PERSON")),
-	spaceCommand("leave", "[SPACE NAME]", "in a space tab: say what leaving takes; with the space's name, leave", anyArg),
+// command is the spec as a slash command acting on the selected space tab's
+// space.
+func (s spaceSpec) command() command {
+	return command{name: string(s.verb), usage: s.usage, help: s.help, check: s.check, gate: (*Model).spaceGate,
+		run: func(m *Model, arg argument) tea.Cmd { return m.spaceCommandRun(s.verb, arg) }, available: (*Model).inSpaceTab}
 }
 
-func init() { commands = append(commands, spaceCommands...) }
+var spaceSpecs = []spaceSpec{
+	{"share", "AGENT", "in a space tab: list this workspace's agent in the space", oneWord("AGENT")},
+	{"unshare", "AGENT", "in a space tab: stop listing this workspace's agent in the space", oneWord("AGENT")},
+	{"invite", "", "in a space tab: a one-time invite link, shown once here", noArgs},
+	{"requests", "", "in a space tab: the join requests waiting for you, the owner", noArgs},
+	{"approve", "PERSON", "in a space tab: admit a join (a lineage or request prefix from /requests)", oneWord("PERSON")},
+	{"leave", "[SPACE NAME]", "in a space tab: say what leaving takes; with the space's name, leave", anyArg},
+}
+
+func init() {
+	for _, s := range spaceSpecs {
+		commands = append(commands, s.command())
+	}
+}
 
 // oneWord takes exactly one word, named what.
 func oneWord(what string) func(argument) error {
@@ -110,13 +126,13 @@ type leavePermit struct {
 	mark  string
 }
 
-func (m *Model) spaceCommandRun(verb string, arg argument) tea.Cmd {
+func (m *Model) spaceCommandRun(verb spaceVerb, arg argument) tea.Cmd {
 	if m.spaceAction.running {
-		m.status = "/" + verb + ": an action is running; wait for it to finish"
+		m.status = "/" + string(verb) + ": an action is running; wait for it to finish"
 		return nil
 	}
 	id := m.conv.selected.spaceID
-	req := SpaceActionRequest{Verb: verb, Space: id, Words: strings.Fields(string(arg))}
+	req := SpaceActionRequest{Verb: string(verb), Space: id, Words: strings.Fields(string(arg))}
 	if verb == "leave" {
 		var ok bool
 		if req, ok = m.leaveRequest(req, arg); !ok {
@@ -134,11 +150,11 @@ func (m *Model) leaveRequest(req SpaceActionRequest, arg argument) (SpaceActionR
 	if arg.empty() {
 		return req, true
 	}
-	if !m.leaveShown(req.Space) {
+	if !m.leaveShown(spaceID(req.Space)) {
 		m.status = "/leave: run /leave first to see who and which machines would leave"
 		return req, false
 	}
-	name := m.spaceName(req.Space)
+	name := m.spaceName(spaceID(req.Space))
 	if string(arg) != name {
 		m.status = "/leave: type the space's name exactly to leave: /leave " + safe(name)
 		return req, false
@@ -147,20 +163,24 @@ func (m *Model) leaveRequest(req SpaceActionRequest, arg argument) (SpaceActionR
 	return req, true
 }
 
+// spaceID is a pinned space's full ID.
+type spaceID string
+
 // leaveShown: the last /leave preview was for this space at its current map.
-func (m *Model) leaveShown(id string) bool {
-	t, ok := m.spaceTab(id)
+func (m *Model) leaveShown(id spaceID) bool {
+	t, ok := m.spaceTab(string(id))
 	shown := m.spaceAction.leave
-	return ok && shown.space == id && shown.gen == t.rosterGen
+	return ok && shown.space == string(id) && shown.gen == t.rosterGen
 }
 
 // spaceName is what /leave asks the operator to type: the space's name, or
 // its ID when it has none.
-func (m *Model) spaceName(id string) string {
-	if t, ok := m.spaceTab(id); ok && strings.TrimSpace(t.pin.Name) != "" {
-		return strings.TrimSpace(t.pin.Name)
+func (m *Model) spaceName(id spaceID) string {
+	t, _ := m.spaceTab(string(id))
+	if name := strings.TrimSpace(t.pin.Name); name != "" {
+		return name
 	}
-	return id
+	return string(id)
 }
 
 // startSpaceAction runs the command under the chat's own lifetime, so
@@ -208,7 +228,7 @@ func (m *Model) onSpaceActionDone(d SpaceActionDone) tea.Cmd {
 		return nil
 	}
 	if d.Err != nil {
-		m.status = "/" + d.Request.Verb + ": " + spaceActionError(d.Request.Verb, d.Err)
+		m.status = "/" + d.Request.Verb + ": " + spaceActionError(spaceVerb(d.Request.Verb), d.Err)
 		return nil
 	}
 	if d.shown() {
@@ -257,16 +277,19 @@ func (d SpaceActionDone) changes() bool {
 }
 
 func spaceActionLine(d SpaceActionDone) string {
-	if text := oneLine(d.Result.Text); text != "" {
+	if text := commandText(d.Result.Text).oneLine(); text != "" {
 		return text
 	}
 	return "/" + d.Request.Verb + ": done"
 }
 
-// oneLine joins a command's lines for the status line.
-func oneLine(text string) string {
+// commandText is what a space command said, as text.
+type commandText string
+
+// oneLine joins its lines for the status line.
+func (text commandText) oneLine() string {
 	var parts []string
-	for _, l := range strings.Split(text, "\n") {
+	for _, l := range strings.Split(string(text), "\n") {
 		if l = strings.TrimSpace(l); l != "" {
 			parts = append(parts, safe(l))
 		}
@@ -276,23 +299,26 @@ func oneLine(text string) string {
 
 // spaceActionError says why a command failed, plainly for the two refusals
 // an operator meets most: an older broker, and not being the owner.
-func spaceActionError(verb string, err error) string {
-	text := err.Error()
+func spaceActionError(verb spaceVerb, err error) string {
+	text := commandText(err.Error())
 	switch {
-	case unsupportedSpaceOp(text):
+	case text.unsupported():
 		return "this broker doesn't support that; update Pairtask"
-	case ownerOnlyVerb(verb) && notOwner(text):
+	case verb.ownerOnly() && text.notOwner():
 		return "only the space's owner approves joins"
 	}
-	return oneLine(text)
+	return text.oneLine()
 }
 
-func unsupportedSpaceOp(text string) bool {
-	return strings.Contains(text, "unknown space op") || strings.Contains(text, "unsupported")
+// unsupported: an older broker without the op.
+func (text commandText) unsupported() bool {
+	return strings.Contains(string(text), "unknown space op") || strings.Contains(string(text), "unsupported")
 }
 
-func ownerOnlyVerb(verb string) bool { return verb == "requests" || verb == "approve" }
-
-func notOwner(text string) bool {
-	return strings.Contains(text, "403") || strings.Contains(text, "only the space's owner")
+// notOwner: the directory refused someone who isn't the space's owner.
+func (text commandText) notOwner() bool {
+	return strings.Contains(string(text), "403") || strings.Contains(string(text), "only the space's owner")
 }
+
+// ownerOnly: only the space's owner may run the verb.
+func (v spaceVerb) ownerOnly() bool { return v == "requests" || v == "approve" }
