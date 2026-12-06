@@ -73,3 +73,37 @@ func TestRosterReadAnswersTheRenamedLabel(t *testing.T) {
 		t.Fatalf("an outage answers %q", got)
 	}
 }
+
+// Chat can discover newly pinned spaces with a single local status read,
+// without asking the directory for either membership or the name.
+func TestMapStatusIncludesNamedPendingPin(t *testing.T) {
+	h := newTestHub(t)
+	h.identity = addressPeer(t)
+	ctx := context.Background()
+	pin := space.Pin{Space: "0123456789abcdef0123456789abcdef", Owner: "sha256:aa", Base: "https://pairbook.example", JoinedAt: time.Now()}
+	if err := h.store.PinSpace(ctx, pin); err != nil {
+		t.Fatal(err)
+	}
+	h.refreshLabel(ctx, labelPairbook{label: "Engineering"}, pin)
+	step, rerr := h.mapStatus(ctx, protocol.SpaceRequest{})
+	if rerr != nil {
+		t.Fatalf("map status: %v", rerr)
+	}
+	if len(step.now.Pins) != 1 || len(step.now.Maps) != 1 {
+		t.Fatalf("map status: %+v %v", step.now, rerr)
+	}
+	checkNamedPendingPin(t, pin, step.now.Pins[0], step.now.Maps[0])
+}
+
+func checkNamedPendingPin(t *testing.T, pin space.Pin, p protocol.SpacePin, m protocol.SpaceMapStatus) {
+	t.Helper()
+	if p.Space != pin.Space || p.Name != "Engineering" {
+		t.Fatalf("pin: %+v", p)
+	}
+	if p.Directory != pin.Base {
+		t.Fatalf("directory: %q", p.Directory)
+	}
+	if m.Space != pin.Space || m.State != "pending" {
+		t.Fatalf("map: %+v", m)
+	}
+}
