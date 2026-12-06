@@ -1,0 +1,38 @@
+name: Commit identity
+
+# No commit in a pull request may carry an openai.com address, in its
+# author, its committer, its message or a trailer (the operator's rule).
+# A check, so it never depends on anyone remembering it.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  no-openai-address:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: No openai.com in authors, committers, messages or trailers
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bad=""
+          for c in $(git rev-list "$BASE..$HEAD"); do
+            if git log -1 --format='%an <%ae>%n%cn <%ce>%n%B' "$c" | grep -qi 'openai\.com'; then
+              bad="$bad $c"
+            fi
+          done
+          if [ -n "$bad" ]; then
+            echo "These commits carry an openai.com address (author, committer, message or trailer):" >&2
+            for c in $bad; do git log -1 --format='  %h  author %an <%ae>  committer %cn <%ce>' "$c" >&2; done
+            echo "Re-author them without it, e.g. git commit --amend --reset-author with a neutral identity." >&2
+            exit 1
+          fi
+          echo "No openai.com address in $(git rev-list --count "$BASE..$HEAD") commits."
