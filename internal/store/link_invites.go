@@ -61,7 +61,7 @@ func (s *Store) CreateLinkInvite(ctx context.Context, v peer.LinkInvite) error {
 }
 
 // inviteDestination is the address an invite's links point to, kept at its
-// creation (#494): what a Desktop listens on while the invite is valid; ”
+// creation (#494): what a Desktop listens on while the invite is valid; empty
 // for an invite made before.
 var inviteDestination = struct{ table, column, decl string }{"link_invites", "destination", "TEXT NOT NULL DEFAULT ''"}
 
@@ -482,7 +482,7 @@ func shownStill(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, op
 	// A repair has its own candidate even when the historical mirror is
 	// already decided. A displayed repair operation is its exact pin.
 	if request.Kind == peer.KindRepair && op != "" {
-		return nil
+		return shownRepair(ctx, tx, op)
 	}
 	if request.State != peer.PairingPending {
 		return nil
@@ -492,6 +492,20 @@ func shownStill(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, op
 		return err
 	}
 	if !shownMatches(link.op, op, found) {
+		return peer.ErrStaleDecision
+	}
+	return nil
+}
+
+// shownRepair pins the displayed decision to an open ledger candidate.
+// Other decision checks (including link use and the candidate's decision)
+// still run in decideShown; this never accepts a retired candidate.
+func shownRepair(ctx context.Context, tx *sql.Tx, op string) error {
+	x, found, err := exchangeRow(ctx, tx, op)
+	if err != nil {
+		return err
+	}
+	if !found || x.State != peer.ExchangeOpen {
 		return peer.ErrStaleDecision
 	}
 	return nil
