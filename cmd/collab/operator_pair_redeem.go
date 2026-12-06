@@ -216,7 +216,11 @@ func reportRedeem(stdout, stderr io.Writer, asJSON bool, join protocol.PairingJo
 			return code
 		}
 	} else {
-		fmt.Fprintf(stdout, "redemption %q: %s\n", join.OperationID, join.State)
+		fmt.Fprintf(stdout, "redemption %q: %s\n", join.OperationID, redemptionState(join))
+	}
+	if join.RetiredAt != nil {
+		fmt.Fprintln(stderr, "this redemption was retired; its history is kept")
+		return 1
 	}
 	if redeemed[join.State] {
 		fmt.Fprintln(stderr, redeemStates[join.State])
@@ -228,4 +232,11 @@ func reportRedeem(stdout, stderr io.Writer, asJSON bool, join protocol.PairingJo
 	}
 	fmt.Fprintln(stderr, explanation)
 	return 1
+}
+
+func redemptionState(join protocol.PairingJoinView) string {
+	if join.RetiredAt != nil {
+		return "retired"
+	}
+	return join.State
 }

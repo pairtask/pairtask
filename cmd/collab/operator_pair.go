@@ -247,7 +247,7 @@ func writeJoins(w io.Writer, s *protocol.PairingSnapshot) {
 	}
 	fmt.Fprintf(w, "Redemptions (%d):\n", s.JoinsTotal)
 	for _, j := range s.Joins {
-		fmt.Fprintf(w, "%q  %q  %s%s\n", j.OperationID, j.Destination, j.State, confirmation(j))
+		fmt.Fprintf(w, "%q  %q  %s%s\n", j.OperationID, j.Destination, redemptionState(j), confirmation(j))
 	}
 	if s.JoinsTruncated {
 		fmt.Fprintf(w, "(showing the newest %d of %d; status OPERATION_ID shows any one)\n", len(s.Joins), s.JoinsTotal)
