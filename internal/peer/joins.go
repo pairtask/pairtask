@@ -80,6 +80,7 @@ type JoinRecord struct {
 	Peer               string // the authenticated inviter
 	TranscriptID       []byte
 	State              JoinState
+	RedeemError        string // fixed, non-secret cause written with a failed redemption
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	// DecisionConfirmedAt is when the inviter acknowledged our receipt of
@@ -109,7 +110,7 @@ type JoinStore interface {
 	SetCorrelation(ctx context.Context, opID string, h InviterHello, at time.Time) (JoinRecord, error)
 	RecordVerified(ctx context.Context, opID string, res ExchangeResult, at time.Time) (JoinRecord, error)
 	RecordReceipt(ctx context.Context, opID string, r JoinReceipt, at time.Time) (JoinRecord, error)
-	FailJoin(ctx context.Context, opID string, at time.Time) (JoinRecord, error)
+	FailJoin(ctx context.Context, opID string, at time.Time, cause string) (JoinRecord, error)
 	// RecoverJoins marks joins interrupted before verification unverified.
 	// It runs once at startup, while no join can be live.
 	RecoverJoins(ctx context.Context, at time.Time) (int, error)
@@ -369,10 +370,10 @@ func receiptMatches(r JoinRecord, receipt JoinReceipt) bool {
 }
 
 // Fail ends a join that never verified the inviter.
-func Fail(r JoinRecord, at time.Time) (JoinRecord, bool, error) {
+func Fail(r JoinRecord, at time.Time, cause string) (JoinRecord, bool, error) {
 	switch r.State {
 	case JoinIntent, JoinExchanging:
-		r.State, r.UpdatedAt = JoinFailed, at
+		r.State, r.UpdatedAt, r.RedeemError = JoinFailed, at, cause
 		return r, true, nil
 	case JoinFailed:
 		return r, false, nil
@@ -515,8 +516,8 @@ func (s *MemJoinStore) RecordReceipt(_ context.Context, opID string, receipt Joi
 	return s.update(opID, func(r JoinRecord) (JoinRecord, bool, error) { return ApplyReceipt(r, receipt, at) })
 }
 
-func (s *MemJoinStore) FailJoin(_ context.Context, opID string, at time.Time) (JoinRecord, error) {
-	return s.update(opID, func(r JoinRecord) (JoinRecord, bool, error) { return Fail(r, at) })
+func (s *MemJoinStore) FailJoin(_ context.Context, opID string, at time.Time, cause string) (JoinRecord, error) {
+	return s.update(opID, func(r JoinRecord) (JoinRecord, bool, error) { return Fail(r, at, cause) })
 }
 
 func (s *MemJoinStore) RecoverJoins(_ context.Context, at time.Time) (int, error) {
