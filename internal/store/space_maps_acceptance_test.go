@@ -99,44 +99,66 @@ func TestMapConflictAndUnpin(t *testing.T) {
 	spacePinCheck(t, !ok, "unpin retained map")
 }
 
+func assertSuspended(t *testing.T, s *store.Store, id string, want bool) {
+	t.Helper()
+	got, err := s.SpaceMapSuspended(context.Background(), id)
+	spacePinCheck(t, err == nil, "read suspension: %v", err)
+	spacePinCheck(t, got == want, "suspension %t, want %t", got, want)
+}
+
+func assertMapSuspension(t *testing.T, s *store.Store, pin space.Pin, mark pairbook.Mark, want bool) {
+	t.Helper()
+	got, err := s.SuspendSpaceMap(context.Background(), pin, mark)
+	spacePinCheck(t, err == nil, "suspend: %v", err)
+	spacePinCheck(t, got == want, "applied %t, want %t", got, want)
+}
+
+func keptPin(t *testing.T, s *store.Store, signed pairbook.SignedSpaceMap) space.Pin {
+	t.Helper()
+	pinMap(t, s, signed)
+	pin, found, err := s.SpacePin(context.Background(), signed.Space)
+	spacePinCheck(t, err == nil, "read pin: %v", err)
+	spacePinCheck(t, found, "pin missing")
+	_, err = s.KeepSpaceMap(context.Background(), signed.Space, signed, mapTime)
+	spacePinCheck(t, err == nil, "keep: %v", err)
+	return pin
+}
+
 func TestSuspendedMapKeepsMarkAcrossRestart(t *testing.T) {
 	ctx := context.Background()
 	k, m := mapRecord(t)
 	signed := pairbook.SignSpaceMap(k, m)
 	path := filepath.Join(t.TempDir(), "suspension.db")
 	s := openMapStore(t, path)
-	pinMap(t, s, signed)
-	pin, found, err := s.SpacePin(ctx, m.Space)
-	spacePinCheck(t, err == nil && found, "read pin: %v", err)
-	_, err = s.KeepSpaceMap(ctx, m.Space, signed, mapTime)
-	spacePinCheck(t, err == nil, "keep: %v", err)
-	applied, err := s.SuspendSpaceMap(ctx, pin, pairbook.Mark{})
-	spacePinCheck(t, err == nil && !applied, "stale refusal changed map: %v", err)
-	stalePin := pin
-	stalePin.JoinedAt = pin.JoinedAt.Add(-time.Minute)
-	applied, err = s.SuspendSpaceMap(ctx, stalePin, signed.Mark())
-	spacePinCheck(t, err == nil && !applied, "refusal for replaced pin changed map: %v", err)
-	applied, err = s.SuspendSpaceMap(ctx, pin, signed.Mark())
-	spacePinCheck(t, err == nil && applied, "suspend: %v", err)
+	pin := keptPin(t, s, signed)
+	assertMapSuspension(t, s, pin, signed.Mark(), true)
 	checkHeldMap(t, s, signed)
 	spacePinCheck(t, s.Close() == nil, "close")
 	s = openMapStore(t, path)
 	defer s.Close()
-	suspended, err := s.SpaceMapSuspended(ctx, m.Space)
-	spacePinCheck(t, err == nil && suspended, "suspension not kept: %v", err)
+	assertSuspended(t, s, m.Space, true)
 	checkHeldMap(t, s, signed)
 	m.ExpiresAt--
-	_, err = s.KeepSpaceMap(ctx, m.Space, pairbook.SignSpaceMap(k, m), mapTime)
+	_, err := s.KeepSpaceMap(ctx, m.Space, pairbook.SignSpaceMap(k, m), mapTime)
 	spacePinCheck(t, errors.Is(err, pairbook.ErrRollback), "invalid refresh: %v", err)
-	suspended, err = s.SpaceMapSuspended(ctx, m.Space)
-	spacePinCheck(t, err == nil && suspended, "bad map cleared suspension: %v", err)
+	assertSuspended(t, s, m.Space, true)
 	_, err = s.KeepSpaceMap(ctx, signed.Space, signed, mapTime)
 	spacePinCheck(t, err == nil, "verified refresh: %v", err)
-	suspended, err = s.SpaceMapSuspended(ctx, m.Space)
-	spacePinCheck(t, err == nil && !suspended, "verified map did not clear suspension: %v", err)
-	applied, err = s.SuspendSpaceMap(ctx, pin, signed.Mark())
-	spacePinCheck(t, err == nil && applied, "suspend again: %v", err)
-	spacePinCheck(t, s.UnpinSpace(ctx, pin.Space) == nil, "unpin")
-	suspended, err = s.SpaceMapSuspended(ctx, pin.Space)
-	spacePinCheck(t, err == nil && !suspended, "unpin retained suspension: %v", err)
+	assertSuspended(t, s, m.Space, false)
+}
+
+func TestSuspendedMapRejectsStalePinOrMarkAndClearsOnUnpin(t *testing.T) {
+	k, m := mapRecord(t)
+	signed := pairbook.SignSpaceMap(k, m)
+	s := openMapStore(t, filepath.Join(t.TempDir(), "stale-refusal.db"))
+	defer s.Close()
+	pin := keptPin(t, s, signed)
+	assertMapSuspension(t, s, pin, pairbook.Mark{}, false)
+	stalePin := pin
+	stalePin.JoinedAt = pin.JoinedAt.Add(-time.Minute)
+	assertMapSuspension(t, s, stalePin, signed.Mark(), false)
+	assertSuspended(t, s, m.Space, false)
+	assertMapSuspension(t, s, pin, signed.Mark(), true)
+	spacePinCheck(t, s.UnpinSpace(context.Background(), pin.Space) == nil, "unpin")
+	assertSuspended(t, s, pin.Space, false)
 }

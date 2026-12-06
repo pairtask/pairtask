@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/space"
 	"github.com/pairtask/pairtask/pairbook"
 )
@@ -93,6 +94,22 @@ func TestSpaceRefusalLifecycleRetiresOnlyLastSpaceGrant(t *testing.T) {
 	confirmed, err = h.store.PeerMessages().Confirmed(ctx, target)
 	messageWorkerOK(t, err)
 	messageSyncEqual(t, confirmed, false)
+	assertRegrantInstallsNewEpoch(t, h, first.Space, self, target, epoch)
+}
+
+func assertRegrantInstallsNewEpoch(t *testing.T, h *Hub, id, self, target string, old int64) {
+	t.Helper()
+	ctx := context.Background()
+	messageWorkerOK(t, h.installGranted(ctx, spaceInstall{
+		contact: peer.Contact{IdentityKey: target, Name: "Peer", Invited: true, EstablishedAt: time.Now()},
+		req:     space.ConnectRequest{Space: id, ConnectID: [16]byte{8}}, own: self, role: "inviter",
+	}))
+	managed, err := h.store.ManagedSpaceContacts(ctx)
+	messageWorkerOK(t, err)
+	messageSyncEqual(t, managed[target] > old, true)
+	confirmed, err := h.store.PeerMessages().Confirmed(ctx, target)
+	messageWorkerOK(t, err)
+	messageSyncEqual(t, confirmed, true)
 }
 
 func TestSpaceRefusalLifecycleListenersCanRefreshSameSpace(t *testing.T) {
