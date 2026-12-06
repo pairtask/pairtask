@@ -130,7 +130,13 @@ func (s *slowLaunchd) run(args ...string) ([]byte, error) {
 
 // countPrint: two prints after the bootout, then the job is gone.
 func (s *slowLaunchd) countPrint() {
-	if !s.stopping || s.j.state == "unloaded" || s.j.pid == 242 {
+	if !s.stopping {
+		return
+	}
+	if s.j.state == "unloaded" {
+		return
+	}
+	if s.j.pid == 242 { // the new agent: counting is over
 		return
 	}
 	s.printsAfterStop++
