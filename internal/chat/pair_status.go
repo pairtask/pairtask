@@ -144,6 +144,23 @@ func (m *Model) pairedRows() []string {
 	return rows
 }
 
+// linkKind names who made the pairing (#561): the operators themselves,
+// by code or link, or a team space. A direct pairing never depends on a
+// space; a space's link ends when no shared space grants the machine any
+// more. The chat reads the broker of its own image, so the field is
+// always there.
+func linkKind(c protocol.PairingContactView) string {
+	if c.SpaceManaged {
+		return "via a team space"
+	}
+	return "direct"
+}
+
+// spaceLinkNote says what a space's link depends on, and the one way to
+// make it direct: a repair, which both operators start on purpose. A
+// plain code only moves the address and leaves the link the space's.
+const spaceLinkNote = "made by a team space: it lasts while a space you share grants this machine; to make it direct: /pair invite --repair NAME here, /pair redeem --repair there"
+
 // pairedRow is a paired workspace: how it stands and what this side calls
 // it, then its key, who dials and since when.
 func pairedRow(c protocol.PairingContactView) []string {
@@ -153,7 +170,10 @@ func pairedRow(c protocol.PairingContactView) []string {
 		dials = "this side dials " + safe(c.Destination)
 	}
 	rows := []string{standing(c).row(name),
-		fmt.Sprintf("      %s · %s · paired %s", protocol.ShortKey(c.IdentityKey), dials, when(c.EstablishedAt))}
+		fmt.Sprintf("      %s · %s · %s · paired %s", protocol.ShortKey(c.IdentityKey), linkKind(c), dials, when(c.EstablishedAt))}
+	if c.SpaceManaged {
+		rows = append(rows, mutedStyle.Render("      "+spaceLinkNote))
+	}
 	if pausedHere(c) {
 		rows = append(rows, warnStyle.Render("      "+pausedNote))
 	}
