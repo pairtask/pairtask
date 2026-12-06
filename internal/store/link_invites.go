@@ -61,7 +61,7 @@ func (s *Store) CreateLinkInvite(ctx context.Context, v peer.LinkInvite) error {
 }
 
 // inviteDestination is the address an invite's links point to, kept at its
-// creation (#494): what a Desktop listens on while the invite is valid; ''
+// creation (#494): what a Desktop listens on while the invite is valid; ”
 // for an invite made before.
 var inviteDestination = struct{ table, column, decl string }{"link_invites", "destination", "TEXT NOT NULL DEFAULT ''"}
 
@@ -476,6 +476,14 @@ func (s *Store) RejectOperation(ctx context.Context, identityKey, op string) (pe
 // none, and keeps its decision by identity). A request already decided is
 // left to the decision's own replay rules.
 func shownStill(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, op string) error {
+	if op != "" && op != request.OperationID {
+		return peer.ErrStaleDecision
+	}
+	// A repair has its own candidate even when the historical mirror is
+	// already decided. A displayed repair operation is its exact pin.
+	if request.Kind == peer.KindRepair && op != "" {
+		return nil
+	}
 	if request.State != peer.PairingPending {
 		return nil
 	}
