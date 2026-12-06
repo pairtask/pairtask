@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/ed25519"
+	"encoding/binary"
 	"errors"
 )
 
@@ -111,4 +112,56 @@ func Newer(previous, candidate SignedName) (SignedName, error) {
 
 func (s SignedName) same(o SignedName) bool {
 	return s.NameRecord == o.NameRecord && bytes.Equal(s.Key, o.Key) && bytes.Equal(s.Sig, o.Sig)
+}
+
+// Wire is the record as machines pass it to each other: the signed
+// fields, the key and the signature, each length-prefixed as SigningBytes
+// encodes them. ParseName reads it back; neither verifies.
+func (s SignedName) Wire() []byte {
+	return (&encoder{}).str(s.Workspace).str(s.Name).seq(s.Seq).time(s.At).bytes(s.Key).bytes(s.Sig).b
+}
+
+// ParseName reads a record's Wire bytes: exactly its fields, nothing after.
+func ParseName(b []byte) (SignedName, error) {
+	d := nameDecoder{b: b}
+	var s SignedName
+	s.Workspace, s.Name = string(d.field()), string(d.field())
+	s.Seq, s.At = d.u64(), int64(d.u64())
+	s.Key, s.Sig = ed25519.PublicKey(d.field()), d.field()
+	if d.bad || len(d.b) != 0 {
+		return SignedName{}, ErrInvalid
+	}
+	return s, nil
+}
+
+// nameDecoder reads what encoder wrote; bad once anything is short.
+type nameDecoder struct {
+	b   []byte
+	bad bool
+}
+
+func (d *nameDecoder) field() []byte {
+	if d.bad || len(d.b) < 4 {
+		d.bad = true
+		return nil
+	}
+	n := int(binary.BigEndian.Uint32(d.b))
+	d.b = d.b[4:]
+	if n > len(d.b) {
+		d.bad = true
+		return nil
+	}
+	out := append([]byte(nil), d.b[:n]...)
+	d.b = d.b[n:]
+	return out
+}
+
+func (d *nameDecoder) u64() uint64 {
+	if d.bad || len(d.b) < 8 {
+		d.bad = true
+		return 0
+	}
+	v := binary.BigEndian.Uint64(d.b)
+	d.b = d.b[8:]
+	return v
 }

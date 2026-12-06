@@ -87,3 +87,13 @@ func (h *Hub) named(ctx context.Context, people []protocol.SpacePerson) []protoc
 	}
 	return people
 }
+
+// ownNameWire is this machine's record as sessions send it, or nil while
+// it has no name.
+func (h *Hub) ownNameWire(ctx context.Context) []byte {
+	own, err := h.ownName(ctx)
+	if err != nil || own.IsZero() {
+		return nil
+	}
+	return own.Wire()
+}

@@ -174,9 +174,9 @@ func expectPresence(t *testing.T, side presenceSide, want messaging.Presence) {
 	}
 }
 
-// Two default stores (13 ↔ 13), and an identity store with a default one
-// (14 ↔ 13), each way round: both agree 13 or 14 and each keeps what the
-// other said it is.
+// Two default stores (14 ↔ 14, names since #557), and an identity store
+// with a default one (15 ↔ 14), each way round: both agree 14 or 15 and
+// each keeps what the other said it is.
 func TestPresenceCrossesARoundEitherWay(t *testing.T) {
 	desk := messaging.Presence{Kind: messaging.KindDesktop, Readers: []string{"Claude Desktop"}}
 	box := messaging.Presence{Kind: messaging.KindBroker, Readers: []string{}}
@@ -185,10 +185,10 @@ func TestPresenceCrossesARoundEitherWay(t *testing.T) {
 		dialerID, serverID bool
 		want               byte
 	}{
-		{"13-13", false, false, messaging.PresenceVersion},
-		{"14-13", true, false, messaging.PresenceVersion},
-		{"13-14", false, true, messaging.PresenceVersion},
-		{"14-14", true, true, messaging.IdentityVersion},
+		{"14-14", false, false, messaging.NameVersion},
+		{"15-14", true, false, messaging.NameVersion},
+		{"14-15", false, true, messaging.NameVersion},
+		{"15-15", true, true, messaging.IdentityVersion},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dialer := newPresenceSide(t, sessionContact, c.dialerID, desk)
