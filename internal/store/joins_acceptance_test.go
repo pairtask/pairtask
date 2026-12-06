@@ -78,7 +78,7 @@ func TestJoinsAcceptanceReceiptAndRetriesNeverRegress(t *testing.T) {
 		_, err = db.RecordReceipt(ctx, r.OperationID, joinReceipt(r), later.Add(time.Hour))
 		pairOK(t, err)
 		joinUnchanged(t, db, accepted)
-		_, err = db.FailJoin(ctx, r.OperationID, later)
+		_, err = db.FailJoin(ctx, r.OperationID, later, "")
 		pairEqual(t, errors.Is(err, peer.ErrJoinState), true)
 		joinUnchanged(t, db, accepted)
 	})
@@ -189,7 +189,7 @@ func TestJoinsAcceptanceOpenCapacityAndAtomicLastSlot(t *testing.T) {
 		}
 		pairEqual(t, winners, 1)
 		joinStart(t, db, "0") // Exact retries still work at capacity.
-		_, err := db.FailJoin(context.Background(), "0", joinAt)
+		_, err := db.FailJoin(context.Background(), "0", joinAt, "")
 		pairOK(t, err)
 		joinStart(t, db, "new-slot")
 		rows, err := db.Joins(context.Background())
@@ -271,7 +271,7 @@ func joinTotalCheck(t *testing.T, db peer.JoinStore) {
 	t.Helper()
 	ctx := context.Background()
 	joinStart(t, db, "last")
-	_, err := db.FailJoin(ctx, "last", joinAt)
+	_, err := db.FailJoin(ctx, "last", joinAt, "")
 	pairOK(t, err)
 	_, err = db.BeginJoin(ctx, peer.JoinStart{OperationID: "overflow", Joiner: joinKey(1), Name: "Bob", At: joinAt})
 	pairEqual(t, errors.Is(err, peer.ErrJoinCapacity), true)
@@ -293,7 +293,7 @@ func TestJoinsAcceptanceTotalCapacityRetainsTerminalRows(t *testing.T) {
 		for n := range 1023 {
 			id := fmt.Sprint(n)
 			joinStart(t, db, id)
-			_, err := db.FailJoin(context.Background(), id, joinAt)
+			_, err := db.FailJoin(context.Background(), id, joinAt, "")
 			pairOK(t, err)
 		}
 		joinTotalCheck(t, db)
@@ -302,7 +302,7 @@ func TestJoinsAcceptanceTotalCapacityRetainsTerminalRows(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "capacity.db")
 		db := pairSQLite(t, path)
 		joinStart(t, db, "0")
-		_, err := db.FailJoin(context.Background(), "0", joinAt)
+		_, err := db.FailJoin(context.Background(), "0", joinAt, "")
 		pairOK(t, err)
 		tx, err := pairRaw(t, path).Begin()
 		pairOK(t, err)

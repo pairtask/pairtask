@@ -158,6 +158,7 @@ type redeemJoinWire struct {
 	Name         string `json:"name"`
 	Peer         string `json:"peer"`
 	InvitationID string `json:"invitation_id"`
+	RedeemError  string `json:"redeem_error"`
 }
 
 func redeemReply(t *testing.T, r sessionWire) redeemJoinWire {
