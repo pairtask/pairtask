@@ -75,8 +75,10 @@ func TestPublicBroadcastAcceptanceClientUsesDurablePublicWire(t *testing.T) {
 		_ = protocol.ReadFrame(bufio.NewReader(remote), &m)
 		read <- m
 	}()
-	_, err := c.SendMessage(context.Background(), SendRequest{To: "*", Text: "public", MessageID: "public"})
+	out, err := c.SendMessage(context.Background(), SendRequest{To: "*", Text: "public", MessageID: "public"})
 	requireNoError(t, err)
+	assertEqual(t, "missing receipt is unconfirmed", out.BrokerOutcome, "unconfirmed")
+	assertEqual(t, "write status", out.Status, "written")
 	m := <-read
 	assertEqual(t, "public audience", m.To, "*")
 	assertEqual(t, "durable", m.Durable, true)
