@@ -35,7 +35,9 @@ func TestSpaceMembersReadsACompanySpacesPeople(t *testing.T) {
 func TestSpaceMembersKeepsInviteLinkMembers(t *testing.T) {
 	asked := false
 	out, err := membersOrPeople(
-		func() ([]protocol.SpaceMember, error) { return []protocol.SpaceMember{{Node: "sha256:bb", Name: "Alice"}}, nil },
+		func() ([]protocol.SpaceMember, error) {
+			return []protocol.SpaceMember{{Node: "sha256:bb", Name: "Alice"}}, nil
+		},
 		func() (PairbookMembersResult, error) { asked = true; return PairbookMembersResult{}, nil })
 	if err != nil || len(out.Members) != 1 {
 		t.Fatalf("invite-link members: %+v, %v", out, err)
