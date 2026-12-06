@@ -194,8 +194,22 @@ other with `invalid_status`, naming the allowed ones.
 ## Delivery and acknowledgments
 
 `send` returns `status: "written"`, `message_id`, and
-`delivery_confirmed: false`. `receive` and `wait` include correlated `ack` and
-`error` frames alongside messages:
+`delivery_confirmed: false` after a successful write. Local public (`*`) and
+operator sends also wait briefly for a correlated broker admission result:
+
+- `broker_outcome: "accepted"` means the broker committed the message.
+  `excluded` lists saturated agents omitted from a public audience; the
+  operator copy was admitted. It does not confirm any recipient saw it.
+- `broker_outcome: "rejected"`, `status: "rejected"`, `broker_error_code`,
+  and `broker_error_detail` report a definite capacity refusal (for example,
+  the operator's 16-message quota per sender, even with overall inbox space).
+  Nothing was accepted. Ask the operator to acknowledge outstanding work;
+  do not resend repeatedly.
+- `broker_outcome: "unconfirmed"` means no admission receipt or capacity
+  refusal arrived in the bounded wait. It is not success or rejection.
+
+`receive` and `wait` still include the original correlated `ack` and `error`
+frames alongside messages:
 
 | Stage | What the broker can confirm |
 |-------|-----------------------------|

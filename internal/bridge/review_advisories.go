@@ -20,6 +20,10 @@ const pinPreflight = 5 * time.Second
 // return the broker's advice; the stage stays on the inbox either way.
 const acceptedWait = 2 * time.Second
 
+// Admission evidence is best-effort, not a reason to hold an ordinary send
+// until the harness tool deadline. Shared-peer advice keeps its prior wait.
+const sendAdmissionWait = 500 * time.Millisecond
+
 // checkPins is what a check of the request's pins found, nil when all is
 // as pinned.
 func (c *Client) checkPins(ctx context.Context, ask *protocol.ReviewAsk) []protocol.ReviewAdvisory {
@@ -65,10 +69,10 @@ func (c *Client) unwatchAccepted(id string) {
 	c.mu.Unlock()
 }
 
-// seeAccepted copies an accepted stage to whoever watches for it; the
-// frame goes on to the inbox regardless.
+// seeAccepted copies an accepted stage or definite capacity refusal to
+// whoever watches for it; the frame goes on to the inbox regardless.
 func (c *Client) seeAccepted(msg protocol.Message) {
-	if msg.Type != protocol.TypeAck || msg.Stage != protocol.StageAccepted {
+	if !acceptedStage(msg) && !capacityRefusal(msg) {
 		return
 	}
 	c.mu.Lock()
@@ -83,26 +87,57 @@ func (c *Client) seeAccepted(msg protocol.Message) {
 	}
 }
 
-// replyWatch watches a reply's accepted stage, from a broker that says what
-// became of a shared conversation's peer copy (#278); it watches nothing
-// otherwise.
+func acceptedStage(msg protocol.Message) bool {
+	return msg.Type == protocol.TypeAck && msg.Stage == protocol.StageAccepted
+}
+
+// A routing admission refusal has no recipient session. A later delivery
+// failure (such as recipient_disconnected) is not a send rejection.
+func capacityRefusal(msg protocol.Message) bool {
+	if msg.Type != protocol.TypeError {
+		return false
+	}
+	return msg.Code == protocol.ErrInboxFull && msg.AgentID == ""
+}
+
+// replyWatch watches operator-facing admission, or a reply's peer copy
+// and hold advice for a broker that supports paired conversations (#278).
 type replyWatch struct {
 	c        *Client
 	id       string
 	accepted chan protocol.Message
+	wait     time.Duration
 }
 
 func (c *Client) watchReply(msg protocol.Message) replyWatch {
-	if !c.mayShareConversation(msg) {
+	if !c.operatorFacing(msg) && !c.mayShareConversation(msg) {
 		return replyWatch{}
 	}
-	return replyWatch{c, msg.MessageID, c.watchAccepted(msg.MessageID)}
+	wait := sendAdmissionWait
+	if c.mayShareConversation(msg) && msg.To != protocol.Broadcast {
+		wait = acceptedWait
+	}
+	return replyWatch{c: c, id: msg.MessageID, accepted: c.watchAccepted(msg.MessageID), wait: wait}
 }
 
 func (w replyWatch) stop() {
 	if w.c != nil {
 		w.c.unwatchAccepted(w.id)
 	}
+}
+
+// operatorFacing is a send whose local operator copy is part of admission.
+func (c *Client) operatorFacing(msg protocol.Message) bool {
+	if msg.Workspace != "" || !msg.AckRequested {
+		return false
+	}
+	switch msg.To {
+	case protocol.Broadcast:
+		return c.protocolVersion >= protocol.PublicBroadcastVersion
+	case protocol.OperatorID:
+		return c.protocolVersion >= protocol.OperatorInboxVersion
+	}
+	return false
 }
 
 // mayShareConversation: an acknowledged message that may leave for a
@@ -117,20 +152,19 @@ func (c *Client) mayShareConversation(msg protocol.Message) bool {
 	return (msg.InReplyTo != "" || msg.Workspace != "") && msg.AckRequested
 }
 
-// answer is what the message's accepted stage says of its peer copy and
-// of that workspace's inbox, if it comes in time; both nil when nothing is
-// watched or it doesn't come.
-func (w replyWatch) answer(ctx context.Context) (*protocol.PeerDelivery, *protocol.HeldView) {
+// answer is the admission receipt, if it comes in time. The original
+// frame remains available independently via receive/wait.
+func (w replyWatch) answer(ctx context.Context) protocol.Message {
 	if w.accepted == nil {
-		return nil, nil
+		return protocol.Message{}
 	}
 	select {
-	case ack := <-w.accepted:
-		return ack.PeerDelivery, ack.ContactHeld
-	case <-time.After(acceptedWait):
+	case frame := <-w.accepted:
+		return frame
+	case <-time.After(w.wait):
 	case <-ctx.Done():
 	}
-	return nil, nil
+	return protocol.Message{}
 }
 
 // brokerAdvice is the advice on the request's accepted stage, if it comes

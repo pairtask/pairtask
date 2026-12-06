@@ -48,7 +48,7 @@ type Client struct {
 	lastActivity    time.Time                        // last agent_activity written
 	forges          forge.Registry                   // review adapters on this side (#201); none means reviews are refused before any forge work
 	agentID         string
-	redials         bool // the next call after a broken connection reconnects
+	redials         bool                   // the next call after a broken connection reconnects
 	roots           []protocol.SigningRoot // the keys seals verify against, from the welcome (#115)
 	ownWorkspace    string                 // this workspace's key, from the welcome; "" when it didn't say
 }
@@ -220,6 +220,11 @@ type SendResult struct {
 	To                string `json:"to"`
 	DeliveryConfirmed bool   `json:"delivery_confirmed"`
 	DurableRequested  bool   `json:"durable_requested"`
+	// Operator-facing sends report the broker's admission, not delivery.
+	BrokerOutcome     string   `json:"broker_outcome,omitempty"` // accepted, rejected, unconfirmed
+	Excluded          []string `json:"excluded,omitempty"`       // saturated agents excluded from a public audience
+	BrokerErrorCode   string   `json:"broker_error_code,omitempty"`
+	BrokerErrorDetail string   `json:"broker_error_detail,omitempty"`
 	// A review request's advice (#304): the broker's, from what it knows of
 	// the other side, and what a check of its pins found. Advice only.
 	Advisories []protocol.ReviewAdvisory `json:"advisories,omitempty"`
@@ -287,8 +292,26 @@ func (c *Client) SendMessage(ctx context.Context, request SendRequest) (SendResu
 		out.Status = "unconfirmed"
 		return out, fmt.Errorf("message %s: %w; broker acceptance is unconfirmed", msg.MessageID, err)
 	}
-	out.PeerDelivery, out.Held = reply.answer(ctx)
+	out.applySendAnswer(reply.answer(ctx), c.operatorFacing(msg))
 	return out, nil
+}
+
+// applySendAnswer preserves the receipt in the inbox and distinguishes
+// broker admission from a recipient's acknowledgement.
+func (out *SendResult) applySendAnswer(frame protocol.Message, report bool) {
+	out.PeerDelivery, out.Held = frame.PeerDelivery, frame.ContactHeld
+	if !report {
+		return
+	}
+	switch frame.Type {
+	case protocol.TypeAck:
+		out.BrokerOutcome, out.Excluded = "accepted", frame.Excluded
+	case protocol.TypeError:
+		out.Status, out.BrokerOutcome = "rejected", "rejected"
+		out.BrokerErrorCode, out.BrokerErrorDetail = frame.Code, frame.Detail
+	default:
+		out.BrokerOutcome = "unconfirmed"
+	}
 }
 
 // checkPublic refuses a "*" this bridge would send as agent-only: on a broker
