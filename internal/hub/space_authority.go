@@ -97,22 +97,31 @@ func (h *Hub) keepSpaceMap(ctx context.Context, id string, m pairbook.SignedSpac
 	}
 	a, k := h.authority, spaceKey(id)
 	unlock := a.lockSpace(k)
-	if expected != nil {
-		held, found, err := h.store.SpacePin(ctx, id)
-		if err != nil || !found || held.Owner != expected.Owner || held.Base != expected.Base || !held.JoinedAt.Equal(expected.JoinedAt) {
-			unlock()
-			return nil, errors.Join(err, errSpacePinMoved)
-		}
+	defer unlock()
+	if err := h.checkRefreshPin(ctx, id, expected); err != nil {
+		return nil, err
 	}
 	v, err := h.store.KeepSpaceMap(ctx, id, m, a.now())
-	var notify []func(string)
-	if err == nil {
-		a.contactsMu.Lock()
-		notify = a.activate(k, v)
-		a.contactsMu.Unlock()
+	if err != nil {
+		return nil, err
 	}
-	unlock()
-	return notify, err
+	a.contactsMu.Lock()
+	defer a.contactsMu.Unlock()
+	return a.activate(k, v), nil
+}
+
+func (h *Hub) checkRefreshPin(ctx context.Context, id string, expected *space.Pin) error {
+	if expected == nil {
+		return nil
+	}
+	held, found, err := h.store.SpacePin(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !found || !held.Equal(*expected) {
+		return errSpacePinMoved
+	}
+	return nil
 }
 
 // suspendSpaceMap ends the refused space's authority, but retains its pin

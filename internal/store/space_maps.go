@@ -71,21 +71,26 @@ func (s *Store) SuspendSpaceMap(ctx context.Context, pin space.Pin, mark pairboo
 		return false, err
 	}
 	defer tx.Rollback()
-	held, found, err := spacePin(ctx, tx, pin.Space)
-	if err != nil || !found {
-		return false, err
-	}
-	if held.Owner != pin.Owner || held.Base != pin.Base || !held.JoinedAt.Equal(pin.JoinedAt) {
-		return false, nil
-	}
-	current, err := spaceMark(ctx, tx, pin.Space)
-	if err != nil || current.Mark != mark {
+	current, err := suspensionCurrent(ctx, tx, pin, mark)
+	if err != nil || !current {
 		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO space_map_suspensions (space) VALUES (?) ON CONFLICT DO NOTHING", pin.Space); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
+}
+
+func suspensionCurrent(ctx context.Context, tx *sql.Tx, pin space.Pin, mark pairbook.Mark) (bool, error) {
+	held, found, err := spacePin(ctx, tx, pin.Space)
+	if err != nil || !found {
+		return false, err
+	}
+	if !held.Equal(pin) {
+		return false, nil
+	}
+	current, err := spaceMark(ctx, tx, pin.Space)
+	return current.Mark == mark, err
 }
 
 // SpaceMapSuspended reports a directory refusal that has not been cleared

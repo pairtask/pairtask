@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/space"
+	"github.com/pairtask/pairtask/pairbook"
 )
 
 // Refreshing a space's map (Pairbook v1): fetch the current map from the
@@ -29,40 +30,58 @@ func (h *Hub) RefreshSpace(ctx context.Context, id string) error {
 	return err
 }
 
+type mapRefresh struct {
+	pin  space.Pin
+	dir  space.MapDirectory
+	mark pairbook.Mark
+}
+
 func (h *Hub) refreshSpace(ctx context.Context, id string) ([]func(string), error) {
+	r, err := h.prepareRefresh(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	m, err := r.dir.Map(ctx, r.pin)
+	if err != nil {
+		return h.refreshFailed(ctx, r, err)
+	}
+	notify, err := h.keepSpaceMap(ctx, id, m, &r.pin)
+	if err == nil {
+		h.refreshLabel(ctx, r.dir, r.pin)
+	}
+	return notify, err
+}
+
+func (h *Hub) prepareRefresh(ctx context.Context, id string) (mapRefresh, error) {
 	if h.spaces == nil || h.store == nil {
-		return nil, errSpacesOff
+		return mapRefresh{}, errSpacesOff
 	}
 	pin, ok, err := h.store.SpacePin(ctx, id)
 	if err != nil {
-		return nil, err
+		return mapRefresh{}, err
 	}
 	if !ok {
-		return nil, errors.New("hub: space " + id + " isn't pinned here")
+		return mapRefresh{}, errors.New("hub: space " + id + " isn't pinned here")
 	}
-	d, err := h.mapDirectory(pin.Base)
+	return h.refreshRequest(ctx, pin)
+}
+
+func (h *Hub) refreshRequest(ctx context.Context, pin space.Pin) (mapRefresh, error) {
+	dir, err := h.mapDirectory(pin.Base)
 	if err != nil {
-		return nil, err
+		return mapRefresh{}, err
 	}
-	mark, err := h.store.SpaceMapMark(ctx, id)
-	if err != nil {
-		return nil, err
+	mark, err := h.store.SpaceMapMark(ctx, pin.Space)
+	return mapRefresh{pin: pin, dir: dir, mark: mark}, err
+}
+
+func (h *Hub) refreshFailed(ctx context.Context, r mapRefresh, err error) ([]func(string), error) {
+	var refusal *space.Refusal
+	if errors.As(err, &refusal) && refusal.Status == http.StatusForbidden {
+		notify, suspended := h.suspendSpaceMap(ctx, r.pin, r.mark)
+		return notify, errors.Join(err, suspended)
 	}
-	m, err := d.Map(ctx, pin)
-	if err != nil {
-		var refusal *space.Refusal
-		if errors.As(err, &refusal) && refusal.Status == http.StatusForbidden {
-			notify, suspended := h.suspendSpaceMap(ctx, pin, mark)
-			return notify, errors.Join(err, suspended)
-		}
-		return nil, err
-	}
-	notify, err := h.keepSpaceMap(ctx, id, m, &pin)
-	if err != nil {
-		return nil, err
-	}
-	h.refreshLabel(ctx, d, pin)
-	return notify, nil
+	return nil, err
 }
 
 // rosterLabel reads the space's label with its roster and answers the one
