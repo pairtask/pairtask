@@ -224,6 +224,15 @@ ON c.identity_key = s.workspace AND c.pairing_epoch = s.epoch WHERE c.unpaired_a
 	return out, rows.Err()
 }
 
+// SpaceManagedContact reports whether this contact's current pairing
+// was installed by a space, not merely listed in one.
+func (s *Store) SpaceManagedContact(ctx context.Context, workspace string) (bool, error) {
+	var managed bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM space_contacts s JOIN peer_contacts c
+ON c.identity_key = s.workspace AND c.pairing_epoch = s.epoch WHERE s.workspace = ? AND c.unpaired_at = '')`, workspace).Scan(&managed)
+	return managed, err
+}
+
 func (s *Store) ManagedSpaceContacts(ctx context.Context) (map[string]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT workspace, epoch FROM space_contacts`)
 	if err != nil {

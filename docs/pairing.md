@@ -554,10 +554,12 @@ Pairing directly again needs a fresh code (steps 2 to 5). Its request shows
 
 ### Unpair or block
 
-An unpair ends the direct pairing and nothing else. If both workspaces are
-in a team space that lets them reach each other, the space connects them
-again on its own, which can take a few minutes; a workspace you share no
-space with stays unpaired.
+An unpair ends the pairing and nothing else. A space-made pairing can
+reconnect through an active shared space on its own. A direct pairing
+still held by either operator is not converted into a space-made pairing,
+even when its peer ended the other side. That operator can repair the
+direct pairing or explicitly end it before the space connects the two
+again. A workspace you share no space with stays unpaired.
 
 To refuse a workspace everywhere, block it. A block ends the pairing as an
 unpair does and refuses the workspace in every team space, until you allow
