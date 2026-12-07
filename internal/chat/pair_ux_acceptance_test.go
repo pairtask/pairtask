@@ -2,6 +2,7 @@ package chat_test
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"fmt"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"strings"
@@ -97,13 +98,15 @@ func TestPairUXAcceptanceAmbiguousShortKeyNeverDecides(t *testing.T) {
 
 func TestPairUXAcceptanceContactLabelsKeepStableIdentities(t *testing.T) {
 	key := "sha256:" + strings.Repeat("d", 64)
-	for _, tc := range []struct{ name, destination, label string }{
-		{" Home Mac ", "100.64.0.2:7445", "Home Mac"},
-		{"workspace", "100.64.0.2:7445", "100.64.0.2"},
-		{"", "[fd00::1]:7445", "fd00::1"},
-		{"   ", "", strings.Repeat("d", 12)},
+	// #557: a machine shows as its own name and four hex of its key, or
+	// "Unnamed" and the key; never an address or this side's label.
+	for i, tc := range []struct{ name, destination, label string }{
+		{" Home Mac ", "100.64.0.2:7445", "Home Mac · dddd"},
+		{"workspace", "100.64.0.2:7445", "Unnamed · dddd"},
+		{"", "[fd00::1]:7445", "Unnamed · dddd"},
+		{"   ", "", "Unnamed · dddd"},
 	} {
-		t.Run(tc.label, func(t *testing.T) {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			row := contactChatRow(key, tc.name, true)
 			row.Destination = tc.destination
 			h := contactChatHarness(t, row)
@@ -138,7 +141,12 @@ func TestPairUXAcceptanceSameDisplayNameNeverMergesContacts(t *testing.T) {
 	h := contactChatHarness(t, contactChatRow(first, "same name", false), contactChatRow(second, "same name", false))
 	views := contactChatViews(h)
 	chatEqual(t, "same names retain two contacts", len(views), 2)
-	chatEqual(t, "names are display only", views[0].Label, views[1].Label)
+	// The same name with a different key shows apart (#557).
+	v3Contains(t, views[0].Label, "same name")
+	v3Contains(t, views[1].Label, "same name")
+	if views[0].Label == views[1].Label {
+		t.Fatalf("two machines with one name show alike: %q", views[0].Label)
+	}
 	if views[0].ID == views[1].ID || views[0].Contact == views[1].Contact {
 		t.Fatal("display name replaced identity")
 	}
@@ -190,5 +198,49 @@ func TestPairUXAcceptancePickerCandidatesResolveAcrossCollisionsAndPartialLists(
 			req := pairingChatRequest(h, "accept")
 			chatEqual(t, "offered prefix resolves to intended full key", req.PairingTarget, "sha256:"+[]string{first, second}[tc.selected])
 		})
+	}
+}
+
+// #557: the name the machine signed wins over the one it paired under, and
+// this side's own alias is never shown as its name.
+func TestPairUXAcceptanceSignedNameIsTheShownName(t *testing.T) {
+	key := "sha256:" + strings.Repeat("a", 64)
+	row := contactChatRow(key, "workspace-at-pairing", true)
+	row.MachineName = "siamion-home-sandbox"
+	row.LocalName = "desktop <> sandbox"
+	h := contactChatHarness(t, row)
+	views := contactChatViews(h)
+	chatEqual(t, "tab shows the signed name", views[0].Label, "⇄ siamion-home-sandbox · aaaa")
+	if strings.Contains(views[0].Label, "desktop <> sandbox") {
+		t.Fatal("this side's alias was shown as the machine's name")
+	}
+}
+
+// #557, review: a machine that renamed itself shows its new signed name in
+// every shown place; this side's alias stays an alias and is never shown as
+// its name; its old pairing name appears nowhere.
+func TestPairUXAcceptanceRenamedMachineWithAnAlias(t *testing.T) {
+	key := "sha256:" + strings.Repeat("a", 64)
+	row := contactChatRow(key, "old-name", true)
+	row.MachineName = "new-name"
+	row.LocalName = "local-alias"
+	h := contactChatHarness(t, row)
+	chatEqual(t, "tab", contactChatViews(h)[0].Label, "⇄ new-name · aaaa")
+	h.input(chatKey(tea.KeyTab, 0))
+	req := h.take(protocol.TypeOperatorContact)
+	h.reply(req, contactMessagesPage(key))
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	hint := h.m.State().Hint
+	v3Contains(t, hint, "to ⇄ new-name · aaaa")
+	v3Contains(t, hint, "→ new-name · aaaa's operator")
+	for _, stale := range []string{"old-name", "local-alias's operator"} {
+		if strings.Contains(hint, stale) {
+			t.Fatalf("hint shows %q: %s", stale, hint)
+		}
+	}
+	_, panel := pairSummaryView(t, row)
+	v3Contains(t, panel, "new-name · aaaa (your alias: local-alias)")
+	if strings.Contains(panel, "old-name") {
+		t.Fatalf("the pairing panel shows the old pairing name: %s", panel)
 	}
 }

@@ -31,7 +31,7 @@ func (s contactSides) ours(agents []string) string {
 
 func (s contactSides) theirs(agents []string) string {
 	if len(agents) == 0 {
-		return "⇄ " + safe(contactDisplay(s.c))
+		return "⇄ " + safe(machineLabelOf(s.c))
 	}
 	return theirAgents(agents, s.ws)
 }

@@ -77,7 +77,7 @@ func pairedMentionsChatAccept(t *testing.T, h *chatHarness, request protocol.Mes
 func TestPairedMentionsChatAcceptanceAudienceShowsBothSidesBeforeEnter(t *testing.T) {
 	for _, tc := range []struct {
 		name, draft, peer string
-	}{{"home-only", "@home-a@here question", "Office's operator"}, {"mixed", "@home-a@here @remote-a question", "remote-a@Office"}} {
+	}{{"home-only", "@home-a@here question", "Office · aaaa's operator"}, {"mixed", "@home-a@here @remote-a question", "remote-a@Office"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := pairedMentionsChat(t, true)
 			v2Type(h, tc.draft)

@@ -129,7 +129,7 @@ func (c *contactRenderCache) matches(m *Model, contact protocol.PairingContactVi
 }
 
 func (m *Model) contactRenderKey(c protocol.PairingContactView, revision uint64) contactRenderKey {
-	return contactRenderKey{revision: revision, width: m.width, label: contactDisplay(c), tag: workspaceTag(c),
+	return contactRenderKey{revision: revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
 		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, pending: m.pendingAvailable()}
 }
 
@@ -192,7 +192,7 @@ func (m *Model) contactHeader(c protocol.PairingContactView) []string {
 // contactCardLines are the card's title, key and how it syncs.
 func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
 	state := standsAs(c)
-	lines := wrap(titleStyle.Render("⇄ "+safe(contactDisplay(c)))+mutedStyle.Render(" · "+state), m.transcriptWidth())
+	lines := wrap(titleStyle.Render("⇄ "+safe(machineLabelOf(c)))+mutedStyle.Render(" · "+state), m.transcriptWidth())
 	lines = append(lines, m.contactDetailRows("identity "+safe(c.IdentityKey), mutedStyle)...)
 	switch {
 	case !m.contactsAvailable():

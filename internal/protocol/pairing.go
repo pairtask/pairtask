@@ -126,6 +126,9 @@ type PairingContactView struct {
 	// side opens the sessions with it.
 	LocalName string `json:"local_name,omitempty"`
 	Dials     bool   `json:"dials,omitempty"`
+	// MachineName is the name the machine itself signed (#557), the one
+	// every surface shows; empty until it sent a record that verifies.
+	MachineName string `json:"machine_name,omitempty"`
 	// SpaceManaged: a team space made this pairing and manages it; false
 	// for one made by hand, by code or by link, even when a space also
 	// lists the workspace. What a client names the route by (desktop#57).

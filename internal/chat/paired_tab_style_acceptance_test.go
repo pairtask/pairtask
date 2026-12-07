@@ -21,7 +21,7 @@ func TestPairedTabStyleAcceptanceRecipientsMatchLocalAudienceEmphasis(t *testing
 			h.input(tea.WindowSizeMsg{Width: 180, Height: 36})
 			v2Type(h, draft)
 			row := v3AudienceRow(t, h)
-			who := "Office's operator"
+			who := "Office · aaaa's operator"
 			if draft != "" {
 				who = "reviewer@Office"
 			}

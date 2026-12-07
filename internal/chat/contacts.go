@@ -48,6 +48,28 @@ func contactDisplay(c protocol.PairingContactView) string {
 	return protocol.ShortKey(c.IdentityKey)
 }
 
+// machineLabelOf is how a paired machine is shown (#557): the name it signed
+// for itself, else the one it gave when it paired, with four hex of its
+// key, "siamion-home-sandbox · e926", or "Unnamed · e926". It is never
+// this side's own label for it and never an address: commands and @-names
+// keep contactDisplay, and a pick resolves by key.
+func machineLabelOf(c protocol.PairingContactView) string {
+	name := c.MachineName
+	if name == "" {
+		name = shownName(c.Name)
+	}
+	return protocol.MachineLabel(name, c.IdentityKey)
+}
+
+// contactLabelOf is machineLabelOf for a key, or its short key when the
+// snapshot doesn't list it.
+func (m *Model) contactLabelOf(key viewKey) string {
+	if c, ok := m.contact(key.contact); ok {
+		return machineLabelOf(c)
+	}
+	return protocol.MachineLabel("", key.contact)
+}
+
 // workspaceName is the name this side has for a paired workspace, else
 // the one it gives itself, or "".
 func workspaceName(c protocol.PairingContactView) string {
@@ -138,7 +160,7 @@ func (m *Model) contactSegments(key viewKey) []hintSegment {
 	if notice := m.contactNotice(key); notice != "" {
 		return []hintSegment{{"✗ " + notice, errStyle}}
 	}
-	segs := []hintSegment{{"to ⇄ " + safe(m.contactTitle(key)) + " · ", titleStyle}}
+	segs := []hintSegment{{"to ⇄ " + safe(m.contactLabelOf(key)) + " · ", titleStyle}}
 	segs = append(segs, m.recipientSegments(key)...)
 	return append(segs, hintSegment{" · " + m.departureNote(key), mutedStyle})
 }
