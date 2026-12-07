@@ -35,7 +35,7 @@ func (m *Model) conversationView(key viewKey) ConversationView {
 	case key.isSpace():
 		v.Label = m.spaceTitle(key.spaceID)
 	case key.isContact():
-		v.Label = "⇄ " + safe(m.contactTitle(key)) + m.unpairedTab(key.contact) + m.heldTab(key.contact)
+		v.Label = "⇄ " + safe(m.contactLabelOf(key)) + m.unpairedTab(key.contact) + m.heldTab(key.contact)
 		if m.contactAcksAvailable() {
 			v.Unread = m.ackSummary(key.contact).Unacked
 		}

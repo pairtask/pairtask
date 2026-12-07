@@ -192,7 +192,7 @@ func (m *Model) contactHeader(c protocol.PairingContactView) []string {
 // contactCardLines are the card's title, key and how it syncs.
 func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
 	state := standsAs(c)
-	lines := wrap(titleStyle.Render("⇄ "+safe(contactDisplay(c)))+mutedStyle.Render(" · "+state), m.transcriptWidth())
+	lines := wrap(titleStyle.Render("⇄ "+safe(machineLabelOf(c)))+mutedStyle.Render(" · "+state), m.transcriptWidth())
 	lines = append(lines, m.contactDetailRows("identity "+safe(c.IdentityKey), mutedStyle)...)
 	switch {
 	case !m.contactsAvailable():

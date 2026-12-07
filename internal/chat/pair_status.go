@@ -164,7 +164,7 @@ const spaceLinkNote = "made by a team space: it lasts while a space you share gr
 // pairedRow is a paired workspace: how it stands and what this side calls
 // it, then its key, who dials and since when.
 func pairedRow(c protocol.PairingContactView) []string {
-	name := safe(contactDisplay(c)) + selfNameNote(c)
+	name := safe(machineLabelOf(c)) + selfNameNote(c)
 	dials := "waits to be dialed"
 	if c.Dials {
 		dials = "this side dials " + safe(c.Destination)
