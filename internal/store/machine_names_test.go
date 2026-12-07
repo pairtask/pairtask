@@ -30,30 +30,39 @@ func signedMachineName(seed byte, name string, seq uint64) (string, pairbook.Sig
 // A newer record replaces the one kept; an older, a conflicting or a
 // forged one never does, and never clears it.
 func TestMachineNameKeepsTheNewestVerifiedRecord(t *testing.T) {
-	st, ctx := machineNameStore(t), context.Background()
+	st := machineNameStore(t)
 	id, first := signedMachineName(1, "siamion-home-sandbox", 1)
-	if kept, err := st.KeepMachineName(ctx, id, first); err != nil || kept.Name != first.Name {
-		t.Fatalf("first record: %+v, %v", kept.NameRecord, err)
-	}
+	keep(t, st, id, first, nil, "siamion-home-sandbox")
 	_, renamed := signedMachineName(1, "home-sandbox", 2)
-	if kept, err := st.KeepMachineName(ctx, id, renamed); err != nil || kept.Name != "home-sandbox" {
-		t.Fatalf("rename: %+v, %v", kept.NameRecord, err)
-	}
-	if kept, err := st.KeepMachineName(ctx, id, first); !errors.Is(err, pairbook.ErrNameRollback) || kept.Name != "home-sandbox" {
-		t.Fatalf("rollback: %+v, %v", kept.NameRecord, err)
-	}
+	keep(t, st, id, renamed, nil, "home-sandbox")
+	keep(t, st, id, first, pairbook.ErrNameRollback, "home-sandbox")
 	_, conflict := signedMachineName(1, "other", 2)
-	if kept, err := st.KeepMachineName(ctx, id, conflict); !errors.Is(err, pairbook.ErrNameConflict) || kept.Name != "home-sandbox" {
-		t.Fatalf("conflict: %+v, %v", kept.NameRecord, err)
-	}
+	keep(t, st, id, conflict, pairbook.ErrNameConflict, "home-sandbox")
 	_, forged := signedMachineName(2, "forged", 9)
 	forged.Workspace = id
-	if kept, _ := st.KeepMachineName(ctx, id, forged); kept.Name != "home-sandbox" {
-		t.Fatalf("a record by another key replaced the name: %+v", kept.NameRecord)
+	keep(t, st, id, forged, nil, "home-sandbox")
+	all, err := st.MachineNames(context.Background())
+	if err != nil {
+		t.Fatal(err)
 	}
-	all, err := st.MachineNames(ctx)
-	if err != nil || len(all) != 1 || all[id].Name != "home-sandbox" {
-		t.Fatalf("listed: %+v, %v", all, err)
+	if len(all) != 1 {
+		t.Fatalf("listed %d records", len(all))
+	}
+	if all[id].Name != "home-sandbox" {
+		t.Fatalf("listed %q", all[id].Name)
+	}
+}
+
+// keep offers r for id: the error must be want (nil for none) and the
+// name kept afterwards name.
+func keep(t *testing.T, st *Store, id string, r pairbook.SignedName, want error, name string) {
+	t.Helper()
+	kept, err := st.KeepMachineName(context.Background(), id, r)
+	if !errors.Is(err, want) {
+		t.Fatalf("offering %q seq %d: error %v, want %v", r.Name, r.Seq, err, want)
+	}
+	if kept.Name != name {
+		t.Fatalf("offering %q seq %d kept %q, want %q", r.Name, r.Seq, kept.Name, name)
 	}
 }
 
