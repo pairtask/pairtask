@@ -1,0 +1,350 @@
+{
+  "format": "v0; seq is decimal text in this fixture independent of JSON transport",
+  "grammar": "u32BE length prefix + UTF-8 domain, workspace, name; u64BE seq; i64BE unix_ms",
+  "domain": "pairtask-name-v0",
+  "validation": [
+    {
+      "case": "valid-first",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac",
+        "seq": "1",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "05ZTZysy6571Zh6D/4UUT1WrNB/b8WNNHq4lCoGCb9xSDxO7Eso2kZvIPDY7ERMx/EPurlEy4ksjlc2A1CG1CA==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000094e6f727468204d61630000000000000001000001a24d0c9540"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": true
+    },
+    {
+      "case": "valid-higher-seq-earlier-wall-clock",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac – build",
+        "seq": "2",
+        "at_unix_ms": 1796588999999,
+        "signature_base64": "z63vVwN1b1bQSjt6qQdVbuvbYbK8Bklz1mQtl1g9+ErDCxfSzi6wBdZzJIyQuRodWlpH+wa9yexrPoydaSxCAg==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000134e6f727468204d616320e28093206275696c640000000000000002000001a24d0c953f"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": true
+    },
+    {
+      "case": "bad-signature",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac – build",
+        "seq": "2",
+        "at_unix_ms": 1796588999999,
+        "signature_base64": "zq3vVwN1b1bQSjt6qQdVbuvbYbK8Bklz1mQtl1g9+ErDCxfSzi6wBdZzJIyQuRodWlpH+wa9yexrPoydaSxCAg==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000134e6f727468204d616320e28093206275696c640000000000000002000001a24d0c953f"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": false
+    },
+    {
+      "case": "wrong-expected-key",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac – build",
+        "seq": "2",
+        "at_unix_ms": 1796588999999,
+        "signature_base64": "z63vVwN1b1bQSjt6qQdVbuvbYbK8Bklz1mQtl1g9+ErDCxfSzi6wBdZzJIyQuRodWlpH+wa9yexrPoydaSxCAg==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000134e6f727468204d616320e28093206275696c640000000000000002000001a24d0c953f"
+      },
+      "expected_workspace_key_hex": "332ebe8d27cb7323b3a401c1c13b5dd64bccc0e10ecda1c2b5d11a03779a85e5",
+      "expected_workspace_id": "sha256:412876f3f68fdbadceb9a3f1737f9e025f3bbcde396df2993b4fc96cf4f55026",
+      "valid": false
+    },
+    {
+      "case": "wrong-workspace-signed-by-same-key",
+      "record": {
+        "workspace": "sha256:412876f3f68fdbadceb9a3f1737f9e025f3bbcde396df2993b4fc96cf4f55026",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac",
+        "seq": "1",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "+YN1M9UFMqFaGFfVMbL86+TXAPhQevNWQeQrJif8gVVy2lUOpl7orYVMn7FKXKMSUXxbx/DwO+1nIMIJ/dcZCA==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a34313238373666336636386664626164636562396133663137333766396530323566336262636465333936646632393933623466633936636634663535303236000000094e6f727468204d61630000000000000001000001a24d0c9540"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": false
+    },
+    {
+      "case": "signed-control-character",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "line\nbreak",
+        "seq": "3",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "CeKk4Rznt9C0CLOrzSsXa6baypwzh8ntfM6Kj0R9/SbPukWlLlrLMq1EJqDu6dOoG/oROGUAwlssVID6HVEuBQ==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a396138323531376639616631393431366439386664626366313933373236623361393563306236666563316435313838346266336531623733396261326566340000000a6c696e650a627265616b0000000000000003000001a24d0c9540"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": false
+    },
+    {
+      "case": "signed-65-ascii-bytes",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "seq": "3",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "siA7JiofDkHz/9RF2TKQE6j4aBV6LIWf1ADM1xgqZOHKdUJEE+eNDjyS3AEHShpgAqGAX8dQte1Asz1A5H5jAw==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a396138323531376639616631393431366439386664626366313933373236623361393563306236666563316435313838346266336531623733396261326566340000004178787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878780000000000000003000001a24d0c9540"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": false
+    },
+    {
+      "case": "signed-64-utf8-bytes",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "éééééééééééééééééééééééééééééééé",
+        "seq": "3",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "ZRDHwhrLUR9C4KwEQKROq97L73d4So59J0GjvUYey16Aj4f39L2tfT0sssvMH72i65lVoNg29J8gVhMKMicBBA==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a3961383235313766396166313934313664393866646263663139333732366233613935633062366665633164353138383462663365316237333962613265663400000040c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a90000000000000003000001a24d0c9540"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": true
+    },
+    {
+      "case": "signed-65-utf8-bytes",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "ééééééééééééééééééééééééééééééééx",
+        "seq": "3",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "UigyUWs+1kBy+J42/Bs7XLH/YW0/AE9QXhPJ9oS4KTeptYELwV9/prZag9oENs3vl8AtcqNrOTFrnQNa7urCCw==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a3961383235313766396166313934313664393866646263663139333732366233613935633062366665633164353138383462663365316237333962613265663400000041c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9780000000000000003000001a24d0c9540"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": false
+    },
+    {
+      "case": "signed-empty-name",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "",
+        "seq": "3",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "k37vx6OPCuOoMENrydwB3yZtgpSCMMlNG1X6X+4VwMVHXytP9UGNafU9jH6TYCkzLwAyGOLsIyrdYIKjnW3vCw==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000000000000000000003000001a24d0c9540"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": false
+    },
+    {
+      "case": "signed-zero-sequence",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac",
+        "seq": "0",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "stWMFT0JYQYxT3TQTBN+YgfRQ0vIg1XhXSU1A+NXjk0FWNXkkdHHr422gQFGV+LC6OM7EwRY8IIg54kktnrSAQ==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000094e6f727468204d61630000000000000000000001a24d0c9540"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": false
+    },
+    {
+      "case": "signed-negative-time",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac",
+        "seq": "3",
+        "at_unix_ms": -1,
+        "signature_base64": "DaS5fhpEoS3K1bKH/pyNDFGbxCuYqBa81ftWqo1rH9/SPF2wZpyXU8U30CEMjTX85ApI52ue7k0bmZbN8BSXAQ==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000094e6f727468204d61630000000000000003ffffffffffffffff"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": false
+    },
+    {
+      "case": "signed-max-sequence",
+      "record": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac",
+        "seq": "18446744073709551615",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "8tAW0DgOHOiSR2JP/Z4jEP4fNqzLbVuj5qD+NtPCaCGjK2Zg+Q2JtQT8A5TjFZ935ZTDGvCrY2XUTO9/wzuzBQ==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000094e6f727468204d6163ffffffffffffffff000001a24d0c9540"
+      },
+      "expected_workspace_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+      "expected_workspace_id": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+      "valid": true
+    }
+  ],
+  "ordering": [
+    {
+      "case": "first-record",
+      "previous": null,
+      "candidate": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac",
+        "seq": "1",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "05ZTZysy6571Zh6D/4UUT1WrNB/b8WNNHq4lCoGCb9xSDxO7Eso2kZvIPDY7ERMx/EPurlEy4ksjlc2A1CG1CA==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000094e6f727468204d61630000000000000001000001a24d0c9540"
+      },
+      "result": "accept"
+    },
+    {
+      "case": "higher-seq-even-with-earlier-time",
+      "previous": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac",
+        "seq": "1",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "05ZTZysy6571Zh6D/4UUT1WrNB/b8WNNHq4lCoGCb9xSDxO7Eso2kZvIPDY7ERMx/EPurlEy4ksjlc2A1CG1CA==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000094e6f727468204d61630000000000000001000001a24d0c9540"
+      },
+      "candidate": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac – build",
+        "seq": "2",
+        "at_unix_ms": 1796588999999,
+        "signature_base64": "z63vVwN1b1bQSjt6qQdVbuvbYbK8Bklz1mQtl1g9+ErDCxfSzi6wBdZzJIyQuRodWlpH+wa9yexrPoydaSxCAg==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000134e6f727468204d616320e28093206275696c640000000000000002000001a24d0c953f"
+      },
+      "result": "accept"
+    },
+    {
+      "case": "exact-repeat",
+      "previous": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac – build",
+        "seq": "2",
+        "at_unix_ms": 1796588999999,
+        "signature_base64": "z63vVwN1b1bQSjt6qQdVbuvbYbK8Bklz1mQtl1g9+ErDCxfSzi6wBdZzJIyQuRodWlpH+wa9yexrPoydaSxCAg==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000134e6f727468204d616320e28093206275696c640000000000000002000001a24d0c953f"
+      },
+      "candidate": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac – build",
+        "seq": "2",
+        "at_unix_ms": 1796588999999,
+        "signature_base64": "z63vVwN1b1bQSjt6qQdVbuvbYbK8Bklz1mQtl1g9+ErDCxfSzi6wBdZzJIyQuRodWlpH+wa9yexrPoydaSxCAg==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000134e6f727468204d616320e28093206275696c640000000000000002000001a24d0c953f"
+      },
+      "result": "idempotent"
+    },
+    {
+      "case": "lower-seq",
+      "previous": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac – build",
+        "seq": "2",
+        "at_unix_ms": 1796588999999,
+        "signature_base64": "z63vVwN1b1bQSjt6qQdVbuvbYbK8Bklz1mQtl1g9+ErDCxfSzi6wBdZzJIyQuRodWlpH+wa9yexrPoydaSxCAg==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000134e6f727468204d616320e28093206275696c640000000000000002000001a24d0c953f"
+      },
+      "candidate": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac",
+        "seq": "1",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "05ZTZysy6571Zh6D/4UUT1WrNB/b8WNNHq4lCoGCb9xSDxO7Eso2kZvIPDY7ERMx/EPurlEy4ksjlc2A1CG1CA==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000094e6f727468204d61630000000000000001000001a24d0c9540"
+      },
+      "result": "retain-previous"
+    },
+    {
+      "case": "equal-seq-conflict",
+      "previous": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac – build",
+        "seq": "2",
+        "at_unix_ms": 1796588999999,
+        "signature_base64": "z63vVwN1b1bQSjt6qQdVbuvbYbK8Bklz1mQtl1g9+ErDCxfSzi6wBdZzJIyQuRodWlpH+wa9yexrPoydaSxCAg==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000134e6f727468204d616320e28093206275696c640000000000000002000001a24d0c953f"
+      },
+      "candidate": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "Conflicting name",
+        "seq": "2",
+        "at_unix_ms": 1796589000001,
+        "signature_base64": "q/LMbSTdOlu8iG75Ei6+BvxV2Bew6/ub9uol+ujCvs7HLdt9huTU5hudv9DHOF+5UJa9fqSsDsYl8TRzoDzeBQ==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a3961383235313766396166313934313664393866646263663139333732366233613935633062366665633164353138383462663365316237333962613265663400000010436f6e666c696374696e67206e616d650000000000000002000001a24d0c9541"
+      },
+      "result": "retain-previous"
+    },
+    {
+      "case": "invalid-higher-record",
+      "previous": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac",
+        "seq": "1",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "05ZTZysy6571Zh6D/4UUT1WrNB/b8WNNHq4lCoGCb9xSDxO7Eso2kZvIPDY7ERMx/EPurlEy4ksjlc2A1CG1CA==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000094e6f727468204d61630000000000000001000001a24d0c9540"
+      },
+      "candidate": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac – build",
+        "seq": "2",
+        "at_unix_ms": 1796588999999,
+        "signature_base64": "zq3vVwN1b1bQSjt6qQdVbuvbYbK8Bklz1mQtl1g9+ErDCxfSzi6wBdZzJIyQuRodWlpH+wa9yexrPoydaSxCAg==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000134e6f727468204d616320e28093206275696c640000000000000002000001a24d0c953f"
+      },
+      "result": "retain-previous"
+    },
+    {
+      "case": "different-workspace",
+      "previous": {
+        "workspace": "sha256:9a82517f9af19416d98fdbcf193726b3a95c0b6fec1d51884bf3e1b739ba2ef4",
+        "key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "name": "North Mac – build",
+        "seq": "2",
+        "at_unix_ms": 1796588999999,
+        "signature_base64": "z63vVwN1b1bQSjt6qQdVbuvbYbK8Bklz1mQtl1g9+ErDCxfSzi6wBdZzJIyQuRodWlpH+wa9yexrPoydaSxCAg==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a39613832353137663961663139343136643938666462636631393337323662336139356330623666656331643531383834626633653162373339626132656634000000134e6f727468204d616320e28093206275696c640000000000000002000001a24d0c953f"
+      },
+      "candidate": {
+        "workspace": "sha256:412876f3f68fdbadceb9a3f1737f9e025f3bbcde396df2993b4fc96cf4f55026",
+        "key_hex": "332ebe8d27cb7323b3a401c1c13b5dd64bccc0e10ecda1c2b5d11a03779a85e5",
+        "name": "Other machine",
+        "seq": "3",
+        "at_unix_ms": 1796589000000,
+        "signature_base64": "JunYJOJjndW4mm40vhBH1iFexNj/lpOhttVHieI8pmoL7TowuDO5PXpI3Cm3dsKUxDjynqrf0oMz2SYQG7SzBg==",
+        "signing_bytes_hex": "00000010706169727461736b2d6e616d652d7630000000477368613235363a343132383736663366363866646261646365623961336631373337663965303235663362626364653339366466323939336234666339366366346635353032360000000d4f74686572206d616368696e650000000000000003000001a24d0c9540"
+      },
+      "result": "retain-previous"
+    }
+  ]
+}

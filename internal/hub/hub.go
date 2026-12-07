@@ -82,6 +82,7 @@ type Hub struct {
 	statuses     statusState
 	pairing      *peer.Invitations       // operator pairing (#178); memory only
 	identity     *peer.WorkspaceIdentity // loaded at Run's start or on a pairing request; never replaced
+	ownNameMu    sync.Mutex              // one read-sign-write of this machine's name record at a time (#557)
 	broker       *brokerKey              // seals agents' messages to paired workspaces (#115); hub goroutine only
 	pair         pairingWiring           // redemption and the inbound endpoint
 	msgs         messageWiring           // message sessions with contacts (#210)
@@ -116,6 +117,7 @@ func New(st *store.Store, startSeq uint64, log *slog.Logger) *Hub {
 	h.msgs.init(h.pair.changed)
 	if st != nil {
 		st.SetOwnPresence(h.ownPresence)
+		st.SetOwnNameRecord(h.ownNameWire)
 	}
 	return h
 }

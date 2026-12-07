@@ -362,5 +362,5 @@ func spaceWorkspaceLine(w protocol.SpaceWorkspace, known bool) string {
 	if len(agents) == 0 {
 		agents = append(agents, "no agents shared")
 	}
-	return "    " + safe(protocol.ShortKey(w.Workspace)) + " · " + state + " · " + strings.Join(agents, ", ")
+	return "    " + safe(protocol.MachineLabel(w.Name, w.Workspace)) + " · " + state + " · " + strings.Join(agents, ", ")
 }

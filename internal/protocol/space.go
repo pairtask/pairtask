@@ -121,10 +121,13 @@ type SpacePerson struct {
 
 // SpaceWorkspace is one workspace's status and the agents it lists.
 type SpaceWorkspace struct {
-	Workspace string       `json:"workspace"`
-	Online    bool         `json:"online"`
-	LastSeen  time.Time    `json:"last_seen,omitzero"`
-	Agents    []SpaceAgent `json:"agents,omitempty"`
+	Workspace string `json:"workspace"`
+	// Name is the machine's own name, from the record its key signed
+	// (#557); empty for a machine that has none, shown as "Unnamed · key".
+	Name     string       `json:"name,omitempty"`
+	Online   bool         `json:"online"`
+	LastSeen time.Time    `json:"last_seen,omitzero"`
+	Agents   []SpaceAgent `json:"agents,omitempty"`
 	// Readers are the apps reading that machine's own inbox now (#497),
 	// never among its shared Agents.
 	Readers []SpaceReader `json:"readers,omitempty"`

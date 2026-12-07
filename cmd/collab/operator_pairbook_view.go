@@ -26,6 +26,9 @@ type memberView struct {
 	Person     string                    `json:"person"` // lineage, hex
 	Workspaces []string                  `json:"workspaces"`
 	Status     []protocol.SpaceWorkspace `json:"status,omitempty"`
+	// Names are the machines' own names by key (#557), kept apart so they
+	// show when the Pairbook keeps no status too.
+	Names map[string]string `json:"names,omitempty"`
 }
 
 func (l memberList) String() string {
@@ -33,10 +36,21 @@ func (l memberList) String() string {
 	for _, m := range l {
 		fmt.Fprintf(&b, "%-20s %-6s %s\n", m.Name, m.Role, m.Person[:12])
 		for _, w := range m.statusOf() {
-			fmt.Fprintf(&b, "  %s  %s%s\n", enroll.Fingerprint(w.Workspace), presence(w, m.Status != nil), agentNote(w.Agents))
+			fmt.Fprintf(&b, "  %-28s %s  %s%s\n", protocol.MachineLabel(m.Names[w.Workspace], w.Workspace), enroll.Fingerprint(w.Workspace), presence(w, m.Status != nil), agentNote(w.Agents))
 		}
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// name keeps w's own name, when it has one.
+func (m *memberView) name(w protocol.SpaceWorkspace) {
+	if w.Name == "" {
+		return
+	}
+	if m.Names == nil {
+		m.Names = map[string]string{}
+	}
+	m.Names[w.Workspace] = w.Name
 }
 
 // statusOf is the member's workspaces with status, or bare when unknown.
@@ -96,6 +110,7 @@ func membersOf(res *protocol.SpaceResult) memberList {
 		m := memberView{Name: p.Name, Role: p.Role, Person: p.Person, Workspaces: []string{}}
 		for _, w := range p.Workspaces {
 			m.Workspaces = append(m.Workspaces, w.Workspace)
+			m.name(w)
 		}
 		if res.StatusKnown {
 			m.Status = append([]protocol.SpaceWorkspace{}, p.Workspaces...)
