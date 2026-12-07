@@ -52,9 +52,23 @@ func keepSidebar(path string, on bool) {
 	if err != nil || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) != nil {
-		return
+	_ = replaceFile(path, b)
+}
+
+// replaceFile writes b to a fresh private file beside path, then renames
+// it over path, so two chats writing at once never mix their bytes.
+func replaceFile(path string, b []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".chat-*.json")
+	if err != nil {
+		return err
 	}
-	_ = os.Rename(tmp, path)
+	defer os.Remove(f.Name()) // a no-op once renamed
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
