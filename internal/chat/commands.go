@@ -224,6 +224,9 @@ func (m *Model) runCommandLine() tea.Cmd {
 		return cmd
 	}
 	name, arg, _ := strings.Cut(text, " ")
+	if c, _ := lookupCommand(argument(name)); m.spaceRefusesCommand(c.name) {
+		return nil
+	}
 	if c, _ := lookupCommand(argument(name)); c.run != nil && m.offersWord(c, argument(strings.TrimSpace(arg))) {
 		return nil
 	}

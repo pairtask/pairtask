@@ -39,6 +39,7 @@ type spaceTabsState struct {
 	statusKnown bool
 	readAt      time.Time
 	rosterError string
+	offset      int // merged conversation lines scrolled up from the newest (#557)
 }
 
 func spaceKey(id string) viewKey { return viewKey{spaceID: id} }

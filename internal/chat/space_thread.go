@@ -52,11 +52,39 @@ func (m *Model) spaceView(height int) []string {
 	if len(body) == 0 {
 		body = []string{mutedStyle.Render("No messages with this space's machines yet. Type @ to pick an agent.")}
 	}
-	room := max(0, height-len(head))
-	if len(body) > room {
-		body = body[len(body)-room:]
+	return append(head, m.spaceWindow(body, max(0, height-len(head)))...)
+}
+
+// spaceWindow is room lines of the conversation, scrolled up by the tab's
+// offset from the newest.
+func (m *Model) spaceWindow(body []string, room int) []string {
+	if len(body) <= room {
+		m.spaceTabs.offset = 0
+		return body
 	}
-	return append(head, body...)
+	m.spaceTabs.offset = min(m.spaceTabs.offset, len(body)-room)
+	end := len(body) - m.spaceTabs.offset
+	return body[end-room : end]
+}
+
+// spaceScroll moves the conversation a page up (-1) or down (1).
+func (m *Model) spaceScroll(direction int) {
+	page := max(1, m.layout().transcript-3)
+	m.spaceTabs.offset = max(0, m.spaceTabs.offset-direction*page)
+}
+
+// spaceLocalOnly are the commands that act on this machine's own messages:
+// in a space tab they would act on messages the tab doesn't show.
+var spaceLocalOnly = map[string]bool{"reply": true, "ack": true, "history": true, "find": true, "copy": true, "diagram": true, "clear": true, "to": true}
+
+// spaceRefusesCommand refuses, in a space tab, a command that acts on this
+// machine's own messages, saying where it works.
+func (m *Model) spaceRefusesCommand(name string) bool {
+	if !m.inSpaceTab() || !spaceLocalOnly[name] {
+		return false
+	}
+	m.status = "/" + name + " works on this machine's own messages; use it in All, or in a machine's ⇄ tab"
+	return true
 }
 
 // spaceRowLines draws each message: when, which machine and who, then the
@@ -106,11 +134,12 @@ func (m *Model) spaceThreadsFollowUp() tea.Cmd {
 	if !m.spaceTabReadable() {
 		return nil
 	}
+	resend := m.resendLostSpaceSends()
 	machines, problem := m.spaceMachines()
 	if problem != "" {
 		return nil
 	}
-	var cmds []tea.Cmd
+	cmds := []tea.Cmd{resend}
 	for _, mc := range machines {
 		if m.needsSpaceLoad(mc) {
 			cmds = append(cmds, m.refreshContact(mc.key, 0))
@@ -185,13 +214,22 @@ func (m *Model) selfInSpace() (spaceMachine, bool) {
 	return spaceMachine{}, false
 }
 
+// presenceOf is a machine's dot and word: online or offline when the
+// space's status is known, else unknown.
+func (m *Model) presenceOf(mc spaceMachine) (string, string) {
+	switch {
+	case !m.spaceTabs.statusKnown:
+		return mutedStyle.Render("○"), "status unknown"
+	case mc.online:
+		return doneStyle.Render("●"), "online"
+	}
+	return mutedStyle.Render("○"), "offline"
+}
+
 // spaceMachineRow is a machine's line: online or not, and how this one
 // reaches it.
 func (m *Model) spaceMachineRow(mc spaceMachine) string {
-	dot, seen := mutedStyle.Render("○"), "offline"
-	if mc.online {
-		dot, seen = doneStyle.Render("●"), "online"
-	}
+	dot, seen := m.presenceOf(mc)
 	line := dot + " " + titleStyle.Render(safe(mc.label)) + mutedStyle.Render(" · "+seen)
 	if reach := m.machineReach(mc.key); reach != "" {
 		line += mutedStyle.Render(" · " + reach)
