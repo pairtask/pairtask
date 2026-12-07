@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
-const operatorPairUsage = "usage: pairtask operator pair [list | open [--repair KEY] | status [OPERATION_ID] | cancel [INVITATION_ID] | accept KEY | reject KEY] [--socket PATH] [--json] [--timeout 5s]\n       pairtask operator pair redeem DESTINATION [--name NAME] [--repair KEY] [--wait 45s] (the code is read from stdin)\n       pairtask operator pair settle [--wait 45s] [OPERATION_ID]"
+const operatorPairUsage = "usage: pairtask operator pair [list | open [--repair KEY] | status [OPERATION_ID] | cancel [INVITATION_ID] | accept KEY [OPERATION_ID] | reject KEY [OPERATION_ID]] [--socket PATH] [--json] [--timeout 5s]\n       pairtask operator pair redeem DESTINATION [--name NAME] [--repair KEY] [--wait 45s] (the code is read from stdin)\n       pairtask operator pair settle [--wait 45s] [OPERATION_ID]"
 
 // pairVerbs are the pairing operations, how many positional arguments each
 // takes, and the read that resolves a missing or prefixed target first.
@@ -164,21 +165,32 @@ func resolvePairTarget(ctx context.Context, call operatorCall, req *protocol.Mes
 		return errReported
 	}
 	req.PairingTarget = target
-	if op := listedOperation(resp.PairingResult, target); op != "" && req.PairingOperation == "" {
-		fmt.Fprintf(stderr, "operator pair %s: this request came through an invite link; decide it as listed: pairtask operator pair %s KEY %s\n", req.PairingOp, req.PairingOp, op)
-		return errReported
-	}
-	return nil
+	return pinListedDecision(req, listedRequest(resp.PairingResult, target), stderr)
 }
 
-// listedOperation is the operation a request through an invite is listed with.
-func listedOperation(s *protocol.PairingSnapshot, identity string) string {
+// pinListedDecision takes the exact operation from the same listing that
+// resolved an explicit code-repair decision. The store refuses a stale
+// candidate. An invite-link decision still requires its explicit operation.
+func pinListedDecision(req *protocol.Message, r protocol.PairingRequestView, stderr io.Writer) error {
+	if r.OperationID == "" || req.PairingOperation != "" {
+		return nil
+	}
+	if r.Kind == string(peer.KindRepair) && r.InviteID == "" {
+		req.PairingOperation = r.OperationID
+		return nil
+	}
+	fmt.Fprintf(stderr, "operator pair %s: this request came through an invite link; decide it as listed: pairtask operator pair %s KEY %s\n", req.PairingOp, req.PairingOp, r.OperationID)
+	return errReported
+}
+
+// listedRequest is the request that the CLI resolved from its fresh list.
+func listedRequest(s *protocol.PairingSnapshot, identity string) protocol.PairingRequestView {
 	for _, r := range s.Requests {
 		if r.IdentityKey == identity {
-			return r.OperationID
+			return r
 		}
 	}
-	return ""
+	return protocol.PairingRequestView{}
 }
 
 // pairRead is the read a request needs first, if any; a cancel naming its
@@ -200,7 +212,7 @@ func writePairing(w io.Writer, s *protocol.PairingSnapshot) {
 		fmt.Fprintln(w, "No pairing requests.")
 	}
 	for _, r := range s.Requests {
-		fmt.Fprintf(w, "%q  %q  %s%s\n", r.IdentityKey, r.Name, r.Label(), viaInvite(r))
+		fmt.Fprintf(w, "%q  %q  %s%s\n", r.IdentityKey, r.Name, r.Label(), requestOperationNote(r))
 	}
 	if s.RequestsTruncated {
 		fmt.Fprintf(w, "(showing %d of %d requests; pending ones list first, so deciding these brings the rest into view)\n", len(s.Requests), s.RequestsTotal)
@@ -288,11 +300,13 @@ func writeInvitation(w io.Writer, inv *protocol.InvitationView) {
 	fmt.Fprintf(w, "Invitation %q: %s\n", inv.ID, inv.Summary())
 }
 
-// viaInvite names the invite a request came through and the operation to
-// decide it with, or nothing.
-func viaInvite(r protocol.PairingRequestView) string {
+// requestOperationNote names the exact operation and, for a link, its invite.
+func requestOperationNote(r protocol.PairingRequestView) string {
 	if r.OperationID == "" {
 		return ""
+	}
+	if r.InviteID == "" {
+		return "  repair operation " + r.OperationID
 	}
 	return "  via invite " + r.InviteID + ", operation " + r.OperationID
 }
