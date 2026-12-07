@@ -479,7 +479,7 @@ func (s *MemJoinStore) BeginJoin(_ context.Context, start JoinStart) (JoinRecord
 func (s *MemJoinStore) counts() JoinCounts {
 	c := JoinCounts{Total: len(s.joins)}
 	for _, r := range s.joins {
-		if r.State.Open() {
+		if r.State.Open() && r.RetiredAt.IsZero() {
 			c.Open++
 		}
 	}
