@@ -98,7 +98,7 @@ func requestTimes(r protocol.PairingRequestView) string {
 var joinStates = map[string]string{
 	"intent": "starting", "exchanging": "exchanging the code", "outcome_unknown": "outcome unknown; /pair settle",
 	"awaiting_acceptance": "waiting for them to accept", "unverified": "not verified",
-	"failed": "failed", "contact": "paired", "declined": "they declined",
+	"failed": "failed", "contact": "paired", "declined": "they declined", "address_moved": "address updated",
 }
 
 // joinRow is one redemption: where to, how it stands and when, and which
@@ -107,6 +107,9 @@ func (m *Model) joinRow(j protocol.PairingJoinView) string {
 	state, ok := joinStates[j.State]
 	if !ok {
 		state = safe(j.State)
+	}
+	if j.RetiredAt != nil {
+		state = "retired · history kept"
 	}
 	row := fmt.Sprintf("  → %s  %s · started %s · updated %s", safe(j.Destination), state, when(j.CreatedAt), when(j.UpdatedAt))
 	if j.RedeemError != "" {

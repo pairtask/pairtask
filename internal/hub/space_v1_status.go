@@ -72,8 +72,14 @@ func (h *Hub) localContacts(ctx context.Context) (localContacts, error) {
 func (h *Hub) spaceMapStatus(ctx context.Context, id string, l localContacts) (protocol.SpaceMapStatus, error) {
 	st := protocol.SpaceMapStatus{Space: id, State: "pending", Refresh: h.SpaceRefreshError(id)}
 	m, mark, found, err := h.store.SpaceMap(ctx, id)
-	if err != nil || !found {
+	if err != nil {
 		return st, err
+	}
+	if !found {
+		if h.refusedByDirectory(id) {
+			st.State = "refused"
+		}
+		return st, nil
 	}
 	st.Mark, st.ExpiresAt = markView(mark), time.UnixMilli(m.ExpiresAt).UTC()
 	v, active := h.SpaceAuthority(id)

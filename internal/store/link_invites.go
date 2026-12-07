@@ -61,7 +61,7 @@ func (s *Store) CreateLinkInvite(ctx context.Context, v peer.LinkInvite) error {
 }
 
 // inviteDestination is the address an invite's links point to, kept at its
-// creation (#494): what a Desktop listens on while the invite is valid; ''
+// creation (#494): what a Desktop listens on while the invite is valid; empty
 // for an invite made before.
 var inviteDestination = struct{ table, column, decl string }{"link_invites", "destination", "TEXT NOT NULL DEFAULT ''"}
 
@@ -476,6 +476,11 @@ func (s *Store) RejectOperation(ctx context.Context, identityKey, op string) (pe
 // none, and keeps its decision by identity). A request already decided is
 // left to the decision's own replay rules.
 func shownStill(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, op string) error {
+	if op != "" {
+		if repair, err := shownRepair(ctx, tx, request, op); repair || err != nil {
+			return err
+		}
+	}
 	if request.State != peer.PairingPending {
 		return nil
 	}
@@ -487,6 +492,27 @@ func shownStill(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, op
 		return peer.ErrStaleDecision
 	}
 	return nil
+}
+
+// shownRepair pins a repair decision to its displayed open candidate,
+// even if retirement cleared the request mirror. Legacy link invitations
+// still use their own operation, through the original link check.
+func shownRepair(ctx context.Context, tx *sql.Tx, request peer.PairingRequest, op string) (bool, error) {
+	x, found, err := exchangeRow(ctx, tx, op)
+	if err != nil {
+		return false, err
+	}
+	namedRepair := found && x.Kind == peer.KindRepair
+	if request.Kind != peer.KindRepair && !namedRepair {
+		return false, nil
+	}
+	if op != request.OperationID {
+		return true, peer.ErrStaleDecision
+	}
+	if !found || x.State != peer.ExchangeOpen {
+		return true, peer.ErrStaleDecision
+	}
+	return true, nil
 }
 
 // shownMatches: the named operation is the one the request waits on, or

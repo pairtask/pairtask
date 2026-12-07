@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pairtask/pairtask/internal/skillmcp"
 
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -54,7 +55,8 @@ type StatusResult struct {
 	Contacts []protocol.PairingContactView `json:"contacts"`
 	// Blocked are the machines the operator blocked (#507): refused in
 	// every team space until pair_allow.
-	Blocked []protocol.BlockedView `json:"blocked,omitempty"`
+	Blocked         []protocol.BlockedView `json:"blocked,omitempty"`
+	RepairAvailable bool                   `json:"repair_available"`
 	// AddressSetting is what the Workspace address setting did at start.
 	AddressSetting []AddressOutcome `json:"address_setting,omitempty"`
 	// SettingsProblem is a setting this copy was started with and didn't
@@ -105,15 +107,15 @@ type InboxResult struct {
 // Conversation is the newest messages with one paired workspace, newest
 // first, and the agents it says it shares.
 type Conversation struct {
-	Contact          string   `json:"contact"`
-	Name             string   `json:"name"`
-	Directory        []string `json:"directory,omitempty"`
-	Shared           []string `json:"shared,omitempty"` // this Mac's agents shared with it (#503)
+	Contact   string   `json:"contact"`
+	Name      string   `json:"name"`
+	Directory []string `json:"directory,omitempty"`
+	Shared    []string `json:"shared,omitempty"` // this Mac's agents shared with it (#503)
 	// Presence is what the peer last said it is and who reads its inbox
 	// (#497); absent until it says.
-	Presence *protocol.ContactPresence `json:"presence,omitempty"`
-	Unread           int      `json:"unread"`
-	UnreadIncomplete bool     `json:"unread_incomplete,omitempty"`
+	Presence         *protocol.ContactPresence `json:"presence,omitempty"`
+	Unread           int                       `json:"unread"`
+	UnreadIncomplete bool                      `json:"unread_incomplete,omitempty"`
 	// Warning says their messages are about to be held, or already are:
 	// this inbox is nearly full of ones not marked read (#511). Held says
 	// this node's messages to them wait because their inbox is full.
@@ -121,10 +123,10 @@ type Conversation struct {
 	Held    *protocol.HeldView `json:"held,omitempty"`
 	// Inbox is the load behind the warning: the messages neither read nor
 	// acknowledged, against the limit. What a client's own wording counts.
-	Inbox    *protocol.InboxLoadView       `json:"inbox,omitempty"`
+	Inbox *protocol.InboxLoadView `json:"inbox,omitempty"`
 	// HeldFrom: this Mac refuses their new messages, its inbox from them
 	// full, since the hold began; it ends once some are marked read.
-	HeldFrom *protocol.HeldFromView `json:"held_from,omitempty"`
+	HeldFrom *protocol.HeldFromView        `json:"held_from,omitempty"`
 	Messages []protocol.ContactMessageView `json:"messages"`
 	More     bool                          `json:"more"`
 	// Fresh: a session with them completed during this check, so this is
@@ -194,12 +196,13 @@ const (
 
 // NewServer is the MCP server for node n, named pairtask at version.
 func NewServer(n *Node, version string) *mcp.Server {
-	var options mcp.ServerOptions
+	options := mcp.ServerOptions{Instructions: skillmcp.Instructions}
 	if pairbookOrigin(n.pairbookSetting()) != "" {
-		options.Instructions = "A company Pairbook is configured. When the person wants to connect, call pairbook_join without arguments to show their configured join page. When they provide a company /join#space= link, pass that link directly to pairbook_join. Ask them to complete sign-in and confirm this machine."
+		options.Instructions += "\n\nA company Pairbook is configured. When the person wants to connect, call pairbook_join without arguments to show their configured join page. When they provide a company /join#space= link, pass that link directly to pairbook_join. Ask them to complete sign-in and confirm this machine."
 	}
 	options.InitializedHandler = n.clientConnected
 	s := mcp.NewServer(&mcp.Implementation{Name: "pairtask", Version: version}, &options)
+	skillmcp.Add(s)
 	readOnly, additive, openWorld := true, false, true
 	mcp.AddTool(s, &mcp.Tool{Name: "whoami", Description: whoamiDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, WhoamiResult, error) {
@@ -272,6 +275,7 @@ func addPairingTools(s *mcp.Server, n *Node) {
 			join, err := n.redeem(ctx, args)
 			return nil, RedeemResult{Join: join, InboxNotice: n.freshNotice(ctx)}, err
 		})
+	addRepairTool(s, n)
 	mcp.AddTool(s, &mcp.Tool{Name: "invite_preview", Description: invitePreviewDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
 		func(_ context.Context, _ *mcp.CallToolRequest, args InvitePreviewArgs) (*mcp.CallToolResult, InvitePreview, error) {
 			out, err := previewInvite(args)
@@ -280,7 +284,7 @@ func addPairingTools(s *mcp.Server, n *Node) {
 	mcp.AddTool(s, &mcp.Tool{Name: "pair_status", Description: statusDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, StatusResult, error) {
 			snap, err := n.pairing(ctx)
-			return nil, StatusResult{Identity: snap.SelfIdentity, Name: snap.SelfName, Joins: snap.Joins, Contacts: snap.Contacts, Blocked: snap.Blocked,
+			return nil, StatusResult{Identity: snap.SelfIdentity, Name: snap.SelfName, Joins: snap.Joins, Contacts: snap.Contacts, Blocked: snap.Blocked, RepairAvailable: snap.RepairAvailable,
 				AddressSetting: n.addresses.get(), SettingsProblem: n.settingsProblem(), InboxNotice: n.notice(ctx, snap.Contacts)}, err
 		})
 }
@@ -325,9 +329,13 @@ func missing(absent bool) error {
 
 // redeem asks to join the inviter; the answer is the join as recorded.
 func (n *Node) redeem(ctx context.Context, args RedeemArgs) (protocol.PairingJoinView, error) {
+	return n.redeemPinned(ctx, args, "")
+}
+
+func (n *Node) redeemPinned(ctx context.Context, args RedeemArgs, repair string) (protocol.PairingJoinView, error) {
 	out, err := n.ask(ctx, protocol.Message{Type: protocol.TypeOperatorPairing, PairingOp: protocol.PairingOpRedeem,
 		PairingDestination: strings.TrimSpace(args.Destination), PairingCode: strings.TrimSpace(args.Code), PairingLink: strings.TrimSpace(args.Link),
-		PairingName: args.Name}, protocol.TypeOperatorPairingResult)
+		PairingName: args.Name, PairingRepair: repair}, protocol.TypeOperatorPairingResult)
 	if err != nil || out.PairingJoin == nil {
 		return protocol.PairingJoinView{}, errors.Join(err, missing(out.PairingJoin == nil))
 	}

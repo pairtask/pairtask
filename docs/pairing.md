@@ -554,10 +554,19 @@ Pairing directly again needs a fresh code (steps 2 to 5). Its request shows
 
 ### Unpair or block
 
-An unpair ends the direct pairing and nothing else. If both workspaces are
-in a team space that lets them reach each other, the space connects them
-again on its own, which can take a few minutes; a workspace you share no
-space with stays unpaired.
+An unpair ends the pairing and nothing else. A space-made pairing can
+reconnect through an active shared space on its own. A direct pairing
+still held by either operator is not converted into a space-made pairing,
+even when its peer ended the other side. That operator can repair the
+direct pairing or explicitly end it before the space connects the two
+again. A workspace you share no space with stays unpaired.
+
+A direct pairing does not depend on a team space. A space-made pairing
+lasts while at least one active shared space grants that peer. If the
+directory explicitly refuses access to a space (HTTP 403), that space's
+map is suspended even after a restart; a verified successful refresh
+can activate it again. Temporary connection failures alone leave the
+last verified map active until it expires.
 
 To refuse a workspace everywhere, block it. A block ends the pairing as an
 unpair does and refuses the workspace in every team space, until you allow
@@ -605,7 +614,10 @@ workspace the pairing repairs:
 NAME must name exactly one paired workspace, by its name or key; otherwise
 nothing is sent, so type more of the key. From a terminal, use
 `pairtask operator pairing open --repair KEY` and `redeem --repair KEY`.
-The request shows `repair`. Pairing again without `--repair` with a
+The request shows `repair`. Accept or reject it by the peer's key as usual;
+`pairtask operator pair accept KEY` pins the repair operation from its fresh
+listing, and a moved candidate is refused. An invite-link request still
+requires the explicitly listed operation ID. Pairing again without `--repair` with a
 workspace that is still paired only moves its address (`address move`).
 
 Changes that cross are refused, never merged:

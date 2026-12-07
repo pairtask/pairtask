@@ -285,20 +285,33 @@ func (h *Hub) skipDial(ctx context.Context, target string) (bool, error) {
 	if err != nil || refused {
 		return true, err // the operator's refusal comes first, always
 	}
-	if h.store.HasSpaceAttempt(ctx, target) {
-		return false, nil // an outbound attempt is kept: finish it, so a crossing settles on one pairing
+	paired, err := h.paired(ctx, target)
+	if err != nil || !paired {
+		return paired, err
 	}
-	return h.paired(ctx, target)
+	if !h.store.HasSpaceAttempt(ctx, target) {
+		return true, nil
+	}
+	// Finish a crossed space attempt only while the current contact is
+	// space-managed. A direct link established meanwhile is protected.
+	managed, err := h.store.SpaceManagedContact(ctx, target)
+	return !managed, err
 }
 
-// paired: a contact with key is paired now. One the other side unpaired
-// isn't (#507): its space may connect it again from here too.
+// paired: a current pairing or a locally held direct pairing holds the
+// contact's place. Only a peer-ended space-managed link can be taken over
+// by the reconciler without a local operator decision.
 func (h *Hub) paired(ctx context.Context, key string) (bool, error) {
 	if _, found, err := h.store.Contact(ctx, key); err != nil || !found {
 		return false, err
 	}
-	if ended, err := h.store.EndedByPeer(ctx, key); err != nil || ended {
+	ended, err := h.store.EndedByPeer(ctx, key)
+	if err != nil {
 		return false, err
+	}
+	if ended {
+		managed, err := h.store.SpaceManagedContact(ctx, key)
+		return !managed, err
 	}
 	return h.store.PeerMessages().Confirmed(ctx, key)
 }

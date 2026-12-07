@@ -98,3 +98,73 @@ func TestMapConflictAndUnpin(t *testing.T) {
 	spacePinCheck(t, err == nil, "read after unpin: %v", err)
 	spacePinCheck(t, !ok, "unpin retained map")
 }
+
+func assertSuspended(t *testing.T, s *store.Store, id string, want bool) {
+	t.Helper()
+	got, err := s.SpaceMapSuspended(context.Background(), id)
+	spacePinCheck(t, err == nil, "read suspension: %v", err)
+	spacePinCheck(t, got == want, "suspension %t, want %t", got, want)
+}
+
+type suspensionCheck struct {
+	pin  space.Pin
+	mark pairbook.Mark
+	want bool
+}
+
+func assertMapSuspension(t *testing.T, s *store.Store, c suspensionCheck) {
+	t.Helper()
+	got, err := s.SuspendSpaceMap(context.Background(), c.pin, c.mark)
+	spacePinCheck(t, err == nil, "suspend: %v", err)
+	spacePinCheck(t, got == c.want, "applied %t, want %t", got, c.want)
+}
+
+func keptPin(t *testing.T, s *store.Store, signed pairbook.SignedSpaceMap) space.Pin {
+	t.Helper()
+	pinMap(t, s, signed)
+	pin, found, err := s.SpacePin(context.Background(), signed.Space)
+	spacePinCheck(t, err == nil, "read pin: %v", err)
+	spacePinCheck(t, found, "pin missing")
+	_, err = s.KeepSpaceMap(context.Background(), signed.Space, signed, mapTime)
+	spacePinCheck(t, err == nil, "keep: %v", err)
+	return pin
+}
+
+func TestSuspendedMapKeepsMarkAcrossRestart(t *testing.T) {
+	ctx := context.Background()
+	k, m := mapRecord(t)
+	signed := pairbook.SignSpaceMap(k, m)
+	path := filepath.Join(t.TempDir(), "suspension.db")
+	s := openMapStore(t, path)
+	pin := keptPin(t, s, signed)
+	assertMapSuspension(t, s, suspensionCheck{pin, signed.Mark(), true})
+	checkHeldMap(t, s, signed)
+	spacePinCheck(t, s.Close() == nil, "close")
+	s = openMapStore(t, path)
+	defer s.Close()
+	assertSuspended(t, s, m.Space, true)
+	checkHeldMap(t, s, signed)
+	m.ExpiresAt--
+	_, err := s.KeepSpaceMap(ctx, m.Space, pairbook.SignSpaceMap(k, m), mapTime)
+	spacePinCheck(t, errors.Is(err, pairbook.ErrRollback), "invalid refresh: %v", err)
+	assertSuspended(t, s, m.Space, true)
+	_, err = s.KeepSpaceMap(ctx, signed.Space, signed, mapTime)
+	spacePinCheck(t, err == nil, "verified refresh: %v", err)
+	assertSuspended(t, s, m.Space, false)
+}
+
+func TestSuspendedMapRejectsStalePinOrMarkAndClearsOnUnpin(t *testing.T) {
+	k, m := mapRecord(t)
+	signed := pairbook.SignSpaceMap(k, m)
+	s := openMapStore(t, filepath.Join(t.TempDir(), "stale-refusal.db"))
+	defer s.Close()
+	pin := keptPin(t, s, signed)
+	assertMapSuspension(t, s, suspensionCheck{pin, pairbook.Mark{}, false})
+	stalePin := pin
+	stalePin.JoinedAt = pin.JoinedAt.Add(-time.Minute)
+	assertMapSuspension(t, s, suspensionCheck{stalePin, signed.Mark(), false})
+	assertSuspended(t, s, m.Space, false)
+	assertMapSuspension(t, s, suspensionCheck{pin, signed.Mark(), true})
+	spacePinCheck(t, s.UnpinSpace(context.Background(), pin.Space) == nil, "unpin")
+	assertSuspended(t, s, pin.Space, false)
+}
