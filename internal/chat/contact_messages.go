@@ -348,7 +348,7 @@ func (m *Model) contactSubmit() tea.Cmd {
 	contact := m.conv.selected.contact
 	switch {
 	case m.compose.draftEmpty():
-		return nil
+		return m.emptySubmit(m.conv.selected)
 	case !m.contactsAvailable():
 		m.status = "this broker doesn't carry contact messages; upgrade it"
 		return nil

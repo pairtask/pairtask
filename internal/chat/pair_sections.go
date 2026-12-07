@@ -221,4 +221,5 @@ func section(title string, rows []string) []string {
 func (m *Model) keepSnapshot(snapshot *protocol.PairingSnapshot) {
 	m.pairing.snapshot, m.pairing.at, m.pairing.refreshErr = snapshot, time.Now(), ""
 	m.snapshotHolds(snapshot)
+	m.leaveDecidedRequest()
 }
