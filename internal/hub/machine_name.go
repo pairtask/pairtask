@@ -17,11 +17,16 @@ import (
 // the operator's name differs from the one last signed. A machine nobody
 // named has none: the zero record.
 func (h *Hub) ownName(ctx context.Context) (pairbook.SignedName, error) {
-	id := h.identity
-	if id == nil || h.store == nil {
+	ep, err := h.PairingEndpoint() // published atomically once the identity has loaded
+	if err != nil || ep.Identity == nil || h.store == nil {
 		return pairbook.SignedName{}, nil
 	}
+	id := ep.Identity
 	self := id.Fingerprint()
+	// A heartbeat, a peer session and a roster read can all ask at once:
+	// one signs, the others see its record, so no two records share a Seq.
+	h.ownNameMu.Lock()
+	defer h.ownNameMu.Unlock()
 	kept, err := h.store.MachineName(ctx, self)
 	if err != nil {
 		return pairbook.SignedName{}, err
@@ -61,13 +66,15 @@ func (h *Hub) machineNames(ctx context.Context) map[string]string {
 	return out
 }
 
-// keepNames keeps the name records a Pairbook passed on with its status:
-// each is checked against the workspace it is listed under, and only a
-// newer verified one replaces the name kept. A bad record changes nothing.
-func (h *Hub) keepNames(ctx context.Context, people []space.PersonStatus) {
+// keepNames keeps the name records a Pairbook passed on with its status,
+// for the workspaces this machine's verified map lets it see (shown) only,
+// so a directory can't fill the table with records of anyone else: each
+// is checked against the workspace it is listed under, and only a newer
+// verified one replaces the name kept. A bad record changes nothing.
+func (h *Hub) keepNames(ctx context.Context, people []space.PersonStatus, shown map[string]bool) {
 	for _, p := range people {
 		for _, w := range p.Workspaces {
-			if w.NameRecord == nil {
+			if w.NameRecord == nil || !shown[w.Workspace] {
 				continue
 			}
 			if _, err := h.store.KeepMachineName(ctx, w.Workspace, *w.NameRecord); err != nil {

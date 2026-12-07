@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
@@ -36,6 +37,12 @@ func (p *PeerMessages) OwnNameRecord(ctx context.Context) ([]byte, error) {
 	return read(ctx), nil
 }
 
+// refusedName: a record the ordering or the checks turned down, as
+// opposed to a store that failed to read or write.
+func refusedName(err error) bool {
+	return errors.Is(err, pairbook.ErrInvalid) || errors.Is(err, pairbook.ErrNameRollback) || errors.Is(err, pairbook.ErrNameConflict)
+}
+
 // SetPeerNameRecord keeps contact's record. One that doesn't parse or
 // verify, is older, or conflicts changes nothing and is no error: a bad
 // name never fails a session.
@@ -49,9 +56,12 @@ func (p *PeerMessages) SetPeerNameRecord(ctx context.Context, contact string, re
 	if err != nil {
 		return false, err
 	}
-	kept, verdict := names.KeepMachineName(ctx, contact, candidate)
-	if verdict != nil && kept.IsZero() {
-		return false, verdict // the store failed, not the record
+	kept, err := names.KeepMachineName(ctx, contact, candidate)
+	if refusedName(err) {
+		return false, nil // the record, not the store: the session goes on
+	}
+	if err != nil {
+		return false, err
 	}
 	return kept.Name != before.Name, nil
 }

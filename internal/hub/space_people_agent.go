@@ -53,7 +53,9 @@ func (h *Hub) fetchStatus(ctx context.Context, pin space.Pin, st space.Statuser)
 	h.noStatus.note(pin.Base, err, h.authority.now())
 	if err == nil {
 		h.statusCache.put(pin.Space, people, h.authority.now())
-		h.keepNames(ctx, people)
+		if shown, err := h.visible(pin.Space); err == nil {
+			h.keepNames(ctx, people, shown)
+		}
 		h.rearmSeen(ctx, people)
 	}
 }
