@@ -3,6 +3,7 @@ package chat_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -82,4 +83,60 @@ func selectContact(h *chatHarness, key string) {
 		h.input(chatKey(tea.KeyTab, 0))
 	}
 	h.t.Fatalf("couldn't select %s", key)
+}
+
+// An unpaired machine that asked to pair again: its tab waits on this side,
+// and its card says so, never that pairing again needs a fresh code.
+func TestUnpairedMachineAskingAgainWaitsForApproval(t *testing.T) {
+	key := "sha256:" + strings.Repeat("f", 64)
+	h := newChatHarness(t, chat.Bounds{})
+	h.input(tea.WindowSizeMsg{Width: 120, Height: 30})
+	inbox, history := h.baseline()
+	h.reply(inbox, chatInbox())
+	h.reply(history, chatHistory())
+	unpaired := contactChatRow(key, "dave-laptop", true)
+	at := time.Now().Add(-time.Hour)
+	unpaired.UnpairedAt = &at
+	reply := contactChatReply(unpaired)
+	reply.PairingResult.Requests = []protocol.PairingRequestView{{IdentityKey: key, Name: "dave-laptop", State: "pending_acceptance", Kind: "repair", RepairsUnpairedAt: &at}}
+	reply.PairingResult.RequestsTotal = 1
+	h.reply(pairingChatRequest(h, "list"), reply)
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+
+	views := contactChatViews(h)
+	chatEqual(t, "one tab for the machine", len(views), 1)
+	chatEqual(t, "it waits on this side", views[0].Label, "⇄ dave-laptop · ffff · your approval needed")
+	selectContact(h, key)
+	screen := ansi.Strip(h.m.View().Content)
+	v3Contains(t, screen, "asked to pair with yours again")
+	if strings.Contains(screen, "needs a fresh code") {
+		t.Fatal("the card asks for a fresh code while the machine's request waits here")
+	}
+}
+
+// A request tab, once the request is decided and a whole listing no longer
+// has it, closes: the chat is back on All, with no unnamed tab left over.
+func TestDecidedRequestTabCloses(t *testing.T) {
+	asking := "sha256:" + strings.Repeat("d", 64)
+	h := newChatHarness(t, chat.Bounds{})
+	h.input(tea.WindowSizeMsg{Width: 120, Height: 30})
+	inbox, history := h.baseline()
+	h.reply(inbox, chatInbox())
+	h.reply(history, chatHistory())
+	reply := contactChatReply()
+	reply.PairingResult.Requests = []protocol.PairingRequestView{{IdentityKey: asking, Name: "carol-desktop", State: "pending_acceptance"}}
+	reply.PairingResult.RequestsTotal = 1
+	h.reply(pairingChatRequest(h, "list"), reply)
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	selectContact(h, asking)
+
+	v2Command(h, "/pair reject "+asking)
+	rejected := contactChatReply()
+	rejected.PairingResult.Requests = []protocol.PairingRequestView{{IdentityKey: asking, Name: "carol-desktop", State: "rejected"}}
+	rejected.PairingResult.RequestsTotal = 1
+	h.reply(pairingChatRequest(h, "reject"), rejected)
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	h.input(chatKey(tea.KeyEscape, 0))
+	chatEqual(t, "back on All", h.m.State().SelectedAll, true)
+	chatEqual(t, "no tab left for the decided request", len(contactChatViews(h)), 0)
 }
