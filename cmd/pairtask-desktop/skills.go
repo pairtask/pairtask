@@ -25,7 +25,7 @@ func runSkills(args []string, e clientEnv, out io.Writer) error {
 		if len(args) > 2 {
 			return errors.New(skillsUsage)
 		}
-		return e.installSkills(first(args[1:]), out)
+		return e.installSkills(clientID(first(args[1:])), out)
 	default:
 		return errors.New(skillsUsage)
 	}
@@ -46,7 +46,7 @@ func (e clientEnv) reportSkills(out io.Writer, asJSON bool) error {
 }
 
 // installSkills with no ID refreshes only clients configured for Pairtask.
-func (e clientEnv) installSkills(id string, out io.Writer) error {
+func (e clientEnv) installSkills(id clientID, out io.Writer) error {
 	if !skillClientID(id) {
 		return errors.New(skillsUsage)
 	}
@@ -58,7 +58,7 @@ func (e clientEnv) installSkills(id string, out io.Writer) error {
 	return e.refreshSkills(id, out)
 }
 
-func skillClientID(id string) bool {
+func skillClientID(id clientID) bool {
 	switch id {
 	case "", "codex", "claude-code":
 		return true
@@ -67,7 +67,7 @@ func skillClientID(id string) bool {
 	}
 }
 
-func (e clientEnv) refreshSkills(id string, out io.Writer) error {
+func (e clientEnv) refreshSkills(id clientID, out io.Writer) error {
 	var errs error
 	for _, dst := range e.skillDestinations() {
 		if !e.shouldInstallSkill(id, dst) {
@@ -80,7 +80,7 @@ func (e clientEnv) refreshSkills(id string, out io.Writer) error {
 
 // A launch-time refresh leaves custom skills alone without treating their
 // presence as a failed install. An explicit reinstall must report the conflict.
-func (e clientEnv) reportSkillInstall(id string, dst skillDestination, out io.Writer) error {
+func (e clientEnv) reportSkillInstall(id clientID, dst skillDestination, out io.Writer) error {
 	err := e.installSkill(dst)
 	if err == nil {
 		fmt.Fprintf(out, "%s: skill installed\n", dst.label)
@@ -93,9 +93,9 @@ func (e clientEnv) reportSkillInstall(id string, dst skillDestination, out io.Wr
 	return fmt.Errorf("%s: %w", dst.label, err)
 }
 
-func (e clientEnv) shouldInstallSkill(id string, dst skillDestination) bool {
+func (e clientEnv) shouldInstallSkill(id clientID, dst skillDestination) bool {
 	if id != "" {
-		return id == dst.id
+		return id == clientID(dst.id)
 	}
 	c, _ := e.client(clientID(dst.id))
 	return e.status(c).Connected
@@ -103,9 +103,9 @@ func (e clientEnv) shouldInstallSkill(id string, dst skillDestination) bool {
 
 // installConnectedSkill keeps a successful MCP connection usable when
 // the user deliberately maintains their own skill.
-func (e clientEnv) installConnectedSkill(id string, out io.Writer) {
+func (e clientEnv) installConnectedSkill(id clientID, out io.Writer) {
 	for _, dst := range e.skillDestinations() {
-		if dst.id != id {
+		if clientID(dst.id) != id {
 			continue
 		}
 		if err := e.installSkill(dst); err != nil {
