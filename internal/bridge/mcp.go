@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pairtask/pairtask/internal/skillmcp"
 )
 
 type receiveArgs struct {
@@ -57,6 +58,7 @@ const sendDescription = "Send a text message with a stable ID and optional in_re
 
 func newMCP(c messagingClient, options *mcp.ServerOptions) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "pairtask", Version: "0.5.0"}, options)
+	skillmcp.Add(s)
 	addReplyTool(s, c)
 	addStatusTools(s, c)
 	addClaimTools(s, c)

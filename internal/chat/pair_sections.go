@@ -151,11 +151,11 @@ func requestWaits(r protocol.PairingRequestView) waiting {
 }
 
 // settledJoins are redemptions that need nothing more from either side.
-var settledJoins = []string{"failed", "declined", "contact"}
+var settledJoins = []string{"failed", "declined", "contact", "unverified", "address_moved"}
 
 // joinWaits: a redemption still in progress waits for the other side.
 func joinWaits(j protocol.PairingJoinView) waiting {
-	if slices.Contains(settledJoins, j.State) {
+	if j.RetiredAt != nil || slices.Contains(settledJoins, j.State) {
 		return settled
 	}
 	return forThem
