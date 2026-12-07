@@ -70,6 +70,11 @@ type Options struct {
 	Seal func(protocol.Message) string
 	// SpaceAction runs a team space tab's commands (#500); nil offers none.
 	SpaceAction SpaceAction
+	// Sidebar starts the chat with the conversations in a sidebar instead
+	// of the tab bar, on a terminal wide enough for it; SidebarChanged
+	// hears Ctrl+B turning it off or on, to keep the choice.
+	Sidebar        bool
+	SidebarChanged func(bool)
 }
 
 // Connection states.
@@ -180,7 +185,9 @@ type Model struct {
 	bulkSeq        int                    // numbers bulk runs for their request tokens
 	usageDirty     bool                   // an inbox change since the last usage read
 	usage          *protocol.InboxStatus  // the last inbox status read, for the header
-	width          int
+	width          int                    // the conversation's width: the terminal's, less the sidebar
+	termWidth      int                    // the terminal's width
+	sidebar        bool                   // the conversations are wanted in a sidebar (Ctrl+B)
 	height         int
 }
 
@@ -205,6 +212,7 @@ func New(opts Options) *Model {
 		opts.Backoff = defaultBackoff()
 	}
 	m := &Model{opts: opts, conn: Connecting, pending: map[string]pendingRequest{}, width: 100, height: 30}
+	m.sidebar = opts.Sidebar
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.timeline = newTimeline()
 	m.inbox.queuedAcks = map[string]*queuedAck{}
