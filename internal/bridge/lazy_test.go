@@ -46,11 +46,15 @@ func TestMCPDiscoveryWithoutBroker(t *testing.T) {
 	c := lazyAgent(t, filepath.Join(t.TempDir(), "missing.sock"), "codex")
 	session := connectMCP(t, c)
 	listed, err := session.ListTools(context.Background(), nil)
-	if err != nil || len(listed.Tools) != 31 {
+	if err != nil || len(listed.Tools) != 32 {
 		t.Fatalf("discovery needs a broker: %+v %v", listed, err)
 	}
+	skill, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "pairtask_skill", Arguments: map[string]any{}})
+	if err != nil || skill.IsError {
+		t.Fatalf("bundled skill unavailable offline: %v", err)
+	}
 	if c.client != nil {
-		t.Fatal("discovery registered an agent")
+		t.Fatal("discovery or skill read registered an agent")
 	}
 	// Configuration can be discovered while offline; the first actual tool
 	// call must expose the connection error instead of claiming to be online.
