@@ -57,7 +57,7 @@ func (p directTopology) assertThirdPeer(t *testing.T, want bool) {
 	// publication. The production retry starts after five seconds;
 	// a three-node race run must allow that retry to converge.
 	for _, edge := range [][2]autoNode{{p.a, p.c}, {p.c, p.a}, {p.b, p.c}, {p.c, p.b}} {
-		waitAutoContactFor(t, edge[0], edge[1], want, 30*time.Second)
+		waitAutoContactFor(t, autoContactWait{edge[0], edge[1], want, 30 * time.Second})
 	}
 }
 
