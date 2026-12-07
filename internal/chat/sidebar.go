@@ -10,10 +10,11 @@ import (
 
 // The sidebar (the operator, 2026-12-07: "sidebar"): the conversations in
 // a column on the left, grouped (All, then Spaces, Machines, Agents and
-// Rooms), each with its unread count, the open one marked. It replaces the
-// tab bar when the terminal is wide enough; Ctrl+B turns it off and on,
-// and the choice is kept (Options.SidebarChanged). On a narrower terminal
-// the tab bar comes back. Number keys and Tab move as before.
+// Rooms), each with the number its key reaches and its unread count, the
+// open one marked, and the closed ones summed up at the end. It replaces
+// the tab bar when the terminal is wide enough; Ctrl+B turns it off and
+// on, and the choice is kept (Options.SidebarChanged). On a narrower
+// terminal the tab bar comes back. Number keys and Tab move as before.
 
 const (
 	sidebarWidth    = 24  // the column, its rule included
@@ -23,6 +24,11 @@ const (
 // sidebarShown: wanted, and the terminal is wide enough for it.
 func (m *Model) sidebarShown() bool {
 	return m.sidebar && m.termWidth >= sidebarMinTotal
+}
+
+// overSidebar: the pointer is on the sidebar's column.
+func (m *Model) overSidebar(x int) bool {
+	return m.sidebarShown() && x < sidebarWidth
 }
 
 // toggleSidebar turns the sidebar off or on, and says so to whoever keeps
@@ -44,48 +50,57 @@ func (m *Model) contentWidth() int {
 	return m.termWidth
 }
 
+// The headings, in order.
+const (
+	groupSpaces = iota
+	groupMachines
+	groupAgents
+	groupRooms
+)
+
 // sidebarGroup is one heading of the sidebar and its conversations.
 type sidebarGroup struct {
 	title string
 	views []ConversationView
 }
 
-// sidebarGroups sorts the visible conversations under their headings, in
-// bar order within each.
+// sidebarGroups sorts the visible conversations under their headings by
+// what each one is, in bar order within each.
 func (m *Model) sidebarGroups() (ConversationView, []sidebarGroup) {
 	groups := []sidebarGroup{{title: "SPACES"}, {title: "⇄ MACHINES"}, {title: "AGENTS"}, {title: "ROOMS"}}
 	var all ConversationView
-	for _, c := range m.conversationViews() {
+	for _, e := range m.conversationEntries() {
 		switch {
-		case c.All:
-			all = c
-		case c.Hidden:
+		case e.view.All:
+			all = e.view
+		case e.view.Hidden:
 		default:
-			groups[groupOf(c)].views = append(groups[groupOf(c)].views, c)
+			g := &groups[groupOf(e.key)]
+			g.views = append(g.views, e.view)
 		}
 	}
 	return all, groups
 }
 
 // groupOf is the heading a conversation goes under.
-func groupOf(c ConversationView) int {
+func groupOf(k viewKey) int {
 	switch {
-	case strings.HasPrefix(c.ID, "space:"):
-		return 0
-	case c.Contact != "":
-		return 1
-	case strings.HasPrefix(c.ID, "#"):
-		return 3
+	case k.isSpace():
+		return groupSpaces
+	case k.isContact():
+		return groupMachines
+	case k.isRoom():
+		return groupRooms
 	}
-	return 2 // agents and groups of agents
+	return groupAgents // agents and groups of agents
 }
 
 // sidebarLines is the column, height rows tall, each sidebarWidth wide with
 // its rule. A list taller than the column keeps the open conversation in
 // view and says how many more there are.
 func (m *Model) sidebarLines(height int) []string {
-	rows := m.sidebarRows()
-	rows = sidebarWindow(rows, m.selectedRow(rows), height)
+	rows, selected := m.sidebarRows()
+	rows = sidebarWindow(rows, selected, height)
 	out := make([]string, height)
 	for i := range out {
 		out[i] = padCells(rowAt(rows, i), sidebarWidth-1) + ruleStyle.Render("│")
@@ -93,15 +108,33 @@ func (m *Model) sidebarLines(height int) []string {
 	return out
 }
 
-// sidebarRows are All, then each heading that has conversations, with its
-// conversations under it.
-func (m *Model) sidebarRows() []string {
+// sidebarRows are All, then each heading that has conversations with its
+// conversations under it, then the closed ones' summary; and the row of
+// the open conversation.
+func (m *Model) sidebarRows() ([]string, int) {
 	all, groups := m.sidebarGroups()
 	rows := []string{sidebarRow(all)}
+	selected := 0
 	for _, g := range groups {
+		if i := g.selectedIndex(); i >= 0 {
+			selected = len(rows) + 1 + i
+		}
 		rows = append(rows, g.rows()...)
 	}
-	return rows
+	if hidden, unread := m.hiddenCounts(); hidden > 0 {
+		rows = append(rows, "", mutedStyle.Render(" "+strconv.Itoa(hidden)+" hidden · "+strconv.Itoa(unread)+" unread"))
+	}
+	return rows, selected
+}
+
+// selectedIndex is the open conversation's place in the group, or -1.
+func (g sidebarGroup) selectedIndex() int {
+	for i, c := range g.views {
+		if c.Selected {
+			return i
+		}
+	}
+	return -1
 }
 
 // rows are the heading and its conversations, or none when it has none.
@@ -124,23 +157,20 @@ func rowAt(rows []string, i int) string {
 	return ""
 }
 
-// sidebarRow is one conversation: marked when open, its name cut to fit,
-// its unread count at the right.
+// sidebarRow is one conversation: marked when open, the number its key
+// reaches, its name cut to fit, its unread count at the right.
 func sidebarRow(c ConversationView) string {
-	name := "All"
-	if !c.All {
-		name = strings.TrimPrefix(cmpLabel(c), "⇄ ")
-	}
 	badge := ""
 	if c.Unread > 0 {
 		badge = " •" + strconv.Itoa(c.Unread)
 	}
-	mark := "  "
+	mark := " "
 	if c.Selected {
-		mark = "▸ "
+		mark = "▸"
 	}
-	room := sidebarWidth - 1 - len([]rune(mark)) - ansi.StringWidth(badge) - 1
-	text := mark + padCells(ansi.Truncate(name, max(1, room), "…"), room) + badge
+	head := mark + strconv.Itoa(c.Position) + " "
+	room := sidebarWidth - 1 - ansi.StringWidth(head) - ansi.StringWidth(badge) - 1
+	text := head + padCells(fitName(sidebarName(c), max(1, room)), room) + badge
 	switch {
 	case c.Selected:
 		return pickStyle.Render(padCells(text, sidebarWidth-1))
@@ -150,21 +180,33 @@ func sidebarRow(c ConversationView) string {
 	return text
 }
 
-func cmpLabel(c ConversationView) string {
-	if c.Label != "" {
-		return safe(c.Label)
+// sidebarName is the conversation's name without what its heading says.
+func sidebarName(c ConversationView) string {
+	if c.All {
+		return "All"
 	}
-	return safe(c.ID)
+	name := safe(c.ID)
+	if c.Label != "" {
+		name = safe(c.Label)
+	}
+	name = strings.TrimPrefix(name, "⇄ ")
+	return strings.TrimPrefix(name, "Team space · ")
 }
 
-// selectedRow is the row of the open conversation, or 0.
-func (m *Model) selectedRow(rows []string) int {
-	for i, r := range rows {
-		if strings.HasPrefix(ansi.Strip(r), "▸ ") {
-			return i
+// fitName cuts a name to width cells. A name ending in " · xxxx" (a
+// machine's short key, a state) keeps that ending and cuts before it.
+func fitName(name string, width int) string {
+	if ansi.StringWidth(name) <= width {
+		return name
+	}
+	cut := strings.LastIndex(name, " · ")
+	if cut > 0 {
+		tail := name[cut:]
+		if room := width - ansi.StringWidth(tail); room >= 4 {
+			return ansi.Truncate(name[:cut], room, "…") + tail
 		}
 	}
-	return 0
+	return ansi.Truncate(name, width, "…")
 }
 
 // sidebarWindow cuts rows to height, keeping row keep in view and ending
@@ -174,9 +216,9 @@ func sidebarWindow(rows []string, keep, height int) []string {
 		return rows
 	}
 	shown := height - 1
-	start := max(0, min(keep-shown+1, len(rows)-shown))
-	if keep < shown {
-		start = 0
+	start := 0
+	if keep >= shown {
+		start = min(keep-shown+1, len(rows)-shown)
 	}
 	out := append([]string{}, rows[start:start+shown]...)
 	return append(out, mutedStyle.Render(" +"+strconv.Itoa(len(rows)-shown)+" more"))

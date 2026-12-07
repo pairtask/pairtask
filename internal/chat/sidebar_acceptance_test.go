@@ -1,6 +1,7 @@
 package chat_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,16 @@ import (
 // wanted, at width × 30; changed records each Ctrl+B choice.
 func sidebarChat(t *testing.T, width int, changed *[]bool) *chatHarness {
 	t.Helper()
+	return sidebarChatWith(t, width, changed, []string{"codex-1", "claude-1"})
+}
+
+// sidebarChatWith is sidebarChat with these agents online and this history.
+func sidebarChatWith(t *testing.T, width int, changed *[]bool, agents []string, history ...protocol.Message) *chatHarness {
+	t.Helper()
+	var online []protocol.AgentPresence
+	for _, id := range agents {
+		online = append(online, protocol.AgentPresence{AgentID: id, ProtocolVersion: protocol.Version})
+	}
 	h := newChatHarnessWith(t, chat.Bounds{}, protocol.SessionCapabilities, func(o *chat.Options) {
 		o.Sidebar = true
 		o.SidebarChanged = func(on bool) { *changed = append(*changed, on) }
@@ -28,11 +39,11 @@ func sidebarChat(t *testing.T, width int, changed *[]bool) *chatHarness {
 	req := h.take(protocol.TypeOperatorSnapshot)
 	h.reply(req, protocol.Message{Type: protocol.TypeOperatorSnapshot, Snapshot: &protocol.OperatorSnapshot{
 		Watermark: protocol.Watermark{Epoch: "epoch", Revision: 1},
-		Agents:    []protocol.AgentPresence{{AgentID: "codex-1", ProtocolVersion: protocol.Version}, {AgentID: "claude-1", ProtocolVersion: protocol.Version}}, AgentsTotal: 2,
+		Agents:    online, AgentsTotal: len(online),
 	}})
-	inbox, history := h.take(protocol.TypeOperatorReceive), h.take(protocol.TypeOperatorHistory)
+	inbox, page := h.take(protocol.TypeOperatorReceive), h.take(protocol.TypeOperatorHistory)
 	h.reply(inbox, chatInbox())
-	h.reply(history, chatHistory())
+	h.reply(page, chatHistory(history...))
 	row := contactChatRow("sha256:"+strings.Repeat("2", 64), "bob-sandbox", true)
 	row.EstablishedAt = time.Now()
 	h.await(func() bool { return h.m.State().InFlight == 0 })
@@ -51,7 +62,7 @@ func TestSidebarListsConversationsByGroupAtWideTerminals(t *testing.T) {
 	var changed []bool
 	h := sidebarChat(t, 120, &changed)
 	side := sidebarColumn(screenLines(h))
-	for _, want := range []string{"▸ All", " ⇄ MACHINES", "  bob-sandbox · 2222", " AGENTS", "  codex-1", "  claude-1"} {
+	for _, want := range []string{"▸1 All", " ⇄ MACHINES", " 4 bob-sandbox · 2222", " AGENTS", " 2 codex-1", " 3 claude-1"} {
 		if !slices.ContainsFunc(side, func(s string) bool { return strings.HasPrefix(s, want) }) {
 			t.Fatalf("sidebar lacks %q:\n%s", want, strings.Join(side, "\n"))
 		}
@@ -62,8 +73,8 @@ func TestSidebarListsConversationsByGroupAtWideTerminals(t *testing.T) {
 	requireSidebarFrame(t, screenLines(h), 120)
 	// Tab moves the selection; the sidebar marks it.
 	h.input(chatKey(tea.KeyTab, 0))
-	marked := slices.IndexFunc(screenLines(h), func(l string) bool { return strings.HasPrefix(l, "▸ ") })
-	if marked < 0 || strings.HasPrefix(screenLines(h)[marked], "▸ All") {
+	marked := slices.IndexFunc(screenLines(h), func(l string) bool { return strings.HasPrefix(l, "▸") })
+	if marked < 0 || !strings.HasPrefix(screenLines(h)[marked], "▸2 codex-1") {
 		t.Fatal("Tab didn't move the sidebar's mark")
 	}
 }
@@ -82,12 +93,19 @@ func sidebarColumn(lines []string) []string {
 func requireSidebarFrame(t *testing.T, lines []string, width int) {
 	t.Helper()
 	for _, l := range lines {
-		if ansi.StringWidth(l) > width || !strings.Contains(l, "│") {
-			t.Fatalf("a row overflows or lacks the sidebar's rule: %q", l)
-		}
+		requireSidebarRow(t, l, width)
 	}
-	if strings.Contains(strings.Join(lines, "\n"), "1 All") {
-		t.Fatal("the tab bar shows beside the sidebar")
+}
+
+// requireSidebarRow: the row fits, carries the rule, and holds no tab bar
+// beside the sidebar.
+func requireSidebarRow(t *testing.T, l string, width int) {
+	t.Helper()
+	if ansi.StringWidth(l) > width || !strings.Contains(l, "│") {
+		t.Fatalf("a row overflows or lacks the sidebar's rule: %q", l)
+	}
+	if strings.Contains(ansi.Cut(l, 24, width), "1 All") {
+		t.Fatalf("the tab bar shows beside the sidebar: %q", l)
 	}
 }
 
@@ -119,4 +137,51 @@ func TestTheSidebarGivesWayOnANarrowTerminal(t *testing.T) {
 	v3Contains(t, screen, "1 All")
 	h.input(tea.WindowSizeMsg{Width: 120, Height: 30})
 	v3Contains(t, strings.Join(screenLines(h), "\n"), " AGENTS")
+}
+
+// The wheel over the sidebar scrolls nothing; beside it, the transcript.
+func TestReviewSidebarWheelDoesNotScrollConversationUnderSidebar(t *testing.T) {
+	var changed, history = []bool{}, []protocol.Message{}
+	for i := 40; i >= 1; i-- {
+		history = append(history, chatIncoming(fmt.Sprintf("wheel-%02d", i), uint64(i)))
+	}
+	h := sidebarChatWith(t, 120, &changed, []string{"codex-1"}, history...)
+	h.input(tea.MouseWheelMsg{X: 5, Y: 5, Button: tea.MouseWheelUp})
+	chatEqual(t, "the wheel over the sidebar", h.m.State().ScrollOffset, 0)
+	h.input(tea.MouseWheelMsg{X: 30, Y: 5, Button: tea.MouseWheelUp})
+	chatEqual(t, "the wheel beside it", h.m.State().ScrollOffset, 3)
+}
+
+// Agents named like a space or a room are agents.
+func TestReviewSidebarUsesActualConversationKinds(t *testing.T) {
+	var changed []bool
+	h := sidebarChatWith(t, 120, &changed, []string{"space:agent", "#agent"})
+	side := sidebarColumn(screenLines(h))
+	for _, heading := range []string{" SPACES", " ROOMS"} {
+		if slices.Contains(side, heading) {
+			t.Fatalf("an agent was put under %q:\n%s", heading, strings.Join(side, "\n"))
+		}
+	}
+	agents := slices.Index(side, " AGENTS")
+	if agents < 0 {
+		t.Fatalf("no AGENTS heading:\n%s", strings.Join(side, "\n"))
+	}
+	for _, id := range []string{"space:agent", "#agent"} {
+		if !slices.ContainsFunc(side[agents:], func(s string) bool { return strings.Contains(s, id) }) {
+			t.Fatalf("%s isn't under AGENTS:\n%s", id, strings.Join(side, "\n"))
+		}
+	}
+}
+
+// A conversation closed with /close is summed up, as the bar does.
+func TestReviewSidebarKeepsHiddenUnreadSummary(t *testing.T) {
+	var changed []bool
+	h := sidebarChat(t, 120, &changed)
+	conversationOpen(h, "codex-1")
+	v2Command(h, "/close")
+	side := strings.Join(sidebarColumn(screenLines(h)), "\n")
+	v3Contains(t, side, "1 hidden · 0 unread")
+	if strings.Contains(side, "codex-1") {
+		t.Fatalf("a closed conversation is still listed:\n%s", side)
+	}
 }
