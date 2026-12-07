@@ -32,13 +32,13 @@ CREATE TABLE IF NOT EXISTS peer_joins (
 
 var _ peer.JoinStore = (*Store)(nil)
 
-const joinInsertColumns = `operation_id, joiner, joiner_name, invitation_id, inviter_operation_id, peer, transcript_id, state, created_at, updated_at, destination, decision_confirmed_at, repair, begun_mark`
+const joinInsertColumns = `operation_id, joiner, joiner_name, invitation_id, inviter_operation_id, peer, transcript_id, state, created_at, updated_at, destination, decision_confirmed_at, repair, begun_mark, redeem_error`
 
 // joinSelect reads joins, with the mode of their ledger row (#276).
 // destination came later: older rows have NULL, read as empty.
 const joinSelect = `SELECT j.operation_id, j.joiner, j.joiner_name, j.invitation_id, j.inviter_operation_id, j.peer, j.transcript_id,
     j.state, j.created_at, j.updated_at, COALESCE(j.destination, ''), COALESCE(j.decision_confirmed_at, ''), j.repair, j.begun_mark,
-    COALESCE(j.retired_at, ''), COALESCE(x.mode, '')
+    COALESCE(j.retired_at, ''), COALESCE(x.mode, ''), COALESCE(j.redeem_error, '')
 FROM peer_joins j LEFT JOIN pairing_exchanges x ON x.operation_id = j.operation_id AND x.role = 'joiner'`
 
 // BeginJoin records a join's intent, with the authority mark it begins
@@ -121,9 +121,9 @@ func (s *Store) RecordReceipt(ctx context.Context, opID string, receipt peer.Joi
 	})
 }
 
-func (s *Store) FailJoin(ctx context.Context, opID string, at time.Time) (peer.JoinRecord, error) {
+func (s *Store) FailJoin(ctx context.Context, opID string, at time.Time, cause string) (peer.JoinRecord, error) {
 	return s.updateJoin(ctx, opID, func(r peer.JoinRecord) (peer.JoinRecord, bool, error) {
-		return peer.Fail(r, at)
+		return peer.Fail(r, at, cause)
 	})
 }
 
@@ -195,12 +195,12 @@ func (s *Store) inJoinTx(ctx context.Context, apply func(*sql.Tx) (peer.JoinReco
 }
 
 func putJoin(ctx context.Context, tx *sql.Tx, r peer.JoinRecord) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO peer_joins (`+joinInsertColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := tx.ExecContext(ctx, `INSERT INTO peer_joins (`+joinInsertColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(operation_id) DO UPDATE SET invitation_id = excluded.invitation_id, inviter_operation_id = excluded.inviter_operation_id,
     peer = excluded.peer, transcript_id = excluded.transcript_id, state = excluded.state, updated_at = excluded.updated_at,
-    decision_confirmed_at = excluded.decision_confirmed_at`,
+    decision_confirmed_at = excluded.decision_confirmed_at, redeem_error = excluded.redeem_error`,
 		r.OperationID, r.Joiner, r.JoinerName, r.InvitationID, r.InviterOperationID, r.Peer, r.TranscriptID,
-		string(r.State), stamp(r.CreatedAt), stamp(r.UpdatedAt), r.Destination, optionalStamp(r.DecisionConfirmedAt), r.Repair, int64(r.BegunMark))
+		string(r.State), stamp(r.CreatedAt), stamp(r.UpdatedAt), r.Destination, optionalStamp(r.DecisionConfirmedAt), r.Repair, int64(r.BegunMark), r.RedeemError)
 	if err != nil {
 		return fmt.Errorf("store join: %w", err)
 	}
@@ -217,7 +217,7 @@ func scanJoin(row rowScanner) (peer.JoinRecord, bool, error) {
 	var mark int64
 	times := make([]string, 4)
 	err := row.Scan(&r.OperationID, &r.Joiner, &r.JoinerName, &r.InvitationID, &r.InviterOperationID, &r.Peer,
-		&r.TranscriptID, &state, &times[0], &times[1], &r.Destination, &times[2], &r.Repair, &mark, &times[3], &mode)
+		&r.TranscriptID, &state, &times[0], &times[1], &r.Destination, &times[2], &r.Repair, &mark, &times[3], &mode, &r.RedeemError)
 	if errors.Is(err, sql.ErrNoRows) {
 		return peer.JoinRecord{}, false, nil
 	}
