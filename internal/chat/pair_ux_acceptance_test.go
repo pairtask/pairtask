@@ -213,3 +213,32 @@ func TestPairUXAcceptanceSignedNameIsTheShownName(t *testing.T) {
 		t.Fatal("this side's alias was shown as the machine's name")
 	}
 }
+
+// #557, review: a machine that renamed itself shows its new signed name in
+// every shown place; this side's alias stays an alias and is never shown as
+// its name; its old pairing name appears nowhere.
+func TestPairUXAcceptanceRenamedMachineWithAnAlias(t *testing.T) {
+	key := "sha256:" + strings.Repeat("a", 64)
+	row := contactChatRow(key, "old-name", true)
+	row.MachineName = "new-name"
+	row.LocalName = "local-alias"
+	h := contactChatHarness(t, row)
+	chatEqual(t, "tab", contactChatViews(h)[0].Label, "⇄ new-name · aaaa")
+	h.input(chatKey(tea.KeyTab, 0))
+	req := h.take(protocol.TypeOperatorContact)
+	h.reply(req, contactMessagesPage(key))
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	hint := h.m.State().Hint
+	v3Contains(t, hint, "to ⇄ new-name · aaaa")
+	v3Contains(t, hint, "→ new-name · aaaa's operator")
+	for _, stale := range []string{"old-name", "local-alias's operator"} {
+		if strings.Contains(hint, stale) {
+			t.Fatalf("hint shows %q: %s", stale, hint)
+		}
+	}
+	_, panel := pairSummaryView(t, row)
+	v3Contains(t, panel, "new-name · aaaa (your alias: local-alias)")
+	if strings.Contains(panel, "old-name") {
+		t.Fatalf("the pairing panel shows the old pairing name: %s", panel)
+	}
+}

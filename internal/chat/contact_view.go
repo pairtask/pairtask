@@ -129,7 +129,7 @@ func (c *contactRenderCache) matches(m *Model, contact protocol.PairingContactVi
 }
 
 func (m *Model) contactRenderKey(c protocol.PairingContactView, revision uint64) contactRenderKey {
-	return contactRenderKey{revision: revision, width: m.width, label: contactDisplay(c), tag: workspaceTag(c),
+	return contactRenderKey{revision: revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
 		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, pending: m.pendingAvailable()}
 }
 

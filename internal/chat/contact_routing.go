@@ -214,7 +214,7 @@ func (m *Model) recipientSegments(key viewKey) []hintSegment {
 	if problem := m.heldProblem(a); problem != "" {
 		return []hintSegment{{"✗ " + problem, errStyle}}
 	}
-	to := ws + "'s operator"
+	to := safe(m.contactLabelOf(key)) + "'s operator" // shown; ws stays the address in agent@ws
 	if len(a.to) > 0 {
 		named := make([]string, len(a.to))
 		for i, name := range a.to {

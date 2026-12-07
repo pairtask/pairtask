@@ -60,10 +60,10 @@ func (m *Model) contactNameResult(req pendingRequest, resp protocol.Message) tea
 	m.refreshDirectory()
 	if name == "" {
 		c, _ := m.contact(contact)
-		m.status = "name cleared; it shows as " + safe(contactDisplay(c))
+		m.status = "alias cleared; it shows as " + safe(machineLabelOf(c))
 		return nil
 	}
-	m.status = "this side calls it " + safe(name)
+	m.status = "your alias for it is " + safe(name) + "; it still shows as its own name"
 	return nil
 }
 
@@ -167,7 +167,7 @@ const spaceLinkNote = "made by a team space: it lasts while a space you share gr
 // pairedRow is a paired workspace: how it stands and what this side calls
 // it, then its key, who dials and since when.
 func pairedRow(c protocol.PairingContactView) []string {
-	name := safe(machineLabelOf(c)) + selfNameNote(c)
+	name := safe(machineLabelOf(c)) + aliasNote(c)
 	dials := "waits to be dialed"
 	if c.Dials {
 		dials = "this side dials " + safe(c.Destination)
@@ -204,17 +204,14 @@ func (m *Model) selfNamed() bool {
 	return s == nil || shownName(s.SelfName) != ""
 }
 
-// selfNameNote is " (they call themselves X)" when this side calls the
-// contact by another name than it gives itself.
-func selfNameNote(c protocol.PairingContactView) string {
-	peerName := shownName(c.Name)
-	if c.LocalName == "" || peerName == "" {
+// aliasNote is this side's own alias for the machine, used to address it
+// in commands and @-names, when it has one (#557); the shown name is
+// always the machine's own.
+func aliasNote(c protocol.PairingContactView) string {
+	if c.LocalName == "" {
 		return ""
 	}
-	if peerName == c.LocalName {
-		return ""
-	}
-	return " (they call themselves " + safe(peerName) + ")"
+	return " (your alias: " + safe(c.LocalName) + ")"
 }
 
 // redeemNameHint warns a redemption without NAME when this workspace has

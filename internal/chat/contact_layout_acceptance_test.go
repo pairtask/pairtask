@@ -39,13 +39,13 @@ func TestContactLayoutAcceptanceHeaderIdentityMatrix(t *testing.T) {
 		to                    []string
 		want                  string
 	}{
-		{"in-operator-operator", "in", "", nil, "⇄ Peer → you [remote]"},
-		{"in-operator-agent", "in", "", []string{"claude-1"}, "⇄ Peer → claude-1 [remote]"},
+		{"in-operator-operator", "in", "", nil, "⇄ Peer · aaaa → you [remote]"},
+		{"in-operator-agent", "in", "", []string{"claude-1"}, "⇄ Peer · aaaa → claude-1 [remote]"},
 		{"in-agent-operator", "in", "codex-1", nil, "codex-1@Peer → you [remote]"},
 		{"in-agent-agent", "in", "codex-1", []string{"claude-1"}, "codex-1@Peer → claude-1 [remote]"},
-		{"out-operator-operator", "out", "", nil, "you → ⇄ Peer"},
+		{"out-operator-operator", "out", "", nil, "you → ⇄ Peer · aaaa"},
 		{"out-operator-agent", "out", "", []string{"codex-1"}, "you → codex-1@Peer"},
-		{"out-agent-operator", "out", "claude-1", nil, "claude-1 → ⇄ Peer"},
+		{"out-agent-operator", "out", "claude-1", nil, "claude-1 → ⇄ Peer · aaaa"},
 		{"out-agent-agent", "out", "claude-1", []string{"codex-1"}, "claude-1 → codex-1@Peer"},
 		{"in-many", "in", "codex-1", []string{"claude-1", "reviewer"}, "codex-1@Peer → claude-1, reviewer [remote]"},
 		{"out-many", "out", "claude-1", []string{"codex-1", "reviewer"}, "claude-1 → codex-1@Peer, reviewer@Peer"},
@@ -79,7 +79,7 @@ func TestContactLayoutAcceptanceBlankMessageSeparators(t *testing.T) {
 	lines := strings.Split(view, "\n")
 	at := contactLayoutLine(t, view, first.Text)
 	chatEqual(t, "blank line separates messages", strings.TrimSpace(lines[at+1]), "")
-	chatEqual(t, "next header follows blank", strings.TrimSpace(lines[at+2]), contactLayoutAt.Local().Format("15:04")+"  ⇄ Peer → you [remote]")
+	chatEqual(t, "next header follows blank", strings.TrimSpace(lines[at+2]), contactLayoutAt.Local().Format("15:04")+"  ⇄ Peer · aaaa → you [remote]")
 }
 
 func TestContactLayoutAcceptanceReviewStateAndAcksHaveOwnLines(t *testing.T) {
