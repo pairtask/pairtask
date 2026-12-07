@@ -120,6 +120,9 @@ func identityOf(t tagWord) tagIdentity {
 // theirs belongs to, or which side a tag names; a tag already names its
 // scope, so nothing is appended to it.
 func (m *Model) agentPickNote(item string) string {
+	if m.conv.selected.isSpace() {
+		return m.spacePickNote(item)
+	}
 	if note := m.sideNote(parseTag(item)); note != "" {
 		return mutedStyle.Render("  " + note)
 	}

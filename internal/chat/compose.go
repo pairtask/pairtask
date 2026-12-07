@@ -183,6 +183,9 @@ func (m *Model) enter() tea.Cmd {
 	if m.conv.selected.isContact() {
 		return m.contactSubmit() // a contact tab sends to the workspace
 	}
+	if m.conv.selected.isSpace() {
+		return m.spaceSubmit() // a space tab sends to the machines it tags
+	}
 	return m.submit()
 }
 

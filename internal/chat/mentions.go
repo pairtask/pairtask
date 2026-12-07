@@ -86,6 +86,9 @@ func (m *Model) mentionCandidates(fragment string) []string {
 	if key.isContact() {
 		return m.contactCandidates(pickQuery{key.contact, fragment})
 	}
+	if key.isSpace() {
+		return m.spaceCandidates(fragment)
+	}
 	if !key.isGroup() && !key.isRoom() {
 		return m.agentCandidates(fragment)
 	}

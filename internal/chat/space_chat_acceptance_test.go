@@ -1,0 +1,256 @@
+package chat_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+// The writable space tab (#557; the operator, 2026-12-07: "1 tab per
+// space", "@builder@daniyar", "just like today in the paired chat").
+
+var (
+	selfKey   = reachKey("1")
+	bobKey    = reachKey("2")
+	carolKey  = reachKey("3")
+	daveKey   = reachKey("4")
+	twinAKey  = "sha256:aaaa" + strings.Repeat("5", 60)
+	twinBKey  = "sha256:bbbb" + strings.Repeat("5", 60)
+	spaceSelf = protocol.SpaceWorkspace{Workspace: selfKey, Name: "siamion-mac", Online: true, Agents: []protocol.SpaceAgent{{Name: "claude-1"}}}
+)
+
+func spaceContact(key, name string, confirmed bool) protocol.PairingContactView {
+	c := contactChatRow(key, name, confirmed)
+	c.SpaceManaged = true
+	return c
+}
+
+// spaceChat opens a space tab whose roster lists machines, with this
+// machine's pairing listing holding contacts, and answers the space tab's
+// loads of each readable machine's conversation from pages.
+func spaceChat(t *testing.T, contacts []protocol.PairingContactView, machines []protocol.SpaceWorkspace, pages map[string][]protocol.ContactMessageView) *chatHarness {
+	t.Helper()
+	h := spaceTabsHarness(t)
+	snapshot := contactChatReply(contacts...)
+	snapshot.PairingResult.SelfIdentity = selfKey
+	v2Command(h, "/pair status")
+	h.reply(pairingChatRequest(h, "status"), snapshot)
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	h.input(chatKey(tea.KeyEscape, 0))
+	updateSpaceTab(h, "active", 1)
+	h.reply(h.take(protocol.TypeOperatorSpace), protocol.Message{Type: protocol.TypeOperatorSpaceResult, SpaceResult: &protocol.SpaceResult{StatusKnown: true,
+		People: []protocol.SpacePerson{{Name: "Team", Role: "member", Workspaces: append([]protocol.SpaceWorkspace{spaceSelf}, machines...)}}}})
+	for _, c := range contacts {
+		if !c.Confirmed {
+			continue
+		}
+		req := h.take(protocol.TypeOperatorContact)
+		h.reply(req, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpList, ContactKey: req.ContactKey,
+			ContactPage: &protocol.ContactMessagePage{Contact: req.ContactKey, Messages: pages[req.ContactKey]}})
+	}
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	return h
+}
+
+func teamMachines() ([]protocol.PairingContactView, []protocol.SpaceWorkspace) {
+	contacts := []protocol.PairingContactView{spaceContact(bobKey, "bob-sandbox", true), spaceContact(carolKey, "carol-mac", true), spaceContact(daveKey, "dave-laptop", false)}
+	machines := []protocol.SpaceWorkspace{
+		{Workspace: bobKey, Name: "bob-sandbox", Online: true, Agents: []protocol.SpaceAgent{{Name: "builder"}, {Name: "codex-1"}}},
+		{Workspace: carolKey, Name: "carol-mac", Agents: []protocol.SpaceAgent{{Name: "reviewer"}}},
+		{Workspace: daveKey, Name: "dave-laptop", Agents: []protocol.SpaceAgent{{Name: "tester"}}},
+	}
+	return contacts, machines
+}
+
+func TestSpaceTabPickerOffersEachReachableAgentAsAgentAtMachine(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	v2Type(h, "@")
+	p := h.m.State().Picker
+	if p == nil {
+		t.Fatal("no picker in a space tab")
+	}
+	for _, want := range []string{"builder@bob-sandbox", "codex-1@bob-sandbox", "operator@bob-sandbox", "reviewer@carol-mac", "operator"} {
+		if !slices.Contains(p.Items, want) {
+			t.Fatalf("picker lacks %q: %v", want, p.Items)
+		}
+	}
+	if slices.ContainsFunc(p.Items, func(s string) bool { return strings.HasSuffix(s, "@dave-laptop") }) {
+		t.Fatalf("an agent of a machine not yet reachable is offered: %v", p.Items)
+	}
+}
+
+func TestSpaceTabSendsOneMessagePerTaggedMachine(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	v2Type(h, "@builder@bob-sandbox @reviewer@carol-mac @operator please look")
+	chatEqual(t, "hint names both machines", strings.Contains(h.m.State().Hint, "bob-sandbox · 2222: builder") && strings.Contains(h.m.State().Hint, "carol-mac · 3333: reviewer"), true)
+	h.input(chatKey(tea.KeyEnter, 0))
+	first, second := h.take(protocol.TypeOperatorContact), h.take(protocol.TypeOperatorContact)
+	if first.ContactKey != bobKey { // sent together; match them by machine
+		first, second = second, first
+	}
+	chatEqual(t, "one send to the first machine named", first.ContactKey, bobKey)
+	chatEqual(t, "one to the next", second.ContactKey, carolKey)
+	chatEqual(t, "first to its agent", slices.Equal(first.ContactTo, []string{"builder"}), true)
+	chatEqual(t, "second to its agent", slices.Equal(second.ContactTo, []string{"reviewer"}), true)
+	chatEqual(t, "same text", first.ContactText+"|"+second.ContactText, "please look|please look")
+	chatEqual(t, "our operator rides on the first send", first.ContactOperatorHere, true)
+	chatEqual(t, "and only on it", second.ContactOperatorHere, false)
+	chatEqual(t, "two sends, two IDs", first.MessageID != second.MessageID && first.MessageID != "", true)
+
+	// One refused, one accepted: the draft stays; Enter resends only the
+	// refused one, unchanged.
+	h.reply(first, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpSend, ContactKey: bobKey,
+		ContactMessage: &protocol.ContactMessageView{ID: first.MessageID, Contact: bobKey, Direction: "out", Text: "please look", To: []string{"builder"}, CreatedAt: time.Now()}})
+	h.reply(second, protocol.Message{Type: protocol.TypeError, Code: "paused", Detail: "contact paused"})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	chatEqual(t, "draft kept", h.m.State().Draft, "@builder@bob-sandbox @reviewer@carol-mac @operator please look")
+	v3Contains(t, h.m.State().Status, "sent to bob-sandbox · 2222")
+	v3Contains(t, h.m.State().Status, "not sent to carol-mac · 3333")
+	h.input(chatKey(tea.KeyEnter, 0))
+	again := h.take(protocol.TypeOperatorContact)
+	chatEqual(t, "only the refused machine again", again.ContactKey, carolKey)
+	chatEqual(t, "with the same ID", again.MessageID, second.MessageID)
+	h.reply(again, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpSend, ContactKey: carolKey,
+		ContactMessage: &protocol.ContactMessageView{ID: second.MessageID, Contact: carolKey, Direction: "out", Text: "please look", To: []string{"reviewer"}, CreatedAt: time.Now()}})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	chatEqual(t, "draft cleared once both took it", h.m.State().Draft, "")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "you → ⇄ carol-mac · 3333: reviewer")
+}
+
+func TestSpaceTabRefusesWhatItCannotSend(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	for draft, want := range map[string]string{
+		"@builder hi":            "say which machine",
+		"@builder@nowhere hi":    "no machine nowhere in this space",
+		"@ghost@bob-sandbox hi":  "ghost isn't an agent bob-sandbox · 2222 lists",
+		"@tester@dave-laptop hi": "waiting for them to accept",
+		"just text":              "tag who gets it",
+		"@builder@bob-sandbox":   "message is empty",
+		"@operator@bob-sandbox @builder@bob-sandbox hi": "its operator or to its agents, not both",
+	} {
+		setDraft(h, draft)
+		v3Contains(t, h.m.State().Hint, want)
+		h.input(chatKey(tea.KeyEnter, 0))
+		chatEqual(t, "nothing sent for "+draft, h.m.State().InFlight, 0)
+	}
+}
+
+// Two machines with the same name: the name names neither, each is named
+// by its first four hex, and the picker writes that.
+func TestSpaceTabTellsMachinesWithOneNameApartByKey(t *testing.T) {
+	contacts := []protocol.PairingContactView{spaceContact(twinAKey, "macbook", true), spaceContact(twinBKey, "macbook", true)}
+	machines := []protocol.SpaceWorkspace{
+		{Workspace: twinAKey, Name: "macbook", Agents: []protocol.SpaceAgent{{Name: "a1"}}},
+		{Workspace: twinBKey, Name: "macbook", Agents: []protocol.SpaceAgent{{Name: "b1"}}},
+	}
+	h := spaceChat(t, contacts, machines, nil)
+	v2Type(h, "@")
+	p := h.m.State().Picker
+	if p == nil {
+		t.Fatal("no picker")
+	}
+	for _, want := range []string{"a1@aaaa", "b1@bbbb"} {
+		if !slices.Contains(p.Items, want) {
+			t.Fatalf("picker doesn't name twins by key: %v", p.Items)
+		}
+	}
+	setDraft(h, "@a1@macbook hi")
+	v3Contains(t, h.m.State().Hint, "two machines in this space are called macbook")
+	setDraft(h, "@a1@aaaa hi")
+	v3Contains(t, h.m.State().Hint, "to ⇄ macbook · aaaa: a1")
+}
+
+// The tab shows the machines' conversations merged, each line naming its
+// machine, and reading them here marks nothing read.
+func TestSpaceTabShowsTheMachinesConversationsMerged(t *testing.T) {
+	contacts, machines := teamMachines()
+	at := time.Date(2026, 12, 7, 11, 0, 0, 0, time.Local)
+	pages := map[string][]protocol.ContactMessageView{
+		bobKey:   {{ID: "b1", Contact: bobKey, Direction: "in", From: "builder", Text: "build is green", CreatedAt: at.Add(2 * time.Minute), Cursor: 1}},
+		carolKey: {{ID: "c1", Contact: carolKey, Direction: "out", To: []string{"reviewer"}, Text: "review please", CreatedAt: at.Add(time.Minute), Cursor: 1}},
+	}
+	h := spaceChat(t, contacts, machines, pages)
+	screen := ansi.Strip(h.m.View().Content)
+	v3Contains(t, screen, "review please")
+	v3Contains(t, screen, "build is green")
+	if strings.Index(screen, "review please") > strings.Index(screen, "build is green") {
+		t.Fatalf("merged conversation out of order:\n%s", screen)
+	}
+	v3Contains(t, screen, "11:01 you → ⇄ carol-mac · 3333: reviewer")
+	v3Contains(t, screen, "11:02 ⇄ bob-sandbox · 2222 · builder → you")
+	chatEqual(t, "no read marks sent from the space view", h.m.State().InFlight, 0)
+}
+
+// /agents in a space tab lists its machines, this one first, each with
+// the tags that write to its agents.
+func TestSpaceTabAgentsListsMachinesAndTags(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	v2Command(h, "/agents")
+	screen := ansi.Strip(h.m.View().Content)
+	for _, want := range []string{"Agents in", "siamion-mac · 1111 · online · this machine", "@claude-1@here", "bob-sandbox · 2222 · online · can message", "@builder@bob-sandbox", "dave-laptop · 4444 · offline · waiting for them to accept", "@tester@dave-laptop"} {
+		v3Contains(t, screen, want)
+	}
+	if strings.Index(screen, "siamion-mac · 1111 · online") > strings.Index(screen, "bob-sandbox · 2222 · online · can message") {
+		t.Fatal("this machine isn't listed first")
+	}
+}
+
+// setDraft replaces the composer's text with text, as typed.
+func setDraft(h *chatHarness, text string) {
+	h.t.Helper()
+	for range []rune(h.m.State().Draft) {
+		h.input(chatKey(tea.KeyBackspace, 0))
+	}
+	v2Type(h, text)
+}
+
+// A send whose answer the connection lost goes again after the reconnect,
+// unchanged: the same ID, machine and text, never a new message.
+func TestSpaceTabResendsALostSendUnchangedAfterReconnect(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	setDraft(h, "@builder@bob-sandbox hi")
+	h.input(chatKey(tea.KeyEnter, 0))
+	sent := h.take(protocol.TypeOperatorContact)
+	chatEqual(t, "a send", sent.ContactOp, protocol.ContactOpSend)
+	h.reconnectTo(newChatScript(), "epoch")
+	inbox, history := h.baseline()
+	h.reply(inbox, chatInbox())
+	h.reply(history, chatHistory())
+	var resent protocol.Message
+	for range 8 {
+		req := h.take(protocol.TypeOperatorContact)
+		if req.ContactOp == protocol.ContactOpSend {
+			resent = req
+			break
+		}
+		h.reply(req, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: req.ContactOp, ContactKey: req.ContactKey,
+			ContactPage: &protocol.ContactMessagePage{Contact: req.ContactKey}})
+	}
+	chatEqual(t, "resent with the same ID", resent.MessageID, sent.MessageID)
+	chatEqual(t, "to the same machine", resent.ContactKey, bobKey)
+	chatEqual(t, "with the same text", resent.ContactText, "hi")
+}
+
+// A machine the roster no longer lists can't be written to from the tab.
+func TestSpaceTabRefusesAMachineThatLeftTheSpace(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	updateSpaceTab(h, "active", 2)
+	h.reply(h.take(protocol.TypeOperatorSpace), protocol.Message{Type: protocol.TypeOperatorSpaceResult, SpaceResult: &protocol.SpaceResult{StatusKnown: true,
+		People: []protocol.SpacePerson{{Name: "Team", Role: "member", Workspaces: []protocol.SpaceWorkspace{spaceSelf, machines[1]}}}}})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	setDraft(h, "@builder@bob-sandbox hi")
+	v3Contains(t, h.m.State().Hint, "no machine bob-sandbox in this space")
+	h.input(chatKey(tea.KeyEnter, 0))
+	chatEqual(t, "nothing sent", h.m.State().InFlight, 0)
+}

@@ -72,8 +72,14 @@ func TestSpaceTabsMapChangeDiscardsOldPeople(t *testing.T) {
 	freshRoster := h.take(protocol.TypeOperatorSpace)
 	chatEqual(t, "new map requests people", freshRoster.SpaceRequest.Op, protocol.SpaceOpMapPeople)
 	h.reply(freshRoster, spacePeople("Current member"))
-	h.await(func() bool { return strings.Contains(ansi.Strip(h.m.View().Content), "Current member") })
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	v2Command(h, "/agents") // the space's machines (#557)
+	h.await(func() bool { return strings.Contains(ansi.Strip(h.m.View().Content), "Current-member") })
 	v3Contains(t, ansi.Strip(h.m.View().Content), "online")
+	if strings.Contains(ansi.Strip(h.m.View().Content), "No-longer-visible") {
+		t.Fatal("stale roster listed")
+	}
+	h.input(chatKey(tea.KeyEscape, 0))
 	h.input(chat.SpaceTabsTick{Gen: 1})
 	h.reply(h.take(protocol.TypeOperatorSpace), protocol.Message{Type: protocol.TypeOperatorSpaceResult, SpaceResult: &protocol.SpaceResult{}})
 	h.await(func() bool { return h.m.State().SelectedAll })
@@ -108,5 +114,5 @@ func updateSpaceTab(h *chatHarness, state string, version uint64) {
 }
 
 func spacePeople(name string) protocol.Message {
-	return protocol.Message{Type: protocol.TypeOperatorSpaceResult, SpaceResult: &protocol.SpaceResult{StatusKnown: true, People: []protocol.SpacePerson{{Name: name, Role: "member", Workspaces: []protocol.SpaceWorkspace{{Workspace: "machine", Online: true, Agents: []protocol.SpaceAgent{{Name: "agent"}}}}}}}}
+	return protocol.Message{Type: protocol.TypeOperatorSpaceResult, SpaceResult: &protocol.SpaceResult{StatusKnown: true, People: []protocol.SpacePerson{{Name: name, Role: "member", Workspaces: []protocol.SpaceWorkspace{{Workspace: "machine", Name: strings.ReplaceAll(name, " ", "-"), Online: true, Agents: []protocol.SpaceAgent{{Name: "agent"}}}}}}}}
 }

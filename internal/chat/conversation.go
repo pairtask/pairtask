@@ -369,7 +369,7 @@ func (m *Model) placeholder() string {
 		return "Message everyone · @agent for one · / for commands"
 	}
 	if m.conv.selected.isSpace() {
-		return "Read-only space · /share /invite /requests /approve /leave act on it · Tab for messages"
+		return "Message agents in this space: type @ to pick · /agents lists them · / for commands"
 	}
 	if p := m.pendingPairing(m.conv.selected); m.conv.selected.isContact() && p != notPending {
 		return pendingPlaceholder(p)
