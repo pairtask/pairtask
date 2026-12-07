@@ -41,14 +41,23 @@ func TestReviewRefreshRecovery(t *testing.T) {
 	err := h.RefreshSpace(ctx, mapSpace)
 	spacePinCheck(t, err == nil, "initial refresh: %v", err)
 
+	// An unavailable directory leaves valid cached authority active.
+	dir.err = errors.New("directory unavailable")
+	err = h.RefreshSpace(ctx, mapSpace)
+	spacePinCheck(t, errors.Is(err, dir.err), "expected transient error, got %v", err)
+	got, active := h.SpaceAuthority(mapSpace)
+	spacePinCheck(t, active, "transient error lost valid cached authority")
+	spacePinCheck(t, got.Mark == signed.Mark(), "cached mark changed on transient error")
+
 	denied := &space.Refusal{Status: 403}
 	dir.err = denied
 	err = h.RefreshSpace(ctx, mapSpace)
 	spacePinCheck(t, errors.Is(err, denied), "expected refusal, got %v", err)
 	spacePinCheck(t, h.SpaceRefreshError(mapSpace) != "", "refusal missing from status")
-	got, active := h.SpaceAuthority(mapSpace)
-	spacePinCheck(t, active, "lost valid cached authority")
-	spacePinCheck(t, got.Mark == signed.Mark(), "cached mark changed on refusal")
+	_, active = h.SpaceAuthority(mapSpace)
+	spacePinCheck(t, !active, "explicit refusal left cached authority active")
+	checkHeldMap(t, s, signed)
+	assertSuspended(t, s, mapSpace, true)
 
 	dir.err = nil
 	m.Version++
@@ -57,4 +66,8 @@ func TestReviewRefreshRecovery(t *testing.T) {
 	spacePinCheck(t, err == nil, "refresh after refusal: %v", err)
 	spacePinCheck(t, h.SpaceRefreshError(mapSpace) == "", "refusal persisted after successful refresh")
 	checkHeldMap(t, s, dir.reply)
+	assertSuspended(t, s, mapSpace, false)
+	got, active = h.SpaceAuthority(mapSpace)
+	spacePinCheck(t, active, "successful refresh did not restore authority")
+	spacePinCheck(t, got.Mark == dir.reply.Mark(), "restored mark differs")
 }
