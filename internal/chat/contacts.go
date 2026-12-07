@@ -73,7 +73,7 @@ func ownName(c protocol.PairingContactView) string {
 // contactLabelOf is machineLabelOf for a key, or its short key when the
 // snapshot doesn't list it.
 func (m *Model) contactLabelOf(key viewKey) string {
-	if c, ok := m.contact(key.contact); ok {
+	if c, ok := m.pendingContact(key.contact); ok {
 		return machineLabelOf(c)
 	}
 	return protocol.MachineLabel("", key.contact)
@@ -166,6 +166,9 @@ func (m *Model) contactHint(key viewKey) string { return plainSegments(m.contact
 // contactSegments is that line in parts: the tab, who the draft goes to,
 // and when it leaves.
 func (m *Model) contactSegments(key viewKey) []hintSegment {
+	if p := m.pendingPairing(key.contact); p != notPending && m.contactsAvailable() {
+		return []hintSegment{{pendingLine(p), mutedStyle}}
+	}
 	if notice := m.contactNotice(key); notice != "" {
 		return []hintSegment{{"✗ " + notice, errStyle}}
 	}
