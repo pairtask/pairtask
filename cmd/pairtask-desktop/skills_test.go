@@ -178,3 +178,30 @@ func TestSkillRefreshSaysWhatItDidPerTool(t *testing.T) {
 		t.Fatalf("an explicit install reports a skip: %q", out.String())
 	}
 }
+
+// A tool whose config can't be read isn't known to be disconnected: its
+// missing skill is an error with the reason, and the refresh says so and
+// carries on with the other tools.
+func TestSkillStatusKeepsAnUnreadableConfigApart(t *testing.T) {
+	env := testEnv(t)
+	codex, claude := env.skillDestinations()[0], env.skillDestinations()[1]
+	c, _ := env.client("claude-code")
+	if err := os.MkdirAll(filepath.Dir(c.Config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.Config, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status := env.skillState(claude)
+	if status.State != "error" || !strings.Contains(status.Detail, "can't read the tool's config") {
+		t.Fatalf("unreadable config reads as %+v", status)
+	}
+	checkSkillState(t, env, codex, "not_connected")
+	var out bytes.Buffer
+	if err := runSkills([]string{"install"}, env, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Claude Code: skipped (can't read its config:") || !strings.Contains(out.String(), "Codex: skipped (not connected)") {
+		t.Fatalf("refresh output: %q", out.String())
+	}
+}
