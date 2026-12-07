@@ -59,7 +59,7 @@ type contactSpan struct {
 // contactLines lays out a contact tab at the terminal's width: the card and
 // sync line, then the messages oldest first.
 func (m *Model) contactLines(fingerprint string) contactLayout {
-	c, _ := m.pendingContact(fingerprint)
+	c, _ := m.pendingContact(contactKey(fingerprint))
 	l := contactLayout{header: m.contactHeader(c)}
 	t := m.contacts.threads[fingerprint]
 	if t == nil || !m.contactShowsMessages(c) {
@@ -200,7 +200,7 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
 	case !m.contactsAvailable():
 		lines = append(lines, m.contactDetailRows("this broker doesn't carry contact messages; upgrade it", mutedStyle)...)
 	case unpairedHere(c):
-		lines = append(lines, m.contactDetailRows("read-only: nothing is sent, acknowledged or shared; pairing directly again needs a fresh code", warnStyle)...)
+		lines = append(lines, m.contactDetailRows(m.unpairedCardNote(c), warnStyle)...)
 	case !c.Confirmed: // an approval tab is never a confirmed contact
 		lines = append(lines, m.contactDetailRows(m.unconfirmedNote(c), mutedStyle)...)
 	case pausedHere(c):
@@ -220,7 +220,7 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
 // cardState is how the card's title says the contact stands: what a
 // pending pairing waits on, else standsAs.
 func (m *Model) cardState(c protocol.PairingContactView) string {
-	if p := m.pendingPairing(c.IdentityKey); p != notPending {
+	if p := m.pendingPairing(contactKey(c.IdentityKey)); p != notPending {
 		return p.words()
 	}
 	return standsAs(c)

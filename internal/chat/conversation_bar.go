@@ -34,8 +34,8 @@ func (m *Model) conversationView(key viewKey) ConversationView {
 	switch {
 	case key.isSpace():
 		v.Label = m.spaceTitle(key.spaceID)
-	case key.isContact() && m.pendingPairing(key.contact) != notPending:
-		v.Label = "⇄ " + safe(m.contactLabelOf(key)) + " · " + m.pendingPairing(key.contact).words()
+	case key.isContact() && m.pendingPairing(key) != notPending:
+		v.Label = "⇄ " + safe(m.contactLabelOf(key)) + " · " + m.pendingPairing(key).words()
 		v.Pending = true
 	case key.isContact():
 		v.Label = "⇄ " + safe(m.contactLabelOf(key)) + m.unpairedTab(key.contact) + m.heldTab(key.contact)

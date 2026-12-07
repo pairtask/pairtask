@@ -371,7 +371,7 @@ func (m *Model) placeholder() string {
 	if m.conv.selected.isSpace() {
 		return "Read-only space · /share /invite /requests /approve /leave act on it · Tab for messages"
 	}
-	if p := m.pendingPairing(m.conv.selected.contact); m.conv.selected.isContact() && p != notPending {
+	if p := m.pendingPairing(m.conv.selected); m.conv.selected.isContact() && p != notPending {
 		return pendingPlaceholder(p)
 	}
 	if m.conv.selected.isContact() {
