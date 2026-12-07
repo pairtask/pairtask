@@ -104,7 +104,7 @@ def docs_only(decision):
 # an image is built from: a change there runs everything.
 CI_PATHS = (".github/", "scripts/ci-classify.py", "scripts/tests/test_ci_classify_acceptance.py",
             "scripts/tests/test_ci_classify_tools_acceptance.py", "scripts/sandbox_source.py")
-GO_PATHS = ("go.mod", "go.sum", "cmd/", "internal/", "testdata/")
+GO_PATHS = ("go.mod", "go.sum", "cmd/", "internal/", "testdata/", "docs/skills/pairtask/bundle.go")
 LOCK = "infra/image/tools.lock.json"
 # A lock change confined to the agent clients' versions and checksums
 # (tool_lock.clients_only) is kind "tools", checked by the tools lane; any

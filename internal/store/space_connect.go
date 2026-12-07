@@ -61,8 +61,8 @@ func installSpace(ctx context.Context, tx *sql.Tx, in peer.SpaceInstall, at time
 	if err != nil {
 		return peer.InstallResult{}, err
 	}
-	if c.active() && !c.endedByPeer() {
-		return peer.InstallResult{}, peer.ErrSpaceConflict
+	if err := spaceCanInstall(ctx, tx, in.Contact.IdentityKey, c); err != nil {
+		return peer.InstallResult{}, err
 	}
 	x, err = recordSpace(ctx, tx, in, at)
 	if err != nil {
@@ -74,10 +74,31 @@ func installSpace(ctx context.Context, tx *sql.Tx, in peer.SpaceInstall, at time
 	return install(ctx, tx, installing{x: x, decision: peer.PairingAccepted, at: at, contact: in.Contact}, c)
 }
 
+// ErrDirectPairingHeld protects a locally held direct pairing even if the
+// peer ended its side. A space cannot take it over; the operator must
+// explicitly repair it or end the held direct pairing.
+var ErrDirectPairingHeld = errors.New("store: direct pairing still held; repair it or explicitly end it first")
+
+func spaceCanInstall(ctx context.Context, tx *sql.Tx, key string, c contactAuthority) error {
+	if !c.active() {
+		return nil
+	}
+	if !c.endedByPeer() {
+		return peer.ErrSpaceConflict
+	}
+	managed, err := managedAt(ctx, tx, key, c.epoch)
+	if err != nil {
+		return err
+	}
+	if !managed {
+		return ErrDirectPairingHeld
+	}
+	return nil
+}
+
 // retireEndedByPeer retires a pairing the other side unpaired and this
-// side still holds (#507), as a repair retires the one it replaces: the
-// space's connect is then the contact's next pairing. Any other contact
-// is left as it is.
+// side still holds (#507), but only after installSpace verified that it
+// was itself space-managed. Direct pairings never go through this path.
 func retireEndedByPeer(ctx context.Context, tx *sql.Tx, c contactAuthority, in installing) error {
 	if !c.active() || !c.endedByPeer() {
 		return nil
