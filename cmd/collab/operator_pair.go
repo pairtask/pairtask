@@ -235,12 +235,21 @@ func writeContacts(w io.Writer, s *protocol.PairingSnapshot) {
 		} else if !c.Confirmed {
 			state = "confirming"
 		}
-		fmt.Fprintf(w, "%q  %q  %s\n", c.IdentityKey, c.Name, state)
+		fmt.Fprintf(w, "%q  %q  %s  %s\n", c.IdentityKey, c.Name, state, route(c))
 	}
 	if s.ContactsTruncated {
 		fmt.Fprintf(w, "(showing the newest %d of %d)\n", len(s.Contacts), s.ContactsTotal)
 	}
 	writeBlocked(w, s.Blocked)
+}
+
+// route says how a contact was paired (#557): by a team space that
+// manages it, or directly (by code, link or hand).
+func route(c protocol.PairingContactView) string {
+	if c.SpaceManaged {
+		return "via space"
+	}
+	return "direct"
 }
 
 // writeBlocked lists the workspaces blocked here, and how to lift one.
