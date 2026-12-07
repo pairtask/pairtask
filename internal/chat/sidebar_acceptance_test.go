@@ -185,3 +185,44 @@ func TestReviewSidebarKeepsHiddenUnreadSummary(t *testing.T) {
 		t.Fatalf("a closed conversation is still listed:\n%s", side)
 	}
 }
+
+// Crowded, the sidebar still ends with the closed conversations' summary,
+// and "+N more" counts conversations, not headings.
+func TestReviewSidebarHiddenSummaryRemainsVisibleWhenManyTabsOverflow(t *testing.T) {
+	var changed []bool
+	agents := make([]string, 25)
+	for i := range agents {
+		agents[i] = fmt.Sprintf("agent-%02d", i+1)
+	}
+	h := sidebarChatWith(t, 120, &changed, agents)
+	conversationOpen(h, "agent-25")
+	v2Command(h, "/close")
+	h.input(chatKey('1', tea.ModAlt))
+	h.input(tea.WindowSizeMsg{Width: 120, Height: 15})
+	side := sidebarColumn(screenLines(h))
+	v3Contains(t, strings.Join(side, "\n"), "1 hidden · 0 unread")
+	more := slices.IndexFunc(side, func(s string) bool { return strings.HasSuffix(s, " more") })
+	if more < 0 {
+		t.Fatalf("no +N more:\n%s", strings.Join(side, "\n"))
+	}
+	listed := 0
+	for _, s := range side[:more] {
+		if isConversationRow(s) {
+			listed++
+		}
+	}
+	// All, the machine and 24 open agents are 26 conversations.
+	chatEqual(t, "+N more counts the conversations not shown", strings.TrimSpace(side[more]), fmt.Sprintf("+%d more", 26-listed))
+}
+
+// Only a machine's or a space's name drops its heading's prefix.
+func TestReviewSidebarKeepsAgentNamesWhole(t *testing.T) {
+	var changed []bool
+	h := sidebarChatWith(t, 120, &changed, []string{"⇄ x"})
+	v3Contains(t, strings.Join(sidebarColumn(screenLines(h)), "\n"), "⇄ x")
+}
+
+// isConversationRow: a sidebar row naming one of sidebarChat's conversations.
+func isConversationRow(s string) bool {
+	return slices.ContainsFunc([]string{"agent-", "bob-sandbox", "All"}, func(name string) bool { return strings.Contains(s, name) })
+}

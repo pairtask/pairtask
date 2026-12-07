@@ -97,10 +97,12 @@ func groupOf(k viewKey) int {
 
 // sidebarLines is the column, height rows tall, each sidebarWidth wide with
 // its rule. A list taller than the column keeps the open conversation in
-// view and says how many more there are.
+// view and says how many more there are; the closed ones' summary always
+// ends it.
 func (m *Model) sidebarLines(height int) []string {
-	rows, selected := m.sidebarRows()
-	rows = sidebarWindow(rows, selected, height)
+	list, selected := m.sidebarList()
+	tail := m.sidebarTail()
+	rows := append(sidebarWindow(list, selected, max(0, height-len(tail))), tail...)
 	out := make([]string, height)
 	for i := range out {
 		out[i] = padCells(rowAt(rows, i), sidebarWidth-1) + ruleStyle.Render("│")
@@ -108,23 +110,34 @@ func (m *Model) sidebarLines(height int) []string {
 	return out
 }
 
-// sidebarRows are All, then each heading that has conversations with its
-// conversations under it, then the closed ones' summary; and the row of
-// the open conversation.
-func (m *Model) sidebarRows() ([]string, int) {
+// sidebarLine is a row of the list: a conversation, or a heading.
+type sidebarLine struct {
+	text string
+	conv bool
+}
+
+// sidebarList is All, then each heading that has conversations with its
+// conversations under it; and the row of the open conversation.
+func (m *Model) sidebarList() ([]sidebarLine, int) {
 	all, groups := m.sidebarGroups()
-	rows := []string{sidebarRow(all)}
+	list := []sidebarLine{{text: sidebarRow(all, -1), conv: true}}
 	selected := 0
-	for _, g := range groups {
+	for kind, g := range groups {
 		if i := g.selectedIndex(); i >= 0 {
-			selected = len(rows) + 1 + i
+			selected = len(list) + 1 + i
 		}
-		rows = append(rows, g.rows()...)
+		list = append(list, g.lines(kind)...)
 	}
-	if hidden, unread := m.hiddenCounts(); hidden > 0 {
-		rows = append(rows, "", mutedStyle.Render(" "+strconv.Itoa(hidden)+" hidden · "+strconv.Itoa(unread)+" unread"))
+	return list, selected
+}
+
+// sidebarTail is the closed conversations' summary, when there are any.
+func (m *Model) sidebarTail() []string {
+	hidden, unread := m.hiddenCounts()
+	if hidden == 0 {
+		return nil
 	}
-	return rows, selected
+	return []string{"", mutedStyle.Render(" " + strconv.Itoa(hidden) + " hidden · " + strconv.Itoa(unread) + " unread")}
 }
 
 // selectedIndex is the open conversation's place in the group, or -1.
@@ -137,16 +150,16 @@ func (g sidebarGroup) selectedIndex() int {
 	return -1
 }
 
-// rows are the heading and its conversations, or none when it has none.
-func (g sidebarGroup) rows() []string {
+// lines are the heading and its conversations, or none when it has none.
+func (g sidebarGroup) lines(kind int) []sidebarLine {
 	if len(g.views) == 0 {
 		return nil
 	}
-	rows := []string{mutedStyle.Render(" " + g.title)}
+	lines := []sidebarLine{{text: mutedStyle.Render(" " + g.title)}}
 	for _, c := range g.views {
-		rows = append(rows, sidebarRow(c))
+		lines = append(lines, sidebarLine{text: sidebarRow(c, kind), conv: true})
 	}
-	return rows
+	return lines
 }
 
 // rowAt is rows[i], or "" past the end.
@@ -157,9 +170,10 @@ func rowAt(rows []string, i int) string {
 	return ""
 }
 
-// sidebarRow is one conversation: marked when open, the number its key
-// reaches, its name cut to fit, its unread count at the right.
-func sidebarRow(c ConversationView) string {
+// sidebarRow is one conversation of a kind (a heading's index, -1 for All):
+// marked when open, the number its key reaches, its name cut to fit, its
+// unread count at the right.
+func sidebarRow(c ConversationView, kind int) string {
 	badge := ""
 	if c.Unread > 0 {
 		badge = " •" + strconv.Itoa(c.Unread)
@@ -170,7 +184,7 @@ func sidebarRow(c ConversationView) string {
 	}
 	head := mark + strconv.Itoa(c.Position) + " "
 	room := sidebarWidth - 1 - ansi.StringWidth(head) - ansi.StringWidth(badge) - 1
-	text := head + padCells(fitName(sidebarName(c), max(1, room)), room) + badge
+	text := head + padCells(fitName(sidebarName(c, kind), max(1, room)), room) + badge
 	switch {
 	case c.Selected:
 		return pickStyle.Render(padCells(text, sidebarWidth-1))
@@ -180,8 +194,12 @@ func sidebarRow(c ConversationView) string {
 	return text
 }
 
+// headingSays is what a heading already says, which its conversations'
+// names drop.
+var headingSays = map[int]string{groupSpaces: "Team space · ", groupMachines: "⇄ "}
+
 // sidebarName is the conversation's name without what its heading says.
-func sidebarName(c ConversationView) string {
+func sidebarName(c ConversationView, kind int) string {
 	if c.All {
 		return "All"
 	}
@@ -189,8 +207,7 @@ func sidebarName(c ConversationView) string {
 	if c.Label != "" {
 		name = safe(c.Label)
 	}
-	name = strings.TrimPrefix(name, "⇄ ")
-	return strings.TrimPrefix(name, "Team space · ")
+	return strings.TrimPrefix(name, headingSays[kind])
 }
 
 // fitName cuts a name to width cells. A name ending in " · xxxx" (a
@@ -209,19 +226,37 @@ func fitName(name string, width int) string {
 	return ansi.Truncate(name, width, "…")
 }
 
-// sidebarWindow cuts rows to height, keeping row keep in view and ending
-// with "+N more" when some don't fit.
-func sidebarWindow(rows []string, keep, height int) []string {
-	if len(rows) <= height || height < 2 {
-		return rows
+// sidebarWindow cuts the list to height rows, keeping row keep in view and
+// ending with "+N more", N the conversations that don't fit.
+func sidebarWindow(list []sidebarLine, keep, height int) []string {
+	if len(list) <= height || height < 2 {
+		return texts(list)
 	}
 	shown := height - 1
 	start := 0
 	if keep >= shown {
-		start = min(keep-shown+1, len(rows)-shown)
+		start = min(keep-shown+1, len(list)-shown)
 	}
-	out := append([]string{}, rows[start:start+shown]...)
-	return append(out, mutedStyle.Render(" +"+strconv.Itoa(len(rows)-shown)+" more"))
+	more := convCount(list) - convCount(list[start:start+shown])
+	return append(texts(list[start:start+shown]), mutedStyle.Render(" +"+strconv.Itoa(more)+" more"))
+}
+
+func texts(list []sidebarLine) []string {
+	out := make([]string, len(list))
+	for i, l := range list {
+		out[i] = l.text
+	}
+	return out
+}
+
+func convCount(list []sidebarLine) int {
+	n := 0
+	for _, l := range list {
+		if l.conv {
+			n++
+		}
+	}
+	return n
 }
 
 // padCells pads s with spaces to width cells.
