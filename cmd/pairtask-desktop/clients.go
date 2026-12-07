@@ -364,13 +364,17 @@ func runConnect(args []string, env clientEnv, out io.Writer, act action) error {
 	if err := env.change(c, act, out); err != nil {
 		return err
 	}
+	env.finishConnect(c, act, out)
+	return nil
+}
+
+func (e clientEnv) finishConnect(c client, act action, out io.Writer) {
 	if act != remove {
-		env.installConnectedSkill(c.ID, out)
+		e.installConnectedSkill(c.ID, out)
 	}
 	if act == addChannel {
 		fmt.Fprint(out, channelNote)
 	}
-	return nil
 }
 
 // connectOpts are connect's flags.
