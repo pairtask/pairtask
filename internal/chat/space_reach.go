@@ -4,9 +4,10 @@ import "github.com/pairtask/pairtask/internal/protocol"
 
 // How this machine reaches each machine of a space (#557), as the last
 // pairing listing says: itself, messageable (and whether it is also paired
-// directly), waiting on one side, unpaired or paused here, or not paired
-// yet. A machine is listed once, under its person, whichever way it is
-// paired.
+// directly), waiting on one side, unpaired or paused on either side, or
+// not paired yet. A machine is listed once, under its person, whichever
+// way it is paired. Only a whole, current listing says a machine isn't
+// paired: a partial or failed read says it doesn't know.
 
 // machineReach is the reach note for the space machine with key
 // workspace, or "" before the pairing state is known.
@@ -17,26 +18,48 @@ func (m *Model) machineReach(workspace string) string {
 		return ""
 	case workspace == s.SelfIdentity:
 		return "this machine"
+	case m.pairing.refreshErr != "":
+		return "pairing state unreadable now"
 	}
-	key := contactKey(workspace)
+	return m.knownReach(contactKey(workspace))
+}
+
+// knownReach is how the listing says key is reached.
+func (m *Model) knownReach(key viewKey) string {
 	if p := m.pendingPairing(key); p != notPending {
 		return p.words()
 	}
-	if c, ok := m.contact(workspace); ok {
+	if c, ok := m.contact(key.contact); ok {
 		return contactReach(c)
+	}
+	if !m.wholeListing() {
+		return "pairing not known (partial list)"
 	}
 	return "not paired yet"
 }
 
-// contactReach is how a listed contact is reached.
+// contactReach is how a listed contact is reached: what either side did
+// to it first, then whether it is direct as well.
 func contactReach(c protocol.PairingContactView) string {
 	switch {
 	case unpairedHere(c):
 		return "unpaired by you"
 	case pausedHere(c):
 		return "paused by you"
+	case peerStates[c.PeerState] != "":
+		return peerStates[c.PeerState]
 	case !c.SpaceManaged:
 		return "can message · paired directly too"
 	}
 	return "can message"
+}
+
+// spaceMachineLabel is how a space shows a machine: this operator's own
+// rename of it, when there is one (here only), else the name the space
+// lists, signed by the machine.
+func (m *Model) spaceMachineLabel(w protocol.SpaceWorkspace) string {
+	if c, ok := m.contact(w.Workspace); ok && c.LocalName != "" {
+		return protocol.MachineLabel(c.LocalName, w.Workspace)
+	}
+	return protocol.MachineLabel(w.Name, w.Workspace)
 }
