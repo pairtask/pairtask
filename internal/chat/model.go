@@ -155,6 +155,7 @@ type Model struct {
 	// spaceAction is the space tab's one running command (#500).
 	spaceAction spaceActionState
 	contacts    contactState            // messages with paired workspaces (#210)
+	spaceSend   *spaceSendState         // the sends of the last space tab draft (#557)
 	holds       map[string]contactHolds // each contact's held messages, either way, as last read (#511)
 	unpair      unpairState             // an unpair's card and its one request (#276)
 
@@ -318,7 +319,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.terminalUpdate(msg)
 	}
 	m.checkUnpairCard()
-	return m, tea.Batch(cmd, m.contactFollowUp(), m.spaceRosterFollowUp())
+	return m, tea.Batch(cmd, m.contactFollowUp(), m.spaceRosterFollowUp(), m.spaceThreadsFollowUp())
 }
 
 // connectionUpdate handles broker connection messages.
