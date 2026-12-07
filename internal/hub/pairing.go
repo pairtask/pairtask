@@ -317,7 +317,7 @@ func (h *Hub) pairingSnapshot(ctx context.Context) (*protocol.PairingSnapshot, e
 		return nil, err
 	}
 	snapshot := &protocol.PairingSnapshot{Requests: []protocol.PairingRequestView{}, RequestsTotal: len(requests)}
-	if err := h.contactsSnapshot(ctx, snapshot, requests); err != nil {
+	if err := h.contactsSnapshot(ctx, snapshot); err != nil {
 		return nil, err
 	}
 	if err := h.requestViews(ctx, snapshot, requests); err != nil {

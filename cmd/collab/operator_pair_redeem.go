@@ -227,5 +227,8 @@ func reportRedeem(stdout, stderr io.Writer, asJSON bool, join protocol.PairingJo
 		explanation = fmt.Sprintf("still exchanging; check later with: pairtask operator pair status %q", join.OperationID)
 	}
 	fmt.Fprintln(stderr, explanation)
+	if join.RedeemError != "" {
+		fmt.Fprintf(stderr, "redemption cause: %q\n", join.RedeemError)
+	}
 	return 1
 }

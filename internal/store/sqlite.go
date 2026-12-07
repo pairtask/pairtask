@@ -193,6 +193,7 @@ var addedColumns = []struct{ table, column, decl string }{
 // laterColumns are added once the epoch transition has committed, so a
 // failed transition leaves a released database exactly as it was.
 var laterColumns = []struct{ table, column, decl string }{
+	{"peer_joins", "redeem_error", "TEXT"}, // fixed cause, NULL for older joins
 	// When an offline archive replaced the message's body (#119); NULL
 	// while it is kept. An archived ID stays reserved.
 	{"message_metadata", "archived_at", "TEXT"},

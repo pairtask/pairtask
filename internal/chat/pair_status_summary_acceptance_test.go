@@ -49,6 +49,18 @@ func TestPairStatusSummaryAcceptanceHonestConnectionStates(t *testing.T) {
 	}
 }
 
+func TestPairStatusSummaryAcceptanceUnpairedIsNotPending(t *testing.T) {
+	c := contactChatRow("sha256:"+strings.Repeat("a", 64), "Remote", false)
+	at := time.Now()
+	c.UnpairedAt = &at
+	c.Summary = &protocol.PairingContactSummary{}
+	_, view := pairSummaryView(t, c)
+	v3Contains(t, view, "unpaired")
+	if strings.Contains(view, "pending: not confirmed") {
+		t.Fatal("unpaired contact was presented as pending")
+	}
+}
+
 func TestPairStatusSummaryAcceptanceReviewsVisibleBeforeOpeningContact(t *testing.T) {
 	c := contactChatRow("sha256:"+strings.Repeat("b", 64), "Office", true)
 	c.Summary = &protocol.PairingContactSummary{ReviewsAwaiting: 3}
@@ -136,5 +148,25 @@ func TestPairStatusSummaryAcceptanceActionSectionsBeforeHistory(t *testing.T) {
 			t.Fatalf("section %q missing or out of order in %s", section, view)
 		}
 		previous = at
+	}
+}
+
+// #561: the panel says who made each pairing, and what a space's link
+// depends on.
+func TestPairStatusSummaryAcceptanceNamesTheLinkKind(t *testing.T) {
+	direct := contactChatRow("sha256:"+strings.Repeat("a", 64), "Laptop sandbox", true)
+	_, view := pairSummaryView(t, direct)
+	v3Contains(t, view, "· direct ·")
+	if strings.Contains(view, "team space") {
+		t.Fatal("a direct pairing was presented as a space link")
+	}
+	viaSpace := contactChatRow("sha256:"+strings.Repeat("b", 64), "Colleague", true)
+	viaSpace.SpaceManaged = true
+	_, view = pairSummaryView(t, viaSpace)
+	v3Contains(t, view, "· via a team space ·")
+	v3Contains(t, view, "it lasts while a space you share grants this machine")
+	v3Contains(t, view, "/pair invite --repair NAME")
+	if strings.Contains(view, "pair by code") {
+		t.Fatal("a plain code was offered as the way to a direct link")
 	}
 }
