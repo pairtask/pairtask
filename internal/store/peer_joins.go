@@ -75,8 +75,8 @@ func replayJoin(known peer.JoinRecord, start peer.JoinStart, err error) (peer.Jo
 
 func joinCounts(ctx context.Context, tx *sql.Tx) (peer.JoinCounts, error) {
 	var c peer.JoinCounts
-	// The open states are exactly peer.JoinState.Open's.
-	err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE state IN (?, ?, ?, ?)) FROM peer_joins`,
+	// Retired joins remain in history but do not take an open slot.
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE retired_at IS NULL AND state IN (?, ?, ?, ?)) FROM peer_joins`,
 		string(peer.JoinIntent), string(peer.JoinExchanging), string(peer.JoinOutcomeUnknown),
 		string(peer.JoinAwaitingAcceptance)).Scan(&c.Total, &c.Open)
 	return c, err

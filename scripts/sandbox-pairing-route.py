@@ -58,6 +58,8 @@ JOIN_QUERY = ("SELECT operation_id, invitation_id, inviter_operation_id, peer, j
               "FROM peer_joins WHERE operation_id = ?")
 SETTLED_QUERY = "SELECT state, COALESCE(decision_confirmed_at, '') FROM peer_joins WHERE operation_id = ?"
 OUTCOME_QUERY = "SELECT operation_id, invitation_id, identity_key, hex(transcript_id) FROM peer_pairing_outcomes WHERE operation_id = ?"
+INSTALLED_QUERY = ("SELECT identity_key, state, decision, delivered_at, installed_at, installed_epoch "
+                   "FROM pairing_exchanges WHERE operation_id = ?")
 READ_ROW = """import json, sqlite3, sys
 db = sqlite3.connect('file:' + sys.argv[1] + '?mode=ro', uri=True)
 row = db.execute(sys.argv[2], (sys.argv[3],)).fetchone()
@@ -276,9 +278,16 @@ def snapshot(result):
     return json.loads(result.stdout)["pairing_result"]
 
 
-def require_request(snap, identity, state, side):
-    keys = {r["identity_key"]: r["state"] for r in snap["requests"]}
-    require(keys.get(identity) == state, f"{side} has no {state} request from {identity}: {keys}")
+def require_pending_request(snap, identity, side, repair_operation=None):
+    """Every new exchange needs its own decision, including a repair of
+    a previously accepted pairing. A repair must list its exact operation."""
+    request = next((r for r in snap["requests"] if r["identity_key"] == identity), {})
+    require(request.get("state") == "pending_acceptance",
+            f"{side} has no pending request from {identity}: {request}")
+    if repair_operation is not None:
+        require(request.get("kind") == "repair", f"{side} did not list a repair")
+        require(request.get("operation_id") == repair_operation,
+                f"{side} listed a different repair operation: {request.get('operation_id')}")
 
 
 def require_contact(snap, identity, side):
@@ -286,6 +295,20 @@ def require_contact(snap, identity, side):
     contacts = [c for c in snap["contacts"] if c["identity_key"] == identity]
     require(len(contacts) == 1, f"{side} holds {len(contacts)} contacts for {identity}")
     require(contacts[0]["confirmed"], f"{side}'s contact for {identity} is not confirmed")
+    return contacts[0]
+
+
+def require_installed(row, identity, side):
+    """The exact inviter ledger candidate, not the historical mirror, was
+    accepted, delivered and installed at a current pairing epoch."""
+    require(row is not None, f"{side} has no inviter exchange for {identity}")
+    key, state, decision, delivered, installed, epoch = row
+    require(key == identity, f"{side}'s exchange names a different peer")
+    require((state, decision) == ("installed", "accepted"),
+            f"{side}'s exact exchange is not installed and accepted: {state}/{decision}")
+    require(delivered and installed and epoch > 0,
+            f"{side}'s exact exchange has no delivered, installed epoch")
+    return epoch
 
 
 def require_delivered(snap, identity, side):
@@ -313,42 +336,48 @@ def repair_args(snap, identity):
     return []
 
 
-def outbound(deployment, host, request_state):
+def outbound(deployment, host):
     """secured redeems the host's code through connector's egress; the host
-    then holds secured's request in request_state."""
+    then holds secured's new pending request."""
     secured = snapshot(deployment.operator("status", "--json"))
     host_state = snapshot(host.pair("status", "--json"))
-    code, host_identity = opened_code(host.pair("open", *repair_args(host_state, secured["self_identity"]), "--json"))
+    repair = repair_args(host_state, secured["self_identity"])
+    code, host_identity = opened_code(host.pair("open", *repair, "--json"))
     result = deployment.operator("redeem", host.relay_address, *repair_args(secured, host_identity), "--name", "secured", "--wait", WAIT, "--json", stdin=code + "\n")
     require(result.returncode == 0, f"secured's redemption did not settle: {result.stdout} {result.stderr}")
     join = json.loads(result.stdout)
     require(join["state"] == "awaiting_acceptance", f"secured's redemption is {join['state']}")
     require(join["peer"] == host_identity, "secured authenticated a different inviter")
     secured = snapshot(deployment.operator("status", "--json"))
-    require_request(snapshot(host.pair("status", "--json")), secured["self_identity"], request_state, "the host")
     stored = deployment.row(JOIN_QUERY, join["operation_id"])
+    require(stored is not None, "secured's join row is missing")
     require_receipt(stored, host.row(OUTCOME_QUERY, stored[2]), secured["self_identity"])
-    print(f"PASS: secured redeemed through connector's egress; the host holds its {request_state} request and matching outcome.",
+    require_pending_request(snapshot(host.pair("status", "--json")), secured["self_identity"], "the host",
+                            stored[2] if repair else None)
+    print("PASS: secured redeemed through connector's egress; the host holds its pending request and matching outcome.",
           flush=True)
     return code, join["operation_id"]
 
 
-def inbound(deployment, host, destination, request_state):
+def inbound(deployment, host, destination):
     """The host redeems secured's code at destination, through connector's
-    relay; secured then holds the host's request in request_state."""
+    relay; secured then holds the host's new pending request."""
     secured = snapshot(deployment.operator("status", "--json"))
     host_state = snapshot(host.pair("status", "--json"))
-    code, secured_identity = opened_code(deployment.operator("open", *repair_args(secured, host_state["self_identity"]), "--json"))
+    repair = repair_args(secured, host_state["self_identity"])
+    code, secured_identity = opened_code(deployment.operator("open", *repair, "--json"))
     result = host.pair("redeem", destination, *repair_args(host_state, secured_identity), "--wait", WAIT, "--json", stdin=code + "\n")
     require(result.returncode == 0, f"the host's redemption did not settle: {result.stdout} {result.stderr}")
     join = json.loads(result.stdout)
     require(join["state"] == "awaiting_acceptance", f"the host's redemption is {join['state']}")
     require(join["peer"] == secured_identity, "the host authenticated a different inviter")
     host_identity = snapshot(host.pair("status", "--json"))["self_identity"]
-    require_request(snapshot(deployment.operator("status", "--json")), host_identity, request_state, "secured")
     stored = host.row(JOIN_QUERY, join["operation_id"])
+    require(stored is not None, "the host's join row is missing")
     require_receipt(stored, deployment.row(OUTCOME_QUERY, stored[2]), host_identity)
-    print(f"PASS: the host redeemed through connector's relay into secured; secured holds its {request_state} request and "
+    require_pending_request(snapshot(deployment.operator("status", "--json")), host_identity, "secured",
+                            stored[2] if repair else None)
+    print("PASS: the host redeemed through connector's relay into secured; secured holds its pending request and "
           "matching outcome.", flush=True)
     return code, join["operation_id"]
 
@@ -378,7 +407,10 @@ def settle_outbound(deployment, host, operation_id, accept):
     require_settled_row(deployment.row(SETTLED_QUERY, operation_id), "secured")
     host_snap = snapshot(host.pair("status", "--json"))
     require_delivered(host_snap, secured_identity, "the host")
-    require_contact(host_snap, secured_identity, "the host")
+    contact = require_contact(host_snap, secured_identity, "the host")
+    inviter_op = deployment.row(JOIN_QUERY, operation_id)[2]
+    epoch = require_installed(host.row(INSTALLED_QUERY, inviter_op), secured_identity, "the host")
+    require(contact["pairing_epoch"] == epoch, "the host's current contact is not the exact installed exchange")
     require_contact(snapshot(deployment.operator("status", "--json")), host_snap["self_identity"], "secured")
     print("PASS: secured settled through connector's egress; both sides hold one confirmed contact.", flush=True)
 
@@ -394,17 +426,21 @@ def settle_inbound(deployment, host, operation_id, accept):
     require_settled_row(host.row(SETTLED_QUERY, operation_id), "the host")
     secured_snap = snapshot(deployment.operator("status", "--json"))
     require_delivered(secured_snap, host_identity, "secured")
-    require_contact(secured_snap, host_identity, "secured")
+    contact = require_contact(secured_snap, host_identity, "secured")
+    inviter_op = host.row(JOIN_QUERY, operation_id)[2]
+    epoch = require_installed(deployment.row(INSTALLED_QUERY, inviter_op), host_identity, "secured")
+    require(contact["pairing_epoch"] == epoch, "secured's current contact is not the exact installed exchange")
     require_contact(snapshot(host.pair("status", "--json")), secured_snap["self_identity"], "the host")
     print("PASS: the host settled through connector's relay into secured; both sides hold one confirmed contact.", flush=True)
 
 
-def both_ways(deployment, host, connector_ip, first):
-    """Settle each route before opening another exchange for the identity."""
-    state = "pending_acceptance" if first else "accepted"
-    code_out, op_out = outbound(deployment, host, state)
+def both_ways(deployment, host, connector_ip):
+    """Settle each route before opening another exchange for the identity.
+    Both first pairings and repairs begin pending; the historical mirror
+    is not the new repair's decision."""
+    code_out, op_out = outbound(deployment, host)
     settle_outbound(deployment, host, op_out, accept=True)
-    code_in, op_in = inbound(deployment, host, f"{connector_ip}:{RELAY_PORT}", state)
+    code_in, op_in = inbound(deployment, host, f"{connector_ip}:{RELAY_PORT}")
     settle_inbound(deployment, host, op_in, accept=True)
     return [code_out, code_in]
 
@@ -434,7 +470,7 @@ def codes_absent(deployment, host, codes):
 def redeem_published(deployment, host, destination):
     """A real redemption and settlement through the host's published port:
     the identity proof that it reaches secured through connector's relay."""
-    code, operation_id = inbound(deployment, host, destination, "accepted")
+    code, operation_id = inbound(deployment, host, destination)
     settle_inbound(deployment, host, operation_id, accept=True)
     print(f"PASS: the host redeemed and settled through the published {destination}.", flush=True)
     return code
@@ -483,14 +519,14 @@ def exercise(args, deployment, local, publication):
     bridge_ip = connector_ip.rsplit(".", 1)[0] + ".1"
     host = HostBroker(binaries, workdir, bridge_ip)
     try:
-        codes = both_ways(deployment, host, connector_ip, first=True)
+        codes = both_ways(deployment, host, connector_ip)
         # Crashes leave the broker's and the forwarder's sockets behind; the
         # installed units must clean their own and serve again.
         deployment.crash("secured", "pairtask-secured-broker.service")
         deployment.crash("connector", "pairtask-peer-egress.service")
         deployment.output("connector", "systemctl", "restart", "pairtask-peer-relay.service")
         deployment.await_active("connector", "pairtask-peer-relay.service")
-        codes += both_ways(deployment, host, connector_ip, first=False)
+        codes += both_ways(deployment, host, connector_ip)
         print("PASS: both directions, settlement included, again after crashing the broker and the forwarder.", flush=True)
         pairing_route_checks.check_all(args.remote, deployment.base[2])
         prove_live(deployment, host)

@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/pairtask/pairtask/internal/peer"
@@ -317,23 +316,12 @@ func (h *Hub) pairingSnapshot(ctx context.Context) (*protocol.PairingSnapshot, e
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(requests, pendingFirst)
 	snapshot := &protocol.PairingSnapshot{Requests: []protocol.PairingRequestView{}, RequestsTotal: len(requests)}
 	if err := h.contactsSnapshot(ctx, snapshot); err != nil {
 		return nil, err
 	}
-	if len(requests) > protocol.ListedPairingRequests {
-		requests, snapshot.RequestsTruncated = requests[:protocol.ListedPairingRequests], true
-	}
-	unpaired := unpairedSince(snapshot.Contacts)
-	links, err := h.store.RequestLinks(ctx)
-	if err != nil {
+	if err := h.requestViews(ctx, snapshot, requests); err != nil {
 		return nil, err
-	}
-	for _, r := range requests {
-		view := requestView(r, unpaired)
-		view.OperationID, view.InviteID = links[r.IdentityKey].OperationID, links[r.IdentityKey].InviteID
-		snapshot.Requests = append(snapshot.Requests, view)
 	}
 	if err := h.joinsSnapshot(ctx, snapshot); err != nil {
 		return nil, err
@@ -347,8 +335,8 @@ func (h *Hub) pairingSnapshot(ctx context.Context) (*protocol.PairingSnapshot, e
 }
 
 // pendingFirst orders pending requests first, then by identity key.
-func pendingFirst(a, b peer.PairingRequest) int {
-	ap, bp := a.State == peer.PairingPending, b.State == peer.PairingPending
+func pendingFirst(a, b protocol.PairingRequestView) int {
+	ap, bp := a.State == string(peer.PairingPending), b.State == string(peer.PairingPending)
 	if ap != bp {
 		if ap {
 			return -1
