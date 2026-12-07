@@ -502,3 +502,26 @@ func refuseOneOfTwo(h *chatHarness) {
 	h.reply(b, protocol.Message{Type: protocol.TypeError, Code: "paused", Detail: "contact paused"})
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 }
+
+// While this side reads its pairings again, nothing is sent from a space
+// tab: the tab says it is checking, and sends once the listing is in. A
+// machine the new listing shows paused is then refused.
+func TestSpaceTabWaitsForAPairingReadBeforeSending(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	h.wire.in <- protocol.Message{Type: protocol.TypeEvent, Event: &protocol.SessionEvent{Kind: protocol.EventPairingChanged, Watermark: protocol.Watermark{Epoch: "epoch", Revision: 2}}}
+	read := pairingChatRequest(h, "list")
+	setDraft(h, "@builder@bob-sandbox hi")
+	v3Contains(t, h.m.State().Hint, "checking who can be reached")
+	h.input(chatKey(tea.KeyEnter, 0))
+	noSendYet(t, h, 1)
+	paused := slices.Clone(contacts)
+	paused[0].PeerState = "paused"
+	snapshot := contactChatReply(paused...)
+	snapshot.PairingResult.SelfIdentity = selfKey
+	h.reply(read, snapshot)
+	h.await(func() bool { return !strings.Contains(h.m.State().Hint, "checking") })
+	v3Contains(t, h.m.State().Hint, "paused by them")
+	h.input(chatKey(tea.KeyEnter, 0))
+	noSendYet(t, h, 0)
+}

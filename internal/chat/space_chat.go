@@ -42,6 +42,17 @@ func (m *Model) spaceMachines() ([]spaceMachine, string) {
 	return m.otherMachines(s.people), ""
 }
 
+// currentSpaceMachines are the space's machines to send by: as
+// spaceMachines, and only while no read of them or of the pairings is
+// under way.
+func (m *Model) currentSpaceMachines() ([]spaceMachine, string) {
+	machines, problem := m.spaceMachines()
+	if problem == "" && !m.spaceReadsCurrent() {
+		return nil, refreshing
+	}
+	return machines, problem
+}
+
 // otherMachines flattens the roster to its machines, this one left out.
 func (m *Model) otherMachines(people []protocol.SpacePerson) []spaceMachine {
 	self := ""
@@ -167,7 +178,7 @@ func sendableContact(c protocol.PairingContactView) bool {
 // spaceCandidates are a space tab's @ picker choices: each agent of each
 // machine this one can message, and that machine's operator, then ours.
 func (m *Model) spaceCandidates(fragment string) []string {
-	machines, problem := m.spaceMachines()
+	machines, problem := m.currentSpaceMachines()
 	if problem != "" {
 		return withPrefix(m.homeTags(), fragment)
 	}
@@ -226,7 +237,7 @@ type spaceAddress struct {
 func (m *Model) resolveSpaceDraft(draft string) spaceAddress {
 	raw := contactAddress(draft)
 	a := spaceAddress{text: raw.text}
-	machines, problem := m.spaceMachines()
+	machines, problem := m.currentSpaceMachines()
 	if problem != "" {
 		a.problem = problem
 		return a
@@ -356,7 +367,7 @@ func (m *Model) spaceHint() string {
 
 // emptySpaceHint is the line before anything is typed.
 func (m *Model) emptySpaceHint() string {
-	if _, problem := m.spaceMachines(); problem != "" {
+	if _, problem := m.currentSpaceMachines(); problem != "" {
 		return "✗ " + problem
 	}
 	return "type @ to pick agents in " + safe(m.spaceTitle(m.conv.selected.spaceID))
