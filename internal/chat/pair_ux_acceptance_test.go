@@ -142,8 +142,10 @@ func TestPairUXAcceptanceSameDisplayNameNeverMergesContacts(t *testing.T) {
 	views := contactChatViews(h)
 	chatEqual(t, "same names retain two contacts", len(views), 2)
 	// The same name with a different key shows apart (#557).
-	if !strings.Contains(views[0].Label, "same name") || !strings.Contains(views[1].Label, "same name") || views[0].Label == views[1].Label {
-		t.Fatalf("two machines with one name: %q and %q", views[0].Label, views[1].Label)
+	v3Contains(t, views[0].Label, "same name")
+	v3Contains(t, views[1].Label, "same name")
+	if views[0].Label == views[1].Label {
+		t.Fatalf("two machines with one name show alike: %q", views[0].Label)
 	}
 	if views[0].ID == views[1].ID || views[0].Contact == views[1].Contact {
 		t.Fatal("display name replaced identity")
