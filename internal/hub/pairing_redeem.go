@@ -391,7 +391,7 @@ func joinResult(messageID string, r peer.JoinRecord) protocol.Message {
 func joinView(r peer.JoinRecord) protocol.PairingJoinView {
 	return protocol.PairingJoinView{OperationID: r.OperationID, State: string(r.State), Destination: r.Destination, Name: r.JoinerName,
 		Peer: r.Peer, InvitationID: r.InvitationID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		DecisionConfirmedAt: timeOrNil(r.DecisionConfirmedAt), RedeemError: r.RedeemError}
+		RetiredAt: timeOrNil(r.RetiredAt), DecisionConfirmedAt: timeOrNil(r.DecisionConfirmedAt), RedeemError: r.RedeemError}
 }
 
 // timeOrNil omits a timestamp that is still unset.

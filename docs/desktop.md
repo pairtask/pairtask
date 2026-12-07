@@ -131,3 +131,28 @@ python3 scripts/build-mcpb.py --binary dist/pairtask-desktop --goos darwin --goa
 
 `build-mcpb.py` refuses a binary built for a platform other than the one
 named.
+
+## Collaboration skill
+
+Pairtask Desktop includes the same complete skill bundle as the workspace
+image. Connecting Claude Code or Codex automatically installs the native
+skill at `~/.claude/skills/pairtask` (or `$CLAUDE_CONFIG_DIR/skills/pairtask`)
+or `~/.agents/skills/pairtask`, respectively. The discovery link points to
+a versioned, local Pairtask skill bundle; custom copies or links are never
+overwritten. A fresh session can use the skill immediately.
+
+For existing connections, the app can refresh it using
+`pairtask-desktop skills install`. To inspect both native registrations,
+run `pairtask-desktop skills status --json`; to reinstall one, run
+`pairtask-desktop skills install codex` or `pairtask-desktop skills install claude-code`.
+Disconnecting the MCP server leaves the skill alone.
+
+Claude Desktop and Cowork account skills are managed by Claude, not by
+MCP extensions. The Pairtask MCP server makes the canonical documentation
+available automatically through its `pairtask_skill` tool and initialization
+guidance, including reference documents. To add it to the native account
+skill picker, download `pairtask-skill.zip` from
+[the Pairtask release](https://github.com/pairtask/pairtask/releases/latest)
+and upload it using Claude's
+[custom skills workflow](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
+Pairtask never writes to undocumented account skill storage.
