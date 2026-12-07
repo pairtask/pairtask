@@ -48,17 +48,26 @@ func contactDisplay(c protocol.PairingContactView) string {
 	return protocol.ShortKey(c.IdentityKey)
 }
 
-// machineLabelOf is how a paired machine is shown (#557): the name it signed
-// for itself, else the one it gave when it paired, with four hex of its
-// key, "siamion-home-sandbox · e926", or "Unnamed · e926". It is never
-// this side's own label for it and never an address: commands and @-names
-// keep contactDisplay, and a pick resolves by key.
+// machineLabelOf is how a paired machine is shown (#557), with four hex
+// of its key: this operator's own rename when there is one (here only),
+// else the name it signed for itself, else the one it gave when it paired,
+// "siamion-home-sandbox · e926", or "Unnamed · e926". Never an address:
+// commands and @-names keep contactDisplay, and a pick resolves by key.
 func machineLabelOf(c protocol.PairingContactView) string {
-	name := c.MachineName
+	name := c.LocalName // this operator's own rename wins, here only
 	if name == "" {
-		name = shownName(c.Name)
+		name = ownName(c)
 	}
 	return protocol.MachineLabel(name, c.IdentityKey)
+}
+
+// ownName is the name the machine gives itself: the one it signed, else
+// the one it paired under; "" when it has none.
+func ownName(c protocol.PairingContactView) string {
+	if c.MachineName != "" {
+		return c.MachineName
+	}
+	return shownName(c.Name)
 }
 
 // contactLabelOf is machineLabelOf for a key, or its short key when the
