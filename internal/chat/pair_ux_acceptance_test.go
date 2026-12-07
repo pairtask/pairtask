@@ -201,45 +201,39 @@ func TestPairUXAcceptancePickerCandidatesResolveAcrossCollisionsAndPartialLists(
 	}
 }
 
-// #557: the name the machine signed wins over the one it paired under, and
-// this side's own alias is never shown as its name.
+// #557: without a rename here, the name the machine signed wins over the
+// one it paired under.
 func TestPairUXAcceptanceSignedNameIsTheShownName(t *testing.T) {
 	key := "sha256:" + strings.Repeat("a", 64)
 	row := contactChatRow(key, "workspace-at-pairing", true)
 	row.MachineName = "siamion-home-sandbox"
-	row.LocalName = "desktop <> sandbox"
 	h := contactChatHarness(t, row)
-	views := contactChatViews(h)
-	chatEqual(t, "tab shows the signed name", views[0].Label, "⇄ siamion-home-sandbox · aaaa")
-	if strings.Contains(views[0].Label, "desktop <> sandbox") {
-		t.Fatal("this side's alias was shown as the machine's name")
-	}
+	chatEqual(t, "tab shows the signed name", contactChatViews(h)[0].Label, "⇄ siamion-home-sandbox · aaaa")
 }
 
-// #557, review: a machine that renamed itself shows its new signed name in
-// every shown place; this side's alias stays an alias and is never shown as
-// its name; its old pairing name appears nowhere.
-func TestPairUXAcceptanceRenamedMachineWithAnAlias(t *testing.T) {
+// #557, the operator 2026-12-07: a rename here wins on this side only,
+// in every shown place, while the pairing panel keeps the machine's own
+// name and how to go back to it; its old pairing name appears nowhere.
+func TestPairUXAcceptanceLocalRenameWinsHereAndKeepsTheOriginal(t *testing.T) {
 	key := "sha256:" + strings.Repeat("a", 64)
 	row := contactChatRow(key, "old-name", true)
 	row.MachineName = "new-name"
-	row.LocalName = "local-alias"
+	row.LocalName = "my-name"
 	h := contactChatHarness(t, row)
-	chatEqual(t, "tab", contactChatViews(h)[0].Label, "⇄ new-name · aaaa")
+	chatEqual(t, "tab", contactChatViews(h)[0].Label, "⇄ my-name · aaaa")
 	h.input(chatKey(tea.KeyTab, 0))
 	req := h.take(protocol.TypeOperatorContact)
 	h.reply(req, contactMessagesPage(key))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	hint := h.m.State().Hint
-	v3Contains(t, hint, "to ⇄ new-name · aaaa")
-	v3Contains(t, hint, "→ new-name · aaaa's operator")
-	for _, stale := range []string{"old-name", "local-alias's operator"} {
-		if strings.Contains(hint, stale) {
-			t.Fatalf("hint shows %q: %s", stale, hint)
-		}
+	v3Contains(t, hint, "to ⇄ my-name · aaaa")
+	v3Contains(t, hint, "→ my-name · aaaa's operator")
+	if strings.Contains(hint, "old-name") {
+		t.Fatalf("hint shows the old pairing name: %s", hint)
 	}
 	_, panel := pairSummaryView(t, row)
-	v3Contains(t, panel, "new-name · aaaa (your alias: local-alias)")
+	v3Contains(t, panel, "my-name · aaaa (renamed by you; its own name: new-name")
+	v3Contains(t, panel, "/pair name --clear goes back")
 	if strings.Contains(panel, "old-name") {
 		t.Fatalf("the pairing panel shows the old pairing name: %s", panel)
 	}
