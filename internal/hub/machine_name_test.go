@@ -16,27 +16,36 @@ import (
 func TestOwnNameIsSignedOnceAndAgainOnRename(t *testing.T) {
 	h, ctx := newTestHub(t), context.Background()
 	withOwnIdentity(t, h)
-	self := h.identity.Fingerprint()
 	h.SetPairingName("siamion-home-sandbox")
-	first, err := h.ownName(ctx)
-	if err != nil || first.Name != "siamion-home-sandbox" || first.Seq != 1 {
-		t.Fatalf("first record: %+v, %v", first.NameRecord, err)
-	}
-	if err := first.Verify(self); err != nil {
+	first := requireOwnName(t, h, "siamion-home-sandbox", 1)
+	if err := first.Verify(h.identity.Fingerprint()); err != nil {
 		t.Fatalf("own record doesn't verify: %v", err)
 	}
-	again, err := h.ownName(ctx)
-	if err != nil || again.Seq != 1 || string(again.Sig) != string(first.Sig) {
-		t.Fatalf("an unchanged name was signed again: %+v, %v", again.NameRecord, err)
+	again := requireOwnName(t, h, "siamion-home-sandbox", 1)
+	if string(again.Sig) != string(first.Sig) {
+		t.Fatal("an unchanged name was signed again")
 	}
 	h.SetPairingName("home-sandbox")
-	renamed, err := h.ownName(ctx)
-	if err != nil || renamed.Name != "home-sandbox" || renamed.Seq != 2 {
-		t.Fatalf("rename: %+v, %v", renamed.NameRecord, err)
-	}
-	if got := h.machineNames(ctx)[self]; got != "home-sandbox" {
+	requireOwnName(t, h, "home-sandbox", 2)
+	if got := h.machineNames(ctx)[h.identity.Fingerprint()]; got != "home-sandbox" {
 		t.Fatalf("listed name %q", got)
 	}
+}
+
+// requireOwnName is h's own record, which must carry name at seq.
+func requireOwnName(t *testing.T, h *Hub, name string, seq uint64) pairbook.SignedName {
+	t.Helper()
+	r, err := h.ownName(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Name != name {
+		t.Fatalf("own name %q, want %q", r.Name, name)
+	}
+	if r.Seq != seq {
+		t.Fatalf("own seq %d, want %d", r.Seq, seq)
+	}
+	return r
 }
 
 // A machine nobody named has no record, and a name the record can't
@@ -95,42 +104,58 @@ func TestSpacePeopleCarryVerifiedNamesOnly(t *testing.T) {
 // Heartbeats, peer sessions and roster reads ask for the record at once:
 // exactly one record per name, each Seq signed once, and none fails.
 func TestOwnNameIsSignedOnceUnderConcurrentReads(t *testing.T) {
-	h, ctx := newTestHub(t), context.Background()
+	h := newTestHub(t)
 	withOwnIdentity(t, h)
-	self := h.identity.Fingerprint()
 	for round, name := range []string{"home-sandbox", "siamion-home-sandbox"} {
 		h.SetPairingName(name)
-		var wg sync.WaitGroup
-		errs := make(chan error, 16)
-		seqs := make(chan uint64, 16)
-		for range 16 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				r, err := h.ownName(ctx)
-				errs <- err
-				seqs <- r.Seq
-			}()
+		requireOneSeq(t, concurrentOwnNames(h, 16), uint64(round+1))
+		requireOwnWire(t, h, name)
+	}
+}
+
+// concurrentOwnNames asks h for its record n times at once.
+func concurrentOwnNames(h *Hub, n int) []ownNameRead {
+	reads := make([]ownNameRead, n)
+	var wg sync.WaitGroup
+	for i := range reads {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r, err := h.ownName(context.Background())
+			reads[i] = ownNameRead{r.Seq, err}
+		}()
+	}
+	wg.Wait()
+	return reads
+}
+
+type ownNameRead struct {
+	seq uint64
+	err error
+}
+
+// requireOneSeq: every read succeeded and saw seq.
+func requireOneSeq(t *testing.T, reads []ownNameRead, seq uint64) {
+	t.Helper()
+	for _, r := range reads {
+		if r.err != nil {
+			t.Fatal(r.err)
 		}
-		wg.Wait()
-		close(errs)
-		close(seqs)
-		for err := range errs {
-			if err != nil {
-				t.Fatalf("round %d: %v", round, err)
-			}
+		if r.seq != seq {
+			t.Fatalf("a reader saw seq %d, want %d", r.seq, seq)
 		}
-		for seq := range seqs {
-			if seq != uint64(round+1) {
-				t.Fatalf("round %d: a reader saw seq %d", round, seq)
-			}
-		}
-		if wire := h.ownNameWire(ctx); wire == nil {
-			t.Fatalf("round %d: no record to send", round)
-		}
-		if got := h.machineNames(ctx)[self]; got != name {
-			t.Fatalf("round %d: kept %q", round, got)
-		}
+	}
+}
+
+// requireOwnWire: h has a record to send, and keeps name as its own.
+func requireOwnWire(t *testing.T, h *Hub, name string) {
+	t.Helper()
+	ctx := context.Background()
+	if h.ownNameWire(ctx) == nil {
+		t.Fatal("no record to send")
+	}
+	if got := h.machineNames(ctx)[h.identity.Fingerprint()]; got != name {
+		t.Fatalf("kept %q, want %q", got, name)
 	}
 }
 
