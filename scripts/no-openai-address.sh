@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Fails if any commit in BASE..HEAD carries an openai.com address in its
 # author, committer, message or a trailer, or an agent's sandbox name
-# (codex-1, claude-2, ...) or account as its author or committer: those
+# (codex-1, claude-2, codex-wormo-1, ...) or account as its author or committer: those
 # names exist only inside our sandbox and stay out of public history (the
 # operator, 2026-12-07). A range git can't read fails.
 set -euo pipefail
 base=${1:?usage: no-openai-address.sh BASE HEAD}
 head=${2:?usage: no-openai-address.sh BASE HEAD}
 commits=$(git rev-list "$base..$head")
-agent='(^|[^[:alnum:]])(codex|claude|gemini|cursor)-?[0-9]+([^[:alnum:]]|$)'
+agent='(^|[^[:alnum:]])(codex|claude|gemini|cursor)(-[[:alnum:]]+)*-?[0-9]+([^[:alnum:]]|$)'
 openai=()
 agents=()
 for c in $commits; do
