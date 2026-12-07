@@ -368,7 +368,7 @@ func (m *Model) placeholder() string {
 		return "Read-only space · /share /invite /requests /approve /leave act on it · Tab for messages"
 	}
 	if m.conv.selected.isContact() {
-		return "Message " + safe(m.contactTitle(m.conv.selected)) + "'s operator · @agent for theirs · / for commands"
+		return "Message " + safe(m.contactLabelOf(m.conv.selected)) + "'s operator · @agent for theirs · / for commands"
 	}
 	return "Message " + m.conv.selected.label() + " · / for commands"
 }
