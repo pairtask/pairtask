@@ -559,6 +559,13 @@ in a team space that lets them reach each other, the space connects them
 again on its own, which can take a few minutes; a workspace you share no
 space with stays unpaired.
 
+A direct pairing does not depend on a team space. A space-made pairing
+lasts while at least one active shared space grants that peer. If the
+directory explicitly refuses access to a space (HTTP 403), that space's
+map is suspended even after a restart; a verified successful refresh
+can activate it again. Temporary connection failures alone leave the
+last verified map active until it expires.
+
 To refuse a workspace everywhere, block it. A block ends the pairing as an
 unpair does and refuses the workspace in every team space, until you allow
 it:
