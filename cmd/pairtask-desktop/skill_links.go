@@ -42,21 +42,54 @@ func (e clientEnv) ownedSkillLink(target string) bool {
 	return err == nil && len(digest) == 32
 }
 
-// skillState is where dst's skill stands. A tool not connected to
-// Pairtask is "not_connected" rather than "not_installed": the skill goes
-// in when the tool is connected, and nothing failed.
+// skillState is where dst's skill stands. A missing skill in a tool not
+// connected to Pairtask is "not_connected" rather than "not_installed":
+// the skill goes in when the tool is connected, and nothing failed. A
+// tool whose config can't be read is neither: its state is an error.
 func (e clientEnv) skillState(dst skillDestination) skillStatus {
 	state, detail := e.readSkillState(dst.path)
-	if state == "not_installed" && !e.connectedTool(dst.id) {
-		state = "not_connected"
+	if state == "not_installed" {
+		state, detail = e.toolConnection(dst.id).missingSkill()
 	}
 	return skillStatus{ID: dst.id, Label: dst.label, Path: dst.path, State: state, Detail: detail}
 }
 
-// connectedTool: the tool's config has Pairtask's MCP server.
-func (e clientEnv) connectedTool(id string) bool {
+// toolLink is whether a tool's config has Pairtask's MCP server: known
+// connected, known not, or unknown because the config can't be read.
+type toolLink struct {
+	connected bool
+	problem   string
+}
+
+func (e clientEnv) toolConnection(id string) toolLink {
 	c, err := e.client(clientID(id))
-	return err == nil && e.status(c).Connected
+	if err != nil {
+		return toolLink{problem: err.Error()}
+	}
+	s := e.status(c)
+	return toolLink{connected: s.Connected, problem: s.Error}
+}
+
+// missingSkill is the state of a skill that isn't there, by the link.
+func (l toolLink) missingSkill() (string, string) {
+	switch {
+	case l.problem != "":
+		return "error", "can't read the tool's config: " + l.problem
+	case !l.connected:
+		return "not_connected", ""
+	}
+	return "not_installed", ""
+}
+
+// skipReason is why a launch-time refresh leaves the tool out, or "".
+func (l toolLink) skipReason() string {
+	switch {
+	case l.problem != "":
+		return "can't read its config: " + l.problem
+	case !l.connected:
+		return "not connected"
+	}
+	return ""
 }
 
 func (e clientEnv) readSkillState(path string) (string, string) {
