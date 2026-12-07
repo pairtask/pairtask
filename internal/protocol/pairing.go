@@ -207,6 +207,7 @@ type PairingJoinView struct {
 	// its decision; SettleError is the last settlement's fixed cause.
 	DecisionConfirmedAt *time.Time `json:"decision_confirmed_at,omitempty"`
 	SettleError         string     `json:"settle_error,omitempty"`
+	RedeemError         string     `json:"redeem_error,omitempty"` // fixed cause of an initial failed redemption
 	// Kind and RepairsUnpairedAt are as on a request (#276).
 	Kind              string     `json:"kind,omitempty"`
 	RepairsUnpairedAt *time.Time `json:"repairs_unpaired_at,omitempty"`

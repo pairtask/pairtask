@@ -29,6 +29,9 @@ func (s standingView) row(name string) string {
 // standing is how a paired workspace stands, from what the broker observed:
 // a missing summary is unknown, and no live link alone is never offline.
 func standing(c protocol.PairingContactView) standingView {
+	if unpairedHere(c) {
+		return standingView{"○", mutedStyle, "unpaired"}
+	}
 	if c.Summary == nil {
 		return standingView{"○", mutedStyle, "unknown (this broker reports no status)"}
 	}

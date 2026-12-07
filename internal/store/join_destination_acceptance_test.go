@@ -18,7 +18,7 @@ func TestJoinDestinationAcceptanceImmutableOnReplay(t *testing.T) {
 		row, err := db.BeginJoin(ctx, start)
 		pairOK(t, err)
 		pairEqual(t, row.Destination, start.Destination)
-		_, err = db.FailJoin(ctx, start.OperationID, joinAt)
+		_, err = db.FailJoin(ctx, start.OperationID, joinAt, "")
 		pairOK(t, err)
 		row, err = db.BeginJoin(ctx, start)
 		pairOK(t, err)
