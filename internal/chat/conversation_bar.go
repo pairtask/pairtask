@@ -34,6 +34,9 @@ func (m *Model) conversationView(key viewKey) ConversationView {
 	switch {
 	case key.isSpace():
 		v.Label = m.spaceTitle(key.spaceID)
+	case key.isContact() && m.pendingPairing(key.contact) != notPending:
+		v.Label = "⇄ " + safe(m.contactLabelOf(key)) + " · " + m.pendingPairing(key.contact).words()
+		v.Pending = true
 	case key.isContact():
 		v.Label = "⇄ " + safe(m.contactLabelOf(key)) + m.unpairedTab(key.contact) + m.heldTab(key.contact)
 		if m.contactAcksAvailable() {
@@ -110,6 +113,9 @@ func renderTab(c ConversationView) barTab {
 		// A paired workspace's tab sits on the slate band (#313), its badge
 		// in the band's warning colour.
 		text = pairedTab.Render(" "+label) + pairedBadge.Render(badge+" ")
+	}
+	if c.Pending {
+		text = " " + mutedStyle.Render(label) + " " // dimmed, off the band (#557)
 	}
 	if c.Selected {
 		// The selected tab is the selection band with explicit colours, the
