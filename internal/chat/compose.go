@@ -497,6 +497,7 @@ var globalKeys = map[string]func(*Model) tea.Cmd{
 	"pgup":     func(m *Model) tea.Cmd { return m.page(-1) },
 	"pgdown":   func(m *Model) tea.Cmd { return m.page(1) },
 	"ctrl+end": func(m *Model) tea.Cmd { m.follow(); return nil },
+	"ctrl+b":   (*Model).toggleSidebar,
 }
 
 func (m *Model) globalKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -569,7 +570,8 @@ func (m *Model) manualRetry() tea.Cmd {
 }
 
 func (m *Model) resize(size tea.WindowSizeMsg) {
-	m.width, m.height = size.Width, size.Height
+	m.termWidth, m.height = size.Width, size.Height
+	m.width = m.contentWidth()
 	m.compose.setWidth(m.editorWidth(m.width >= boxMinWidth))
 	for _, v := range m.conv.saved {
 		v.compose.setWidth(m.editorWidth(m.width >= boxMinWidth))

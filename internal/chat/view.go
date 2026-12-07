@@ -102,7 +102,11 @@ func (m *Model) screen() string {
 	}
 	rows = append(rows, m.pickerRows(l)...)
 	rows = append(rows, m.footer())
-	return fitLines(strings.Join(rows, "\n"), m.width)
+	screen := fitLines(strings.Join(rows, "\n"), m.width)
+	if !m.sidebarShown() {
+		return screen
+	}
+	return strings.Join(m.withSidebar(strings.Split(screen, "\n")), "\n")
 }
 
 // entryRows is what the newest message needs to show its header, the first
@@ -139,8 +143,8 @@ func (m *Model) layoutTop(l *frameLayout, rest int) int {
 	if rest > 0 {
 		l.header, rest = true, rest-1
 	}
-	if rest > 0 {
-		l.bar, rest = 1, rest-1
+	if rest > 0 && !m.sidebarShown() {
+		l.bar, rest = 1, rest-1 // the sidebar lists the conversations instead
 	}
 	if rest > 0 {
 		l.divider, rest = true, rest-1
