@@ -261,7 +261,7 @@ func writeJoins(w io.Writer, s *protocol.PairingSnapshot) {
 	}
 	fmt.Fprintf(w, "Redemptions (%d):\n", s.JoinsTotal)
 	for _, j := range s.Joins {
-		fmt.Fprintf(w, "%q  %q  %s%s", j.OperationID, j.Destination, j.State, confirmation(j))
+		fmt.Fprintf(w, "%q  %q  %s%s", j.OperationID, j.Destination, redemptionState(j), confirmation(j))
 		if j.RedeemError != "" {
 			fmt.Fprintf(w, " · cause %q", j.RedeemError)
 		}
