@@ -32,6 +32,8 @@ func (m *Model) spaceMachines() ([]spaceMachine, string) {
 	t, ok := m.spaceTab(id)
 	s := &m.spaceTabs
 	switch {
+	case !m.spaceTabsReady():
+		return nil, "this broker doesn't serve space tabs now"
 	case !ok || t.status.State != "active":
 		return nil, "this space isn't active here"
 	case s.rosterFor != id || s.rosterError != "":

@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -167,7 +168,7 @@ func (m *Model) retrySpaceSends(s *spaceSendState) tea.Cmd {
 		if op.state != spaceSendRefused {
 			continue
 		}
-		if why := m.stillSendable(machines, op.msg.ContactKey); why != "" {
+		if why := m.stillSendable(machines, op); why != "" {
 			op.reason = why
 			continue
 		}
@@ -180,24 +181,46 @@ func (m *Model) retrySpaceSends(s *spaceSendState) tea.Cmd {
 	return m.dispatchSpaceSends(again)
 }
 
-// stillSendable is why key can't be messaged from this space now, or "".
-func (m *Model) stillSendable(machines []spaceMachine, key string) string {
-	if !containsMachine(machines, key) {
+// stillSendable is why op can't go now, or "": its machine must still be
+// in the space and messageable, each agent it is to still listed there,
+// and each of ours it tags still here.
+func (m *Model) stillSendable(machines []spaceMachine, op *spaceOp) string {
+	key := op.msg.ContactKey
+	i := slices.IndexFunc(machines, func(mc spaceMachine) bool { return mc.key == key })
+	switch {
+	case i < 0:
 		return "no longer in this space"
-	}
-	if !m.canSend(key) {
+	case !m.canSend(key):
 		return cmp0(m.machineReach(key), "not reachable from here")
+	}
+	if gone := missingAgents(machines[i].agents, op.msg.ContactTo); gone != "" {
+		return gone + " no longer listed there"
+	}
+	if gone := m.missingHere(op.msg.ContactHere); gone != "" {
+		return gone + " no longer here"
 	}
 	return ""
 }
 
-func containsMachine(machines []spaceMachine, key string) bool {
-	for _, mc := range machines {
-		if mc.key == key {
-			return true
+// missingAgents are the agents of want not in listed, joined, or "".
+func missingAgents(listed, want []string) string {
+	var gone []string
+	for _, a := range want {
+		if !slices.Contains(listed, a) {
+			gone = append(gone, a)
 		}
 	}
-	return false
+	return strings.Join(gone, ", ")
+}
+
+// missingHere are the agents of ours a send tags that this side no
+// longer knows, joined, or "".
+func (m *Model) missingHere(here []string) string {
+	known := make([]string, 0, len(m.agents.list))
+	for _, a := range m.agents.list {
+		known = append(known, a.AgentID)
+	}
+	return missingAgents(known, here)
 }
 
 func cmp0(s, fallback string) string {
@@ -248,30 +271,48 @@ func (m *Model) recordSpaceResult(op *spaceOp, resp protocol.Message) {
 // settleSpaceSend reports the outcome: the draft clears when every
 // machine took it; otherwise it stays, and Enter tries the refused again.
 func (m *Model) settleSpaceSend(s *spaceSendState) {
-	sent, open := s.outcomes()
-	if len(open) == 0 {
+	o := s.outcomes()
+	if len(o.refused)+len(o.unknown) == 0 {
 		m.clearSentDraft(s)
 		delete(m.spaceSends, s.space)
-		m.status = "queued for " + strings.Join(sent, ", ") + "; it leaves at each one's next sync"
+		m.status = "queued for " + strings.Join(o.sent, ", ") + "; it leaves at each one's next sync"
 		return
 	}
-	m.status = "not sent to " + strings.Join(open, "; ") + " · Enter tries again"
-	if len(sent) > 0 {
-		m.status = "sent to " + strings.Join(sent, ", ") + "; " + m.status
-	}
+	m.status = o.summary()
 }
 
-// outcomes are the machines that took the message, and the others with
-// why.
-func (s *spaceSendState) outcomes() (sent, open []string) {
+// spaceOutcomes are a draft's sends by how they ended.
+type spaceOutcomes struct{ sent, refused, unknown []string }
+
+func (s *spaceSendState) outcomes() spaceOutcomes {
+	var o spaceOutcomes
 	for _, op := range s.ops {
-		if op.state == spaceSendAccepted {
-			sent = append(sent, safe(op.label))
-		} else {
-			open = append(open, safe(op.label)+": "+op.reason)
+		switch op.state {
+		case spaceSendAccepted:
+			o.sent = append(o.sent, safe(op.label))
+		case spaceSendUnknown:
+			o.unknown = append(o.unknown, safe(op.label)+" ("+op.reason+")")
+		default:
+			o.refused = append(o.refused, safe(op.label)+": "+op.reason)
 		}
 	}
-	return sent, open
+	return o
+}
+
+// summary says who got it, who refused it and why, and where it may have
+// arrived without this side knowing.
+func (o spaceOutcomes) summary() string {
+	var parts []string
+	if len(o.sent) > 0 {
+		parts = append(parts, "sent to "+strings.Join(o.sent, ", "))
+	}
+	if len(o.refused) > 0 {
+		parts = append(parts, "not sent to "+strings.Join(o.refused, "; ")+" · Enter tries again")
+	}
+	if len(o.unknown) > 0 {
+		parts = append(parts, "may have arrived, not sent again: "+strings.Join(o.unknown, "; "))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // clearSentDraft clears the draft the sends came from, open or saved in
@@ -300,12 +341,13 @@ func (m *Model) spaceSendsDisconnected() {
 	}
 }
 
-// resendLostSpaceSends, once the open space's roster is current again,
-// resends unchanged its sends whose answers were lost, or leaves them
-// unknown where the machine can no longer be messaged.
+// resendLostSpaceSends, once the open space's roster and this side's
+// pairing listing are current again, resends unchanged its sends whose
+// answers were lost, or leaves them unknown where they may no longer go.
+// It says so only when that changed something.
 func (m *Model) resendLostSpaceSends() tea.Cmd {
-	s := m.spaceSends[m.conv.selected.spaceID]
-	if s == nil || !m.ready() {
+	s := m.lostSendsToResend()
+	if s == nil {
 		return nil
 	}
 	machines, problem := m.spaceMachines()
@@ -322,12 +364,36 @@ func (m *Model) resendLostSpaceSends() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// lostSendsToResend is the open space's sends with an answer lost, once
+// the reads they wait for are current; nil otherwise.
+func (m *Model) lostSendsToResend() *spaceSendState {
+	s := m.spaceSends[m.conv.selected.spaceID]
+	if s == nil || !s.hasLost() {
+		return nil
+	}
+	if !m.spaceReadsCurrent() {
+		return nil
+	}
+	return s
+}
+
+// hasLost: a send's answer was lost and it hasn't gone again.
+func (s *spaceSendState) hasLost() bool {
+	return slices.ContainsFunc(s.ops, func(op *spaceOp) bool { return op.state == spaceSendPending && op.unknown })
+}
+
+// spaceReadsCurrent: no read of the pairing listing is under way, so the
+// listing is the newest this connection has.
+func (m *Model) spaceReadsCurrent() bool {
+	return m.ready() && !m.requested(kindPairingQuiet, protocol.PairingOpList)
+}
+
 func (m *Model) resendLost(machines []spaceMachine, op *spaceOp) tea.Cmd {
 	if op.state != spaceSendPending || !op.unknown {
 		return nil
 	}
-	if why := m.stillSendable(machines, op.msg.ContactKey); why != "" {
-		op.state, op.unknown, op.reason = spaceSendUnknown, false, "outcome unknown, and "+why
+	if why := m.stillSendable(machines, op); why != "" {
+		op.state, op.unknown, op.reason = spaceSendUnknown, false, why
 		return nil
 	}
 	return m.dispatchSpaceOp(op)

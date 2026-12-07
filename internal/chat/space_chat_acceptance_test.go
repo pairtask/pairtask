@@ -228,31 +228,112 @@ func setDraft(h *chatHarness, text string) {
 }
 
 // A send whose answer the connection lost goes again after the reconnect,
-// unchanged: the same ID, machine and text, never a new message.
-func TestSpaceTabResendsALostSendUnchangedAfterReconnect(t *testing.T) {
+// unchanged (the same ID, machine and text), and only once the space's
+// roster and this side's pairing listing were read again.
+func TestSpaceTabResendsALostSendUnchangedAfterFreshReads(t *testing.T) {
 	contacts, machines := teamMachines()
 	h := spaceChat(t, contacts, machines, nil)
-	setDraft(h, "@builder@bob-sandbox hi")
-	h.input(chatKey(tea.KeyEnter, 0))
-	sent := h.take(protocol.TypeOperatorContact)
-	chatEqual(t, "a send", sent.ContactOp, protocol.ContactOpSend)
-	h.reconnectTo(newChatScript(), "epoch")
+	sent := sendLost(h, "@builder@bob-sandbox hi")
+	reconnectWithCaps(h, append(slices.Clone(protocol.SessionCapabilities), protocol.CapabilitySpaceTabs))
 	inbox, history := h.baseline()
 	h.reply(inbox, chatInbox())
 	h.reply(history, chatHistory())
-	var resent protocol.Message
-	for range 8 {
-		req := h.take(protocol.TypeOperatorContact)
-		if req.ContactOp == protocol.ContactOpSend {
-			resent = req
-			break
-		}
-		h.reply(req, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: req.ContactOp, ContactKey: req.ContactKey,
-			ContactPage: &protocol.ContactMessagePage{Contact: req.ContactKey}})
-	}
+	snapshot := contactChatReply(contacts...)
+	snapshot.PairingResult.SelfIdentity = selfKey
+	h.reply(pairingChatRequest(h, "list"), snapshot)
+	updateSpaceTab(h, "active", 1)
+	roster := h.take(protocol.TypeOperatorSpace)
+	noSendYet(t, h, 1) // the roster read, taken and not yet answered
+	h.reply(roster, protocol.Message{Type: protocol.TypeOperatorSpaceResult, SpaceResult: &protocol.SpaceResult{StatusKnown: true,
+		People: []protocol.SpacePerson{{Name: "Team", Role: "member", Workspaces: append([]protocol.SpaceWorkspace{spaceSelf}, machines...)}}}})
+	resent := takeSend(t, h)
 	chatEqual(t, "resent with the same ID", resent.MessageID, sent.MessageID)
 	chatEqual(t, "to the same machine", resent.ContactKey, bobKey)
 	chatEqual(t, "with the same text", resent.ContactText, "hi")
+}
+
+// Reconnected to a broker without space tabs, nothing goes from the old
+// roster.
+func TestSpaceTabCannotResendAfterSpaceTabsAreGone(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	sendLost(h, "@builder@bob-sandbox hi")
+	reconnectWithCaps(h, protocol.SessionCapabilities)
+	inbox, history := h.baseline()
+	h.reply(inbox, chatInbox())
+	h.reply(history, chatHistory())
+	snapshot := contactChatReply(contacts...)
+	snapshot.PairingResult.SelfIdentity = selfKey
+	h.reply(pairingChatRequest(h, "list"), snapshot)
+	noSendYet(t, h, 0)
+}
+
+// sendLost sends draft from the space tab and returns the send, left
+// unanswered.
+func sendLost(h *chatHarness, draft string) protocol.Message {
+	h.t.Helper()
+	setDraft(h, draft)
+	h.input(chatKey(tea.KeyEnter, 0))
+	sent := h.take(protocol.TypeOperatorContact)
+	chatEqual(h.t, "a send", sent.ContactOp, protocol.ContactOpSend)
+	return sent
+}
+
+// reconnectWithCaps reconnects to a broker serving caps.
+func reconnectWithCaps(h *chatHarness, caps []string) {
+	h.t.Helper()
+	s := newChatScript()
+	h.t.Cleanup(func() { s.Close() })
+	h.dials <- chatDialResult{wire: s, session: protocol.SessionInfo{SessionID: "next-owner", Epoch: "epoch", Capabilities: caps, OpenedAt: time.Now()}}
+	h.wire.Close()
+	h.wire = s
+}
+
+// noSendYet waits until every request in flight has been seen, beyond
+// taken ones the test holds, answers the conversation loads among them, and
+// requires that no contact send was.
+func noSendYet(t *testing.T, h *chatHarness, taken int) {
+	t.Helper()
+	h.await(func() bool { return h.m.State().InFlight == len(h.requests)+taken })
+	for _, req := range takeAll(h, protocol.TypeOperatorContact) {
+		if req.ContactOp == protocol.ContactOpSend {
+			t.Fatalf("a send went before the reads were current: %s", req.MessageID)
+		}
+		h.reply(req, emptyPage(req))
+	}
+}
+
+// takeAll takes every request of kind seen so far.
+func takeAll(h *chatHarness, kind string) []protocol.Message {
+	var rest, taken []protocol.Message
+	for _, req := range h.requests {
+		if req.Type == kind {
+			taken = append(taken, req)
+		} else {
+			rest = append(rest, req)
+		}
+	}
+	h.requests = rest
+	return taken
+}
+
+// takeSend answers conversation loads until a contact send comes.
+func takeSend(t *testing.T, h *chatHarness) protocol.Message {
+	t.Helper()
+	for range 8 {
+		req := h.take(protocol.TypeOperatorContact)
+		if req.ContactOp == protocol.ContactOpSend {
+			return req
+		}
+		h.reply(req, emptyPage(req))
+	}
+	t.Fatal("no send came")
+	return protocol.Message{}
+}
+
+func emptyPage(req protocol.Message) protocol.Message {
+	return protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: req.ContactOp, ContactKey: req.ContactKey,
+		ContactPage: &protocol.ContactMessagePage{Contact: req.ContactKey}}
 }
 
 // A machine the roster no longer lists can't be written to from the tab.
@@ -275,16 +356,7 @@ func TestSpaceTabRefusesAMachineThatLeftTheSpace(t *testing.T) {
 func TestSpaceTabRetryChecksTheMachineIsStillInTheSpace(t *testing.T) {
 	contacts, machines := teamMachines()
 	h := spaceChat(t, contacts, machines, nil)
-	setDraft(h, "@builder@bob-sandbox @reviewer@carol-mac hi")
-	h.input(chatKey(tea.KeyEnter, 0))
-	a, b := h.take(protocol.TypeOperatorContact), h.take(protocol.TypeOperatorContact)
-	if a.ContactKey != bobKey {
-		a, b = b, a
-	}
-	h.reply(a, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpSend, ContactKey: bobKey,
-		ContactMessage: &protocol.ContactMessageView{ID: a.MessageID, Contact: bobKey, Direction: "out", Text: "hi", CreatedAt: time.Now()}})
-	h.reply(b, protocol.Message{Type: protocol.TypeError, Code: "paused", Detail: "contact paused"})
-	h.await(func() bool { return h.m.State().InFlight == 0 })
+	refuseOneOfTwo(h)
 	updateSpaceTab(h, "active", 2)
 	h.reply(h.take(protocol.TypeOperatorSpace), protocol.Message{Type: protocol.TypeOperatorSpaceResult, SpaceResult: &protocol.SpaceResult{StatusKnown: true,
 		People: []protocol.SpacePerson{{Name: "Team", Role: "member", Workspaces: []protocol.SpaceWorkspace{spaceSelf, machines[0]}}}}})
@@ -386,4 +458,47 @@ func TestSpaceTabAgentsSaysStatusUnknown(t *testing.T) {
 	if strings.Contains(screen, "bob-sandbox · 2222 · offline") {
 		t.Fatal("unknown status reads as offline")
 	}
+}
+
+// A refused send isn't tried again to an agent its machine no longer lists.
+func TestSpaceTabRetryChecksTheAgentIsStillListed(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	refuseOneOfTwo(h)
+	machines[1].Agents = []protocol.SpaceAgent{{Name: "someone-else"}}
+	updateSpaceTab(h, "active", 2)
+	h.reply(h.take(protocol.TypeOperatorSpace), protocol.Message{Type: protocol.TypeOperatorSpaceResult, SpaceResult: &protocol.SpaceResult{StatusKnown: true,
+		People: []protocol.SpacePerson{{Name: "Team", Role: "member", Workspaces: append([]protocol.SpaceWorkspace{spaceSelf}, machines...)}}}})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	h.input(chatKey(tea.KeyEnter, 0))
+	chatEqual(t, "nothing sent to an agent no longer listed", h.m.State().InFlight, 0)
+	v3Contains(t, h.m.State().Status, "reviewer no longer listed there")
+}
+
+// A settled outcome isn't reported again on every update: what another
+// command said stays said.
+func TestSpaceTabRefusedSendDoesNotOverwriteOtherStatus(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	refuseOneOfTwo(h)
+	v2Command(h, "/ack all")
+	v2Type(h, "x")
+	h.await(func() bool { return true })
+	v3Contains(t, h.m.State().Status, "works on this machine's own messages")
+}
+
+// refuseOneOfTwo sends to bob's builder and carol's reviewer: bob takes it,
+// carol refuses it.
+func refuseOneOfTwo(h *chatHarness) {
+	h.t.Helper()
+	setDraft(h, "@builder@bob-sandbox @reviewer@carol-mac hi")
+	h.input(chatKey(tea.KeyEnter, 0))
+	a, b := h.take(protocol.TypeOperatorContact), h.take(protocol.TypeOperatorContact)
+	if a.ContactKey != bobKey {
+		a, b = b, a
+	}
+	h.reply(a, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpSend, ContactKey: bobKey,
+		ContactMessage: &protocol.ContactMessageView{ID: a.MessageID, Contact: bobKey, Direction: "out", Text: "hi", CreatedAt: time.Now()}})
+	h.reply(b, protocol.Message{Type: protocol.TypeError, Code: "paused", Detail: "contact paused"})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
 }

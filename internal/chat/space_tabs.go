@@ -60,6 +60,7 @@ func (m *Model) resetSpaceTabs() {
 
 func (m *Model) spaceTabsBaseline() tea.Cmd {
 	if !m.session.HasCapability(protocol.CapabilitySpaceTabs) {
+		m.clearSpaceRoster() // a roster from an earlier connection is never sent by (#557)
 		return nil
 	}
 	// A baseline on a new connection starts a new timer; old timers carry
