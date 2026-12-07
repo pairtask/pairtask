@@ -17,11 +17,10 @@ import (
 // the operator's name differs from the one last signed. A machine nobody
 // named has none: the zero record.
 func (h *Hub) ownName(ctx context.Context) (pairbook.SignedName, error) {
-	ep, err := h.PairingEndpoint() // published atomically once the identity has loaded
-	if err != nil || ep.Identity == nil || h.store == nil {
+	id := h.ownIdentity()
+	if id == nil {
 		return pairbook.SignedName{}, nil
 	}
-	id := ep.Identity
 	self := id.Fingerprint()
 	// A heartbeat, a peer session and a roster read can all ask at once:
 	// one signs, the others see its record, so no two records share a Seq.
@@ -32,15 +31,43 @@ func (h *Hub) ownName(ctx context.Context) (pairbook.SignedName, error) {
 		return pairbook.SignedName{}, err
 	}
 	name := h.pairingName()
-	if name == "" || name == peer.DefaultPairingName || name == kept.Name {
+	if !renamed(name, kept) {
 		return kept, nil
 	}
+	return h.signOwnName(ctx, id, kept, name)
+}
+
+// ownIdentity is this machine's identity, once it has loaded and been
+// published (atomically), when names can be kept; else nil.
+func (h *Hub) ownIdentity() *peer.WorkspaceIdentity {
+	if h.store == nil {
+		return nil
+	}
+	ep, err := h.PairingEndpoint()
+	if err != nil {
+		return nil
+	}
+	return ep.Identity
+}
+
+// renamed: name is a real name, and not the one already signed.
+func renamed(name string, kept pairbook.SignedName) bool {
+	if name == "" || name == peer.DefaultPairingName {
+		return false
+	}
+	return name != kept.Name
+}
+
+// signOwnName signs name as the next record after kept and keeps it; a name
+// the record can't carry (too long, control characters) keeps the one before.
+func (h *Hub) signOwnName(ctx context.Context, id *peer.WorkspaceIdentity, kept pairbook.SignedName, name string) (pairbook.SignedName, error) {
+	self := id.Fingerprint()
 	next, err := pairbook.SignNameWith(id, pairbook.NameRecord{Workspace: self, Name: name, Seq: kept.Seq + 1, At: h.authority.now().UnixMilli()})
 	if err != nil {
 		return kept, err
 	}
 	if next.Verify(self) != nil {
-		return kept, nil // a name the record can't carry (too long, control characters): the one before stays
+		return kept, nil
 	}
 	return h.store.KeepMachineName(ctx, self, next)
 }
