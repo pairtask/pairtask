@@ -60,10 +60,10 @@ func (m *Model) contactNameResult(req pendingRequest, resp protocol.Message) tea
 	m.refreshDirectory()
 	if name == "" {
 		c, _ := m.contact(contact)
-		m.status = "alias cleared; it shows as " + safe(machineLabelOf(c))
+		m.status = "rename cleared; it shows under its own name, " + safe(machineLabelOf(c))
 		return nil
 	}
-	m.status = "your alias for it is " + safe(name) + "; it still shows as its own name"
+	m.status = "renamed here to " + safe(name) + "; only you see it; /pair name --clear goes back to its own name"
 	return nil
 }
 
@@ -204,14 +204,17 @@ func (m *Model) selfNamed() bool {
 	return s == nil || shownName(s.SelfName) != ""
 }
 
-// aliasNote is this side's own alias for the machine, used to address it
-// in commands and @-names, when it has one (#557); the shown name is
-// always the machine's own.
+// aliasNote is, under your own rename, the name the machine gives itself
+// and how to go back to it (#557): a rename is yours, never theirs.
 func aliasNote(c protocol.PairingContactView) string {
 	if c.LocalName == "" {
 		return ""
 	}
-	return " (your alias: " + safe(c.LocalName) + ")"
+	own := ownName(c)
+	if own == "" {
+		own = "Unnamed"
+	}
+	return " (renamed by you; its own name: " + safe(own) + " · /pair name --clear goes back)"
 }
 
 // redeemNameHint warns a redemption without NAME when this workspace has
