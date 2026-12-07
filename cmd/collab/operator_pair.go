@@ -218,7 +218,9 @@ func writeContacts(w io.Writer, s *protocol.PairingSnapshot) {
 	fmt.Fprintf(w, "Contacts (%d):\n", s.ContactsTotal)
 	for _, c := range s.Contacts {
 		state := "confirmed"
-		if !c.Confirmed {
+		if c.UnpairedAt != nil {
+			state = "unpaired"
+		} else if !c.Confirmed {
 			state = "confirming"
 		}
 		fmt.Fprintf(w, "%q  %q  %s\n", c.IdentityKey, c.Name, state)
@@ -247,7 +249,11 @@ func writeJoins(w io.Writer, s *protocol.PairingSnapshot) {
 	}
 	fmt.Fprintf(w, "Redemptions (%d):\n", s.JoinsTotal)
 	for _, j := range s.Joins {
-		fmt.Fprintf(w, "%q  %q  %s%s\n", j.OperationID, j.Destination, j.State, confirmation(j))
+		fmt.Fprintf(w, "%q  %q  %s%s", j.OperationID, j.Destination, j.State, confirmation(j))
+		if j.RedeemError != "" {
+			fmt.Fprintf(w, " · cause %q", j.RedeemError)
+		}
+		fmt.Fprintln(w)
 	}
 	if s.JoinsTruncated {
 		fmt.Fprintf(w, "(showing the newest %d of %d; status OPERATION_ID shows any one)\n", len(s.Joins), s.JoinsTotal)

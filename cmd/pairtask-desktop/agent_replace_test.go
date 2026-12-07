@@ -20,7 +20,26 @@ func (l *launchctlScript) run(args ...string) ([]byte, error) {
 	if l.fail[args[0]] {
 		return []byte(args[0] + " failed"), errors.New("exit 1")
 	}
+	if args[0] == "print" && l.bootedOut() {
+		return []byte("Could not find service"), errors.New("not loaded") // torn down
+	}
 	return nil, nil
+}
+
+// bootedOut: the last bootout or bootstrap call was a bootout that worked.
+func (l *launchctlScript) bootedOut() bool {
+	if l.fail["bootout"] {
+		return false
+	}
+	for i := len(l.calls) - 1; i >= 0; i-- {
+		switch strings.Fields(l.calls[i])[0] {
+		case "bootout":
+			return true
+		case "bootstrap":
+			return false
+		}
+	}
+	return false
 }
 
 func replaceEnv(t *testing.T, l *launchctlScript) agentEnv {
@@ -54,8 +73,10 @@ func TestAgentReplaceRestoresOnBootstrapFailure(t *testing.T) {
 	if got := plistText(t, e); !strings.Contains(got, "/old/data") || strings.Contains(got, "/new/data") {
 		t.Fatalf("the previous plist wasn't restored:\n%s", got)
 	}
-	if n := strings.Count(strings.Join(failing.calls, "\n"), "bootstrap "); n != 2 {
-		t.Fatalf("bootstrap calls %d, want the new one and the restored one: %v", n, failing.calls)
+	// Each bootstrap is tried bootstrapTries times, as launchd may still be
+	// letting go of the job before it: the new one, then the restored one.
+	if n := strings.Count(strings.Join(failing.calls, "\n"), "bootstrap "); n != 2*bootstrapTries {
+		t.Fatalf("bootstrap calls %d, want %d tries for the new one and the restored one: %v", n, 2*bootstrapTries, failing.calls)
 	}
 }
 
