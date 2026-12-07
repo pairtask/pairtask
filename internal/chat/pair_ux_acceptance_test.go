@@ -2,6 +2,7 @@ package chat_test
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"fmt"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"strings"
@@ -97,13 +98,15 @@ func TestPairUXAcceptanceAmbiguousShortKeyNeverDecides(t *testing.T) {
 
 func TestPairUXAcceptanceContactLabelsKeepStableIdentities(t *testing.T) {
 	key := "sha256:" + strings.Repeat("d", 64)
-	for _, tc := range []struct{ name, destination, label string }{
-		{" Home Mac ", "100.64.0.2:7445", "Home Mac"},
-		{"workspace", "100.64.0.2:7445", "100.64.0.2"},
-		{"", "[fd00::1]:7445", "fd00::1"},
-		{"   ", "", strings.Repeat("d", 12)},
+	// #557: a machine shows as its own name and four hex of its key, or
+	// "Unnamed" and the key; never an address or this side's label.
+	for i, tc := range []struct{ name, destination, label string }{
+		{" Home Mac ", "100.64.0.2:7445", "Home Mac · dddd"},
+		{"workspace", "100.64.0.2:7445", "Unnamed · dddd"},
+		{"", "[fd00::1]:7445", "Unnamed · dddd"},
+		{"   ", "", "Unnamed · dddd"},
 	} {
-		t.Run(tc.label, func(t *testing.T) {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			row := contactChatRow(key, tc.name, true)
 			row.Destination = tc.destination
 			h := contactChatHarness(t, row)
@@ -138,7 +141,10 @@ func TestPairUXAcceptanceSameDisplayNameNeverMergesContacts(t *testing.T) {
 	h := contactChatHarness(t, contactChatRow(first, "same name", false), contactChatRow(second, "same name", false))
 	views := contactChatViews(h)
 	chatEqual(t, "same names retain two contacts", len(views), 2)
-	chatEqual(t, "names are display only", views[0].Label, views[1].Label)
+	// The same name with a different key shows apart (#557).
+	if !strings.Contains(views[0].Label, "same name") || !strings.Contains(views[1].Label, "same name") || views[0].Label == views[1].Label {
+		t.Fatalf("two machines with one name: %q and %q", views[0].Label, views[1].Label)
+	}
 	if views[0].ID == views[1].ID || views[0].Contact == views[1].Contact {
 		t.Fatal("display name replaced identity")
 	}
@@ -190,5 +196,20 @@ func TestPairUXAcceptancePickerCandidatesResolveAcrossCollisionsAndPartialLists(
 			req := pairingChatRequest(h, "accept")
 			chatEqual(t, "offered prefix resolves to intended full key", req.PairingTarget, "sha256:"+[]string{first, second}[tc.selected])
 		})
+	}
+}
+
+// #557: the name the machine signed wins over the one it paired under, and
+// this side's own alias is never shown as its name.
+func TestPairUXAcceptanceSignedNameIsTheShownName(t *testing.T) {
+	key := "sha256:" + strings.Repeat("a", 64)
+	row := contactChatRow(key, "workspace-at-pairing", true)
+	row.MachineName = "siamion-home-sandbox"
+	row.LocalName = "desktop <> sandbox"
+	h := contactChatHarness(t, row)
+	views := contactChatViews(h)
+	chatEqual(t, "tab shows the signed name", views[0].Label, "⇄ siamion-home-sandbox · aaaa")
+	if strings.Contains(views[0].Label, "desktop <> sandbox") {
+		t.Fatal("this side's alias was shown as the machine's name")
 	}
 }

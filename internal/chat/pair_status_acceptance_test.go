@@ -71,7 +71,9 @@ func TestPairStatusAcceptanceLocalNameUpdatesTabAndKeepsSendIdentity(t *testing.
 	h.reply(req, resp)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	views := contactChatViews(h)
-	chatEqual(t, "tab label updates", views[0].Label, "⇄ Home Mac")
+	// #557: /pair name sets this side's alias for commands and @-names;
+	// the tab still shows the machine's own name, the same everywhere.
+	chatEqual(t, "tab label is the machine's own name", views[0].Label, "⇄ Peer name · cccc")
 	chatEqual(t, "tab identity remains", views[0].Contact, c.IdentityKey)
 	v2Type(h, "hello")
 	h.input(chatKey(tea.KeyEnter, 0))
