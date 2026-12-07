@@ -206,15 +206,24 @@ func (m *Model) quietPairingResult(_ pendingRequest, resp protocol.Message) tea.
 		m.keepSnapshot(&snapshot)
 		m.refreshDirectory()
 		m.pairMenuLoaded()
-	} else if m.pairing.menuWanted {
-		m.pairing.menuWanted = false
-		m.status = "pairing state unreadable: " + brokerReason(resp)
+	} else {
+		m.quietReadFailed(resp)
 	}
 	if !m.pairing.stale {
 		return nil
 	}
 	m.pairing.stale = false
 	return m.refreshContacts()
+}
+
+// quietReadFailed marks the kept listing as no longer current, so what
+// is read from it says so, and tells the menu that asked for it.
+func (m *Model) quietReadFailed(resp protocol.Message) {
+	m.pairing.refreshErr = brokerReason(resp)
+	if m.pairing.menuWanted {
+		m.pairing.menuWanted = false
+		m.status = "pairing state unreadable: " + m.pairing.refreshErr
+	}
 }
 
 func withoutCode(inv *protocol.InvitationView) *protocol.InvitationView {
