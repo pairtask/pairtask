@@ -155,19 +155,25 @@ func keepAutoMap(t *testing.T, n autoNode, m pairbook.SignedSpaceMap) {
 }
 func waitAutoContact(t *testing.T, n, other autoNode, want bool) {
 	t.Helper()
-	waitAutoContactFor(t, n, other, want, 5*time.Second)
+	waitAutoContactFor(t, autoContactWait{n, other, want, 5 * time.Second})
 }
 
-func waitAutoContactFor(t *testing.T, n, other autoNode, want bool, timeout time.Duration) {
+type autoContactWait struct {
+	node, other autoNode
+	want        bool
+	timeout     time.Duration
+}
+
+func waitAutoContactFor(t *testing.T, check autoContactWait) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(check.timeout)
 	for time.Now().Before(deadline) {
-		got, err := n.st.PeerMessages().Confirmed(context.Background(), other.key)
+		got, err := check.node.st.PeerMessages().Confirmed(context.Background(), check.other.key)
 		operatorNoError(t, err)
-		if got == want {
+		if got == check.want {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("contact %s confirmation did not become %v", other.key, want)
+	t.Fatalf("contact %s confirmation did not become %v", check.other.key, check.want)
 }
