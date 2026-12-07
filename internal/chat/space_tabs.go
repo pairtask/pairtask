@@ -39,6 +39,7 @@ type spaceTabsState struct {
 	statusKnown bool
 	readAt      time.Time
 	rosterError string
+	offset      int // merged conversation lines scrolled up from the newest (#557)
 }
 
 func spaceKey(id string) viewKey { return viewKey{spaceID: id} }
@@ -59,6 +60,7 @@ func (m *Model) resetSpaceTabs() {
 
 func (m *Model) spaceTabsBaseline() tea.Cmd {
 	if !m.session.HasCapability(protocol.CapabilitySpaceTabs) {
+		m.clearSpaceRoster() // a roster from an earlier connection is never sent by (#557)
 		return nil
 	}
 	// A baseline on a new connection starts a new timer; old timers carry
@@ -241,21 +243,32 @@ func (m *Model) rosterReady() bool {
 
 func (m *Model) spaceRosterFollowUp() tea.Cmd {
 	key := m.conv.selected
-	if !key.isSpace() || !m.rosterReady() {
-		return nil
-	}
-	tab, ok := m.spaceTab(key.spaceID)
-	if !ok || tab.status.State != "active" {
-		return nil
-	}
-	s := &m.spaceTabs
-	if m.requested(kindSpaceRoster, key.spaceID) {
-		return nil
-	}
-	if s.rosterFor == key.spaceID && m.opts.Now().Sub(s.readAt) < spaceRosterEvery {
+	tab, ok := m.rosterTab(key)
+	if !ok || !m.rosterDue(key.spaceID) {
 		return nil
 	}
 	return m.request(kindSpaceRoster, protocol.Message{Type: protocol.TypeOperatorSpace, SpaceRequest: &protocol.SpaceRequest{Op: protocol.SpaceOpMapPeople, Space: key.spaceID}}, key.spaceID, fmt.Sprint(tab.rosterGen))
+}
+
+// rosterTab is the open space tab whose roster may be read: an active
+// space, on a connection that serves space tabs.
+func (m *Model) rosterTab(key viewKey) (spaceTab, bool) {
+	switch {
+	case !key.isSpace(), !m.rosterReady(), !m.spaceTabsReady():
+		return spaceTab{}, false
+	}
+	tab, ok := m.spaceTab(key.spaceID)
+	return tab, ok && tab.status.State == "active"
+}
+
+// rosterDue: no read of id's roster is under way, and the last one is
+// for another space or older than spaceRosterEvery.
+func (m *Model) rosterDue(id string) bool {
+	if m.requested(kindSpaceRoster, id) {
+		return false
+	}
+	s := &m.spaceTabs
+	return s.rosterFor != id || m.opts.Now().Sub(s.readAt) >= spaceRosterEvery
 }
 
 func (m *Model) currentRosterRequest(req pendingRequest) bool {

@@ -299,6 +299,10 @@ func (m *Model) copyCommand(arg argument) tea.Cmd {
 }
 
 func (m *Model) agentsCommand(argument) tea.Cmd {
+	if m.inSpaceTab() {
+		m.panel = &panel{kind: panelSpaceAgents} // the space's agents, by machine (#557)
+		return nil
+	}
 	m.panel = &panel{kind: panelAgents}
 	return nil
 }
