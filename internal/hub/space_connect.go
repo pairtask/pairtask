@@ -428,6 +428,8 @@ func refusalReason(err error) string {
 		return "not granted by this space"
 	case errors.Is(err, store.ErrSpaceRefused):
 		return "refused by the operator"
+	case errors.Is(err, store.ErrDirectPairingHeld):
+		return "they still hold a direct pairing; ask their operator to repair or explicitly end it"
 	case errors.Is(err, peer.ErrSpaceConflict):
 		return "already paired with this workspace"
 	}
