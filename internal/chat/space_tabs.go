@@ -341,13 +341,13 @@ func (m *Model) spaceRosterLines(id string) []string {
 	for _, p := range s.people {
 		rows = append(rows, "  "+safe(p.Name)+" · "+safe(p.Role))
 		for _, w := range p.Workspaces {
-			rows = append(rows, spaceWorkspaceLine(w, s.statusKnown))
+			rows = append(rows, spaceWorkspaceLine(w, m.spaceMachineLabel(w), s.statusKnown)+m.reachNote(w.Workspace))
 		}
 	}
 	return rows
 }
 
-func spaceWorkspaceLine(w protocol.SpaceWorkspace, known bool) string {
+func spaceWorkspaceLine(w protocol.SpaceWorkspace, label string, known bool) string {
 	state := "status unknown"
 	if known {
 		state = "offline"
@@ -362,5 +362,13 @@ func spaceWorkspaceLine(w protocol.SpaceWorkspace, known bool) string {
 	if len(agents) == 0 {
 		agents = append(agents, "no agents shared")
 	}
-	return "    " + safe(protocol.MachineLabel(w.Name, w.Workspace)) + " · " + state + " · " + strings.Join(agents, ", ")
+	return "    " + safe(label) + " · " + state + " · " + strings.Join(agents, ", ")
+}
+
+// reachNote follows a space machine's line: how this machine reaches it.
+func (m *Model) reachNote(workspace string) string {
+	if reach := m.machineReach(workspace); reach != "" {
+		return " · " + reach
+	}
+	return ""
 }
