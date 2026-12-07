@@ -370,7 +370,7 @@ func runConnect(args []string, env clientEnv, out io.Writer, act action) error {
 
 func (e clientEnv) finishConnect(c client, act action, out io.Writer) {
 	if act != remove {
-		e.installConnectedSkill(c.ID, out)
+		e.installConnectedSkill(clientID(c.ID), out)
 	}
 	if act == addChannel {
 		fmt.Fprint(out, channelNote)
