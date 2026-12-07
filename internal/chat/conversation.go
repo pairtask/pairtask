@@ -126,6 +126,9 @@ type ConversationView struct {
 	// Label is what the bar shows when it isn't the ID: a contact's name,
 	// address or short key.
 	Label string
+	// Pending: a pairing not confirmed on both sides yet (#557), shown
+	// dimmed after the live tabs.
+	Pending bool
 }
 
 // refreshDirectory keeps the directory in step with presence and the loaded
@@ -135,7 +138,7 @@ type ConversationView struct {
 func (m *Model) refreshDirectory() {
 	live := m.liveViews()
 	m.conv.order = pruneOrder(m.conv.order, live)
-	m.conv.order = appendUnseen(m.conv.order, live)
+	m.conv.order = m.pendingLast(appendUnseen(m.conv.order, live))
 
 }
 
@@ -212,6 +215,7 @@ func (m *Model) liveViews() keySet {
 		live.add(roomKey(r.ID))
 	}
 	live.addAll(m.contactViews())
+	live.addAll(m.requestViews())
 	live.addAll(m.spaceViews())
 	live.add(m.conv.selected)
 	live.addAll(m.protectedViews())
@@ -366,6 +370,9 @@ func (m *Model) placeholder() string {
 	}
 	if m.conv.selected.isSpace() {
 		return "Read-only space · /share /invite /requests /approve /leave act on it · Tab for messages"
+	}
+	if p := m.pendingPairing(m.conv.selected); m.conv.selected.isContact() && p != notPending {
+		return pendingPlaceholder(p)
 	}
 	if m.conv.selected.isContact() {
 		return "Message " + safe(m.contactLabelOf(m.conv.selected)) + "'s operator · @agent for theirs · / for commands"

@@ -17,6 +17,9 @@ import (
 // contactConfirming is why a contact tab sends nothing yet.
 const contactConfirming = "this workspace isn't confirmed on both sides yet; nothing is sent until it is"
 
+// askedToPair is a request's card line (#557): it waits on this side.
+const askedToPair = "this machine asked to pair with yours; check its key with its owner, then Enter accepts or /pair reject declines"
+
 // stateLabels say what a message's state means, and nothing more: queued
 // is no confirmed delivery yet, expired is no longer offered.
 var stateLabels = map[string]string{
@@ -56,7 +59,7 @@ type contactSpan struct {
 // contactLines lays out a contact tab at the terminal's width: the card and
 // sync line, then the messages oldest first.
 func (m *Model) contactLines(fingerprint string) contactLayout {
-	c, _ := m.contact(fingerprint)
+	c, _ := m.pendingContact(contactKey(fingerprint))
 	l := contactLayout{header: m.contactHeader(c)}
 	t := m.contacts.threads[fingerprint]
 	if t == nil || !m.contactShowsMessages(c) {
@@ -191,16 +194,15 @@ func (m *Model) contactHeader(c protocol.PairingContactView) []string {
 
 // contactCardLines are the card's title, key and how it syncs.
 func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
-	state := standsAs(c)
-	lines := wrap(titleStyle.Render("⇄ "+safe(machineLabelOf(c)))+mutedStyle.Render(" · "+state), m.transcriptWidth())
+	lines := wrap(titleStyle.Render("⇄ "+safe(machineLabelOf(c)))+mutedStyle.Render(" · "+m.cardState(c)), m.transcriptWidth())
 	lines = append(lines, m.contactDetailRows("identity "+safe(c.IdentityKey), mutedStyle)...)
 	switch {
 	case !m.contactsAvailable():
 		lines = append(lines, m.contactDetailRows("this broker doesn't carry contact messages; upgrade it", mutedStyle)...)
 	case unpairedHere(c):
-		lines = append(lines, m.contactDetailRows("read-only: nothing is sent, acknowledged or shared; pairing directly again needs a fresh code", warnStyle)...)
-	case !c.Confirmed:
-		lines = append(lines, m.contactDetailRows(contactConfirming, mutedStyle)...)
+		lines = append(lines, m.contactDetailRows(m.unpairedCardNote(c), warnStyle)...)
+	case !c.Confirmed: // an approval tab is never a confirmed contact
+		lines = append(lines, m.contactDetailRows(m.unconfirmedNote(c), mutedStyle)...)
 	case pausedHere(c):
 		lines = append(lines, m.contactDetailRows(pausedNote, warnStyle)...)
 	default:
@@ -213,6 +215,15 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
 		}
 	}
 	return lines
+}
+
+// cardState is how the card's title says the contact stands: what a
+// pending pairing waits on, else standsAs.
+func (m *Model) cardState(c protocol.PairingContactView) string {
+	if p := m.pendingPairing(contactKey(c.IdentityKey)); p != notPending {
+		return p.words()
+	}
+	return standsAs(c)
 }
 
 // contactDetailRows keep a card fact and its continuation indented, so a
