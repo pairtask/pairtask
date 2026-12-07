@@ -73,6 +73,10 @@ func (m *Model) scrollPage(direction int) tea.Cmd {
 	if m.conv.selected.isContact() {
 		return m.contactScroll(direction)
 	}
+	if m.conv.selected.isSpace() {
+		m.spaceScroll(direction)
+		return nil
+	}
 	height := max(1, m.layout().transcript)
 	lines := m.transcript()
 	start := m.top(lines, height)

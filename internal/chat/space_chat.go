@@ -73,24 +73,22 @@ func (m *Model) spaceMachineName(w protocol.SpaceWorkspace) string {
 }
 
 // qualifier is how a tag names machine i: its name, else its first four
-// hex, else its full key, whichever names it alone.
+// hex, else its full key: the first that, read back, names machine i and
+// no other.
 func qualifier(machines []spaceMachine, i int) string {
 	mc := machines[i]
-	if usableName(machines, mc.name) {
-		return mc.name
-	}
-	if short := key4(mc.key); countMatching(machines, func(o spaceMachine) bool { return key4(o.key) == short }) == 1 {
-		return short
+	for _, token := range []string{mc.name, key4(mc.key)} {
+		if validTagName(token) && namesOnly(machines, token, mc.key) {
+			return token
+		}
 	}
 	return mc.key
 }
 
-// usableName: a valid tag word, not "here", that one machine has.
-func usableName(machines []spaceMachine, name string) bool {
-	if !validTagName(name) {
-		return false
-	}
-	return countMatching(machines, func(o spaceMachine) bool { return o.name == name }) == 1
+// namesOnly: token resolves to the machine with key, and no other.
+func namesOnly(machines []spaceMachine, token, key string) bool {
+	mc, problem := machineFor(machines, token)
+	return problem == "" && mc.key == key
 }
 
 // validTagName: a name a tag can carry as its scope, other than "here".
@@ -107,35 +105,61 @@ func key4(key string) string {
 	return hex[:min(len(hex), 4)]
 }
 
-func countMatching(machines []spaceMachine, match func(spaceMachine) bool) int {
-	n := 0
+// machineFor is the one machine a tag's scope names, or why none is. A
+// full key names its machine outright; otherwise every machine whose name
+// or first four hex is the scope counts, and only one may.
+func machineFor(machines []spaceMachine, scope string) (spaceMachine, string) {
+	if i := slices.IndexFunc(machines, func(o spaceMachine) bool { return o.key == scope }); i >= 0 {
+		return machines[i], ""
+	}
+	var found []spaceMachine
 	for _, o := range machines {
-		if match(o) {
-			n++
+		if o.answersTo(scope) {
+			found = append(found, o)
 		}
 	}
-	return n
+	switch len(found) {
+	case 1:
+		return found[0], ""
+	case 0:
+		return spaceMachine{}, "no machine " + safe(scope) + " in this space"
+	}
+	return spaceMachine{}, ambiguity(found, scope)
 }
 
-// machineFor is the one machine a tag's scope names, or why none is.
-func machineFor(machines []spaceMachine, scope string) (spaceMachine, string) {
-	for _, try := range []func(spaceMachine) bool{
-		func(o spaceMachine) bool { return o.key == scope },
-		func(o spaceMachine) bool { return o.name == scope && usableName(machines, scope) },
-		func(o spaceMachine) bool { return key4(o.key) == scope },
-	} {
-		switch countMatching(machines, try) {
-		case 1:
-			return machines[slices.IndexFunc(machines, try)], ""
-		case 0:
-			continue
-		}
-		return spaceMachine{}, "more than one machine here matches " + safe(scope) + "; use more of its key"
+// answersTo: the machine's name or first four hex is scope.
+func (o spaceMachine) answersTo(scope string) bool {
+	if validTagName(scope) && o.name == scope {
+		return true
 	}
-	if countMatching(machines, func(o spaceMachine) bool { return o.name == scope }) > 1 {
-		return spaceMachine{}, "two machines in this space are called " + safe(scope) + "; name one by its key"
+	return key4(o.key) == scope
+}
+
+// ambiguity says which machines a scope can't tell apart.
+func ambiguity(found []spaceMachine, scope string) string {
+	if !slices.ContainsFunc(found, func(o spaceMachine) bool { return o.name != scope }) {
+		return "two machines in this space are called " + safe(scope) + "; name one by its key"
 	}
-	return spaceMachine{}, "no machine " + safe(scope) + " in this space"
+	return "more than one machine here answers to " + safe(scope) + "; name it by its full key"
+}
+
+// canSend: this machine may message key now, by the last whole listing
+// that could be read: confirmed on both sides, and paused or unpaired by
+// neither. The picker and a typed tag both ask this.
+func (m *Model) canSend(key string) bool {
+	if m.pairing.refreshErr != "" {
+		return false
+	}
+	c, ok := m.contact(key)
+	return ok && sendableContact(c)
+}
+
+func sendableContact(c protocol.PairingContactView) bool {
+	switch {
+	case !c.Confirmed, unpairedHere(c), pausedHere(c), peerStates[c.PeerState] != "":
+		return false
+	}
+	return true
 }
 
 // spaceCandidates are a space tab's @ picker choices: each agent of each
@@ -147,7 +171,7 @@ func (m *Model) spaceCandidates(fragment string) []string {
 	}
 	var tags []string
 	for i, mc := range machines {
-		if !m.liveContact(contactKey(mc.key)) {
+		if !m.canSend(mc.key) {
 			continue
 		}
 		q := qualifier(machines, i)
@@ -254,7 +278,7 @@ func (m *Model) tagTarget(machines []spaceMachine, t tagWord) (spaceMachine, str
 	switch {
 	case problem != "":
 		return mc, problem
-	case !m.liveContact(contactKey(mc.key)):
+	case !m.canSend(mc.key):
 		return mc, safe(mc.label) + ": " + cmp.Or(m.machineReach(mc.key), "not reachable from here")
 	case !lists(mc, t):
 		return mc, safe(t.name) + " isn't an agent " + safe(mc.label) + " lists in this space"

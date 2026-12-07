@@ -146,26 +146,40 @@ func TestSpaceTabRefusesWhatItCannotSend(t *testing.T) {
 // Two machines with the same name: the name names neither, each is named
 // by its first four hex, and the picker writes that.
 func TestSpaceTabTellsMachinesWithOneNameApartByKey(t *testing.T) {
-	contacts := []protocol.PairingContactView{spaceContact(twinAKey, "macbook", true), spaceContact(twinBKey, "macbook", true)}
+	h := twoMachines(t, "macbook", "macbook")
+	requirePicks(t, h, "a1@aaaa", "b1@bbbb")
+	setDraft(h, "@a1@macbook hi")
+	v3Contains(t, h.m.State().Hint, "two machines in this space are called macbook")
+	setDraft(h, "@a1@aaaa hi")
+	v3Contains(t, h.m.State().Hint, "to ⇄ macbook · aaaa: a1")
+}
+
+// twoMachines is a space of two machines named nameA and nameB, keys
+// starting aaaa and bbbb, each sharing one agent, a1 and b1.
+func twoMachines(t *testing.T, nameA, nameB string) *chatHarness {
+	t.Helper()
+	contacts := []protocol.PairingContactView{spaceContact(twinAKey, nameA, true), spaceContact(twinBKey, nameB, true)}
 	machines := []protocol.SpaceWorkspace{
-		{Workspace: twinAKey, Name: "macbook", Agents: []protocol.SpaceAgent{{Name: "a1"}}},
-		{Workspace: twinBKey, Name: "macbook", Agents: []protocol.SpaceAgent{{Name: "b1"}}},
+		{Workspace: twinAKey, Name: nameA, Agents: []protocol.SpaceAgent{{Name: "a1"}}},
+		{Workspace: twinBKey, Name: nameB, Agents: []protocol.SpaceAgent{{Name: "b1"}}},
 	}
-	h := spaceChat(t, contacts, machines, nil)
+	return spaceChat(t, contacts, machines, nil)
+}
+
+// requirePicks opens the @ picker and requires each of wants in it.
+func requirePicks(t *testing.T, h *chatHarness, wants ...string) []string {
+	t.Helper()
 	v2Type(h, "@")
 	p := h.m.State().Picker
 	if p == nil {
 		t.Fatal("no picker")
 	}
-	for _, want := range []string{"a1@aaaa", "b1@bbbb"} {
+	for _, want := range wants {
 		if !slices.Contains(p.Items, want) {
-			t.Fatalf("picker doesn't name twins by key: %v", p.Items)
+			t.Fatalf("picker lacks %q: %v", want, p.Items)
 		}
 	}
-	setDraft(h, "@a1@macbook hi")
-	v3Contains(t, h.m.State().Hint, "two machines in this space are called macbook")
-	setDraft(h, "@a1@aaaa hi")
-	v3Contains(t, h.m.State().Hint, "to ⇄ macbook · aaaa: a1")
+	return p.Items
 }
 
 // The tab shows the machines' conversations merged, each line naming its
@@ -253,4 +267,123 @@ func TestSpaceTabRefusesAMachineThatLeftTheSpace(t *testing.T) {
 	v3Contains(t, h.m.State().Hint, "no machine bob-sandbox in this space")
 	h.input(chatKey(tea.KeyEnter, 0))
 	chatEqual(t, "nothing sent", h.m.State().InFlight, 0)
+}
+
+// The reviewer's cases on 6e7009a0.
+
+// A refused send isn't tried again to a machine that left the space.
+func TestSpaceTabRetryChecksTheMachineIsStillInTheSpace(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	setDraft(h, "@builder@bob-sandbox @reviewer@carol-mac hi")
+	h.input(chatKey(tea.KeyEnter, 0))
+	a, b := h.take(protocol.TypeOperatorContact), h.take(protocol.TypeOperatorContact)
+	if a.ContactKey != bobKey {
+		a, b = b, a
+	}
+	h.reply(a, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpSend, ContactKey: bobKey,
+		ContactMessage: &protocol.ContactMessageView{ID: a.MessageID, Contact: bobKey, Direction: "out", Text: "hi", CreatedAt: time.Now()}})
+	h.reply(b, protocol.Message{Type: protocol.TypeError, Code: "paused", Detail: "contact paused"})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	updateSpaceTab(h, "active", 2)
+	h.reply(h.take(protocol.TypeOperatorSpace), protocol.Message{Type: protocol.TypeOperatorSpaceResult, SpaceResult: &protocol.SpaceResult{StatusKnown: true,
+		People: []protocol.SpacePerson{{Name: "Team", Role: "member", Workspaces: []protocol.SpaceWorkspace{spaceSelf, machines[0]}}}}})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	h.input(chatKey(tea.KeyEnter, 0))
+	chatEqual(t, "nothing sent to a machine that left", h.m.State().InFlight, 0)
+	v3Contains(t, h.m.State().Status, "carol-mac · 3333: no longer in this space")
+}
+
+// A machine paused by either side is neither offered nor written to.
+func TestSpaceTabPausedMachineCannotBeTargeted(t *testing.T) {
+	contacts, machines := teamMachines()
+	contacts[0].PeerState = "paused"
+	h := spaceChat(t, contacts, machines, nil)
+	v2Type(h, "@")
+	if p := h.m.State().Picker; p != nil && slices.Contains(p.Items, "builder@bob-sandbox") {
+		t.Fatalf("a machine paused by them is offered: %v", p.Items)
+	}
+	setDraft(h, "@builder@bob-sandbox hi")
+	v3Contains(t, h.m.State().Hint, "paused by them")
+	h.input(chatKey(tea.KeyEnter, 0))
+	chatEqual(t, "nothing sent", h.m.State().InFlight, 0)
+}
+
+// One machine's first four hex can be another's name: neither is then
+// named by it, and the picker writes what names each alone.
+func TestSpaceTabQualifierNeverPointsAtAnotherMachine(t *testing.T) {
+	h := twoMachines(t, "alpha", "aaaa")
+	if items := requirePicks(t, h, "a1@alpha", "b1@bbbb"); slices.Contains(items, "b1@aaaa") {
+		t.Fatalf("picker names a machine by a word another answers to: %v", items)
+	}
+	setDraft(h, "@b1@aaaa hi")
+	v3Contains(t, h.m.State().Hint, "more than one machine here answers to aaaa")
+}
+
+// Every send is checked before any goes: one the broker would refuse
+// stops them all.
+func TestSpaceTabChecksEverySendBeforeAnyGoes(t *testing.T) {
+	contacts, machines := teamMachines()
+	var many []protocol.SpaceAgent
+	var tags []string
+	for i := range protocol.ContactAgentsMax + 1 {
+		name := "agent-" + strings.Repeat("x", 1) + string(rune('a'+i%26)) + string(rune('a'+i/26))
+		many = append(many, protocol.SpaceAgent{Name: name})
+		tags = append(tags, "@"+name+"@carol-mac")
+	}
+	machines[1].Agents = many
+	h := spaceChat(t, contacts, machines, nil)
+	setDraft(h, "@builder@bob-sandbox "+strings.Join(tags, " ")+" hi")
+	h.input(chatKey(tea.KeyEnter, 0))
+	chatEqual(t, "no send went", h.m.State().InFlight, 0)
+	v3Contains(t, h.m.State().Status, "nothing was sent")
+}
+
+// A draft that every machine took clears in its tab even when another tab
+// is open by then, so going back can't send it twice.
+func TestSpaceTabAcceptedWhileAnotherTabIsOpenClearsTheSavedDraft(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	setDraft(h, "@builder@bob-sandbox hi")
+	h.input(chatKey(tea.KeyEnter, 0))
+	sent := h.take(protocol.TypeOperatorContact)
+	h.input(chatKey(tea.KeyTab, 0))
+	if h.m.State().Selected == "space:"+joinedSpaceID {
+		t.Fatal("still on the space tab")
+	}
+	h.reply(sent, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpSend, ContactKey: bobKey,
+		ContactMessage: &protocol.ContactMessageView{ID: sent.MessageID, Contact: bobKey, Direction: "out", Text: "hi", CreatedAt: time.Now()}})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	h.input(chatKey(tea.KeyTab, tea.ModShift))
+	chatEqual(t, "back on the space tab", h.m.State().Selected, "space:"+joinedSpaceID)
+	chatEqual(t, "its draft cleared", h.m.State().Draft, "")
+}
+
+// Commands that act on this machine's own messages don't run in a space
+// tab, where those messages aren't shown.
+func TestSpaceTabRefusesLocalInboxCommands(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	for _, command := range []string{"/ack all", "/find hello", "/clear"} {
+		v2Command(h, command)
+		v3Contains(t, h.m.State().Status, "works on this machine's own messages")
+		chatEqual(t, "nothing asked for "+command, h.m.State().InFlight, 0)
+		chatEqual(t, "no bulk ack for "+command, h.m.State().BulkAck == nil, true)
+	}
+}
+
+// /agents says a machine's status is unknown when the space's isn't known.
+func TestSpaceTabAgentsSaysStatusUnknown(t *testing.T) {
+	contacts, machines := teamMachines()
+	h := spaceChat(t, contacts, machines, nil)
+	updateSpaceTab(h, "active", 2)
+	h.reply(h.take(protocol.TypeOperatorSpace), protocol.Message{Type: protocol.TypeOperatorSpaceResult, SpaceResult: &protocol.SpaceResult{StatusKnown: false,
+		People: []protocol.SpacePerson{{Name: "Team", Role: "member", Workspaces: append([]protocol.SpaceWorkspace{spaceSelf}, machines...)}}}})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	v2Command(h, "/agents")
+	screen := ansi.Strip(h.m.View().Content)
+	v3Contains(t, screen, "bob-sandbox · 2222 · status unknown")
+	if strings.Contains(screen, "bob-sandbox · 2222 · offline") {
+		t.Fatal("unknown status reads as offline")
+	}
 }

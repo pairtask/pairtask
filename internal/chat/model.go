@@ -154,10 +154,10 @@ type Model struct {
 	spaceTabs spaceTabsState
 	// spaceAction is the space tab's one running command (#500).
 	spaceAction spaceActionState
-	contacts    contactState            // messages with paired workspaces (#210)
-	spaceSend   *spaceSendState         // the sends of the last space tab draft (#557)
-	holds       map[string]contactHolds // each contact's held messages, either way, as last read (#511)
-	unpair      unpairState             // an unpair's card and its one request (#276)
+	contacts    contactState               // messages with paired workspaces (#210)
+	spaceSends  map[string]*spaceSendState // the sends of each space tab's draft, by space (#557)
+	holds       map[string]contactHolds    // each contact's held messages, either way, as last read (#511)
+	unpair      unpairState                // an unpair's card and its one request (#276)
 
 	compose   composer
 	conv      conversations
@@ -211,6 +211,7 @@ func New(opts Options) *Model {
 	m.inbox.quiet = map[string]bool{}
 	m.compose = newComposer()
 	m.conv.saved = map[viewKey]*view{}
+	m.spaceSends = map[string]*spaceSendState{}
 	m.conv.hidden = map[viewKey]bool{}
 	m.conv.forgot = map[viewKey]bool{}
 	m.view.following = true

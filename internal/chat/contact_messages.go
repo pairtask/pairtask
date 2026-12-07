@@ -445,7 +445,7 @@ func (m *Model) contactsReconnected() tea.Cmd {
 	if !m.contactsAvailable() {
 		return nil
 	}
-	return tea.Batch(m.resendContactSend(), m.resendSpaceSends(), m.resendContactReads(), m.resendContactAcks(), m.resendUnpair(), m.refreshLoadedContacts())
+	return tea.Batch(m.resendContactSend(), m.resendContactReads(), m.resendContactAcks(), m.resendUnpair(), m.refreshLoadedContacts())
 }
 
 // resendContactSend resends a send whose answer was lost, unchanged.
