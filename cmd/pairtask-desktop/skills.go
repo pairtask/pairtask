@@ -70,7 +70,8 @@ func skillClientID(id clientID) bool {
 func (e clientEnv) refreshSkills(id clientID, out io.Writer) error {
 	var errs error
 	for _, dst := range e.skillDestinations() {
-		if !e.shouldInstallSkill(id, dst) {
+		if skip := e.skipSkill(id, dst); skip != "" {
+			e.reportSkipped(id, dst, skip, out)
 			continue
 		}
 		errs = errors.Join(errs, e.reportSkillInstall(id, dst, out))
@@ -93,12 +94,25 @@ func (e clientEnv) reportSkillInstall(id clientID, dst skillDestination, out io.
 	return fmt.Errorf("%s: %w", dst.label, err)
 }
 
-func (e clientEnv) shouldInstallSkill(id clientID, dst skillDestination) bool {
-	if id != "" {
-		return id == clientID(dst.id)
+// skipSkill is why dst is left out, or "" to install it: an explicit
+// install takes only the tool named; a launch-time refresh, each tool
+// known to be connected.
+func (e clientEnv) skipSkill(id clientID, dst skillDestination) string {
+	switch {
+	case id == "":
+		return e.toolConnection(dst.id).skipReason()
+	case id != clientID(dst.id):
+		return "not the tool named"
 	}
-	c, _ := e.client(clientID(dst.id))
-	return e.status(c).Connected
+	return ""
+}
+
+// reportSkipped says, on a launch-time refresh, which tool was left out
+// and why, so the app's log says more than an empty line.
+func (e clientEnv) reportSkipped(id clientID, dst skillDestination, why string, out io.Writer) {
+	if id == "" {
+		fmt.Fprintf(out, "%s: skipped (%s)\n", dst.label, why)
+	}
 }
 
 // installConnectedSkill keeps a successful MCP connection usable when

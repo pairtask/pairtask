@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	skill "github.com/pairtask/pairtask/docs/skills/pairtask"
@@ -60,7 +61,7 @@ func checkSkillDocuments(t *testing.T, dir string) {
 func TestConnectAutomaticallyInstallsCompleteSkill(t *testing.T) {
 	env := testEnv(t)
 	for _, dst := range env.skillDestinations() {
-		checkSkillState(t, env, dst, "not_installed")
+		checkSkillState(t, env, dst, "not_connected")
 		connect(t, env, dst.id, false)
 		checkInstalledSkill(t, env, dst)
 		connect(t, env, dst.id, false) // idempotent
@@ -104,7 +105,7 @@ func TestSkillDryRunDoesNotInstall(t *testing.T) {
 	}
 	requireSkills(t, env, "install")
 	for _, dst := range env.skillDestinations() {
-		checkSkillState(t, env, dst, "not_installed")
+		checkSkillState(t, env, dst, "not_connected")
 	}
 }
 
@@ -116,7 +117,7 @@ func TestSkillRefreshOnlyConfiguredClientsAndHonorsClaudeConfigDir(t *testing.T)
 	before := readFile(t, c.Config)
 	requireSkills(t, env, "install")
 	checkInstalledSkill(t, env, claude)
-	checkSkillState(t, env, codex, "not_installed")
+	checkSkillState(t, env, codex, "not_connected")
 	checkCustomSkillPath(t, env, claude)
 	if readFile(t, c.Config) != before {
 		t.Fatal("skill refresh changed MCP config")
@@ -138,5 +139,69 @@ func checkCustomSkillPath(t *testing.T, env clientEnv, claude skillDestination) 
 	t.Helper()
 	if claude.path != filepath.Join(env.claudeConfigDir, "skills/pairtask") {
 		t.Fatal("ignored custom Claude configuration")
+	}
+}
+
+// A tool not connected to Pairtask reads not_connected; a connected one
+// whose skill is missing reads not_installed, which means the automatic
+// install didn't happen.
+func TestSkillStatusTellsNotConnectedFromNotInstalled(t *testing.T) {
+	env := testEnv(t)
+	codex, claude := env.skillDestinations()[0], env.skillDestinations()[1]
+	checkSkillState(t, env, codex, "not_connected")
+	legacySkillConnection(t, env)
+	checkSkillState(t, env, claude, "not_installed")
+	requireSkills(t, env, "install")
+	checkInstalledSkill(t, env, claude)
+	checkSkillState(t, env, codex, "not_connected")
+}
+
+// The launch-time refresh says what it did for each tool, skipped ones
+// included, so the app's log line is never empty.
+func TestSkillRefreshSaysWhatItDidPerTool(t *testing.T) {
+	env := testEnv(t)
+	legacySkillConnection(t, env)
+	var out bytes.Buffer
+	if err := runSkills([]string{"install"}, env, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Codex: skipped (not connected)", "Claude Code: skill installed"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("refresh output lacks %q: %q", want, out.String())
+		}
+	}
+	out.Reset()
+	if err := runSkills([]string{"install", "codex"}, env, &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "skipped") {
+		t.Fatalf("an explicit install reports a skip: %q", out.String())
+	}
+}
+
+// A tool whose config can't be read isn't known to be disconnected: its
+// missing skill is an error with the reason, and the refresh says so and
+// carries on with the other tools.
+func TestSkillStatusKeepsAnUnreadableConfigApart(t *testing.T) {
+	env := testEnv(t)
+	codex, claude := env.skillDestinations()[0], env.skillDestinations()[1]
+	c, _ := env.client("claude-code")
+	if err := os.MkdirAll(filepath.Dir(c.Config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.Config, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status := env.skillState(claude)
+	if status.State != "error" || !strings.Contains(status.Detail, "can't read the tool's config") {
+		t.Fatalf("unreadable config reads as %+v", status)
+	}
+	checkSkillState(t, env, codex, "not_connected")
+	var out bytes.Buffer
+	if err := runSkills([]string{"install"}, env, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Claude Code: skipped (can't read its config:") || !strings.Contains(out.String(), "Codex: skipped (not connected)") {
+		t.Fatalf("refresh output: %q", out.String())
 	}
 }
