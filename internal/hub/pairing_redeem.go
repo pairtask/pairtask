@@ -172,6 +172,7 @@ func (h *Hub) redeemAvailable() bool {
 func (h *Hub) publishIdentity(id *peer.WorkspaceIdentity) {
 	cfg := h.pair.cfg
 	if joiner, err := peer.NewJoiner(cfg.Exchanger, h.joinStore(), id, cfg.Clock, rand.Reader); err == nil {
+		joiner.SetFailureCause(PairingCause)
 		h.pair.joiner = joiner
 	}
 	if h.pairing == nil {
@@ -390,7 +391,7 @@ func joinResult(messageID string, r peer.JoinRecord) protocol.Message {
 func joinView(r peer.JoinRecord) protocol.PairingJoinView {
 	return protocol.PairingJoinView{OperationID: r.OperationID, State: string(r.State), Destination: r.Destination, Name: r.JoinerName,
 		Peer: r.Peer, InvitationID: r.InvitationID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		RetiredAt: timeOrNil(r.RetiredAt), DecisionConfirmedAt: timeOrNil(r.DecisionConfirmedAt)}
+		RetiredAt: timeOrNil(r.RetiredAt), DecisionConfirmedAt: timeOrNil(r.DecisionConfirmedAt), RedeemError: r.RedeemError}
 }
 
 // timeOrNil omits a timestamp that is still unset.
@@ -445,6 +446,8 @@ var pairingCauses = []struct {
 	{peer.ErrPeerTooOld, protocol.ErrPairingPeerTooOld}, // before exchange_failed, which wraps it on the joiner
 	{peer.ErrJoinOutcomeUnknown, "outcome_unknown"},
 	{peer.ErrJoinRefused, "refused"},
+	{context.DeadlineExceeded, "timeout"},
+	{context.Canceled, "cancelled"},
 	{peer.ErrExchangeFailed, "exchange_failed"},
 	{peer.ErrSelfPairing, "self_pairing"},
 	{peer.ErrPeerMismatch, "peer_mismatch"},
@@ -457,14 +460,16 @@ var pairingCauses = []struct {
 	{peer.ErrInvitationConsumed, "invitation_consumed"},
 	{peer.ErrInvitationCancelled, "invitation_cancelled"},
 	{peer.ErrExchangeUnavailable, "exchange_unavailable"},
-	{context.DeadlineExceeded, "timeout"},
-	{context.Canceled, "cancelled"},
 }
 
 // PairingCause is a fixed token for why pairing work ended, safe to log.
 func PairingCause(err error) string {
 	if err == nil {
 		return "none"
+	}
+	var refusal *peer.JoinRefusal
+	if errors.As(err, &refusal) {
+		return refusal.SafeReason()
 	}
 	for _, c := range pairingCauses {
 		if errors.Is(err, c.err) {
