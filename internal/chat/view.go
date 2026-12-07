@@ -281,7 +281,7 @@ func (m *Model) mainArea(l frameLayout) []string {
 	case m.panel != nil:
 		lines = m.panelRows(l.transcript)
 	case m.conv.selected.isSpace():
-		lines = m.spaceCard(l.transcript)
+		lines = m.spaceView(l.transcript)
 	case m.conv.selected.isContact():
 		lines = m.contactCard(m.conv.selected, l.transcript)
 	default:
@@ -439,6 +439,9 @@ func (m *Model) hintText() string {
 	}
 	if key := m.conv.selected; key.isContact() {
 		return m.contactHint(key)
+	}
+	if m.conv.selected.isSpace() {
+		return m.spaceHint()
 	}
 	a := m.resolveAudience()
 	if a.err != "" {

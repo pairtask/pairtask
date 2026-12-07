@@ -73,6 +73,10 @@ func (m *Model) scrollPage(direction int) tea.Cmd {
 	if m.conv.selected.isContact() {
 		return m.contactScroll(direction)
 	}
+	if m.conv.selected.isSpace() {
+		m.spaceScroll(direction)
+		return nil
+	}
 	height := max(1, m.layout().transcript)
 	lines := m.transcript()
 	start := m.top(lines, height)
@@ -184,9 +188,10 @@ func firstLine(lines []renderLine, id string) int {
 
 // Panels replace the transcript until Esc.
 const (
-	panelHelp   = "help"
-	panelAgents = "agents"
-	panelStages = "stages"
+	panelHelp        = "help"
+	panelAgents      = "agents"
+	panelSpaceAgents = "space agents"
+	panelStages      = "stages"
 )
 
 type panel struct {
@@ -212,15 +217,16 @@ var panelBuilders = map[string]func(*Model) []string{
 	panelAgents: func(m *Model) []string {
 		return append([]string{titleStyle.Render("Agents") + mutedStyle.Render("  (Esc closes)")}, m.agentRows()...)
 	},
-	panelStages:  (*Model).stageRows,
-	panelClaims:  (*Model).claimRows,
-	panelRooms:   (*Model).roomRows,
-	panelPairing: (*Model).pairingRows,
-	panelFind:    (*Model).discoveryRows,
-	panelUnpair:  (*Model).unpairRows,
-	panelReviews: (*Model).reviewRows,
-	panelConsent: (*Model).consentRows,
-	panelHeld:    func(m *Model) []string { return m.held.rows },
+	panelSpaceAgents: (*Model).spaceAgentRows,
+	panelStages:      (*Model).stageRows,
+	panelClaims:      (*Model).claimRows,
+	panelRooms:       (*Model).roomRows,
+	panelPairing:     (*Model).pairingRows,
+	panelFind:        (*Model).discoveryRows,
+	panelUnpair:      (*Model).unpairRows,
+	panelReviews:     (*Model).reviewRows,
+	panelConsent:     (*Model).consentRows,
+	panelHeld:        func(m *Model) []string { return m.held.rows },
 }
 
 func (m *Model) panelRows(height int) []string {

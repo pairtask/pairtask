@@ -12,9 +12,9 @@ import (
 
 func reachKey(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 
-// spaceReachScreen shows a space whose roster lists machines, after this
-// machine's pairing listing was read as snapshot and then, when given,
-// after does more; it is the screen once the roster shows.
+// spaceReachScreen shows /agents in a space whose roster lists machines,
+// after this machine's pairing listing was read as snapshot and then, when
+// given, after does more.
 func spaceReachScreen(t *testing.T, snapshot protocol.Message, machines []protocol.SpaceWorkspace, after func(*chatHarness)) string {
 	t.Helper()
 	h := spaceTabsHarness(t)
@@ -28,6 +28,8 @@ func spaceReachScreen(t *testing.T, snapshot protocol.Message, machines []protoc
 	updateSpaceTab(h, "active", 1)
 	h.reply(h.take(protocol.TypeOperatorSpace), protocol.Message{Type: protocol.TypeOperatorSpaceResult, SpaceResult: &protocol.SpaceResult{StatusKnown: true,
 		People: []protocol.SpacePerson{{Name: "Team", Role: "member", Workspaces: machines}}}})
+	h.await(func() bool { return h.m.State().Hint != "" && !strings.Contains(h.m.State().Hint, "aren't loaded") })
+	v2Command(h, "/agents") // the space's machines and how each is reached (#557)
 	last := machines[len(machines)-1].Workspace[7:11]
 	h.await(func() bool { return strings.Contains(ansi.Strip(h.m.View().Content), " · "+last+" · ") })
 	return ansi.Strip(h.m.View().Content)
@@ -57,17 +59,17 @@ func TestSpaceMachinesSayHowThisMachineReachesThem(t *testing.T) {
 		{Workspace: stranger, Name: "frank-box"},
 	}, nil)
 	for _, want := range []string{
-		"siamion-mac · 1111 · online · no agents shared · this machine",
-		"bob-sandbox · 2222 · online · no agents shared · can message",
-		"carol-mac · 3333 · offline · no agents shared · can message · paired directly too",
-		"dave-laptop · 4444 · offline · no agents shared · waiting for them to accept",
-		"erin-desktop · 5555 · offline · no agents shared · your approval needed",
-		"eve-old · 6666 · offline · no agents shared · unpaired by you",
-		"frank-box · 7777 · offline · no agents shared · not paired yet",
+		"siamion-mac · 1111 · online · this machine",
+		"bob-sandbox · 2222 · online · can message",
+		"carol-mac · 3333 · offline · can message · paired directly too",
+		"dave-laptop · 4444 · offline · waiting for them to accept",
+		"erin-desktop · 5555 · offline · your approval needed",
+		"eve-old · 6666 · offline · unpaired by you",
+		"frank-box · 7777 · offline · not paired yet",
 	} {
 		v3Contains(t, screen, want)
 	}
-	if strings.Contains(screen, "bob-sandbox · 2222 · online · no agents shared · can message · paired directly too") {
+	if strings.Contains(screen, "bob-sandbox · 2222 · online · can message · paired directly too") {
 		t.Fatal("a machine paired by the space alone reads as paired directly too")
 	}
 }
@@ -77,7 +79,7 @@ func TestSpaceMachineMissingFromAPartialListingIsUnknown(t *testing.T) {
 	snapshot := contactChatReply(contactChatRow(reachKey("2"), "bob-sandbox", true))
 	snapshot.PairingResult.ContactsTruncated = true
 	screen := spaceReachScreen(t, snapshot, []protocol.SpaceWorkspace{{Workspace: reachKey("7"), Name: "frank-box"}}, nil)
-	v3Contains(t, screen, "frank-box · 7777 · offline · no agents shared · pairing not known (partial list)")
+	v3Contains(t, screen, "frank-box · 7777 · offline · pairing not known (partial list)")
 }
 
 // A listing that couldn't be read again says so, rather than repeat what
@@ -90,7 +92,7 @@ func TestSpaceMachineReachAfterAFailedReadIsUnreadable(t *testing.T) {
 		h.await(func() bool { return h.m.State().InFlight == 0 })
 		h.input(chatKey(tea.KeyEscape, 0))
 	})
-	v3Contains(t, screen, "bob-sandbox · 2222 · offline · no agents shared · pairing state unreadable now")
+	v3Contains(t, screen, "bob-sandbox · 2222 · offline · pairing state unreadable now")
 }
 
 // What the other side did to the pairing is said, never "can message".
@@ -103,8 +105,8 @@ func TestSpaceMachinePausedOrUnpairedByThemSaysSo(t *testing.T) {
 		{Workspace: reachKey("2"), Name: "bob-sandbox"},
 		{Workspace: reachKey("3"), Name: "carol-mac"},
 	}, nil)
-	v3Contains(t, screen, "bob-sandbox · 2222 · offline · no agents shared · paused by them")
-	v3Contains(t, screen, "carol-mac · 3333 · offline · no agents shared · unpaired by them")
+	v3Contains(t, screen, "bob-sandbox · 2222 · offline · paused by them")
+	v3Contains(t, screen, "carol-mac · 3333 · offline · unpaired by them")
 }
 
 // This operator's own rename of a machine shows in the space too, as in

@@ -426,6 +426,7 @@ func (m *Model) contactsDisconnected() {
 	if m.contacts.send != nil {
 		m.contacts.send.unknown = true
 	}
+	m.spaceSendsDisconnected()
 	m.unpairDisconnected()
 	for _, op := range m.contacts.reads {
 		op.unknown = true
