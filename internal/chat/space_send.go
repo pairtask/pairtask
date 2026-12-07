@@ -158,7 +158,7 @@ func (m *Model) dispatchSpaceOp(op *spaceOp) tea.Cmd {
 // retrySpaceSends sends the refused ones again, exactly as first built,
 // to the machines the current roster still lets this one message.
 func (m *Model) retrySpaceSends(s *spaceSendState) tea.Cmd {
-	machines, problem := m.spaceMachines()
+	machines, problem := m.currentSpaceMachines()
 	if problem != "" {
 		m.status = problem
 		return nil
@@ -382,11 +382,17 @@ func (s *spaceSendState) hasLost() bool {
 	return slices.ContainsFunc(s.ops, func(op *spaceOp) bool { return op.state == spaceSendPending && op.unknown })
 }
 
-// spaceReadsCurrent: no read of the pairing listing is under way, so the
-// listing is the newest this connection has.
+// spaceReadsCurrent: no read of the pairing listing or of the open
+// space's roster is under way, so both are the newest this connection has.
 func (m *Model) spaceReadsCurrent() bool {
-	return m.ready() && !m.requested(kindPairingQuiet, protocol.PairingOpList)
+	if !m.ready() || m.requested(kindPairingQuiet, protocol.PairingOpList) {
+		return false
+	}
+	return !m.requested(kindSpaceRoster, m.conv.selected.spaceID)
 }
+
+// refreshing is what a space tab says while its reads are under way.
+const refreshing = "checking who can be reached…"
 
 func (m *Model) resendLost(machines []spaceMachine, op *spaceOp) tea.Cmd {
 	if op.state != spaceSendPending || !op.unknown {
