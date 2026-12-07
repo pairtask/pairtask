@@ -32,15 +32,15 @@ func signedMachineName(seed byte, name string, seq uint64) (string, pairbook.Sig
 func TestMachineNameKeepsTheNewestVerifiedRecord(t *testing.T) {
 	st := machineNameStore(t)
 	id, first := signedMachineName(1, "siamion-home-sandbox", 1)
-	keep(t, st, id, first, nil, "siamion-home-sandbox")
+	keep(t, st, offer{id, first, nil, "siamion-home-sandbox"})
 	_, renamed := signedMachineName(1, "home-sandbox", 2)
-	keep(t, st, id, renamed, nil, "home-sandbox")
-	keep(t, st, id, first, pairbook.ErrNameRollback, "home-sandbox")
+	keep(t, st, offer{id, renamed, nil, "home-sandbox"})
+	keep(t, st, offer{id, first, pairbook.ErrNameRollback, "home-sandbox"})
 	_, conflict := signedMachineName(1, "other", 2)
-	keep(t, st, id, conflict, pairbook.ErrNameConflict, "home-sandbox")
+	keep(t, st, offer{id, conflict, pairbook.ErrNameConflict, "home-sandbox"})
 	_, forged := signedMachineName(2, "forged", 9)
 	forged.Workspace = id
-	keep(t, st, id, forged, nil, "home-sandbox")
+	keep(t, st, offer{id, forged, nil, "home-sandbox"})
 	all, err := st.MachineNames(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -53,16 +53,24 @@ func TestMachineNameKeepsTheNewestVerifiedRecord(t *testing.T) {
 	}
 }
 
-// keep offers r for id: the error must be want (nil for none) and the
-// name kept afterwards name.
-func keep(t *testing.T, st *Store, id string, r pairbook.SignedName, want error, name string) {
+// offer is one record offered for a workspace, the error it must give
+// (nil for none), and the name kept afterwards.
+type offer struct {
+	id     string
+	record pairbook.SignedName
+	want   error
+	name   string
+}
+
+// keep makes o's offer and checks its outcome.
+func keep(t *testing.T, st *Store, o offer) {
 	t.Helper()
-	kept, err := st.KeepMachineName(context.Background(), id, r)
-	if !errors.Is(err, want) {
-		t.Fatalf("offering %q seq %d: error %v, want %v", r.Name, r.Seq, err, want)
+	kept, err := st.KeepMachineName(context.Background(), o.id, o.record)
+	if !errors.Is(err, o.want) {
+		t.Fatalf("offering %q seq %d: error %v, want %v", o.record.Name, o.record.Seq, err, o.want)
 	}
-	if kept.Name != name {
-		t.Fatalf("offering %q seq %d kept %q, want %q", r.Name, r.Seq, kept.Name, name)
+	if kept.Name != o.name {
+		t.Fatalf("offering %q seq %d kept %q, want %q", o.record.Name, o.record.Seq, kept.Name, o.name)
 	}
 }
 
