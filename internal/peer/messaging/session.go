@@ -43,6 +43,8 @@ type Result struct {
 	DirectoryChanged, DirectoryAcked bool
 	// PresenceChanged: the peer's kind or readers changed (#497).
 	PresenceChanged bool
+	// NameChanged: the peer's own name changed (#557).
+	NameChanged bool
 	// Claim notices (#419): those this side sent and had answered, and the
 	// peer's this side kept or dropped for good.
 	ClaimNoticesSent, ClaimNoticesStored, ClaimNoticesDropped int
@@ -64,7 +66,7 @@ func (r Result) Moved() bool {
 // directory (#296, #497). A reader connecting is progress on its own: the
 // operator's page refreshes for it.
 func (r Result) peerChanged() bool {
-	return r.DirectoryChanged || r.DirectoryAcked || r.PresenceChanged
+	return r.DirectoryChanged || r.DirectoryAcked || r.PresenceChanged || r.NameChanged
 }
 
 // counted is every step the session counts.
@@ -257,9 +259,11 @@ type optionalPhase struct {
 
 // phasePairs is the session's phases in order, each pair sender first.
 // Identity statements come first (#392): a revocation is judged before any
-// message from the device it revokes.
+// message from the device it revokes. Names come next (#557), still before
+// any message, so a message is never shown under a stale name.
 func (s Session) phasePairs() [][2]phase {
 	_, identity := s.identity()
+	_, names := s.names()
 	_, routing := s.routing()
 	_, presence := s.presence()
 	_, outcomes := s.outcomes()
@@ -268,6 +272,7 @@ func (s Session) phasePairs() [][2]phase {
 	var pairs [][2]phase
 	for _, o := range []optionalPhase{
 		{identity, [][2]phase{{s.sendIdentity, s.receiveIdentity}}},
+		{names, [][2]phase{{s.sendName, s.receiveName}}},
 		{true, [][2]phase{{s.sendMessages, s.receiveMessages}, {s.sendReads, s.receiveReads}}},
 		{routing, [][2]phase{{s.sendAgentReads, s.receiveAgentReads}, {s.sendDirectory, s.receiveDirectory}}},
 		{presence, [][2]phase{{s.sendPresence, s.receivePresence}}},

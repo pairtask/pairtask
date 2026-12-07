@@ -53,6 +53,11 @@ func (e *encoder) time(ms int64) *encoder {
 	return e
 }
 
+func (e *encoder) seq(n uint64) *encoder {
+	e.b = binary.BigEndian.AppendUint64(e.b, n)
+	return e
+}
+
 func (e *encoder) strs(list []string) *encoder {
 	e.b = binary.BigEndian.AppendUint32(e.b, uint32(len(list)))
 	for _, s := range list {

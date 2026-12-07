@@ -322,6 +322,21 @@ func ShortKey(key string) string {
 	return digest[:min(len(digest), 12)]
 }
 
+// MachineLabel is how every surface names a machine (#557): its own name
+// and the first four hex of its key, "siamion-home-sandbox · e926", or
+// "Unnamed · e926" for one without a name. Never a guessed device type.
+func MachineLabel(name, key string) string {
+	digest := KeyDigest(key)
+	short := digest[:min(len(digest), 4)]
+	if name == "" {
+		name = "Unnamed"
+	}
+	if short == "" {
+		return name
+	}
+	return name + " · " + short
+}
+
 // InvitationID is the open invitation's ID, for a cancel.
 func (s *PairingSnapshot) InvitationID() (string, error) {
 	if s.Invitation == nil {

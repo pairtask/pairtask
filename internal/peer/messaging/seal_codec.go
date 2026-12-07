@@ -105,8 +105,9 @@ func (s Session) decodeSealed(frame []byte) (Message, error) {
 // sealVersionFor is the highest version a consent-capable store speaks:
 // PairingVersion without a seal store, SealVersion with one, ClaimVersion
 // when it also keeps claim notices, RefsVersion when it keeps file
-// references too, PresenceVersion when it keeps presence, and
-// IdentityVersion when it also exchanges identity.
+// references too, PresenceVersion when it keeps presence, NameVersion
+// when it keeps machine names, and IdentityVersion when it also exchanges
+// identity.
 func sealVersionFor(st Store) byte {
 	if _, ok := st.(SealStore); !ok {
 		return PairingVersion
@@ -120,10 +121,13 @@ func sealVersionFor(st Store) byte {
 	if _, ok := st.(PresenceStore); !ok {
 		return RefsVersion
 	}
+	if _, ok := st.(NameStore); !ok {
+		return PresenceVersion
+	}
 	if is, ok := st.(IdentityStore); ok && is.ExchangesIdentity() {
 		return IdentityVersion
 	}
-	return PresenceVersion
+	return NameVersion
 }
 
 // sealSessionStore is a session's view of a store that keeps seals: its
