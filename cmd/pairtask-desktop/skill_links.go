@@ -42,9 +42,21 @@ func (e clientEnv) ownedSkillLink(target string) bool {
 	return err == nil && len(digest) == 32
 }
 
+// skillState is where dst's skill stands. A tool not connected to
+// Pairtask is "not_connected" rather than "not_installed": the skill goes
+// in when the tool is connected, and nothing failed.
 func (e clientEnv) skillState(dst skillDestination) skillStatus {
 	state, detail := e.readSkillState(dst.path)
+	if state == "not_installed" && !e.connectedTool(dst.id) {
+		state = "not_connected"
+	}
 	return skillStatus{ID: dst.id, Label: dst.label, Path: dst.path, State: state, Detail: detail}
+}
+
+// connectedTool: the tool's config has Pairtask's MCP server.
+func (e clientEnv) connectedTool(id string) bool {
+	c, err := e.client(clientID(id))
+	return err == nil && e.status(c).Connected
 }
 
 func (e clientEnv) readSkillState(path string) (string, string) {

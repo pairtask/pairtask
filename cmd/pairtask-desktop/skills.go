@@ -71,6 +71,7 @@ func (e clientEnv) refreshSkills(id clientID, out io.Writer) error {
 	var errs error
 	for _, dst := range e.skillDestinations() {
 		if !e.shouldInstallSkill(id, dst) {
+			e.reportSkipped(id, dst, out)
 			continue
 		}
 		errs = errors.Join(errs, e.reportSkillInstall(id, dst, out))
@@ -97,8 +98,15 @@ func (e clientEnv) shouldInstallSkill(id clientID, dst skillDestination) bool {
 	if id != "" {
 		return id == clientID(dst.id)
 	}
-	c, _ := e.client(clientID(dst.id))
-	return e.status(c).Connected
+	return e.connectedTool(dst.id)
+}
+
+// reportSkipped says, on a launch-time refresh, which tool was left out
+// and why, so the app's log says more than an empty line.
+func (e clientEnv) reportSkipped(id clientID, dst skillDestination, out io.Writer) {
+	if id == "" {
+		fmt.Fprintf(out, "%s: skipped (not connected)\n", dst.label)
+	}
 }
 
 // installConnectedSkill keeps a successful MCP connection usable when
