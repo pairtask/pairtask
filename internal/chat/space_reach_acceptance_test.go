@@ -122,3 +122,17 @@ func TestSpaceMachineShowsYourOwnRename(t *testing.T) {
 		t.Fatal("the space shows the signed name over this operator's own rename")
 	}
 }
+
+// A roster that lists a machine without a name doesn't hide the name the
+// contact already verified: the space shows it as the tab does.
+func TestSpaceMachineWithoutARosterNameUsesTheContactsSignedName(t *testing.T) {
+	signed := contactChatRow(reachKey("2"), "old-pairing-name", true)
+	signed.MachineName = "bob-sandbox"
+	paired := contactChatRow(reachKey("3"), "carol-mac", true)
+	screen := spaceReachScreen(t, contactChatReply(signed, paired), []protocol.SpaceWorkspace{
+		{Workspace: reachKey("2")},
+		{Workspace: reachKey("3")},
+	}, nil)
+	v3Contains(t, screen, "bob-sandbox · 2222 · offline")
+	v3Contains(t, screen, "carol-mac · 3333 · offline")
+}

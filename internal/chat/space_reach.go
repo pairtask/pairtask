@@ -1,6 +1,10 @@
 package chat
 
-import "github.com/pairtask/pairtask/internal/protocol"
+import (
+	"cmp"
+
+	"github.com/pairtask/pairtask/internal/protocol"
+)
 
 // How this machine reaches each machine of a space (#557), as the last
 // pairing listing says: itself, messageable (and whether it is also paired
@@ -54,12 +58,11 @@ func contactReach(c protocol.PairingContactView) string {
 	return "can message"
 }
 
-// spaceMachineLabel is how a space shows a machine: this operator's own
-// rename of it, when there is one (here only), else the name the space
-// lists, signed by the machine.
+// spaceMachineLabel is how a space shows a machine, by the one-name rule
+// its tab follows: this operator's own rename (here only), else the name
+// the machine signed as the contact knows it, else the one the space
+// lists, else the one it paired under.
 func (m *Model) spaceMachineLabel(w protocol.SpaceWorkspace) string {
-	if c, ok := m.contact(w.Workspace); ok && c.LocalName != "" {
-		return protocol.MachineLabel(c.LocalName, w.Workspace)
-	}
-	return protocol.MachineLabel(w.Name, w.Workspace)
+	c, _ := m.contact(w.Workspace)
+	return protocol.MachineLabel(cmp.Or(c.LocalName, c.MachineName, w.Name, shownName(c.Name)), w.Workspace)
 }
