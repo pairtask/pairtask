@@ -614,7 +614,10 @@ workspace the pairing repairs:
 NAME must name exactly one paired workspace, by its name or key; otherwise
 nothing is sent, so type more of the key. From a terminal, use
 `pairtask operator pairing open --repair KEY` and `redeem --repair KEY`.
-The request shows `repair`. Pairing again without `--repair` with a
+The request shows `repair`. Accept or reject it by the peer's key as usual;
+`pairtask operator pair accept KEY` pins the repair operation from its fresh
+listing, and a moved candidate is refused. An invite-link request still
+requires the explicitly listed operation ID. Pairing again without `--repair` with a
 workspace that is still paired only moves its address (`address move`).
 
 Changes that cross are refused, never merged:
