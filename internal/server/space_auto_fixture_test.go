@@ -155,7 +155,12 @@ func keepAutoMap(t *testing.T, n autoNode, m pairbook.SignedSpaceMap) {
 }
 func waitAutoContact(t *testing.T, n, other autoNode, want bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	waitAutoContactFor(t, n, other, want, 5*time.Second)
+}
+
+func waitAutoContactFor(t *testing.T, n, other autoNode, want bool, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		got, err := n.st.PeerMessages().Confirmed(context.Background(), other.key)
 		operatorNoError(t, err)

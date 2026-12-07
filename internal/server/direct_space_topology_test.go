@@ -53,10 +53,12 @@ func (p directTopology) joinSpace(t *testing.T) {
 
 func (p directTopology) assertThirdPeer(t *testing.T, want bool) {
 	t.Helper()
-	waitAutoContact(t, p.a, p.c, want)
-	waitAutoContact(t, p.c, p.a, want)
-	waitAutoContact(t, p.b, p.c, want)
-	waitAutoContact(t, p.c, p.b, want)
+	// The first automatic dial can race another node's map/address
+	// publication. The production retry starts after five seconds;
+	// a three-node race run must allow that retry to converge.
+	for _, edge := range [][2]autoNode{{p.a, p.c}, {p.c, p.a}, {p.b, p.c}, {p.c, p.b}} {
+		waitAutoContactFor(t, edge[0], edge[1], want, 30*time.Second)
+	}
 }
 
 func (p directTopology) removeA(t *testing.T) {
