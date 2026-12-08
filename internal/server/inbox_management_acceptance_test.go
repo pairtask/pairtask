@@ -4,6 +4,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/pairtask/pairtask/internal/store"
 	"os"
 	"testing"
 )
@@ -84,9 +85,9 @@ func TestInboxManagementStatusSeparatesDeliveryFromAcknowledgment(t *testing.T) 
 	usage := managementSender(t, status, "author")
 	operatorEqual(t, "sender pending", usage.Unacknowledged, 2)
 	operatorEqual(t, "sender delivery backlog", usage.Unreceived, 1)
-	operatorEqual(t, "sender limit", status.Limits.SenderMessages, 16)
+	operatorEqual(t, "sender limit", status.Limits.SenderMessages, store.OperatorSenderMessages)
 	operatorEqual(t, "sender byte limit", status.Limits.SenderBytes, 512<<10)
-	operatorEqual(t, "inbox limit", status.Limits.InboxMessages, 256)
+	operatorEqual(t, "inbox limit", status.Limits.InboxMessages, store.OperatorInboxMessages)
 	operatorEqual(t, "inbox byte limit", status.Limits.InboxBytes, 8<<20)
 	operatorEqual(t, "retained count", status.Retained.Messages, 3)
 	operatorEqual(t, "retained count limit", status.Retained.LimitMessages, 100000)
