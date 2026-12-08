@@ -141,7 +141,10 @@ func makeDirectRouteUnreachable(t *testing.T, n, other autoNode) protocol.Pairin
 }
 
 func routeFailureObserved(c protocol.PairingContactView, dest string) bool {
-	if c.Destination != dest || !c.Confirmed || c.Summary == nil {
+	if c.Destination != dest || !c.Confirmed {
+		return false
+	}
+	if c.Summary == nil {
 		return false
 	}
 	return c.Summary.Sync.Failures > 0 && c.Summary.Sync.LastFailure != ""
