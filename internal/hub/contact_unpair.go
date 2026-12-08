@@ -64,7 +64,8 @@ func (h *Hub) contactUnpair(ctx context.Context, req operatorRequest, auditID in
 // afterUnpair acts on a committed unpair: the live link halts, the notice
 // is due at once (still under the per-contact bound) and the views hear.
 func (h *Hub) afterUnpair(contact string) {
-	h.dropLive(contact)
+	h.dropLive(contact) // halted first: a serving round recorded after this sees it (#585)
+	h.retireSync(contact)
 	h.noticesDue()
 	h.PairingChanged()
 	h.MessagesChanged(contact)
