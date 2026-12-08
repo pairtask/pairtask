@@ -64,7 +64,11 @@ func (h *Hub) startUseSpace(ctx context.Context, req operatorRequest, u useSpace
 	live = live && !h.endedByPeer(ctx, req.msg.ContactKey)
 	var intent store.Intent
 	if !live {
-		if intent, err = h.intendConnect(ctx, u); err != nil {
+		intent, err = h.intendConnect(ctx, u)
+		if errors.Is(err, store.ErrConnectReplayed) {
+			return h.useSpaceReplayed(ctx, u)
+		}
+		if err != nil {
 			return h.useSpaceDone(u, err)(ctx)
 		}
 	}
@@ -83,7 +87,7 @@ func (h *Hub) startUseSpace(ctx context.Context, req operatorRequest, u useSpace
 // only ever uses this one (codex-1's review of #589). It holds while the
 // contact is still as the operator saw it.
 func (h *Hub) intendConnect(ctx context.Context, u useSpace) (store.Intent, error) {
-	intent := store.Intent{Workspace: u.contact.IdentityKey, Space: u.space, Generation: u.contact.Generation, At: h.authority.now()}
+	intent := store.Intent{ID: u.msg.MessageID, Workspace: u.contact.IdentityKey, Space: u.space, Generation: u.contact.Generation, At: h.authority.now()}
 	recorded, err := h.store.IntendConnect(ctx, intent)
 	if err == nil && !recorded {
 		err = &routingError{protocol.ErrEpochMoved, "it was unpaired again since; look again"}
@@ -116,6 +120,13 @@ func (h *Hub) useSpaceDone(u useSpace, err error) func(context.Context) protocol
 		h.PairingChanged()
 		return h.useSpaceAnswer(ctx, msg)
 	}
+}
+
+// useSpaceReplayed answers a retry of a Connect already handled with the
+// pairing as it stands now, and changes nothing: a later Unpair stands.
+func (h *Hub) useSpaceReplayed(ctx context.Context, u useSpace) protocol.Message {
+	h.finishAudit(ctx, u.audit, store.AuditOutcome{Result: store.AuditRejected, Detail: "replayed"})
+	return h.useSpaceAnswer(ctx, u.msg)
 }
 
 // useSpaceAnswer is the result with the pairing snapshot as it stands now.

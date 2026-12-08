@@ -45,9 +45,9 @@ func findRouteContact(t *testing.T, contacts []protocol.PairingContactView, key 
 }
 func assertConfirmedDirect(t *testing.T, c protocol.PairingContactView) {
 	t.Helper()
-	if !c.Confirmed || c.UnpairedAt != nil || c.SpaceManaged {
-		t.Fatalf("fixture is not a still-confirmed direct pairing: %+v", c)
-	}
+	messageSyncEqual(t, c.Confirmed, true)
+	messageSyncEqual(t, c.UnpairedAt == nil, true)
+	messageSyncEqual(t, c.SpaceManaged, false)
 }
 func assertUnreachableWire(t *testing.T, c protocol.PairingContactView, destination string) {
 	t.Helper()

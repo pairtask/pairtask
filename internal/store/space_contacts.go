@@ -34,6 +34,14 @@ CREATE TABLE IF NOT EXISTS space_connect_intents (
     space     TEXT NOT NULL,
     at        TEXT NOT NULL
 );
+-- Each operator Connect that recorded an intent, by its request ID: a
+-- retry of that request is not a new choice and never records it again.
+CREATE TABLE IF NOT EXISTS space_connect_ops (
+    message_id TEXT PRIMARY KEY,
+    workspace  TEXT NOT NULL,
+    space      TEXT NOT NULL,
+    at         TEXT NOT NULL
+);
 `
 
 // ErrSpaceRefused: the operator refused this workspace (paused or
@@ -194,12 +202,17 @@ func intendedThrough(ctx context.Context, tx *sql.Tx, workspace, space string) (
 }
 
 // Intent is the operator's Connect through Space for Workspace, made while
-// its contact was at Generation.
+// its contact was at Generation, by the request with ID.
 type Intent struct {
-	Workspace, Space string
-	Generation       int64
-	At               time.Time
+	ID, Workspace, Space string
+	Generation           int64
+	At                   time.Time
 }
+
+// ErrConnectReplayed: the request already recorded its Connect once; a
+// retry of it is not a new choice, so nothing is recorded again (codex-1's
+// review of #589: a retry must not undo a later Unpair).
+var ErrConnectReplayed = errors.New("this Connect request was already handled")
 
 // IntendConnect records the operator's Connect through space for a
 // detached workspace (#585): its detach then admits a pairing through that
@@ -208,14 +221,37 @@ type Intent struct {
 // the operator saw it: an unpair since is a newer choice, and recorded is
 // false.
 func (s *Store) IntendConnect(ctx context.Context, i Intent) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO space_connect_intents (workspace, space, at)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if err := reserveConnect(ctx, tx, i); err != nil {
+		return false, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO space_connect_intents (workspace, space, at)
 SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM peer_contacts WHERE identity_key = ?1 AND generation = ?4)
 ON CONFLICT (workspace) DO UPDATE SET space = ?2, at = ?3`, i.Workspace, i.Space, msgStamp(i.At), i.Generation)
 	if err != nil {
 		return false, err
 	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err // not recorded: the reservation goes with it
+	}
+	return true, tx.Commit()
+}
+
+// reserveConnect keeps the request's ID, or says it was handled before.
+func reserveConnect(ctx context.Context, tx *sql.Tx, i Intent) error {
+	res, err := tx.ExecContext(ctx, `INSERT INTO space_connect_ops (message_id, workspace, space, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		i.ID, i.Workspace, i.Space, msgStamp(i.At))
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(err, ErrConnectReplayed)
+	}
+	return nil
 }
 
 // DropIntent ends the operator's Connect i, for one that didn't go
