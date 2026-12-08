@@ -70,8 +70,14 @@ func decodeRouteString(t *testing.T, b json.RawMessage) string {
 }
 func assertRouteTimes(t *testing.T, c protocol.PairingContactView, result map[string]json.RawMessage) {
 	t.Helper()
-	if len(result["last_worked"]) == 0 || c.Summary == nil || c.Summary.Sync.LastSuccess == nil {
-		t.Fatal("last successful connection was lost")
+	if len(result["last_worked"]) == 0 {
+		t.Fatal("last successful connection was lost on wire")
+	}
+	if c.Summary == nil {
+		t.Fatal("missing sync summary")
+	}
+	if c.Summary.Sync.LastSuccess == nil {
+		t.Fatal("last successful connection was lost from sync summary")
 	}
 	if len(result["unpaired_by"]) != 0 {
 		t.Error("unreachable has detach actor")
