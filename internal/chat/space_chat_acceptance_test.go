@@ -1,6 +1,7 @@
 package chat_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -524,4 +525,27 @@ func TestSpaceTabWaitsForAPairingReadBeforeSending(t *testing.T) {
 	v3Contains(t, h.m.State().Hint, "paused by them")
 	h.input(chatKey(tea.KeyEnter, 0))
 	noSendYet(t, h, 0)
+}
+
+// The wheel in a space tab scrolls the merged conversation, not this
+// machine's own transcript behind it.
+func TestReviewSidebarSpaceWheelUsesMergedConversation(t *testing.T) {
+	contacts, machines := teamMachines()
+	at := time.Date(2026, 12, 7, 11, 0, 0, 0, time.Local)
+	var page []protocol.ContactMessageView
+	for i := 1; i <= 40; i++ {
+		page = append(page, protocol.ContactMessageView{ID: fmt.Sprintf("b%02d", i), Contact: bobKey, Direction: "in", From: "builder",
+			Text: fmt.Sprintf("line %02d", i), CreatedAt: at.Add(time.Duration(i) * time.Minute), Cursor: int64(i)})
+	}
+	h := spaceChat(t, contacts, machines, map[string][]protocol.ContactMessageView{bobKey: page})
+	before := ansi.Strip(h.m.View().Content)
+	v3Contains(t, before, "line 40")
+	h.input(tea.MouseWheelMsg{X: 30, Y: 5, Button: tea.MouseWheelUp})
+	after := ansi.Strip(h.m.View().Content)
+	if after == before {
+		t.Fatal("the wheel didn't move the space conversation")
+	}
+	chatEqual(t, "this machine's transcript stays put", h.m.State().ScrollOffset, 0)
+	h.input(tea.MouseWheelMsg{X: 30, Y: 5, Button: tea.MouseWheelDown})
+	chatEqual(t, "the wheel back down returns to the newest", ansi.Strip(h.m.View().Content), before)
 }

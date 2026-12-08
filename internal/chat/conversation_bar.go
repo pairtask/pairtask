@@ -14,8 +14,25 @@ const barMaxRows = 3
 // conversationViews lists the bar for the state view: All, then the
 // directory in order, hidden conversations included and marked.
 func (m *Model) conversationViews() []ConversationView {
+	entries := m.conversationEntries()
+	out := make([]ConversationView, len(entries))
+	for i, e := range entries {
+		out[i] = e.view
+	}
+	return out
+}
+
+// conversationEntry is a conversation's key and its view.
+type conversationEntry struct {
+	key  viewKey
+	view ConversationView
+}
+
+// conversationEntries are All, then each conversation in bar order, with
+// the positions number keys reach.
+func (m *Model) conversationEntries() []conversationEntry {
 	m.refreshDirectory()
-	out := []ConversationView{{All: true, Position: 1, Unread: m.unreadIn(allKey), Selected: m.conv.selected.common(), Draft: m.savedDraft(allKey)}}
+	out := []conversationEntry{{key: allKey, view: ConversationView{All: true, Position: 1, Unread: m.unreadIn(allKey), Selected: m.conv.selected.common(), Draft: m.savedDraft(allKey)}}}
 	position := 1
 	for _, key := range m.conv.order {
 		v := m.conversationView(key)
@@ -23,7 +40,7 @@ func (m *Model) conversationViews() []ConversationView {
 			position++
 			v.Position = position
 		}
-		out = append(out, v)
+		out = append(out, conversationEntry{key: key, view: v})
 	}
 	return out
 }
