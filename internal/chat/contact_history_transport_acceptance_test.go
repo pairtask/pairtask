@@ -10,7 +10,7 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
-func TestContactHistoryChatAcceptanceNegotiatesProtocol26(t *testing.T) {
+func TestContactHistoryChatAcceptanceNegotiatesSessionVersion(t *testing.T) {
 	client, server := net.Pipe()
 	defer client.Close()
 	defer server.Close()
@@ -36,8 +36,8 @@ func TestContactHistoryChatAcceptanceNegotiatesProtocol26(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := <-received
-	if req.ProtocolVersion != 26 {
-		t.Fatalf("session_open protocol_version=%d, want 26", req.ProtocolVersion)
+	if req.ProtocolVersion != SessionVersion || SessionVersion != protocol.SpacePeopleVersion {
+		t.Fatalf("session_open protocol_version=%d, want %d (space tabs)", req.ProtocolVersion, protocol.SpacePeopleVersion)
 	}
 	if protocol.Version != 33 {
 		t.Fatalf("current protocol=%d, want 33", protocol.Version)

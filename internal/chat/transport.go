@@ -87,11 +87,18 @@ func openSession(ctx context.Context, conn net.Conn) (Transport, protocol.Sessio
 	return t, info, nil
 }
 
+// SessionVersion is the version the chat opens its session at: the broker
+// offers a capability only from the version that brought it, so this must
+// reach every capability the chat uses. It read every pairing's history
+// (#276) and moved reviews (#259) from 26; space tabs (#500, #557) need 33.
+// At 26 the real chat was never offered space tabs, and no space tab ever
+// showed (Siamion, 2026-12-08); TestSessionVersionOffersEveryCapabilityUsed
+// keeps them in step.
+const SessionVersion = protocol.SpacePeopleVersion
+
 func (t *socketTransport) handshake() (protocol.Message, error) {
 	var resp protocol.Message
-	// The chat reads every pairing's history, tagged (#276), and where a
-	// request's change moved and what replaced it (#259).
-	open := protocol.Message{Type: protocol.TypeOperatorSessionOpen, RequestID: "open", Client: "chat", ProtocolVersion: protocol.ReviewSupersedeVersion}
+	open := protocol.Message{Type: protocol.TypeOperatorSessionOpen, RequestID: "open", Client: "chat", ProtocolVersion: SessionVersion}
 	if err := t.write(open); err != nil {
 		return resp, err
 	}
