@@ -33,12 +33,24 @@ func (h *Hub) grantedRoutes(ctx context.Context) map[string][]protocol.SpaceRout
 	return out
 }
 
+// linkFacts are what the view's state needs beyond the view: the spaces
+// granting the machine, and whether this operator detached it.
+type linkFacts struct {
+	routes   []protocol.SpaceRoute
+	detached bool
+}
+
 // linkState fills view's state from its pairing, its notices and its sync.
-func linkState(view *protocol.PairingContactView, routes []protocol.SpaceRoute) {
+// This side's ending is "unpaired by you" only when the operator detached
+// it; a space's retirement is no one's choice and claims none (codex-1's
+// review of #589).
+func linkState(view *protocol.PairingContactView, facts linkFacts) {
 	if view.Summary != nil {
 		view.LastWorked = view.Summary.Sync.LastSuccess
 	}
 	switch {
+	case view.UnpairedAt != nil && !facts.detached:
+		return // retired, or blocked: their own fields say so
 	case view.UnpairedAt != nil:
 		view.State, view.UnpairedBy, view.StateSince = protocol.LinkUnpaired, protocol.UnpairedByYou, view.UnpairedAt
 	case view.PeerState == protocol.LinkUnpaired:
@@ -51,7 +63,7 @@ func linkState(view *protocol.PairingContactView, routes []protocol.SpaceRoute) 
 		view.State = protocol.LinkConnected
 		return
 	}
-	view.AvailableThrough = routes
+	view.AvailableThrough = facts.routes
 }
 
 // failingNow: the sync's newest outcome is a failure.

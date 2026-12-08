@@ -23,43 +23,72 @@ const useSpaceBudget = 8 * time.Second
 // useSpace is a checked request: the contact, the space chosen and this
 // workspace's identity.
 type useSpace struct {
+	msg     protocol.Message
 	contact peer.Contact
 	space   string
 	self    *peer.WorkspaceIdentity
 	granted grantedPeer
-	uid     int // the operator asking, for the address change's audit
+	uid     int   // the operator asking, for the address change's audit
+	audit   int64 // the operation's own audit row
 }
 
-// contactUseSpace connects the contact through a shared space that grants
+// operatorUseSpace connects the contact through a shared space that grants
 // it: a confirmed pairing takes the space's link and keeps its epoch and
-// ownership; one either side unpaired asks for a fresh pairing.
-func (h *Hub) contactUseSpace(ctx context.Context, req operatorRequest, auditID int64) (protocol.Message, error) {
+// ownership; one either side unpaired asks for a fresh pairing. The network
+// part runs on a worker and answers later, as an address change does, so
+// the Run goroutine never waits on it (codex-1's review of #589).
+func (h *Hub) operatorUseSpace(ctx context.Context, req operatorRequest) protocol.Message {
 	msg := req.msg
+	auditID, err := h.store.RecordOperatorAudit(ctx, store.OperatorAudit{Action: "contact " + msg.ContactOp, PrincipalUID: req.uid,
+		MessageID: msg.MessageID, Scope: msg.ContactKey, Result: store.AuditPending})
+	if err != nil {
+		return (&routingError{protocol.ErrInternal, "operator audit unavailable; nothing changed"}).frame(msg.MessageID)
+	}
 	u, rerr := h.checkUseSpace(ctx, msg)
 	if rerr != nil {
-		return protocol.Message{}, rerr
+		h.finishAudit(ctx, auditID, store.AuditOutcome{Result: store.AuditRejected, Detail: rerr.code})
+		return rerr.frame(msg.MessageID)
 	}
-	u.uid = req.uid
-	if err := h.applyUseSpace(ctx, msg, u); err != nil {
-		return protocol.Message{}, err
-	}
-	if err := h.store.FinishOperatorAudit(ctx, auditID, store.AuditOutcome{Result: store.AuditAccepted, Detail: "through " + u.space}); err != nil {
-		return protocol.Message{}, err
-	}
-	return h.useSpaceAnswer(ctx, msg), nil
+	u.uid, u.audit = req.uid, auditID
+	return h.startUseSpace(ctx, req, u)
 }
 
-// applyUseSpace takes the space's link for a pairing still live on both
-// sides, else asks the space for a fresh one.
-func (h *Hub) applyUseSpace(ctx context.Context, msg protocol.Message, u useSpace) error {
-	live, err := h.store.PeerMessages().Confirmed(ctx, msg.ContactKey)
+// startUseSpace switches a live pairing at once (the store only), or
+// starts the worker that asks the space for a fresh one and answers later.
+func (h *Hub) startUseSpace(ctx context.Context, req operatorRequest, u useSpace) protocol.Message {
+	live, err := h.store.PeerMessages().Confirmed(ctx, req.msg.ContactKey)
+	if err == nil && live && !h.endedByPeer(ctx, req.msg.ContactKey) {
+		err = h.switchToSpace(ctx, req.msg, u)
+		return h.useSpaceDone(u, err)(ctx)
+	}
 	if err != nil {
-		return err
+		return h.useSpaceDone(u, err)(ctx)
 	}
-	if live && !h.endedByPeer(ctx, msg.ContactKey) {
-		return h.switchToSpace(ctx, msg, u)
+	h.pair.workers.Add(1)
+	go func() {
+		defer h.pair.workers.Done()
+		netCtx, cancel := context.WithTimeout(h.pair.runCtx, useSpaceBudget)
+		defer cancel()
+		h.finishOperator(h.pair.runCtx, req, h.useSpaceDone(u, h.reconnectThroughSpace(netCtx, u)))
+	}()
+	return answerLater
+}
+
+// useSpaceDone is the answer, on the Run goroutine: the audit settled, the
+// spaces and views told, and the pairing as it stands now.
+func (h *Hub) useSpaceDone(u useSpace, err error) func(context.Context) protocol.Message {
+	return func(ctx context.Context) protocol.Message {
+		msg := u.msg
+		if err != nil {
+			rerr := contactRefusal(err)
+			h.finishAudit(ctx, u.audit, store.AuditOutcome{Result: store.AuditRejected, Detail: rerr.code})
+			return rerr.frame(msg.MessageID)
+		}
+		h.finishAudit(ctx, u.audit, store.AuditOutcome{Result: store.AuditAccepted, Detail: "through " + u.space})
+		h.spacesDue()
+		h.PairingChanged()
+		return h.useSpaceAnswer(ctx, msg)
 	}
-	return h.reconnectThroughSpace(ctx, u)
 }
 
 // useSpaceAnswer is the result with the pairing snapshot as it stands now.
@@ -94,7 +123,7 @@ func (h *Hub) checkUseSpace(ctx context.Context, msg protocol.Message) (useSpace
 		return useSpace{}, &routingError{protocol.ErrInternal, "this workspace's identity is unavailable"}
 	}
 	g, space, rerr := h.chooseSpace(ctx, ep.Identity.Fingerprint(), msg)
-	return useSpace{contact: c, space: space, self: ep.Identity, granted: g}, rerr
+	return useSpace{msg: msg, contact: c, space: space, self: ep.Identity, granted: g}, rerr
 }
 
 // chooseSpace is the space named, or the only one, among those whose
@@ -150,7 +179,6 @@ func (h *Hub) switchToSpace(ctx context.Context, msg protocol.Message, u useSpac
 		return err
 	}
 	h.readDestination(msg.ContactKey)
-	h.PairingChanged()
 	h.SyncMessages(msg.ContactKey)
 	return nil
 }
@@ -207,32 +235,34 @@ func spaceLink(routes []string) string {
 }
 
 // reconnectThroughSpace asks the space for a fresh pairing with a machine
-// either side unpaired: the detach is lifted for it, and stands again when
-// it doesn't go through.
+// either side unpaired, through the space chosen. When this side dials, by
+// the space's rule, it connects now, and a refusal leaves the detach as it
+// was. When the other side dials, the operator's choice is kept as an
+// intent: the detach then admits their pairing through that space only, and
+// none through another (codex-1's review of #589). It runs on a worker.
 func (h *Hub) reconnectThroughSpace(ctx context.Context, u useSpace) error {
+	chosen := u.granted
+	chosen.spaces = []string{u.space}
+	if !h.dials(ctx, u.self, u.contact.IdentityKey, chosen) {
+		return h.store.IntendConnect(ctx, u.contact.IdentityKey, u.space, h.authority.now())
+	}
+	return h.dialThroughSpace(ctx, u, chosen)
+}
+
+// dialThroughSpace connects now through the chosen space; a refusal
+// restores the detach.
+func (h *Hub) dialThroughSpace(ctx context.Context, u useSpace, chosen grantedPeer) error {
 	key := u.contact.IdentityKey
 	lifted, err := h.store.LiftDetach(ctx, key)
 	if err != nil {
 		return err
 	}
-	if key < u.self.Fingerprint() {
-		// The lower key dials (the space's rule): with the detach lifted
-		// here, their next pass connects the two; this side doesn't race it.
-		h.spacesDue()
-		h.PairingChanged()
-		return nil
-	}
-	g := u.granted
-	g.spaces = []string{u.space}
-	dialCtx, cancel := context.WithTimeout(ctx, useSpaceBudget)
-	defer cancel()
-	err = spaceDialer{h: h, id: u.self, target: key, peer: g}.connect(dialCtx)
+	err = spaceDialer{h: h, id: u.self, target: key, peer: chosen}.connect(ctx)
 	if err == nil {
-		h.PairingChanged()
 		return nil
 	}
 	if lifted {
-		_ = h.store.Detach(ctx, key, h.authority.now())
+		_ = h.store.Detach(context.WithoutCancel(ctx), key, h.authority.now())
 	}
 	if strings.Contains(err.Error(), reasonDirectHeld) {
 		return &routingError{protocol.ErrDirectHeldRemote, "that machine still keeps its direct pairing; it must unpair or repair there"}

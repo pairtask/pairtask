@@ -41,8 +41,6 @@ var contactChanges = map[string]func(*Hub, context.Context, operatorRequest, int
 	// Blocking and allowing a workspace (#507).
 	protocol.ContactOpBlock: (*Hub).contactUnpair,
 	protocol.ContactOpAllow: (*Hub).contactAllow,
-	// Connecting through a shared space on purpose (#585).
-	protocol.ContactOpUseSpace: (*Hub).contactUseSpace,
 	// The operator's acknowledgment (#287).
 	protocol.ContactOpAck: (*Hub).contactAck,
 	// Accepting a contact's person key (#115).
@@ -107,6 +105,8 @@ func (h *Hub) contactOperation(ctx context.Context, req operatorRequest) protoco
 		return h.contactList(ctx, req.msg)
 	case protocol.ContactOpAddress:
 		return h.contactAddress(ctx, req)
+	case protocol.ContactOpUseSpace:
+		return h.operatorUseSpace(ctx, req) // answered later when it waits on the network (#585)
 	}
 	return h.contactChange(ctx, req)
 }

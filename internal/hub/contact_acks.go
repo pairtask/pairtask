@@ -93,6 +93,7 @@ type contactCounts struct {
 	holds    store.Holds                      // every contact's holds, either way (#511)
 	names    map[string]string                // each machine's own signed name (#557)
 	routes   map[string][]protocol.SpaceRoute // the shared spaces granting each machine now (#585)
+	detached map[string]bool                  // the machines this operator detached by an unpair (#585)
 }
 
 func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
@@ -112,6 +113,18 @@ func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
 	}
 	c.names = h.machineNames(ctx)
 	c.routes = h.grantedRoutes(ctx)
+	c.detached = h.detachedNow(ctx)
 	c.holds, err = h.store.PeerMessages().HoldsNow(ctx)
 	return c, err
+}
+
+// detachedNow is the machines this operator detached (#585); none when
+// they can't be read, so the views still show (a state then claims no
+// detach).
+func (h *Hub) detachedNow(ctx context.Context) map[string]bool {
+	detached, err := h.store.SpaceDetached(ctx)
+	if err != nil {
+		h.log.Warn("contacts: detaches unavailable", "err", err)
+	}
+	return detached
 }
