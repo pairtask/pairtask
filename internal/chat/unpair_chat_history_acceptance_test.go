@@ -13,8 +13,8 @@ import (
 func TestUnpairChatHistoryAcceptanceTombstoneKeepsDraftAndRefusesMutations(t *testing.T) {
 	h, _ := unpairChatHarness(t, unpairChatOptions{supported: true, ended: true, open: true})
 	view := strings.ToLower(ansi.Strip(h.m.View().Content))
-	v3Contains(t, view, "unpaired by you")
-	v3Contains(t, view, "history kept")
+	// Said once, in the composer (the home desktop, 2026-12-08).
+	v3Contains(t, view, "unpaired · history kept · read-only")
 	v2Type(h, "kept read-only draft")
 	h.input(chatKey(tea.KeyEnter, 0))
 	unpairChatNoRequest(t, h)

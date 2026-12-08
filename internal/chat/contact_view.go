@@ -194,13 +194,20 @@ func (m *Model) contactHeader(c protocol.PairingContactView) []string {
 
 // contactCardLines are the card's title, key and how it syncs.
 func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
-	lines := wrap(titleStyle.Render("⇄ "+safe(machineLabelOf(c)))+mutedStyle.Render(" · "+m.cardState(c)), m.transcriptWidth())
-	lines = append(lines, m.contactDetailRows("identity "+safe(c.IdentityKey), mutedStyle)...)
+	// The full identity is behind /info; an unpaired machine's state is the
+	// composer's one line (the home desktop, 2026-12-08).
+	title := titleStyle.Render("⇄ " + safe(m.contactLabelOf(contactKey(c.IdentityKey))))
+	if !unpairedHere(c) || m.pendingPairing(contactKey(c.IdentityKey)) != notPending {
+		title += mutedStyle.Render(" · " + m.cardState(c))
+	}
+	lines := wrap(title, m.transcriptWidth())
 	switch {
 	case !m.contactsAvailable():
 		lines = append(lines, m.contactDetailRows("this broker doesn't carry contact messages; upgrade it", mutedStyle)...)
 	case unpairedHere(c):
-		lines = append(lines, m.contactDetailRows(m.unpairedCardNote(c), warnStyle)...)
+		if note := m.unpairedCardNote(c); note != "" {
+			lines = append(lines, m.contactDetailRows(note, warnStyle)...)
+		}
 	case !c.Confirmed: // an approval tab is never a confirmed contact
 		lines = append(lines, m.contactDetailRows(m.unconfirmedNote(c), mutedStyle)...)
 	case pausedHere(c):

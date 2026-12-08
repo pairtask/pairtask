@@ -37,11 +37,11 @@ func recipientScopeNoLocalCopy(t *testing.T, h *chatHarness) {
 
 func TestContactRecipientScopeAcceptanceOperatorHintNamesWorkspace(t *testing.T) {
 	h, _ := recipientScopeHarness(t)
-	for _, want := range []string{"→ Office · aaaa's operator", "your agents here won't get it"} {
+	for _, want := range []string{"→ Office's operator", "your agents here won't get it"} {
 		v3Contains(t, h.m.State().Hint, want)
 	}
 	v2Type(h, "plain message")
-	v3Contains(t, h.m.State().Hint, "→ Office · aaaa's operator")
+	v3Contains(t, h.m.State().Hint, "→ Office's operator")
 	chatEqual(t, "guidance sends nothing", h.m.State().InFlight, 0)
 }
 

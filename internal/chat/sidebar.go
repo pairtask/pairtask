@@ -66,7 +66,7 @@ func (m *Model) sidebarLines(height int) []string {
 	rows = append(rows, tail...)
 	out := make([]string, height)
 	for i := range out {
-		out[i] = padCells(rowAt(rows, i), sidebarWidth-1) + ruleStyle.Render("│")
+		out[i] = padCells(rowAt(rows, i), sidebarWidth-1) + navRule.Render("│")
 	}
 	return out
 }
@@ -113,7 +113,7 @@ func (m *Model) sidebarList() ([]sidebarLine, int) {
 // sidebarTail is the closed conversations' summary, when there are any,
 // and the keys.
 func (m *Model) sidebarTail() []string {
-	keys := mutedStyle.Render(" Tab ⇧Tab move · ⏎ open · 1-" + strconv.Itoa(len(m.navItems())) + " jump")
+	keys := mutedStyle.Render(" Tab ⇧Tab move · ⏎ open · Alt+1-" + strconv.Itoa(len(m.navItems())) + " jump")
 	hidden, unread := m.hiddenCounts()
 	if hidden == 0 {
 		return []string{"", keys}
