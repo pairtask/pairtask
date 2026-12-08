@@ -31,7 +31,7 @@ func TestExplicitSpaceConnectHigherKeyNonHost(t *testing.T) {
 	}
 	operatorEqual(t, "host received detach notice", topologyContact(t, low, high).PeerState, "unpaired")
 	detached := topologyContact(t, high, low)
-	applied := useSpaceRoute(t, high, low, detached.PairingEpoch, autoSpaceID, "connect-non-host")
+	applied := useSpaceRoute(t, high, low, routeChoice{detached.PairingEpoch, autoSpaceID, "connect-non-host"})
 	operatorEqual(t, "explicit Connect accepted", applied.text("type"), protocol.TypeOperatorContactResult)
 	if got := spaceContactEpoch(t, high, low); got <= before.PairingEpoch {
 		t.Fatalf("Connect returned before the actual dialing side confirmed a fresh epoch: local %d, before %d", got, before.PairingEpoch)

@@ -218,10 +218,10 @@ ON CONFLICT (workspace) DO UPDATE SET space = ?2, at = ?3`, i.Workspace, i.Space
 	return n > 0, err
 }
 
-// DropIntent ends the operator's Connect through space, for one that
-// didn't go through; another space chosen since stays.
-func (s *Store) DropIntent(ctx context.Context, workspace, space string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM space_connect_intents WHERE workspace = ? AND space = ?`, workspace, space)
+// DropIntent ends the operator's Connect i, for one that didn't go
+// through; a choice made since, of any space, stays.
+func (s *Store) DropIntent(ctx context.Context, i Intent) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM space_connect_intents WHERE workspace = ? AND space = ? AND at = ?`, i.Workspace, i.Space, msgStamp(i.At))
 	return err
 }
 

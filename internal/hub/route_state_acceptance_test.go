@@ -28,37 +28,55 @@ func TestConfirmedDirectUnreachableReportsAddressNotUnpaired(t *testing.T) {
 	if out.PairingResult == nil {
 		t.Fatalf("pairing status failed: %s %s", out.Code, out.Detail)
 	}
-	for _, c := range out.PairingResult.Contacts {
-		if c.IdentityKey != w.key {
-			continue
+	c := findRouteContact(t, out.PairingResult.Contacts, w.key)
+	assertConfirmedDirect(t, c)
+	assertUnreachableWire(t, c, before.Destination)
+}
+
+func findRouteContact(t *testing.T, contacts []protocol.PairingContactView, key string) protocol.PairingContactView {
+	t.Helper()
+	for _, c := range contacts {
+		if c.IdentityKey == key {
+			return c
 		}
-		if !c.Confirmed || c.UnpairedAt != nil || c.SpaceManaged {
-			t.Fatalf("fixture is not a still-confirmed direct pairing: %+v", c)
-		}
-		data, err := json.Marshal(c)
-		messageWorkerOK(t, err)
-		var result map[string]json.RawMessage
-		messageWorkerOK(t, json.Unmarshal(data, &result))
-		var problem, address string
-		if b := result["state"]; len(b) > 0 {
-			messageWorkerOK(t, json.Unmarshal(b, &problem))
-		}
-		if b := result["failing_address"]; len(b) > 0 {
-			messageWorkerOK(t, json.Unmarshal(b, &address))
-		}
-		messageSyncEqual(t, problem, "unreachable")
-		messageSyncEqual(t, address, before.Destination)
-		if len(result["last_worked"]) == 0 || c.Summary == nil || c.Summary.Sync.LastSuccess == nil {
-			t.Fatal("last successful connection was lost")
-		}
-		if len(result["unpaired_by"]) != 0 {
-			t.Error("unreachable has detach actor")
-		}
-		if len(result["state_since"]) == 0 {
-			t.Error("unreachable lacks failure start time")
-		}
-		messageSyncEqual(t, c.Destination, before.Destination)
-		return
 	}
 	t.Fatal("contact not listed")
+	return protocol.PairingContactView{}
+}
+func assertConfirmedDirect(t *testing.T, c protocol.PairingContactView) {
+	t.Helper()
+	if !c.Confirmed || c.UnpairedAt != nil || c.SpaceManaged {
+		t.Fatalf("fixture is not a still-confirmed direct pairing: %+v", c)
+	}
+}
+func assertUnreachableWire(t *testing.T, c protocol.PairingContactView, destination string) {
+	t.Helper()
+	data, err := json.Marshal(c)
+	messageWorkerOK(t, err)
+	var result map[string]json.RawMessage
+	messageWorkerOK(t, json.Unmarshal(data, &result))
+	messageSyncEqual(t, decodeRouteString(t, result["state"]), "unreachable")
+	messageSyncEqual(t, decodeRouteString(t, result["failing_address"]), destination)
+	assertRouteTimes(t, c, result)
+	messageSyncEqual(t, c.Destination, destination)
+}
+func decodeRouteString(t *testing.T, b json.RawMessage) string {
+	t.Helper()
+	var value string
+	if len(b) > 0 {
+		messageWorkerOK(t, json.Unmarshal(b, &value))
+	}
+	return value
+}
+func assertRouteTimes(t *testing.T, c protocol.PairingContactView, result map[string]json.RawMessage) {
+	t.Helper()
+	if len(result["last_worked"]) == 0 || c.Summary == nil || c.Summary.Sync.LastSuccess == nil {
+		t.Fatal("last successful connection was lost")
+	}
+	if len(result["unpaired_by"]) != 0 {
+		t.Error("unreachable has detach actor")
+	}
+	if len(result["state_since"]) == 0 {
+		t.Error("unreachable lacks failure start time")
+	}
 }
