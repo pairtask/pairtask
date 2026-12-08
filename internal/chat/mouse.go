@@ -8,7 +8,8 @@ import (
 const wheelLines = 3
 
 // wheel scrolls what is under the pointer: an open panel, a composer taller
-// than its visible rows, a ⇄ tab's messages, otherwise the transcript, with
+// than its visible rows, a ⇄ tab's messages, a space tab's, otherwise the
+// transcript (never anything from over the sidebar), with
 // the same anchoring as PgUp/PgDn. The wheel at the top loads older history like PgUp; the
 // wheel at the bottom resumes following.
 func (m *Model) wheel(msg tea.MouseWheelMsg) tea.Cmd {
@@ -16,28 +17,45 @@ func (m *Model) wheel(msg tea.MouseWheelMsg) tea.Cmd {
 		m.scrollConsent(wheelStep(msg))
 		return nil
 	}
-	direction := 0
-	switch msg.Button {
+	direction := wheelDirection(msg.Button)
+	if direction == 0 || m.wheelIgnored(msg.X) {
+		return nil
+	}
+	return m.wheelAt(msg.Y, direction)
+}
+
+// wheelIgnored: too small a screen to scroll, or the pointer is on the
+// sidebar, which doesn't scroll what's beside it.
+func (m *Model) wheelIgnored(x int) bool {
+	return m.tooSmall() || m.overSidebar(x)
+}
+
+// wheelDirection is -1 for up, 1 for down, 0 for any other button.
+func wheelDirection(b tea.MouseButton) int {
+	switch b {
 	case tea.MouseWheelUp:
-		direction = -1
+		return -1
 	case tea.MouseWheelDown:
-		direction = 1
-	default:
-		return nil
+		return 1
 	}
-	if m.tooSmall() {
-		return nil
-	}
+	return 0
+}
+
+// wheelAt scrolls what is on row y by a notch in direction.
+func (m *Model) wheelAt(y, direction int) tea.Cmd {
 	l := m.layout()
 	switch {
 	case m.panel != nil:
 		m.panel.scrollLines(direction*wheelLines, l.transcript)
 		return nil
-	case m.overComposer(msg.Y, l):
+	case m.overComposer(y, l):
 		m.scrollComposer(direction)
 		return nil
 	case m.conv.selected.isContact():
 		return m.contactMove(lineDelta(direction * wheelLines))
+	case m.conv.selected.isSpace():
+		m.spaceScrollLines(direction * wheelLines)
+		return nil
 	}
 	return m.scrollLines(direction * wheelLines)
 }

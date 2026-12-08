@@ -69,8 +69,13 @@ func (m *Model) spaceWindow(body []string, room int) []string {
 
 // spaceScroll moves the conversation a page up (-1) or down (1).
 func (m *Model) spaceScroll(direction int) {
-	page := max(1, m.layout().transcript-3)
-	m.spaceTabs.offset = max(0, m.spaceTabs.offset-direction*page)
+	m.spaceScrollLines(direction * max(1, m.layout().transcript-3))
+}
+
+// spaceScrollLines moves the conversation by delta lines (negative: up,
+// to older); spaceWindow bounds it.
+func (m *Model) spaceScrollLines(delta int) {
+	m.spaceTabs.offset = max(0, m.spaceTabs.offset-delta)
 }
 
 // spaceLocalOnly are the commands that act on this machine's own messages:
