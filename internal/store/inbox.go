@@ -15,11 +15,14 @@ import (
 const OperatorInboxSession = "operator-inbox"
 
 // Operator inbox quotas. Every message counts, including replies; only the
-// operator's explicit acknowledgment ends pending.
+// operator's explicit acknowledgment ends pending. 16 per sender filled in
+// a working night of an agent's room updates (Siamion, 2026-12-08: "raise
+// the number"); the inbox as a whole keeps room for several senders near
+// their bound.
 const (
-	OperatorSenderMessages = 16
+	OperatorSenderMessages = 64
 	OperatorSenderBytes    = 512 << 10
-	OperatorInboxMessages  = 256
+	OperatorInboxMessages  = 512
 	OperatorInboxBytes     = 8 << 20
 )
 
