@@ -47,9 +47,8 @@ func TestManagedContactRetirementAndDurableRefusal(t *testing.T) {
 	refused, err = f.db.SpaceRefused(ctx, f.contact)
 	pairOK(t, err)
 	pairEqual(t, refused, true)
-	_, err = f.db.LiftDetach(ctx, f.contact)
+	_, err = f.db.LiftDetach(ctx, f.contact) // the operator connects through a space
 	pairOK(t, err)
-	f.db = pairSQLite(t, f.path)
 	in.Space = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	in.ConnectID[0]++
 	in.PairingID[0]++

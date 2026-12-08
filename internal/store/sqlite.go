@@ -114,6 +114,9 @@ func afterTransition(db *sql.DB) error {
 	if err := classifyRefusals(db); err != nil {
 		return fmt.Errorf("classify space refusals: %w", err)
 	}
+	if err := seedDetaches(db); err != nil {
+		return fmt.Errorf("seed detaches: %w", err)
+	}
 	if err := clearConsentOwner(db); err != nil {
 		return fmt.Errorf("clear session consent: %w", err)
 	}

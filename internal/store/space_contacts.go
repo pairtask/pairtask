@@ -27,7 +27,12 @@ CREATE TABLE IF NOT EXISTS space_refusals (
     workspace TEXT PRIMARY KEY,
     at        TEXT NOT NULL,
     source    TEXT NOT NULL DEFAULT 'operator', -- operator: recorded when it happened; seeded: from before space connects existed
-    reason    TEXT -- pause or block (#507); NULL only until classifyRefusals reads it, at open
+    reason    TEXT -- pause, block (#507) or detach (#585); NULL only until classifyRefusals reads it, at open
+);
+CREATE TABLE IF NOT EXISTS space_connect_intents (
+    workspace TEXT PRIMARY KEY,
+    space     TEXT NOT NULL,
+    at        TEXT NOT NULL
 );
 `
 
@@ -76,6 +81,43 @@ ON CONFLICT DO NOTHING`); err != nil {
 	return tx.Commit()
 }
 
+// seedDetaches carries the operator's unpairs made before #585 into
+// detaches, at every open: a contact whose current pairing ended by an
+// operator's unpair operation (its durable result names this epoch and
+// time), with no refusal now and no Allow since. A pause or a block stays;
+// an ending no operator asked for (a space's retirement) is never taken for
+// a detach (codex-1's review of #589). A Connect since made a new pairing, which
+// no longer matches; one that failed put the detach back anyway.
+func seedDetaches(db *sql.DB) error {
+	_, err := db.Exec(`INSERT INTO space_refusals (workspace, at, source, reason)
+SELECT c.identity_key, c.unpaired_at, 'seeded', ?1 FROM peer_contacts c
+WHERE c.unpaired_at != '' AND EXISTS (SELECT 1 FROM contact_unpair_results r JOIN operator_contact_requests o ON o.operation_id = r.operation_id
+    WHERE o.contact = c.identity_key AND o.op = ?2 AND r.changed = 1 AND r.pairing_epoch = c.pairing_epoch AND r.unpaired_at = c.unpaired_at)
+  AND NOT EXISTS (SELECT 1 FROM space_connect_intents i WHERE i.workspace = c.identity_key)
+  AND NOT EXISTS (SELECT 1 FROM operator_contact_requests a WHERE a.contact = c.identity_key AND a.op = ?3 AND a.created_at >= c.unpaired_at)
+ON CONFLICT DO NOTHING`, refusalDetach, "unpair", "allow")
+	return err
+}
+
+// SpaceDetached are the workspaces the operator detached by an unpair
+// (#585), for the views: an ending without one was a space's retirement.
+func (s *Store) SpaceDetached(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT workspace FROM space_refusals WHERE reason = ?`, refusalDetach)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var w string
+		if err := rows.Scan(&w); err != nil {
+			return nil, err
+		}
+		out[w] = true
+	}
+	return out, rows.Err()
+}
+
 // SpaceRefusals are the workspaces the operator refused, sorted.
 func (s *Store) SpaceRefusals(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT workspace FROM space_refusals ORDER BY workspace`)
@@ -105,22 +147,71 @@ const (
 )
 
 // detachSpace records the operator's unpair as a detach: a pause becomes
-// one, and a block stays a block.
+// one, and a block stays a block. A Connect chosen before ends with it.
 func detachSpace(ctx context.Context, tx *sql.Tx, workspace string, at time.Time) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM space_connect_intents WHERE workspace = ?`, workspace); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO space_refusals (workspace, at, reason) VALUES (?1, ?2, ?3)
 ON CONFLICT (workspace) DO UPDATE SET at = ?2, reason = ?3, source = 'operator' WHERE reason = ?4`, workspace, msgStamp(at), refusalDetach, refusalPause)
 	return err
 }
 
 // LiftDetach ends workspace's detach, for the operator connecting through
-// a space on purpose; lifted is false when there was none.
+// a space on purpose, and any intent; lifted is false when there was none.
 func (s *Store) LiftDetach(ctx context.Context, workspace string) (bool, error) {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM space_connect_intents WHERE workspace = ?`, workspace); err != nil {
+		return false, err
+	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM space_refusals WHERE workspace = ? AND reason = ?`, workspace, refusalDetach)
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
 	return n > 0, err
+}
+
+// IntendConnect records the operator's Connect through space for a
+// detached workspace that dials this one (#585): its detach then admits a
+// pairing through that space only, and no other.
+func (s *Store) IntendConnect(ctx context.Context, workspace, space string, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO space_connect_intents (workspace, space, at) VALUES (?1, ?2, ?3)
+ON CONFLICT (workspace) DO UPDATE SET space = ?2, at = ?3`, workspace, space, msgStamp(at))
+	return err
+}
+
+// ConnectIntent is the space the operator chose to connect workspace
+// through, if they chose one.
+func (s *Store) ConnectIntent(ctx context.Context, workspace string) (string, bool, error) {
+	return connectIntent(ctx, s.db, workspace)
+}
+
+func connectIntent(ctx context.Context, q rowQuerier, workspace string) (string, bool, error) {
+	var space string
+	err := q.QueryRowContext(ctx, `SELECT space FROM space_connect_intents WHERE workspace = ?`, workspace).Scan(&space)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return space, err == nil, err
+}
+
+// admittedDetach: workspace is detached, and the operator chose to connect
+// it through space; the detach and the intent end with the pairing it
+// admits, in the install's own transaction.
+func admittedDetach(ctx context.Context, tx *sql.Tx, workspace, space string) (bool, error) {
+	var reason string
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(reason, '') FROM space_refusals WHERE workspace = ?`, workspace).Scan(&reason); err != nil || reason != refusalDetach {
+		return false, ignoreNoRows(err)
+	}
+	chosen, ok, err := connectIntent(ctx, tx, workspace)
+	if err != nil || !ok || chosen != space {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM space_connect_intents WHERE workspace = ?`, workspace); err != nil {
+		return false, err
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM space_refusals WHERE workspace = ? AND reason = ?`, workspace, refusalDetach)
+	return err == nil, err
 }
 
 // Detach records workspace's detach again, for a connect through a space
@@ -164,8 +255,12 @@ func unblockSpace(ctx context.Context, tx *sql.Tx, workspace string) (bool, erro
 	return n > 0, err
 }
 
-// allowSpace lifts every refusal of workspace: pairing by code does.
+// allowSpace lifts every refusal of workspace, and any Connect chosen:
+// pairing by code does.
 func allowSpace(ctx context.Context, tx *sql.Tx, workspace string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM space_connect_intents WHERE workspace = ?`, workspace); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `DELETE FROM space_refusals WHERE workspace = ?`, workspace)
 	return err
 }
@@ -338,15 +433,26 @@ func (c pairingRow) liveAt(epoch int64) bool {
 	return c.epoch == epoch && c.unpairedAt == ""
 }
 
+// refusedFor refuses a pairing with a refused workspace, unless it is the
+// one the operator's Connect chose: a detached workspace through the space
+// chosen (#585).
+func refusedFor(ctx context.Context, tx *sql.Tx, in peer.SpaceInstall) error {
+	refused, err := spaceRefused(ctx, tx, in.Contact.IdentityKey)
+	if err != nil || !refused {
+		return err
+	}
+	admitted, err := admittedDetach(ctx, tx, in.Contact.IdentityKey, in.Space)
+	if err != nil || admitted {
+		return err
+	}
+	return ErrSpaceRefused
+}
+
 // installSpaceManaged is installSpace for a refused workspace's refusal
 // and the managed mark, in the same transaction.
 func installSpaceManaged(ctx context.Context, tx *sql.Tx, in peer.SpaceInstall, at time.Time) (peer.InstallResult, error) {
-	refused, err := spaceRefused(ctx, tx, in.Contact.IdentityKey)
-	if err != nil {
+	if err := refusedFor(ctx, tx, in); err != nil {
 		return peer.InstallResult{}, err
-	}
-	if refused {
-		return peer.InstallResult{}, ErrSpaceRefused
 	}
 	result, err := installSpace(ctx, tx, in, at)
 	if err != nil || result.Exchange.State != peer.ExchangeInstalled {

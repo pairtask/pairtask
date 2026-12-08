@@ -578,7 +578,7 @@ func (h *Hub) contactView(c peer.Contact, confirmed bool, counts contactCounts, 
 	if view.UnpairedAt != nil {
 		endedSync(&view)
 	}
-	linkState(&view, counts.routes[c.IdentityKey])
+	linkState(&view, linkFacts{routes: counts.routes[c.IdentityKey], detached: counts.detached[c.IdentityKey]})
 	return view
 }
 
