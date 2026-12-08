@@ -62,15 +62,14 @@ func (h *Hub) startUseSpace(ctx context.Context, req operatorRequest, u useSpace
 		return h.useSpaceDone(u, err)(ctx)
 	}
 	live = live && !h.endedByPeer(ctx, req.msg.ContactKey)
-	var intent store.Intent
-	if !live {
-		intent, err = h.intendConnect(ctx, u)
-		if errors.Is(err, store.ErrConnectReplayed) {
-			return h.useSpaceReplayed(ctx, u)
-		}
-		if err != nil {
-			return h.useSpaceDone(u, err)(ctx)
-		}
+	// The request's ID is kept on Run before any network, on either branch:
+	// a retry never crosses into the other one (codex-1's review of #589).
+	intent, err := h.admitConnect(ctx, u, live)
+	if errors.Is(err, store.ErrConnectReplayed) {
+		return h.useSpaceReplayed(ctx, u)
+	}
+	if err != nil {
+		return h.useSpaceDone(u, err)(ctx)
 	}
 	h.pair.workers.Add(1)
 	go func() {
@@ -80,6 +79,17 @@ func (h *Hub) startUseSpace(ctx context.Context, req operatorRequest, u useSpace
 		h.finishOperator(h.pair.runCtx, req, h.useSpaceDone(u, h.connectThrough(netCtx, u, intent)))
 	}()
 	return answerLater
+}
+
+// admitConnect keeps the request: a live switch only reserves its ID; a
+// fresh pairing records its intent with it. The intent is zero for a
+// switch.
+func (h *Hub) admitConnect(ctx context.Context, u useSpace, live bool) (store.Intent, error) {
+	if !live {
+		return h.intendConnect(ctx, u)
+	}
+	err := h.store.ReserveConnect(ctx, store.Intent{ID: u.msg.MessageID, Workspace: u.contact.IdentityKey, Space: u.space, At: h.authority.now()})
+	return store.Intent{}, err
 }
 
 // intendConnect records the operator's Connect on the Run goroutine, before
