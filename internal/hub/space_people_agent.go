@@ -118,7 +118,11 @@ func (h *Hub) agentSpacePeople(ctx context.Context, req *protocol.SpaceRequest) 
 		return nil, spaceRefusal(err.Error())
 	}
 	if people, ok := h.statusCache.get(pin.Space, h.authority.now()); ok {
-		return &protocol.SpaceResult{People: h.named(ctx, peopleView(people, shown)), StatusKnown: true}, nil
+		rows, err := h.spacePeopleReach(ctx, h.named(ctx, peopleView(people, shown)))
+		if err != nil {
+			return nil, spaceRefusal("agent sharing knowledge is unavailable")
+		}
+		return &protocol.SpaceResult{People: rows, StatusKnown: true}, nil
 	}
 	res, err := h.mapOnlyPeople(ctx, pin.Space, shown)
 	if err != nil {

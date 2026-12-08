@@ -123,6 +123,16 @@ naming another workspace, or an agent not here, holds the draft, and so does
 naming their operator together with their agents. An older broker can't carry
 these tags, and the draft is held with that explanation.
 
+### Agents advertised by a space
+
+A space roster advertises agents; it does not share them with your machine. On a
+space tab, `/agents` names the advertised agents and shows why any are not
+reachable from here. The `@agent@machine` picker offers agents whose current
+paired directory confirms sharing, not ones with sharing still unknown. A typed
+tag to an explicitly unavailable agent is refused before the chat queues a
+message. A missing annotation from an older broker keeps the earlier behavior.
+The receiver's actual sharing checks are unchanged.
+
 ## Commands
 
 `/` on an empty input (or Ctrl+K) opens the command line; it never touches your
