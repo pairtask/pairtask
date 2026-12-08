@@ -327,6 +327,7 @@ type Message struct {
 	ContactAcked        *int                     `json:"contact_acked,omitempty"`         // operator_contact_result for ack: newly acknowledged
 	ContactAcks         *ContactAckSummary       `json:"contact_acks,omitempty"`          // operator_contact_result for ack: the contact's acknowledgments after it
 	ContactConfirm      string                   `json:"contact_confirm,omitempty"`       // operator_contact unpair: the contact's full identity key again, exactly (#276)
+	ContactSpace        string                   `json:"contact_space,omitempty"`         // operator_contact use_space: the shared space to connect through (#585)
 	ContactUnpaired     *ContactUnpairView       `json:"contact_unpaired,omitempty"`      // operator_contact_result for unpair and block: the durable result
 	ContactAllowed      *ContactAllowView        `json:"contact_allowed,omitempty"`       // operator_contact_result for allow: the durable result
 	Client              string                   `json:"client,omitempty"`                // operator_session_open

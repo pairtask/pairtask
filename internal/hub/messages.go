@@ -62,6 +62,8 @@ type MessageSync struct {
 	Failures    int
 	NextAt      time.Time
 	Live        bool // a live link is open: messages leave at once, either way
+	// FailingSince is when the current run of failures began (#585).
+	FailingSince time.Time
 
 	dest   string    // the destination dialled
 	destAt time.Time // its redemption's start: an older read never replaces it

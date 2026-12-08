@@ -63,20 +63,35 @@ func blockedKeys(t *testing.T, f *operatorContactFixture) string {
 	return strings.Join(keys, ",")
 }
 
-func TestUnpairLeavesSpacesFreeToConnect(t *testing.T) {
+// An unpair is a choice to detach (#585): no space connects the workspace
+// again until the operator connects through one on purpose. It isn't a
+// block.
+func TestUnpairDetachesUntilTheOperatorConnects(t *testing.T) {
 	f := pairedFixture(t)
 	pairEqual(t, endPairing(t, f, unpairRequest(t, f, "unpair-only")).Changed, true)
-	checkWorkspaceRefusal(t, f, false)
+	checkWorkspaceRefusal(t, f, true)
 	pairEqual(t, blockedKeys(t, f), "")
+	liftDetach(t, f, true)
+	checkWorkspaceRefusal(t, f, false)
 }
 
-func TestPauseThenUnpairLeavesNoLingeringRefusal(t *testing.T) {
+func TestPauseThenUnpairLeavesNoLingeringPause(t *testing.T) {
 	f := pairedFixture(t)
 	setPaused(t, f, "pause-first", true)
 	checkWorkspaceRefusal(t, f, true)
 	pairEqual(t, blockedKeys(t, f), "") // a pause isn't a block
 	endPairing(t, f, unpairRequest(t, f, "then-unpair"))
+	liftDetach(t, f, true) // the pause became the detach
 	checkWorkspaceRefusal(t, f, false)
+}
+
+// liftDetach is the operator connecting through a space; lifted says
+// whether a detach was there.
+func liftDetach(t *testing.T, f *operatorContactFixture, lifted bool) {
+	t.Helper()
+	got, err := f.db.LiftDetach(context.Background(), f.contact)
+	pairOK(t, err)
+	pairEqual(t, got, lifted)
 }
 
 func TestBlockRefusesUntilAllowed(t *testing.T) {
@@ -149,7 +164,7 @@ func TestAnUnpairIDCannotBlock(t *testing.T) {
 	endPairing(t, f, unpairRequest(t, f, "one-id"))
 	_, _, err := f.db.UnpairContact(context.Background(), blockRequest(t, f, "one-id"))
 	pairEqual(t, err, messaging.ErrConflict)
-	checkWorkspaceRefusal(t, f, false)
+	pairEqual(t, blockedKeys(t, f), "") // the unpair's detach, not a block
 }
 
 // A refusal an unpair wrote before #507 is a block after the upgrade: it

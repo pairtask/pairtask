@@ -429,6 +429,8 @@ type ContactSyncView struct {
 	LastFailure string     `json:"last_failure,omitempty"`
 	Failures    int        `json:"failures,omitempty"`
 	Requested   bool       `json:"requested,omitempty"`
+	// FailingSince is when the current run of failures began (#585).
+	FailingSince *time.Time `json:"failing_since,omitempty"`
 }
 
 // contactFields are the contact request fields each operation takes;
@@ -454,6 +456,8 @@ var contactFields = map[string]contactFieldSet{
 	// Blocking and allowing a workspace (#507).
 	ContactOpBlock: {key: true, id: true, epoch: true, confirm: true},
 	ContactOpAllow: {key: true, id: true},
+	// Connecting through a shared space on purpose (#585).
+	ContactOpUseSpace: {key: true, id: true, epoch: true, space: true},
 	// Accepting a contact's person key (#115): contact_text is its key ID.
 	ContactOpAcceptKey:    {key: true, id: true, text: true},
 	ContactOpRequireSeals: {key: true, id: true, text: true},
@@ -473,6 +477,7 @@ type contactFieldSet struct {
 	after                                                                   bool
 	anyKey, consentBefore, decide, consentOn, scope, epoch, confirm         bool
 	noKey, candidates, report, files                                        bool
+	space                                                                   bool
 }
 
 // ValidateContactRequest checks an operator_contact frame before anything
@@ -481,7 +486,7 @@ type contactFieldSet struct {
 func ValidateContactRequest(msg Message) error {
 	allowed, ok := contactFields[msg.ContactOp]
 	if !ok {
-		return errors.New("contact_op must be send, list, read, sync, share, unshare, review_grant, review_ask, review_decide, name, address, pause, resume, ack, unpair, block, allow, accept_key, require_seals, " +
+		return errors.New("contact_op must be send, list, read, sync, share, unshare, review_grant, review_ask, review_decide, name, address, pause, resume, ack, unpair, block, allow, use_space, accept_key, require_seals, " +
 			"consent_list, consent_decide, consent_opt, consent_reset, discovery, candidates or find")
 	}
 	if err := contactFieldsPresent(msg, allowed); err != nil {
@@ -540,6 +545,7 @@ func contactFieldsPresent(msg Message, allowed contactFieldSet) error {
 		{"contact_ack_upto", msg.ContactAckUpto != 0, allowed.ack},
 		{"contact_epoch", msg.ContactEpoch != 0, allowed.epoch},
 		{"contact_confirm", msg.ContactConfirm != "", allowed.confirm},
+		{"contact_space", msg.ContactSpace != "", allowed.space},
 		{"contact_unpaired", msg.ContactUnpaired != nil, false},
 		{"contact_allowed", msg.ContactAllowed != nil, false},
 		{"contact_acked", msg.ContactAcked != nil, false},
