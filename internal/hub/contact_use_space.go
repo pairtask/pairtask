@@ -53,25 +53,32 @@ func (h *Hub) operatorUseSpace(ctx context.Context, req operatorRequest) protoco
 	return h.startUseSpace(ctx, req, u)
 }
 
-// startUseSpace switches a live pairing at once (the store only), or
-// starts the worker that asks the space for a fresh one and answers later.
+// startUseSpace starts the worker that connects through the space and
+// answers later: both a switch and a fresh pairing read the Pairbook, so
+// neither runs on the Run goroutine (codex-1's review of #589).
 func (h *Hub) startUseSpace(ctx context.Context, req operatorRequest, u useSpace) protocol.Message {
 	live, err := h.store.PeerMessages().Confirmed(ctx, req.msg.ContactKey)
-	if err == nil && live && !h.endedByPeer(ctx, req.msg.ContactKey) {
-		err = h.switchToSpace(ctx, req.msg, u)
-		return h.useSpaceDone(u, err)(ctx)
-	}
 	if err != nil {
 		return h.useSpaceDone(u, err)(ctx)
 	}
+	live = live && !h.endedByPeer(ctx, req.msg.ContactKey)
 	h.pair.workers.Add(1)
 	go func() {
 		defer h.pair.workers.Done()
 		netCtx, cancel := context.WithTimeout(h.pair.runCtx, useSpaceBudget)
 		defer cancel()
-		h.finishOperator(h.pair.runCtx, req, h.useSpaceDone(u, h.reconnectThroughSpace(netCtx, u)))
+		h.finishOperator(h.pair.runCtx, req, h.useSpaceDone(u, h.connectThrough(netCtx, u, live)))
 	}()
 	return answerLater
+}
+
+// connectThrough is the worker's part: a live pairing takes the space's
+// link; one either side ended asks the space for a fresh one.
+func (h *Hub) connectThrough(ctx context.Context, u useSpace, live bool) error {
+	if live {
+		return h.switchToSpace(ctx, u.msg, u)
+	}
+	return h.reconnectThroughSpace(ctx, u)
 }
 
 // useSpaceDone is the answer, on the Run goroutine: the audit settled, the
@@ -235,35 +242,32 @@ func spaceLink(routes []string) string {
 }
 
 // reconnectThroughSpace asks the space for a fresh pairing with a machine
-// either side unpaired, through the space chosen. When this side dials, by
-// the space's rule, it connects now, and a refusal leaves the detach as it
-// was. When the other side dials, the operator's choice is kept as an
-// intent: the detach then admits their pairing through that space only, and
-// none through another (codex-1's review of #589). It runs on a worker.
+// either side unpaired, through the space chosen. The choice is kept as an
+// intent, while the contact is still as the operator saw it: the detach
+// then admits a pairing through that space only, whichever side dials, and
+// none through another; the detach itself is never lifted (codex-1's
+// review of #589). When this side dials, by the space's rule, it connects
+// now, and a refusal drops the intent. When the other side dials, their
+// next pass connects.
 func (h *Hub) reconnectThroughSpace(ctx context.Context, u useSpace) error {
-	chosen := u.granted
-	chosen.spaces = []string{u.space}
-	if !h.dials(ctx, u.self, u.contact.IdentityKey, chosen) {
-		return h.store.IntendConnect(ctx, u.contact.IdentityKey, u.space, h.authority.now())
-	}
-	return h.dialThroughSpace(ctx, u, chosen)
-}
-
-// dialThroughSpace connects now through the chosen space; a refusal
-// restores the detach.
-func (h *Hub) dialThroughSpace(ctx context.Context, u useSpace, chosen grantedPeer) error {
 	key := u.contact.IdentityKey
-	lifted, err := h.store.LiftDetach(ctx, key)
+	recorded, err := h.store.IntendConnect(ctx, key, u.space, u.contact.Generation, h.authority.now())
 	if err != nil {
 		return err
+	}
+	if !recorded {
+		return &routingError{protocol.ErrEpochMoved, "it was unpaired again since; look again"}
+	}
+	chosen := u.granted
+	chosen.spaces = []string{u.space}
+	if !h.dials(ctx, u.self, key, chosen) {
+		return nil
 	}
 	err = spaceDialer{h: h, id: u.self, target: key, peer: chosen}.connect(ctx)
 	if err == nil {
 		return nil
 	}
-	if lifted {
-		_ = h.store.Detach(context.WithoutCancel(ctx), key, h.authority.now())
-	}
+	_ = h.store.DropIntent(context.WithoutCancel(ctx), key, u.space)
 	if strings.Contains(err.Error(), reasonDirectHeld) {
 		return &routingError{protocol.ErrDirectHeldRemote, "that machine still keeps its direct pairing; it must unpair or repair there"}
 	}

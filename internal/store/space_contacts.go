@@ -157,8 +157,9 @@ ON CONFLICT (workspace) DO UPDATE SET at = ?2, reason = ?3, source = 'operator' 
 	return err
 }
 
-// LiftDetach ends workspace's detach, for the operator connecting through
-// a space on purpose, and any intent; lifted is false when there was none.
+// LiftDetach ends workspace's detach and any intent, as if it had never
+// been unpaired; lifted is false when there was none. Connect doesn't use
+// it: a Connect keeps the detach and admits one space through an intent.
 func (s *Store) LiftDetach(ctx context.Context, workspace string) (bool, error) {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM space_connect_intents WHERE workspace = ?`, workspace); err != nil {
 		return false, err
@@ -172,11 +173,26 @@ func (s *Store) LiftDetach(ctx context.Context, workspace string) (bool, error) 
 }
 
 // IntendConnect records the operator's Connect through space for a
-// detached workspace that dials this one (#585): its detach then admits a
-// pairing through that space only, and no other.
-func (s *Store) IntendConnect(ctx context.Context, workspace, space string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO space_connect_intents (workspace, space, at) VALUES (?1, ?2, ?3)
-ON CONFLICT (workspace) DO UPDATE SET space = ?2, at = ?3`, workspace, space, msgStamp(at))
+// detached workspace (#585): its detach then admits a pairing through that
+// space only, whichever side dials, and no other; the install that makes
+// it ends both. It holds only while the contact is still at generation, as
+// the operator saw it: an unpair since is a newer choice, and recorded is
+// false.
+func (s *Store) IntendConnect(ctx context.Context, workspace, space string, generation int64, at time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT INTO space_connect_intents (workspace, space, at)
+SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM peer_contacts WHERE identity_key = ?1 AND generation = ?4)
+ON CONFLICT (workspace) DO UPDATE SET space = ?2, at = ?3`, workspace, space, msgStamp(at), generation)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// DropIntent ends the operator's Connect through space, for one that
+// didn't go through; another space chosen since stays.
+func (s *Store) DropIntent(ctx context.Context, workspace, space string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM space_connect_intents WHERE workspace = ? AND space = ?`, workspace, space)
 	return err
 }
 
@@ -212,14 +228,6 @@ func admittedDetach(ctx context.Context, tx *sql.Tx, workspace, space string) (b
 	}
 	_, err = tx.ExecContext(ctx, `DELETE FROM space_refusals WHERE workspace = ? AND reason = ?`, workspace, refusalDetach)
 	return err == nil, err
-}
-
-// Detach records workspace's detach again, for a connect through a space
-// that didn't go through: the operator's earlier choice stands.
-func (s *Store) Detach(ctx context.Context, workspace string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO space_refusals (workspace, at, reason) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
-		workspace, msgStamp(at), refusalDetach)
-	return err
 }
 
 // pauseSpace records the operator's pause of workspace as a refusal; a
