@@ -116,7 +116,23 @@ func (m *Model) navParts() navParts {
 	for _, key := range spaceKeys {
 		n.spaces = append(n.spaces, m.spaceItems(key, managed[key.spaceID])...)
 	}
+	markHosts(n.spaces, n.peers, m.conv.selected)
 	return n
+}
+
+// markHosts puts the selection band on a host whose pairing is open, when
+// the nav doesn't list that pairing under DIRECT PEERS already.
+func markHosts(spaces, peers []navItem, selected viewKey) {
+	direct := map[viewKey]bool{}
+	for _, p := range peers {
+		direct[p.key] = true
+	}
+	for i := range spaces {
+		h := &spaces[i]
+		if h.kind == navHost && h.key == selected && selected.isContact() && !direct[h.key] {
+			h.view.Selected = true
+		}
+	}
 }
 
 // convItem is a conversation's row.
@@ -203,6 +219,7 @@ func (m *Model) rosterHosts(key viewKey) ([]navItem, map[string]bool) {
 		return nil, listed
 	}
 	self := m.selfIdentity()
+	scopes := m.hostScopes()
 	var items []navItem
 	for _, p := range m.spaceTabs.people {
 		for _, w := range p.Workspaces {
@@ -210,19 +227,31 @@ func (m *Model) rosterHosts(key viewKey) ([]navItem, map[string]bool) {
 				continue
 			}
 			listed[w.Workspace] = true
-			items = append(items, m.hostItems(key, p, w)...)
+			items = append(items, m.hostItems(key, p, w, scopes[w.Workspace])...)
 		}
 	}
 	return items, listed
 }
 
+// hostScopes are the scopes a space draft tags each roster machine by, as
+// the space tab's own picker does: its name, else four hex of its key,
+// else its full key, whichever names it alone.
+func (m *Model) hostScopes() map[string]string {
+	machines := m.otherMachines(m.spaceTabs.people)
+	scopes := make(map[string]string, len(machines))
+	for i, mc := range machines {
+		scopes[mc.key] = qualifier(machines, i)
+	}
+	return scopes
+}
+
 // hostItems are one host and its agents.
-func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.SpaceWorkspace) []navItem {
+func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.SpaceWorkspace, scope string) []navItem {
 	host := navItem{kind: navHost, group: navSpaces, depth: 2, key: space, name: safe(w.Name), owner: safe(p.Name), tone: toneDown, right: "offline"}
 	if w.Name == "" {
 		host.name = protocol.MachineLabel("", w.Workspace)
 	}
-	machine := w.Name
+	machine := scope
 	if w.Online {
 		host.tone, host.right = toneUp, ""
 	}
@@ -442,10 +471,13 @@ const navJumpWindow = 500 * time.Millisecond
 // number when the nav has one that high.
 func (m *Model) altJump(digit int) {
 	n := digit
-	if m.jump.n > 0 && time.Since(m.jump.at) < navJumpWindow {
+	if m.jump.n > 0 && m.jump.n < 10 && time.Since(m.jump.at) < navJumpWindow {
 		if two := m.jump.n*10 + digit; two <= len(m.navItems()) {
 			n = two
 		}
+	}
+	if n == 0 {
+		return // Alt+0 only ends a two-digit number
 	}
 	m.jump.n, m.jump.at = n, time.Now()
 	m.jumpNav(n)
