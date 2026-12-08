@@ -102,25 +102,17 @@ ON CONFLICT DO NOTHING`, refusalDetach, "unpair", "allow")
 // SpaceDetached are the workspaces the operator detached by an unpair
 // (#585), for the views: an ending without one was a space's retirement.
 func (s *Store) SpaceDetached(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT workspace FROM space_refusals WHERE reason = ?`, refusalDetach)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var w string
-		if err := rows.Scan(&w); err != nil {
-			return nil, err
-		}
-		out[w] = true
-	}
-	return out, rows.Err()
+	return s.workspaceSet(ctx, `SELECT workspace FROM space_refusals WHERE reason = ?`, refusalDetach)
 }
 
 // SpaceRefusals are the workspaces the operator refused, sorted.
 func (s *Store) SpaceRefusals(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT workspace FROM space_refusals ORDER BY workspace`)
+	return s.workspaces(ctx, `SELECT workspace FROM space_refusals ORDER BY workspace`)
+}
+
+// workspaces is query's one column of workspace keys, in its order.
+func (s *Store) workspaces(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +126,19 @@ func (s *Store) SpaceRefusals(ctx context.Context) ([]string, error) {
 		out = append(out, w)
 	}
 	return out, rows.Err()
+}
+
+// workspaceSet is query's workspace keys as a set.
+func (s *Store) workspaceSet(ctx context.Context, query string, args ...any) (map[string]bool, error) {
+	list, err := s.workspaces(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(list))
+	for _, w := range list {
+		out[w] = true
+	}
+	return out, nil
 }
 
 // A refusal is a pause, which a resume or an unpair ends; a block, which
@@ -172,16 +177,40 @@ func (s *Store) LiftDetach(ctx context.Context, workspace string) (bool, error) 
 	return n > 0, err
 }
 
+// detachedIn: workspace's refusal is a detach.
+func detachedIn(ctx context.Context, tx *sql.Tx, workspace string) (bool, error) {
+	var reason string
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(reason, '') FROM space_refusals WHERE workspace = ?`, workspace).Scan(&reason)
+	if err != nil {
+		return false, ignoreNoRows(err)
+	}
+	return reason == refusalDetach, nil
+}
+
+// intendedThrough: the operator's Connect for workspace names space.
+func intendedThrough(ctx context.Context, tx *sql.Tx, workspace, space string) (bool, error) {
+	chosen, ok, err := connectIntent(ctx, tx, workspace)
+	return err == nil && ok && chosen == space, err
+}
+
+// Intent is the operator's Connect through Space for Workspace, made while
+// its contact was at Generation.
+type Intent struct {
+	Workspace, Space string
+	Generation       int64
+	At               time.Time
+}
+
 // IntendConnect records the operator's Connect through space for a
 // detached workspace (#585): its detach then admits a pairing through that
 // space only, whichever side dials, and no other; the install that makes
 // it ends both. It holds only while the contact is still at generation, as
 // the operator saw it: an unpair since is a newer choice, and recorded is
 // false.
-func (s *Store) IntendConnect(ctx context.Context, workspace, space string, generation int64, at time.Time) (bool, error) {
+func (s *Store) IntendConnect(ctx context.Context, i Intent) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT INTO space_connect_intents (workspace, space, at)
 SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM peer_contacts WHERE identity_key = ?1 AND generation = ?4)
-ON CONFLICT (workspace) DO UPDATE SET space = ?2, at = ?3`, workspace, space, msgStamp(at), generation)
+ON CONFLICT (workspace) DO UPDATE SET space = ?2, at = ?3`, i.Workspace, i.Space, msgStamp(i.At), i.Generation)
 	if err != nil {
 		return false, err
 	}
@@ -215,12 +244,12 @@ func connectIntent(ctx context.Context, q rowQuerier, workspace string) (string,
 // it through space; the detach and the intent end with the pairing it
 // admits, in the install's own transaction.
 func admittedDetach(ctx context.Context, tx *sql.Tx, workspace, space string) (bool, error) {
-	var reason string
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(reason, '') FROM space_refusals WHERE workspace = ?`, workspace).Scan(&reason); err != nil || reason != refusalDetach {
-		return false, ignoreNoRows(err)
+	detached, err := detachedIn(ctx, tx, workspace)
+	if err != nil || !detached {
+		return false, err
 	}
-	chosen, ok, err := connectIntent(ctx, tx, workspace)
-	if err != nil || !ok || chosen != space {
+	chosen, err := intendedThrough(ctx, tx, workspace, space)
+	if err != nil || !chosen {
 		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM space_connect_intents WHERE workspace = ?`, workspace); err != nil {
@@ -340,21 +369,8 @@ ON CONFLICT (workspace) DO UPDATE SET epoch = ?2, installed_at = ?3`, workspace,
 // manages: the mark is for the pairing they hold now, and it isn't ended.
 // A pairing made by hand, by code or by link, is never in it.
 func (s *Store) SpaceManagedNow(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT s.workspace FROM space_contacts s JOIN peer_contacts c
+	return s.workspaceSet(ctx, `SELECT s.workspace FROM space_contacts s JOIN peer_contacts c
 ON c.identity_key = s.workspace AND c.pairing_epoch = s.epoch WHERE c.unpaired_at = ''`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, err
-		}
-		out[key] = true
-	}
-	return out, rows.Err()
 }
 
 // SpaceManagedContact reports whether this contact's current pairing
