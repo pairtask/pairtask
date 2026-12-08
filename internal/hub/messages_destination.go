@@ -71,24 +71,42 @@ func (h *Hub) tryRecord(o syncOutcome) (epoch uint64, done, recorded bool) {
 // readDestination adopts contact's stored destination; a move then fences
 // the dial that asked.
 func (h *Hub) readDestination(contact string) bool {
+	c, ok := h.contactNowStored(contact)
+	if ok {
+		h.destinationMoved(c)
+	}
+	return ok
+}
+
+// contactNowStored is contact as stored now, read within PairingGrace.
+func (h *Hub) contactNowStored(contact string) (peer.Contact, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), PairingGrace)
 	defer cancel()
-	c, found, err := h.store.Contact(ctx, contact)
-	if err != nil || !found {
-		return false
-	}
-	h.destinationMoved(c)
-	return true
+	return h.storedContact(ctx, contact)
 }
 
 // recordRound records a completed round on a live link: one the contact
 // dialled has no dial of ours to fence.
 func (h *Hub) recordRound(l *liveLink) {
 	if l.serving {
-		h.recordSync(l.contact, "", true)
+		h.recordServed(l)
 		return
 	}
 	h.recordUnder(syncOutcome{contact: l.contact, active: true}, &l.token)
+}
+
+// recordServed records a served round unless the link was halted (an
+// unpair, a pause), checked under the lock the record takes: an unpair
+// halts the link before it clears the sync, so a round either lands
+// before the clear or is dropped (#585).
+func (h *Hub) recordServed(l *liveLink) {
+	w := &h.msgs
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if l.halted() {
+		return
+	}
+	h.recordOn(w.syncOf(l.contact), "", true)
 }
 
 // adopt takes c's destination, unless the read is older than the one s
@@ -96,6 +114,8 @@ func (h *Hub) recordRound(l *liveLink) {
 // replaced another, whose failures it then forgets.
 func (s *MessageSync) adopt(c peer.Contact) (current, moved bool) {
 	switch {
+	case c.Generation < s.endedGen:
+		return false, false // read before its pairing ended (#585)
 	case c.Destination == s.dest:
 		if c.DestinationAt.After(s.destAt) {
 			s.destAt = c.DestinationAt
@@ -117,13 +137,21 @@ func (s *MessageSync) adopt(c peer.Contact) (current, moved bool) {
 // pairing still running records nothing when it finishes, and its failures
 // and next retry go with it. When it was last reached stays, as history.
 func (h *Hub) retireSync(contact string) {
+	ended := h.pairingGeneration(contact)
 	w := &h.msgs
 	w.init()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	s := w.syncOf(contact)
 	s.gen++
+	s.endedGen = max(s.endedGen, ended)
 	s.Dials, s.Failures, s.LastFailure, s.NextAt = false, 0, "", time.Time{}
+}
+
+// pairingGeneration is contact's stored generation now, 0 when unread.
+func (h *Hub) pairingGeneration(contact string) int64 {
+	c, _ := h.contactNowStored(contact)
+	return c.Generation
 }
 
 // syncOf is contact's sync state, made on first use; the caller holds w.mu.

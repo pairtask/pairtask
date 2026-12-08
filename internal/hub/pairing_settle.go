@@ -591,7 +591,7 @@ func endedSync(view *protocol.PairingContactView) {
 		return
 	}
 	sync := &view.Summary.Sync
-	sync.Dials, sync.Failures, sync.LastFailure, sync.NextAt = false, 0, "", nil
+	sync.Dials, sync.Live, sync.Failures, sync.LastFailure, sync.NextAt = false, false, 0, "", nil
 }
 
 // noticeView adds the contact's notice state to its view (#276): the

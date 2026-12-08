@@ -66,6 +66,10 @@ type MessageSync struct {
 	dest   string    // the destination dialled
 	destAt time.Time // its redemption's start: an older read never replaces it
 	gen    uint64    // moves on with each move; fences dials from before it
+	// endedGen is the contact's pairing generation when it was last
+	// unpaired (#585): a contact read before that, adopted afterwards, is
+	// the ended pairing's and starts nothing.
+	endedGen int64
 }
 
 // messageWiring is the hub's message sessions; safe from any goroutine.
