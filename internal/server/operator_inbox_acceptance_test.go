@@ -5,6 +5,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/pairtask/pairtask/internal/store"
 	"io"
 	"os"
 	"path/filepath"
@@ -393,7 +394,7 @@ func TestOperatorInboxRepliesAndQuotaSurviveSenderRestart(t *testing.T) {
 		p := f.peer("member", 5)
 		requireOperatorAccepted(t, f.send(operatorRequest("operator-parent", "member")), "member")
 		p.read()
-		for i := 0; i < 16; i++ {
+		for i := 0; i < store.OperatorSenderMessages; i++ {
 			inboxSend(t, p, inboxMessage(fmt.Sprintf("retained-%d", i)))
 		}
 	})

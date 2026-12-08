@@ -262,11 +262,14 @@ func (m *Model) usageChanged() tea.Cmd {
 // ackReminder is the header's call to action while anything needs
 // acknowledgment, and the warning when a sender is near its bound.
 func (m *Model) ackReminder() string {
-	text := m.ackCount()
-	if text == "" || m.usage == nil {
-		return text
+	var parts []string
+	if count := m.ackCount(); count != "" {
+		parts = append(parts, count)
 	}
-	return text + m.boundWarnings()
+	if m.usage != nil {
+		parts = append(parts, m.boundWarnings()...)
+	}
+	return strings.Join(parts, bandStyle.Render(" · "))
 }
 
 // ackCount is the band's count, empty when nothing needs acknowledgment.
@@ -297,19 +300,42 @@ func (m *Model) roomCount() string {
 	return ""
 }
 
-// boundWarnings names each sender near or at its bound.
-func (m *Model) boundWarnings() string {
-	var text string
+// boundWarnings names each sender near or at its bound, shown even where
+// the selected room has nothing pending. The bound counts a sender's
+// messages in every conversation, so outside All the warnings say so and
+// how to clear them: beside a room's own count they read as that room's
+// (Siamion, 2026-12-08: "only 1 message posted and already 16/16").
+func (m *Model) boundWarnings() []string {
+	var out []string
 	for _, u := range m.usage.Senders {
-		if u.Unacknowledged*4 >= m.usage.Limits.SenderMessages*3 || u.Bytes*4 >= m.usage.Limits.SenderBytes*3 {
-			state := "near bound"
-			if u.Unacknowledged >= m.usage.Limits.SenderMessages || u.Bytes >= m.usage.Limits.SenderBytes {
-				state = "AT BOUND"
-			}
-			text += bandStyle.Render(" · ") + bandWarn.Render(fmt.Sprintf("%s %d/%d %s", safe(u.AgentID), u.Unacknowledged, m.usage.Limits.SenderMessages, state))
+		if state := m.boundState(u); state != "" {
+			out = append(out, bandWarn.Render(fmt.Sprintf("%s %d/%d %s%s", safe(u.AgentID), u.Unacknowledged, m.usage.Limits.SenderMessages, state, m.everywhere())))
 		}
 	}
-	return text
+	if len(out) > 0 && !m.conv.selected.common() {
+		out = append(out, bandStyle.Render("/chat all, then /ack all"))
+	}
+	return out
+}
+
+// boundState is "AT BOUND", "near bound" (three quarters), or "".
+func (m *Model) boundState(u protocol.SenderUsage) string {
+	limits := m.usage.Limits
+	switch {
+	case u.Unacknowledged >= limits.SenderMessages || u.Bytes >= limits.SenderBytes:
+		return "AT BOUND"
+	case u.Unacknowledged*4 >= limits.SenderMessages*3 || u.Bytes*4 >= limits.SenderBytes*3:
+		return "near bound"
+	}
+	return ""
+}
+
+// everywhere marks a sender's count as all conversations' outside All.
+func (m *Model) everywhere() string {
+	if m.conv.selected.common() {
+		return ""
+	}
+	return " in all tabs"
 }
 
 func (m *Model) bulkView() *BulkAckView {

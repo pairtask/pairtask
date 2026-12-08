@@ -16,14 +16,14 @@ import (
 func TestOperatorInboxSenderCountQuotaAndRetry(t *testing.T) {
 	f := newOperatorFixture(t, os.Getuid(), "")
 	p := f.peer("author", 5)
-	for i := 0; i < 16; i++ {
+	for i := 0; i < store.OperatorSenderMessages; i++ {
 		inboxSend(t, p, inboxMessage(fmt.Sprintf("count-%d", i)))
 	}
 	retry := inboxSend(t, p, inboxMessage("count-0"))
 	operatorEqual(t, "retry at capacity", retry.Repeated, true)
 	p.write(inboxMessage("overflow"))
 	operatorEqual(t, "sender count cap", p.read().Code, "inbox_full")
-	operatorEqual(t, "no partial overflow", f.count("messages"), 16)
+	operatorEqual(t, "no partial overflow", f.count("messages"), store.OperatorSenderMessages)
 	operatorEqual(t, "receipt", inboxReceived(f, "count-0").Type, "ack")
 	inboxStage(t, p, "count-0", "adapter_received")
 	p.write(inboxMessage("still-full"))
@@ -50,12 +50,12 @@ func TestOperatorInboxSenderBytesQuota(t *testing.T) {
 }
 func TestOperatorInboxAggregateCountQuota(t *testing.T) {
 	f := newOperatorFixture(t, os.Getuid(), "")
-	seedInboxMessages(t, f, 256)
+	seedInboxMessages(t, f, store.OperatorInboxMessages)
 	p := f.peer("fresh", 5)
 	p.write(inboxMessage("aggregate-overflow"))
 	operatorEqual(t, "aggregate count cap", p.read().Code, "inbox_full")
-	operatorEqual(t, "aggregate history atomic", f.count("messages"), 256)
-	operatorEqual(t, "aggregate inbox atomic", f.count("durable_inbox"), 256)
+	operatorEqual(t, "aggregate history atomic", f.count("messages"), store.OperatorInboxMessages)
+	operatorEqual(t, "aggregate inbox atomic", f.count("durable_inbox"), store.OperatorInboxMessages)
 }
 func TestOperatorInboxAggregateBytesQuota(t *testing.T) {
 	f := newOperatorFixture(t, os.Getuid(), "")
