@@ -176,11 +176,13 @@ func (m *Model) upsert(fresh *entry, source string) (*entry, bool) {
 	return e, inserted
 }
 
-// arrived marks a new message unread; rendering it while the selected
-// conversation follows the bottom clears the flag (markShown).
+// arrived marks a new message unread when it awaits reading (received, not
+// acknowledged); rendering it while the selected conversation follows the
+// bottom clears the flag (markShown). Any new traffic reopens a closed
+// conversation.
 func (m *Model) arrived(e *entry, inserted bool) {
 	if inserted {
-		e.unread = true
+		e.unread = awaitsReading(e)
 		m.reopenFor(e) // new traffic shows a closed conversation again, unselected
 	}
 }
@@ -216,12 +218,24 @@ func (m *Model) receiptsConfirmed(req pendingRequest, resp protocol.Message) tea
 	var cmds []tea.Cmd
 	for _, r := range resp.Receipts {
 		if e := m.timeline.entries[r.MessageID]; e != nil {
-			e.receipt = ReceiptConfirmed
-			e.operatorStage = r.Stage
-			cmds = append(cmds, m.sendQueuedAck(e))
+			cmds = append(cmds, m.confirmReceipt(e, r))
 		}
 	}
 	return tea.Batch(append(cmds, m.unpause())...)
+}
+
+// confirmReceipt takes a row's receipt answer, then sends the
+// acknowledgment queued behind it. A row already acknowledged stays so: an
+// answer that left the broker before the acknowledgment (a receipt
+// overtaken by /ack all) never makes it look unacknowledged again, and its
+// queued acknowledgment has nothing left to do.
+func (m *Model) confirmReceipt(e *entry, r protocol.ReceiptState) tea.Cmd {
+	e.receipt = ReceiptConfirmed
+	if !takeStage(e, r.Stage) {
+		delete(m.inbox.queuedAcks, e.msg.MessageID)
+		return nil
+	}
+	return m.sendQueuedAck(e)
 }
 
 // receiptsFailed marks the batch failed and retries the same IDs later.

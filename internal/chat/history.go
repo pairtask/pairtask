@@ -118,15 +118,38 @@ func (m *Model) insertHistory(page *protocol.HistoryPage, arrivals bool) bool {
 			break
 		}
 		e, inserted := m.upsert(fresh, page.Watermark.Epoch)
+		m.applyHistoryStages(e, h, page.Watermark)
 		if arrivals {
 			m.arrived(e, inserted)
 		}
-		m.applyHistoryStages(e, h, page.Watermark)
 	}
 	if arrivals {
 		m.markShown()
 	}
 	return overlap
+}
+
+// awaitsReading: a message received here and not yet acknowledged. Sent
+// messages, and ones acknowledged before (on another screen, before a
+// reconnect), are never unread.
+func awaitsReading(e *entry) bool {
+	return e.direction == "received" && e.operatorStage != protocol.StageAgentAcknowledged
+}
+
+// takeStage takes a received row's stage from an answer and reports
+// whether the row still awaits acknowledgment. Acknowledged is final: an
+// answer saying so marks the row acknowledged and read, and an older
+// answer (a receipt overtaken by /ack all) never takes it back.
+func takeStage(e *entry, stage string) bool {
+	if e.operatorStage == protocol.StageAgentAcknowledged {
+		return false
+	}
+	if stage == protocol.StageAgentAcknowledged {
+		markAcknowledged(e)
+		return false
+	}
+	e.operatorStage = stage
+	return true
 }
 
 // applyHistoryStages takes stages only from a page read in the current
@@ -136,9 +159,7 @@ func (m *Model) applyHistoryStages(e *entry, h protocol.HistoryEntry, wm protoco
 		return
 	}
 	if h.Direction == "received" {
-		if e.operatorStage != protocol.StageAgentAcknowledged {
-			e.operatorStage = h.OperatorStage
-		}
+		takeStage(e, h.OperatorStage)
 		return
 	}
 	for _, st := range h.Recipients {
