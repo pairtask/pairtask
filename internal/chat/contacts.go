@@ -84,30 +84,10 @@ func (m *Model) contactLabelOf(key viewKey) string {
 	if name == "" {
 		name = ownName(c)
 	}
-	if name == "" || m.nameShared(name, c.IdentityKey) {
+	if name == "" || m.nameShared(machineRef{name: name, key: c.IdentityKey}) {
 		return machineLabelOf(c)
 	}
 	return name
-}
-
-// nameShared: another paired machine, or one the space roster lists, has
-// this name.
-func (m *Model) nameShared(name, key string) bool {
-	if s := m.pairing.snapshot; s != nil {
-		for _, other := range s.Contacts {
-			if other.IdentityKey != key && strings.EqualFold(navMachineName(other), name) {
-				return true
-			}
-		}
-	}
-	for _, p := range m.spaceTabs.people {
-		for _, w := range p.Workspaces {
-			if w.Workspace != key && strings.EqualFold(w.Name, name) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // workspaceName is the name this side has for a paired workspace, else
