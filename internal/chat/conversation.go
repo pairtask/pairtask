@@ -396,7 +396,8 @@ func (c *composer) protectedDraft() bool {
 	return !c.draftEmpty() || c.reply != nil || c.to != nil
 }
 
-// cycleView moves the selection along the visible bar.
+// cycleView moves the selection along the visible bar; Tab is unchanged
+// by the nav (the home desktop, 2026-12-08), whose numbers are Alt's.
 func (m *Model) cycleView(step int) {
 	positions := m.positions()
 	i := max(0, slices.Index(positions, m.conv.selected))
@@ -413,13 +414,6 @@ func (m *Model) positions() []viewKey {
 		}
 	}
 	return keys
-}
-
-// jumpView selects a displayed position, 1 being All.
-func (m *Model) jumpView(position int) {
-	if positions := m.positions(); position >= 1 && position <= len(positions) {
-		m.selectView(positions[position-1])
-	}
 }
 
 // unreadIn counts the unread entries a conversation holds; for All that is
