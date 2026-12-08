@@ -241,6 +241,21 @@ ON CONFLICT (workspace) DO UPDATE SET space = ?2, at = ?3`, i.Workspace, i.Space
 	return true, tx.Commit()
 }
 
+// ReserveConnect keeps the request's ID for a Connect that switches a live
+// pairing, so a retry of it, on whatever branch, is known as one; a
+// Connect that records an intent keeps its ID in IntendConnect.
+func (s *Store) ReserveConnect(ctx context.Context, i Intent) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := reserveConnect(ctx, tx, i); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // reserveConnect keeps the request's ID, or says it was handled before.
 func reserveConnect(ctx context.Context, tx *sql.Tx, i Intent) error {
 	res, err := tx.ExecContext(ctx, `INSERT INTO space_connect_ops (message_id, workspace, space, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
