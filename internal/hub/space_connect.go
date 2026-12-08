@@ -421,6 +421,11 @@ func (h *Hub) addressOf(ctx context.Context, spaceID string, node ed25519.Public
 	return dir.MapAddress(ctx, pin, node)
 }
 
+// reasonDirectHeld is the refusal a dialer hears when the other side still
+// keeps its direct pairing; a connect through a space on purpose tells the
+// operator so (#585).
+const reasonDirectHeld = "they still hold a direct pairing; ask their operator to repair or explicitly end it"
+
 // refusalReason is what a dialer is told, without internals.
 func refusalReason(err error) string {
 	switch {
@@ -429,7 +434,7 @@ func refusalReason(err error) string {
 	case errors.Is(err, store.ErrSpaceRefused):
 		return "refused by the operator"
 	case errors.Is(err, store.ErrDirectPairingHeld):
-		return "they still hold a direct pairing; ask their operator to repair or explicitly end it"
+		return reasonDirectHeld
 	case errors.Is(err, peer.ErrSpaceConflict):
 		return "already paired with this workspace"
 	}

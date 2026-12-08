@@ -329,11 +329,14 @@ func (h *Hub) recordOn(s *MessageSync, failure string, active bool) {
 	s.LastFailure = failure
 	switch {
 	case failure != "":
+		if s.Failures == 0 {
+			s.FailingSince = now
+		}
 		s.Failures++
 		s.NextAt = now.Add(backoff(s.Failures))
 	case active:
-		s.Failures, s.LastSuccess, s.NextAt = 0, now, now.Add(MessageActiveInterval)
+		s.Failures, s.LastSuccess, s.NextAt, s.FailingSince = 0, now, now.Add(MessageActiveInterval), time.Time{}
 	default:
-		s.Failures, s.LastSuccess, s.NextAt = 0, now, now.Add(MessageIdleInterval)
+		s.Failures, s.LastSuccess, s.NextAt, s.FailingSince = 0, now, now.Add(MessageIdleInterval), time.Time{}
 	}
 }

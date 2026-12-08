@@ -84,3 +84,18 @@ func validContactUnpair(msg Message, allowed contactFieldSet) error {
 	}
 	return nil
 }
+
+// Connecting through a shared space on purpose (#585): the operator's
+// choice for a machine a space grants, never taken for them. A confirmed
+// pairing keeps its epoch and ownership and only takes the space's link;
+// one either side unpaired asks the space for a fresh pairing, which the
+// other side may still refuse.
+const (
+	ContactOpUseSpace = "use_space"
+
+	ErrEpochMoved       = "epoch_moved"        // the pairing changed since it was shown
+	ErrPausedFirst      = "paused"             // resume it first: a pause is the operator's own
+	ErrNotGranted       = "not_granted"        // no active shared space grants that machine now
+	ErrSpaceChoice      = "space_choice"       // several spaces grant it: name one
+	ErrDirectHeldRemote = "direct_held_remote" // the other side still keeps its direct pairing
+)

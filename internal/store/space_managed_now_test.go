@@ -37,9 +37,13 @@ func TestSpaceManagedNowFollowsTheCurrentPairing(t *testing.T) {
 	pairEqual(t, managedNow(t, f), false) // the old mark is for another pairing
 }
 
-// endPairingForSpace unpairs the contact, so another pairing can follow.
+// endPairingForSpace unpairs the contact, then connects through a space on
+// purpose (#585: an unpair detaches until then), so another pairing can
+// follow.
 func endPairingForSpace(t *testing.T, f *operatorContactFixture, id string) {
 	t.Helper()
 	_, _, err := f.db.UnpairContact(context.Background(), unpairRequest(t, f, id))
+	pairOK(t, err)
+	_, err = f.db.LiftDetach(context.Background(), f.contact)
 	pairOK(t, err)
 }

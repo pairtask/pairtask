@@ -128,7 +128,7 @@ func (s *MessageSync) adopt(c peer.Contact) (current, moved bool) {
 	s.dest, s.destAt = c.Destination, c.DestinationAt
 	if moved {
 		s.gen++
-		s.Failures, s.LastFailure, s.NextAt = 0, "", time.Time{}
+		s.Failures, s.LastFailure, s.NextAt, s.FailingSince = 0, "", time.Time{}, time.Time{}
 	}
 	return true, moved
 }
@@ -136,8 +136,7 @@ func (s *MessageSync) adopt(c peer.Contact) (current, moved bool) {
 // retireSync ends an unpaired contact's sync (#585): a dial of the ended
 // pairing still running records nothing when it finishes, and its failures
 // and next retry go with it. When it was last reached stays, as history.
-func (h *Hub) retireSync(contact string) {
-	ended := h.pairingGeneration(contact)
+func (h *Hub) retireSync(contact string, ended int64) {
 	w := &h.msgs
 	w.init()
 	w.mu.Lock()
@@ -145,13 +144,7 @@ func (h *Hub) retireSync(contact string) {
 	s := w.syncOf(contact)
 	s.gen++
 	s.endedGen = max(s.endedGen, ended)
-	s.Dials, s.Failures, s.LastFailure, s.NextAt = false, 0, "", time.Time{}
-}
-
-// pairingGeneration is contact's stored generation now, 0 when unread.
-func (h *Hub) pairingGeneration(contact string) int64 {
-	c, _ := h.contactNowStored(contact)
-	return c.Generation
+	s.Dials, s.Failures, s.LastFailure, s.NextAt, s.FailingSince = false, 0, "", time.Time{}, time.Time{}
 }
 
 // syncOf is contact's sync state, made on first use; the caller holds w.mu.
