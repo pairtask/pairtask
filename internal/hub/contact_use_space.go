@@ -251,7 +251,7 @@ func spaceLink(routes []string) string {
 // next pass connects.
 func (h *Hub) reconnectThroughSpace(ctx context.Context, u useSpace) error {
 	key := u.contact.IdentityKey
-	recorded, err := h.store.IntendConnect(ctx, key, u.space, u.contact.Generation, h.authority.now())
+	recorded, err := h.store.IntendConnect(ctx, store.Intent{Workspace: key, Space: u.space, Generation: u.contact.Generation, At: h.authority.now()})
 	if err != nil {
 		return err
 	}
