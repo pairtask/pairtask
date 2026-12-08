@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -87,37 +88,54 @@ type navParts struct {
 }
 
 func (m *Model) navParts() navParts {
-	var n navParts
-	owners := m.rosterOwners()
-	managed := map[string][]protocol.PairingContactView{} // space-made pairings, by their space
-	var spaceKeys []viewKey
+	b := navBuilder{m: m, owners: m.rosterOwners(), managed: map[string][]protocol.PairingContactView{}}
 	for _, e := range m.conversationEntries() {
-		if e.view.Hidden {
-			continue
-		}
-		switch {
-		case e.view.All:
-			n.all = m.convItem(navAll, e, "*", "All")
-		case e.key.isRoom():
-			n.rooms = append(n.rooms, m.convItem(navRooms, e, "#", e.key.room))
-		case e.key.isSpace():
-			spaceKeys = append(spaceKeys, e.key)
-		case e.key.isContact():
-			if space, ok := m.managedSpace(e.key); ok {
-				c, _ := m.contact(e.key.contact)
-				managed[space] = append(managed[space], c)
-				continue
-			}
-			n.peers = append(n.peers, m.peerItems(e, owners)...)
-		default:
-			n.here = append(n.here, m.convItem(navHere, e, "·", viewID(e.key)))
+		if !e.view.Hidden {
+			b.add(e)
 		}
 	}
-	for _, key := range spaceKeys {
-		n.spaces = append(n.spaces, m.spaceItems(key, managed[key.spaceID])...)
+	for _, key := range b.spaceKeys {
+		b.n.spaces = append(b.n.spaces, m.spaceItems(key, b.managed[key.spaceID])...)
 	}
-	markHosts(n.spaces, n.peers, m.conv.selected)
-	return n
+	markHosts(b.n.spaces, b.n.peers, m.conv.selected)
+	return b.n
+}
+
+// navBuilder sorts the conversations into the nav's groups; a space's
+// rows wait until every space-made pairing is known.
+type navBuilder struct {
+	m         *Model
+	n         navParts
+	owners    map[string]string
+	managed   map[string][]protocol.PairingContactView // space-made pairings, by their space
+	spaceKeys []viewKey
+}
+
+func (b *navBuilder) add(e conversationEntry) {
+	m := b.m
+	switch {
+	case e.view.All:
+		b.n.all = m.convItem(navAll, e, "*", "All")
+	case e.key.isRoom():
+		b.n.rooms = append(b.n.rooms, m.convItem(navRooms, e, "#", e.key.room))
+	case e.key.isSpace():
+		b.spaceKeys = append(b.spaceKeys, e.key)
+	case e.key.isContact():
+		b.addContact(e)
+	default:
+		b.n.here = append(b.n.here, m.convItem(navHere, e, "·", viewID(e.key)))
+	}
+}
+
+// addContact puts a pairing a space made under that space, and the rest
+// under DIRECT PEERS.
+func (b *navBuilder) addContact(e conversationEntry) {
+	if space, ok := b.m.managedSpace(e.key); ok {
+		c, _ := b.m.contact(e.key.contact)
+		b.managed[space] = append(b.managed[space], c)
+		return
+	}
+	b.n.peers = append(b.n.peers, b.m.peerItems(e, b.owners)...)
 }
 
 // markHosts puts the selection band on a host whose pairing is open, when
@@ -128,11 +146,16 @@ func markHosts(spaces, peers []navItem, selected viewKey) {
 		direct[p.key] = true
 	}
 	for i := range spaces {
-		h := &spaces[i]
-		if h.kind == navHost && h.key == selected && selected.isContact() && !direct[h.key] {
-			h.view.Selected = true
-		}
+		spaces[i].view.Selected = spaces[i].view.Selected || hostOpen(spaces[i], selected, direct)
 	}
+}
+
+// hostOpen: a host row whose own pairing is the open conversation.
+func hostOpen(h navItem, selected viewKey, direct map[viewKey]bool) bool {
+	if h.kind != navHost || h.key != selected {
+		return false
+	}
+	return selected.isContact() && !direct[h.key]
 }
 
 // convItem is a conversation's row.
@@ -146,11 +169,17 @@ func (m *Model) convItem(group int, e conversationEntry, glyph, name string) nav
 func (m *Model) needsAckIn(key viewKey) int {
 	n := 0
 	for _, e := range m.timeline.order {
-		if e.msg.AckRequested && awaitsReading(e) && m.inView(e, key) {
+		if needsAck(e) && m.inView(e, key) {
 			n++
 		}
 	}
 	return n
+}
+
+// needsAck: a received message that asks for an acknowledgment and
+// hasn't had one.
+func needsAck(e *entry) bool {
+	return e.msg.AckRequested && awaitsReading(e)
 }
 
 // peerItems are a directly paired machine and the agents it shares.
@@ -162,7 +191,7 @@ func (m *Model) peerItems(e conversationEntry, owners map[string]string) []navIt
 	items := []navItem{peer}
 	if t := m.contacts.threads[e.key.contact]; t != nil {
 		for _, a := range t.directory {
-			items = append(items, agentItem(navPeers, e.key, a, "", tone, 2))
+			items = append(items, agentItem(agentAt{group: navPeers, key: e.key, tone: tone, depth: 2}, a))
 		}
 	}
 	return items
@@ -170,12 +199,23 @@ func (m *Model) peerItems(e conversationEntry, owners map[string]string) []navIt
 
 // agentItem is an agent on another machine: its number opens the
 // machine's conversation with its address typed.
-func agentItem(group int, key viewKey, agent, machine string, tone navTone, depth int) navItem {
+func agentItem(at agentAt, agent string) navItem {
 	prefix := "@" + agent + " "
-	if machine != "" {
-		prefix = "@" + agent + "@" + machine + " "
+	if at.machine != "" {
+		prefix = "@" + agent + "@" + at.machine + " "
 	}
-	return navItem{kind: navAgent, group: group, key: key, agent: agent, prefix: prefix, glyph: "·", tone: tone, name: safe(agent), depth: depth}
+	return navItem{kind: navAgent, group: at.group, key: at.key, agent: agent, prefix: prefix, glyph: "·", tone: at.tone, name: safe(agent), depth: at.depth}
+}
+
+// agentAt is where an agent row sits: its group, its machine's
+// conversation, the scope that addresses it there ("" when the
+// conversation is that machine's own), its machine's state and its indent.
+type agentAt struct {
+	group   int
+	key     viewKey
+	machine string
+	tone    navTone
+	depth   int
 }
 
 // spaceItems are a space, its hosts other than this machine by owner, and
@@ -263,7 +303,7 @@ func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.Spac
 	host.glyph = toneGlyph(host.tone)
 	items := []navItem{host}
 	for _, a := range w.Agents {
-		items = append(items, agentItem(navSpaces, host.key, a.Name, machine, host.tone, 4))
+		items = append(items, agentItem(agentAt{group: navSpaces, key: host.key, machine: machine, tone: host.tone, depth: 4}, a.Name))
 	}
 	return items
 }
@@ -471,16 +511,22 @@ const navJumpWindow = 500 * time.Millisecond
 // number when the nav has one that high.
 func (m *Model) altJump(digit int) {
 	n := digit
-	if m.jump.n > 0 && m.jump.n < 10 && time.Since(m.jump.at) < navJumpWindow {
-		if two := m.jump.n*10 + digit; two <= len(m.navItems()) {
-			n = two
-		}
+	if two := m.jump.n*10 + digit; m.secondDigit() && two <= len(m.navItems()) {
+		n = two
 	}
 	if n == 0 {
 		return // Alt+0 only ends a two-digit number
 	}
 	m.jump.n, m.jump.at = n, time.Now()
 	m.jumpNav(n)
+}
+
+// secondDigit: the last number typed was one digit, just now.
+func (m *Model) secondDigit() bool {
+	if m.jump.n < 1 || m.jump.n > 9 {
+		return false
+	}
+	return time.Since(m.jump.at) < navJumpWindow
 }
 
 // navJump is the last number typed, for a second digit.
@@ -493,4 +539,35 @@ type navJump struct {
 // open conversation, dimly marked while it is.
 func (m *Model) agentHinted(it navItem) bool {
 	return it.kind == navAgent && m.conv.selected == it.key && strings.HasPrefix(m.compose.editor.Value(), it.prefix)
+}
+
+// machineRef is a machine's name and key, for telling same-named
+// machines apart.
+type machineRef struct{ name, key string }
+
+// nameShared: another paired machine, or one the space roster lists, has
+// this machine's name.
+func (m *Model) nameShared(r machineRef) bool {
+	return m.contactsShare(r) || m.rosterShares(r)
+}
+
+func (m *Model) contactsShare(r machineRef) bool {
+	s := m.pairing.snapshot
+	if s == nil {
+		return false
+	}
+	return slices.ContainsFunc(s.Contacts, func(o protocol.PairingContactView) bool {
+		return o.IdentityKey != r.key && strings.EqualFold(navMachineName(o), r.name)
+	})
+}
+
+func (m *Model) rosterShares(r machineRef) bool {
+	for _, p := range m.spaceTabs.people {
+		if slices.ContainsFunc(p.Workspaces, func(w protocol.SpaceWorkspace) bool {
+			return w.Workspace != r.key && strings.EqualFold(w.Name, r.name)
+		}) {
+			return true
+		}
+	}
+	return false
 }
