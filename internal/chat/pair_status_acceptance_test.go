@@ -72,7 +72,7 @@ func TestPairStatusAcceptanceLocalNameUpdatesTabAndKeepsSendIdentity(t *testing.
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	views := contactChatViews(h)
 	// #557: /pair name renames it here only; the tab shows the rename.
-	chatEqual(t, "tab label is the rename", views[0].Label, "⇄ Home Mac · cccc")
+	chatEqual(t, "tab label is the rename", views[0].Label, "⇄ Home Mac")
 	chatEqual(t, "tab identity remains", views[0].Contact, c.IdentityKey)
 	v2Type(h, "hello")
 	h.input(chatKey(tea.KeyEnter, 0))

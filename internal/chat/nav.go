@@ -379,6 +379,7 @@ var (
 	navPick   = lipgloss.NewStyle().Background(lipgloss.Color("#24547A")).Foreground(lipgloss.Color("255"))
 	navHint   = lipgloss.NewStyle().Background(lipgloss.Color("236"))
 	navUnread = lipgloss.NewStyle().Foreground(lipgloss.Color("110"))
+	navRule   = lipgloss.NewStyle().Foreground(lipgloss.Color("#3A3C3A")) // the column's one divider
 )
 
 func toneStyle(t navTone) lipgloss.Style {
