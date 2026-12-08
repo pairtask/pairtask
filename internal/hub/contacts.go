@@ -105,6 +105,8 @@ func (h *Hub) contactOperation(ctx context.Context, req operatorRequest) protoco
 		return h.contactList(ctx, req.msg)
 	case protocol.ContactOpAddress:
 		return h.contactAddress(ctx, req)
+	case protocol.ContactOpUseSpace:
+		return h.operatorUseSpace(ctx, req) // answered later when it waits on the network (#585)
 	}
 	return h.contactChange(ctx, req)
 }
@@ -373,6 +375,7 @@ func (h *Hub) contactSyncView(contact string) protocol.ContactSyncView {
 	s := h.MessageSyncStatus(contact)
 	view := protocol.ContactSyncView{Contact: contact, Dials: s.Dials, Live: s.Live, LastFailure: s.LastFailure, Failures: s.Failures}
 	view.LastAttempt, view.LastSuccess, view.NextAt = optionalTime(s.LastAttempt), optionalTime(s.LastSuccess), optionalTime(s.NextAt)
+	view.FailingSince = optionalTime(s.FailingSince)
 	return view
 }
 

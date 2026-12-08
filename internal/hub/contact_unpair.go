@@ -14,7 +14,7 @@ import (
 // A block and an allow are admitted too (#507): blocking a workspace
 // already unpaired, and allowing one, which is unpaired by its block.
 var tombstoneOps = map[string]bool{protocol.ContactOpList: true, protocol.ContactOpRead: true, protocol.ContactOpUnpair: true,
-	protocol.ContactOpBlock: true, protocol.ContactOpAllow: true}
+	protocol.ContactOpBlock: true, protocol.ContactOpAllow: true, protocol.ContactOpUseSpace: true}
 
 // errContactUnpaired refuses a change to a contact this side unpaired.
 var errContactUnpaired = &routingError{protocol.ErrContactUnpaired, "unpaired: history kept; pair again to resume"}
@@ -49,7 +49,7 @@ func (h *Hub) contactUnpair(ctx context.Context, req operatorRequest, auditID in
 		return protocol.Message{}, err
 	}
 	if applied {
-		h.afterUnpair(msg.ContactKey)
+		h.afterUnpair(msg.ContactKey, out.Generation)
 	}
 	h.spacesDue() // an unpair leaves the spaces free to connect it again; a block changes what they may
 	snapshot, rerr := h.applyPairing(ctx, pairingOps[protocol.PairingOpList], pairingArgs{})
@@ -63,9 +63,9 @@ func (h *Hub) contactUnpair(ctx context.Context, req operatorRequest, auditID in
 
 // afterUnpair acts on a committed unpair: the live link halts, the notice
 // is due at once (still under the per-contact bound) and the views hear.
-func (h *Hub) afterUnpair(contact string) {
+func (h *Hub) afterUnpair(contact string, generation int64) {
 	h.dropLive(contact) // halted first: a serving round recorded after this sees it (#585)
-	h.retireSync(contact)
+	h.retireSync(contact, generation)
 	h.noticesDue()
 	h.PairingChanged()
 	h.MessagesChanged(contact)

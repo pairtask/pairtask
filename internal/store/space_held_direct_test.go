@@ -34,11 +34,16 @@ func TestSpaceCannotTakeOverLocallyHeldDirectPairing(t *testing.T) {
 	pairEqual(t, f.exchange(t, direct.OperationID).State, peer.ExchangeInstalled)
 	pairEqual(t, managedNow(t, f), false)
 
-	// Only the local operator's explicit decision to end its direct link
-	// permits the still-shared space to create a fresh, space-owned link.
+	// Only the local operator's explicit decision to end its direct link,
+	// then to connect through the still-shared space (#585), lets it
+	// create a fresh, space-owned link.
 	_, _, err = f.db.UnpairContact(ctx, unpairRequest(t, f, "explicit-local-end"))
 	pairOK(t, err)
 	in = testSpacePairing(f, 2)
+	_, err = f.db.InstallSpaceContact(ctx, in)
+	pairEqual(t, errors.Is(err, store.ErrSpaceRefused), true) // detached: no space takes it back on its own
+	_, err = f.db.LiftDetach(ctx, f.contact)
+	pairOK(t, err)
 	installed, err := f.db.InstallSpaceContact(ctx, in)
 	pairOK(t, err)
 	pairEqual(t, installed.Epoch > 1, true)

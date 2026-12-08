@@ -32,6 +32,11 @@ type autoDirectory struct {
 	addresses map[string]pairbook.SignedAddress
 	blocked   string
 	entered   chan struct{}
+	// strictNotFound answers a missing address as the Pairbook does,
+	// {"error":"not_found"}, which a client takes for "publishes no
+	// address" (#589). Off, a plain 404 reads as "can't tell", the timing
+	// every other fixture test was written against.
+	strictNotFound bool
 }
 
 func (d *autoDirectory) serve(t *testing.T) {
@@ -74,8 +79,14 @@ func (d *autoDirectory) getAddress(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 		return
 	}
-	if !found {
+	if !found && !d.strictNotFound {
 		http.NotFound(w, r)
+		return
+	}
+	if !found {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "not_found"})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(a)
