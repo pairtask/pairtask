@@ -17,14 +17,7 @@ func TestLaterExplicitUnpairWinsOverPendingSpaceConnect(t *testing.T) {
 	n, other := p.low, p.high
 	contactChange(t, n, other, protocol.ContactOpUnpair)
 	detached := topologyContact(t, n, other)
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if topologyContact(t, other, n).PeerState == "unpaired" {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	operatorEqual(t, "other learned first detach", topologyContact(t, other, n).PeerState, "unpaired")
+	operatorEqual(t, "other learned first detach", waitForRemoteDetach(t, other, n, 10*time.Second).PeerState, "unpaired")
 	// Lock the isolated directory before admitting Connect. This holds its
 	// actual address lookup, not the broker Run goroutine or the database.
 	p.directory.mu.Lock()
@@ -36,20 +29,7 @@ func TestLaterExplicitUnpairWinsOverPendingSpaceConnect(t *testing.T) {
 	}()
 	conn := operatorDial(t, n.operator)
 	conn.write(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpUseSpace, ContactKey: other.key, ContactEpoch: detached.PairingEpoch, ContactSpace: autoSpaceID, MessageID: "connect-before-later-unpair"})
-	deadline = time.Now().Add(2 * time.Second)
-	seen := false
-	for time.Now().Before(deadline) {
-		var count int
-		operatorNoError(t, n.db.QueryRow("SELECT count(*) FROM operator_audit WHERE message_id=?", "connect-before-later-unpair").Scan(&count))
-		if count == 1 {
-			seen = true
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !seen {
-		t.Fatal("Connect not admitted")
-	}
+	waitForConnectAudit(t, n, "connect-before-later-unpair")
 	out := n.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpUnpair, ContactKey: other.key, ContactEpoch: detached.PairingEpoch, ContactConfirm: other.key, MessageID: "later-explicit-unpair"})
 	operatorEqual(t, "new explicit Unpair accepted while lookup pending", out.Type, protocol.TypeOperatorContactResult)
 	p.directory.mu.Unlock()
@@ -62,4 +42,22 @@ func TestLaterExplicitUnpairWinsOverPendingSpaceConnect(t *testing.T) {
 	}
 	view := topologyContact(t, n, other)
 	operatorEqual(t, "later explicit unpair still displayed", view.State, protocol.LinkUnpaired)
+}
+
+func waitForConnectAudit(t *testing.T, n autoNode, id string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	seen := false
+	for time.Now().Before(deadline) {
+		var count int
+		operatorNoError(t, n.db.QueryRow("SELECT count(*) FROM operator_audit WHERE message_id=?", id).Scan(&count))
+		if count == 1 {
+			seen = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !seen {
+		t.Fatal("Connect not admitted")
+	}
 }

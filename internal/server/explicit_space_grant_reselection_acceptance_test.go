@@ -30,7 +30,7 @@ func TestExplicitIncomingConnectCanChangeSpaceChoice(t *testing.T) {
 	before := topologyContact(t, n, other)
 	contactChange(t, n, other, protocol.ContactOpUnpair)
 	detached := topologyContact(t, n, other)
-	choose := useSpaceRoute(t, n, other, detached.PairingEpoch, second, "choose-unavailable-granted-space")
+	choose := useSpaceRoute(t, n, other, routeChoice{detached.PairingEpoch, second, "choose-unavailable-granted-space"})
 	operatorEqual(t, "chosen space pending", choose.text("type"), protocol.TypeOperatorContactResult)
 	other.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSync, ContactKey: n.key, MessageID: "learn-before-choice"})
 	deadline := time.Now().Add(12 * time.Second)
@@ -40,7 +40,7 @@ func TestExplicitIncomingConnectCanChangeSpaceChoice(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	chosen := useSpaceRoute(t, n, other, detached.PairingEpoch, autoSpaceID, "choose-working-granted-space")
+	chosen := useSpaceRoute(t, n, other, routeChoice{detached.PairingEpoch, autoSpaceID, "choose-working-granted-space"})
 	operatorEqual(t, "replacement choice accepted", chosen.text("type"), protocol.TypeOperatorContactResult)
 	awaitSpaceReconnect(t, n, other, before.PairingEpoch)
 	remoteReplyRoundTrip(t, []instantSide{{n.redeemOperatorFixture, other.key}, {other.redeemOperatorFixture, n.key}})

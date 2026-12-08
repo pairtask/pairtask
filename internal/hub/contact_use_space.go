@@ -62,23 +62,43 @@ func (h *Hub) startUseSpace(ctx context.Context, req operatorRequest, u useSpace
 		return h.useSpaceDone(u, err)(ctx)
 	}
 	live = live && !h.endedByPeer(ctx, req.msg.ContactKey)
+	var intent store.Intent
+	if !live {
+		if intent, err = h.intendConnect(ctx, u); err != nil {
+			return h.useSpaceDone(u, err)(ctx)
+		}
+	}
 	h.pair.workers.Add(1)
 	go func() {
 		defer h.pair.workers.Done()
 		netCtx, cancel := context.WithTimeout(h.pair.runCtx, useSpaceBudget)
 		defer cancel()
-		h.finishOperator(h.pair.runCtx, req, h.useSpaceDone(u, h.connectThrough(netCtx, u, live)))
+		h.finishOperator(h.pair.runCtx, req, h.useSpaceDone(u, h.connectThrough(netCtx, u, intent)))
 	}()
 	return answerLater
 }
 
+// intendConnect records the operator's Connect on the Run goroutine, before
+// any network: an Unpair after it, also on Run, ends it, and the worker
+// only ever uses this one (codex-1's review of #589). It holds while the
+// contact is still as the operator saw it.
+func (h *Hub) intendConnect(ctx context.Context, u useSpace) (store.Intent, error) {
+	intent := store.Intent{Workspace: u.contact.IdentityKey, Space: u.space, Generation: u.contact.Generation, At: h.authority.now()}
+	recorded, err := h.store.IntendConnect(ctx, intent)
+	if err == nil && !recorded {
+		err = &routingError{protocol.ErrEpochMoved, "it was unpaired again since; look again"}
+	}
+	return intent, err
+}
+
 // connectThrough is the worker's part: a live pairing takes the space's
-// link; one either side ended asks the space for a fresh one.
-func (h *Hub) connectThrough(ctx context.Context, u useSpace, live bool) error {
-	if live {
+// link; one either side ended, with its intent recorded, asks the space
+// for a fresh one.
+func (h *Hub) connectThrough(ctx context.Context, u useSpace, intent store.Intent) error {
+	if intent.Workspace == "" {
 		return h.switchToSpace(ctx, u.msg, u)
 	}
-	return h.reconnectThroughSpace(ctx, u)
+	return h.reconnectThroughSpace(ctx, u, intent)
 }
 
 // useSpaceDone is the answer, on the Run goroutine: the audit settled, the
@@ -242,32 +262,23 @@ func spaceLink(routes []string) string {
 }
 
 // reconnectThroughSpace asks the space for a fresh pairing with a machine
-// either side unpaired, through the space chosen. The choice is kept as an
-// intent, while the contact is still as the operator saw it: the detach
-// then admits a pairing through that space only, whichever side dials, and
-// none through another; the detach itself is never lifted (codex-1's
-// review of #589). When this side dials, by the space's rule, it connects
-// now, and a refusal drops the intent. When the other side dials, their
-// next pass connects.
-func (h *Hub) reconnectThroughSpace(ctx context.Context, u useSpace) error {
-	key := u.contact.IdentityKey
-	recorded, err := h.store.IntendConnect(ctx, store.Intent{Workspace: key, Space: u.space, Generation: u.contact.Generation, At: h.authority.now()})
-	if err != nil {
-		return err
-	}
-	if !recorded {
-		return &routingError{protocol.ErrEpochMoved, "it was unpaired again since; look again"}
-	}
+// either side unpaired, through the space chosen. Its intent, recorded
+// before this worker started, lets the detach admit a pairing through that
+// space only, whichever side dials, and none through another; the detach
+// itself is never lifted. When this side dials, by the space's rule, it
+// connects now, and a refusal drops this intent only, never a newer
+// choice. When the other side dials, their next pass connects.
+func (h *Hub) reconnectThroughSpace(ctx context.Context, u useSpace, intent store.Intent) error {
 	chosen := u.granted
 	chosen.spaces = []string{u.space}
-	if !h.dials(ctx, u.self, key, chosen) {
+	if !h.dials(ctx, u.self, intent.Workspace, chosen) {
 		return nil
 	}
-	err = spaceDialer{h: h, id: u.self, target: key, peer: chosen}.connect(ctx)
+	err := spaceDialer{h: h, id: u.self, target: intent.Workspace, peer: chosen}.connect(ctx)
 	if err == nil {
 		return nil
 	}
-	_ = h.store.DropIntent(context.WithoutCancel(ctx), key, u.space)
+	_ = h.store.DropIntent(context.WithoutCancel(ctx), intent)
 	if strings.Contains(err.Error(), reasonDirectHeld) {
 		return &routingError{protocol.ErrDirectHeldRemote, "that machine still keeps its direct pairing; it must unpair or repair there"}
 	}

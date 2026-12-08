@@ -33,9 +33,9 @@ func TestExplicitIncomingConnectCannotChooseAnotherGrant(t *testing.T) {
 	var routes []protocol.SpaceRoute
 	operatorNoError(t, json.Unmarshal(rawRouteStatus(t, detached)["available_through"], &routes))
 	operatorEqual(t, "two granted choices", len(routes), 2)
-	noChoice := useSpaceRoute(t, n, other, detached.PairingEpoch, "", "ambiguous-choice")
+	noChoice := useSpaceRoute(t, n, other, routeChoice{detached.PairingEpoch, "", "ambiguous-choice"})
 	operatorEqual(t, "require explicit choice", noChoice.text("code"), "space_choice")
-	selected := useSpaceRoute(t, n, other, detached.PairingEpoch, second, "explicit-second-space")
+	selected := useSpaceRoute(t, n, other, routeChoice{detached.PairingEpoch, second, "explicit-second-space"})
 	if selected.text("type") == "error" {
 		// An explicit refusal is safer than silently authorizing another space.
 		refused, err := n.st.SpaceRefused(context.Background(), other.key)

@@ -93,7 +93,7 @@ func TestSpaceStaysOutAfterUnpairUntilConnected(t *testing.T) {
 		operatorEqual(t, "pairing after the unpair", spaceContactEpoch(t, n, other), int64(0))
 		var epoch int64
 		operatorNoError(t, n.db.QueryRow("SELECT pairing_epoch FROM peer_contacts WHERE identity_key = ?", other.key).Scan(&epoch))
-		connected := useSpaceRoute(t, n, other, epoch, autoSpaceID, "connect-"+n.key[:15])
+		connected := useSpaceRoute(t, n, other, routeChoice{epoch, autoSpaceID, "connect-" + n.key[:15]})
 		operatorEqual(t, "connect accepted", connected.text("type"), protocol.TypeOperatorContactResult)
 		awaitSpaceReconnect(t, n, other, before)
 	})
