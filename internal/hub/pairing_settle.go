@@ -575,7 +575,23 @@ func (h *Hub) contactView(c peer.Contact, confirmed bool, counts contactCounts, 
 		view.DestinationAt = &at
 	}
 	noticeView(&view, counts.notices[c.IdentityKey])
+	if view.UnpairedAt != nil {
+		endedSync(&view)
+	}
 	return view
+}
+
+// endedSync is an unpaired contact's sync as shown (#585): it keeps its
+// history and address, but nothing dials it, and the ended pairing's
+// failures and next retry aren't current: shown, they read as a machine
+// still being retried.
+func endedSync(view *protocol.PairingContactView) {
+	view.Dials = false
+	if view.Summary == nil {
+		return
+	}
+	sync := &view.Summary.Sync
+	sync.Dials, sync.Failures, sync.LastFailure, sync.NextAt = false, 0, "", nil
 }
 
 // noticeView adds the contact's notice state to its view (#276): the

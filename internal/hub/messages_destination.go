@@ -113,6 +113,19 @@ func (s *MessageSync) adopt(c peer.Contact) (current, moved bool) {
 	return true, moved
 }
 
+// retireSync ends an unpaired contact's sync (#585): a dial of the ended
+// pairing still running records nothing when it finishes, and its failures
+// and next retry go with it. When it was last reached stays, as history.
+func (h *Hub) retireSync(contact string) {
+	w := &h.msgs
+	w.init()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s := w.syncOf(contact)
+	s.gen++
+	s.Dials, s.Failures, s.LastFailure, s.NextAt = false, 0, "", time.Time{}
+}
+
 // syncOf is contact's sync state, made on first use; the caller holds w.mu.
 func (w *messageWiring) syncOf(contact string) *MessageSync {
 	s := w.syncs[contact]
