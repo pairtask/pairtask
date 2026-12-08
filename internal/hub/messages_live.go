@@ -55,6 +55,16 @@ type liveLink struct {
 
 func (l *liveLink) halt() { l.stopOnce.Do(func() { close(l.stop) }) }
 
+// halted: the link was told to stop (a pause, an unpair).
+func (l *liveLink) halted() bool {
+	select {
+	case <-l.stop:
+		return true
+	default:
+		return false
+	}
+}
+
 // liveWiring is the hub's open links; safe from any goroutine.
 type liveWiring struct {
 	mu       sync.Mutex
