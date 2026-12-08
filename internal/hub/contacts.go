@@ -41,6 +41,8 @@ var contactChanges = map[string]func(*Hub, context.Context, operatorRequest, int
 	// Blocking and allowing a workspace (#507).
 	protocol.ContactOpBlock: (*Hub).contactUnpair,
 	protocol.ContactOpAllow: (*Hub).contactAllow,
+	// Connecting through a shared space on purpose (#585).
+	protocol.ContactOpUseSpace: (*Hub).contactUseSpace,
 	// The operator's acknowledgment (#287).
 	protocol.ContactOpAck: (*Hub).contactAck,
 	// Accepting a contact's person key (#115).
@@ -373,6 +375,7 @@ func (h *Hub) contactSyncView(contact string) protocol.ContactSyncView {
 	s := h.MessageSyncStatus(contact)
 	view := protocol.ContactSyncView{Contact: contact, Dials: s.Dials, Live: s.Live, LastFailure: s.LastFailure, Failures: s.Failures}
 	view.LastAttempt, view.LastSuccess, view.NextAt = optionalTime(s.LastAttempt), optionalTime(s.LastSuccess), optionalTime(s.NextAt)
+	view.FailingSince = optionalTime(s.FailingSince)
 	return view
 }
 

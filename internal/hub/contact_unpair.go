@@ -14,7 +14,7 @@ import (
 // A block and an allow are admitted too (#507): blocking a workspace
 // already unpaired, and allowing one, which is unpaired by its block.
 var tombstoneOps = map[string]bool{protocol.ContactOpList: true, protocol.ContactOpRead: true, protocol.ContactOpUnpair: true,
-	protocol.ContactOpBlock: true, protocol.ContactOpAllow: true}
+	protocol.ContactOpBlock: true, protocol.ContactOpAllow: true, protocol.ContactOpUseSpace: true}
 
 // errContactUnpaired refuses a change to a contact this side unpaired.
 var errContactUnpaired = &routingError{protocol.ErrContactUnpaired, "unpaired: history kept; pair again to resume"}

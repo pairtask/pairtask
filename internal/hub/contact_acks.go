@@ -89,9 +89,10 @@ type contactCounts struct {
 	awaiting map[string]int
 	acks     map[string]protocol.ContactAckSummary
 	notices  map[string]store.ContactNoticeState
-	managed  map[string]bool   // contacts whose current pairing a space manages
-	holds    store.Holds       // every contact's holds, either way (#511)
-	names    map[string]string // each machine's own signed name (#557)
+	managed  map[string]bool                  // contacts whose current pairing a space manages
+	holds    store.Holds                      // every contact's holds, either way (#511)
+	names    map[string]string                // each machine's own signed name (#557)
+	routes   map[string][]protocol.SpaceRoute // the shared spaces granting each machine now (#585)
 }
 
 func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
@@ -110,6 +111,7 @@ func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
 		return c, err
 	}
 	c.names = h.machineNames(ctx)
+	c.routes = h.grantedRoutes(ctx)
 	c.holds, err = h.store.PeerMessages().HoldsNow(ctx)
 	return c, err
 }

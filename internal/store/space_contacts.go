@@ -94,12 +94,42 @@ func (s *Store) SpaceRefusals(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-// A refusal is a pause, which a resume or an unpair ends, or a block,
-// which only Allow or pairing by code lifts (#507).
+// A refusal is a pause, which a resume or an unpair ends; a block, which
+// only Allow or pairing by code lifts (#507); or a detach: an unpair, a
+// choice to detach, which no space undoes until the operator connects
+// through one (use_space) or pairs by code (#585).
 const (
-	refusalPause = "pause"
-	refusalBlock = "block"
+	refusalPause  = "pause"
+	refusalBlock  = "block"
+	refusalDetach = "detach"
 )
+
+// detachSpace records the operator's unpair as a detach: a pause becomes
+// one, and a block stays a block.
+func detachSpace(ctx context.Context, tx *sql.Tx, workspace string, at time.Time) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO space_refusals (workspace, at, reason) VALUES (?1, ?2, ?3)
+ON CONFLICT (workspace) DO UPDATE SET at = ?2, reason = ?3, source = 'operator' WHERE reason = ?4`, workspace, msgStamp(at), refusalDetach, refusalPause)
+	return err
+}
+
+// LiftDetach ends workspace's detach, for the operator connecting through
+// a space on purpose; lifted is false when there was none.
+func (s *Store) LiftDetach(ctx context.Context, workspace string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM space_refusals WHERE workspace = ? AND reason = ?`, workspace, refusalDetach)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// Detach records workspace's detach again, for a connect through a space
+// that didn't go through: the operator's earlier choice stands.
+func (s *Store) Detach(ctx context.Context, workspace string, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO space_refusals (workspace, at, reason) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+		workspace, msgStamp(at), refusalDetach)
+	return err
+}
 
 // pauseSpace records the operator's pause of workspace as a refusal; a
 // block already there stays a block.

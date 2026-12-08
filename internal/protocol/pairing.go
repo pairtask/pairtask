@@ -154,9 +154,24 @@ type PairingContactView struct {
 	// (#276): paused or unpaired, empty while active or unknown, with
 	// PeerStateAt when it was stored. PeerStateAvailable is unavailable
 	// only once the peer is known to speak a version without notices.
-	PeerState          string     `json:"peer_state,omitempty"`
-	PeerStateAt        *time.Time `json:"peer_state_at,omitempty"`
-	PeerStateAvailable string     `json:"peer_state_available,omitempty"`
+	// State is what the operator is told the link is (#585), from a broker
+	// serving it: connected; unreachable (paired, meant to connect, and
+	// failing now); unpaired (either side chose to detach: UnpairedBy says
+	// "you" or "them"). Empty for the rest (pending, blocked), which have
+	// their own fields. StateSince is when the state began, LastWorked
+	// when a sync last got through, FailingAddress what is being dialled
+	// while unreachable, and AvailableThrough the shared spaces whose
+	// current map grants this machine: a link the operator may choose,
+	// never one taken on their behalf.
+	State              string       `json:"state,omitempty"`
+	UnpairedBy         string       `json:"unpaired_by,omitempty"`
+	StateSince         *time.Time   `json:"state_since,omitempty"`
+	LastWorked         *time.Time   `json:"last_worked,omitempty"`
+	FailingAddress     string       `json:"failing_address,omitempty"`
+	AvailableThrough   []SpaceRoute `json:"available_through,omitempty"`
+	PeerState          string       `json:"peer_state,omitempty"`
+	PeerStateAt        *time.Time   `json:"peer_state_at,omitempty"`
+	PeerStateAvailable string       `json:"peer_state_available,omitempty"`
 	// Notice is this side's newest notice of the current pairing while the
 	// peer hasn't answered it: pending, or undelivered after its last
 	// attempt; NoticeAttempts counts its attempts. Neither claims the peer
@@ -384,3 +399,18 @@ func PairingStateLabel(state string) string {
 	}
 	return strconv.Quote(state)
 }
+
+// SpaceRoute is a shared space that grants a machine to this one (#585).
+type SpaceRoute struct {
+	Space string `json:"space"`
+	Name  string `json:"name,omitempty"`
+}
+
+// The link states a contact is shown in (#585).
+const (
+	LinkConnected   = "connected"
+	LinkUnreachable = "unreachable"
+	LinkUnpaired    = "unpaired"
+	UnpairedByYou   = "you"
+	UnpairedByThem  = "them"
+)
