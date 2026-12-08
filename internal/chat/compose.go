@@ -505,9 +505,8 @@ func (m *Model) globalKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if handle := globalKeys[key]; handle != nil {
 		return handle(m), true
 	}
-	if position, ok := altDigit(key); ok {
-		m.refreshDirectory()
-		m.jumpView(position)
+	if digit, ok := altDigit(key); ok {
+		m.altJump(digit)
 		return nil, true
 	}
 	return nil, false
