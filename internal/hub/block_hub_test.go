@@ -36,7 +36,9 @@ func spaceMayDial(t *testing.T, w *controlWorkerFixture) bool {
 	return !skip
 }
 
-func TestUnpairLeavesTheContactForItsSpaces(t *testing.T) {
+// An unpair is a choice to detach (#585): no space dials the contact
+// until the operator connects through one; it isn't a block.
+func TestUnpairDetachesTheContactFromItsSpaces(t *testing.T) {
 	w := newControlWorkerFixture(t)
 	w.run(t)
 	messageSyncEqual(t, spaceMayDial(t, w), false) // paired: nothing to dial
@@ -44,7 +46,11 @@ func TestUnpairLeavesTheContactForItsSpaces(t *testing.T) {
 	messageSyncEqual(t, out.Type, "operator_contact_result")
 	messageSyncEqual(t, len(out.PairingResult.Blocked), 0)
 	messageSyncEqual(t, out.PairingResult.BlockAvailable, true)
-	messageSyncEqual(t, spaceMayDial(t, w), true)
+	messageSyncEqual(t, spaceMayDial(t, w), false) // detached
+	lifted, err := w.h.store.LiftDetach(context.Background(), w.key)
+	messageWorkerOK(t, err)
+	messageSyncEqual(t, lifted, true)
+	messageSyncEqual(t, spaceMayDial(t, w), true) // connected through a space on purpose
 }
 
 func TestBlockRefusesTheContactUntilAllowed(t *testing.T) {
