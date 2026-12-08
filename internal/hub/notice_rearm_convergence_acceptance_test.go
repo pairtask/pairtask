@@ -44,6 +44,10 @@ func TestNoticeRearmAcceptanceRosterReturnRepairsBothEpochs(t *testing.T) {
 	}
 	oldID := deliverEndNotice(ctx, t, controlEnds{local, remote, lowKey, highKey})
 
+	// The unpair detached it (#585): its operator connects through the
+	// space on purpose before the space pairs the two again.
+	_, err = local.store.LiftDetach(ctx, highKey)
+	messageWorkerOK(t, err)
 	messageWorkerOK(t, high.responder.accept(ctx, lowKey, next))
 	messageWorkerOK(t, low.dialer.install(ctx, next, savedRoute))
 	requireMatchingPairing(t, next, low, high)

@@ -139,6 +139,13 @@ type Conversation struct {
 	Seen int64 `json:"seen"`
 }
 
+// UseSpaceArgs are pair_use_space's arguments (pairtask#585).
+type UseSpaceArgs struct {
+	Contact string `json:"contact" jsonschema:"The machine's full identity key"`
+	Epoch   int64  `json:"epoch" jsonschema:"Its pairing_epoch as shown, so a pairing changed since is refused"`
+	Space   string `json:"space,omitempty" jsonschema:"The space to connect through; required when available_through lists more than one"`
+}
+
 // AddressArgs are pair_address's arguments.
 type AddressArgs struct {
 	Contact     string `json:"contact" jsonschema:"The paired workspace: its name, the name you gave it, or its identity key"`
@@ -187,6 +194,9 @@ const (
 	addressDescription = "Move a paired workspace to its new HOST:PORT after its address changed (another network, a new lease). " +
 		"This node dials it there and keeps the address only if the same workspace answers, a few seconds at most; " +
 		"its name, its messages and anything still queued stay. Only the side that dials the workspace can move it." + unreadNote
+	useSpaceDescription = "Connect a machine through a shared space, on its person's explicit choice: one of the spaces its available_through lists. " +
+		"A machine still paired keeps its pairing and takes the space's link; one either side unpaired asks the space for a fresh pairing. " +
+		"Nothing connects without this call. Errors name why: epoch_moved, paused, not_granted, space_choice, direct_held_remote."
 )
 
 const (
@@ -227,6 +237,11 @@ func NewServer(n *Node, version string) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, args WaitArgs) (*mcp.CallToolResult, WaitResult, error) {
 			waited, err := n.waitInbox(ctx, args)
 			return nil, waited, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "pair_use_space", Description: useSpaceDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive, OpenWorldHint: &openWorld}},
+		func(ctx context.Context, _ *mcp.CallToolRequest, args UseSpaceArgs) (*mcp.CallToolResult, AddressResult, error) {
+			connected, err := n.useSpace(ctx, args)
+			return nil, AddressResult{Contact: connected, InboxNotice: n.freshNotice(ctx)}, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "pair_address", Description: addressDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive, OpenWorldHint: &openWorld}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, args AddressArgs) (*mcp.CallToolResult, AddressResult, error) {
@@ -383,6 +398,17 @@ func (n *Node) move(ctx context.Context, args AddressArgs) (protocol.PairingCont
 		return protocol.PairingContactView{}, err
 	}
 	return listed(out.PairingResult, c.IdentityKey)
+}
+
+// useSpace asks the agent to connect args.Contact through a shared space;
+// a refusal keeps its code, for the app to say why (pairtask#585).
+func (n *Node) useSpace(ctx context.Context, args UseSpaceArgs) (protocol.PairingContactView, error) {
+	out := n.Call(ctx, protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpUseSpace,
+		ContactKey: strings.TrimSpace(args.Contact), ContactEpoch: args.Epoch, ContactSpace: strings.TrimSpace(args.Space)})
+	if out.Type != protocol.TypeOperatorContactResult {
+		return protocol.PairingContactView{}, errors.New(out.Code + ": " + out.Detail)
+	}
+	return listed(out.PairingResult, strings.TrimSpace(args.Contact))
 }
 
 // listed is the contact key names in snap, the answer to a change.

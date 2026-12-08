@@ -18,7 +18,7 @@ import (
 // it is the operator's Connect.
 
 // useSpaceBudget bounds a connect the operator waits on.
-const useSpaceBudget = 20 * time.Second
+const useSpaceBudget = 8 * time.Second
 
 // useSpace is a checked request: the contact, the space chosen and this
 // workspace's identity.
@@ -142,31 +142,46 @@ func (h *Hub) endedByPeer(ctx context.Context, contact string) bool {
 // switchToSpace moves a confirmed pairing to the space's link, as an
 // address change: its epoch, ownership and history stay.
 func (h *Hub) switchToSpace(ctx context.Context, msg protocol.Message, u useSpace) error {
-	pin, ok, err := h.store.SpacePin(ctx, u.space)
-	if err != nil || !ok {
-		return &routingError{protocol.ErrNotGranted, "that space isn't joined here"}
+	dest, rerr := h.spaceDestination(ctx, msg.ContactKey, u)
+	if rerr != nil {
+		return rerr
 	}
-	dest := spaceLink(h.routesIn(ctx, pin, u.self.Fingerprint(), msg.ContactKey))
-	if dest == "" {
-		return &routingError{protocol.ErrNotGranted, "the space knows no route to that machine yet"}
-	}
-	own := u.self.Fingerprint()
-	if _, known, err := h.store.BeginContactAddress(ctx, store.AddressOp{ID: msg.MessageID, Contact: msg.ContactKey, Candidate: dest,
-		At: h.contactNow(), PrincipalUID: u.uid}); err != nil || known {
-		return errors.Join(err, errReplayedSwitch(known))
-	}
-	_, err = h.store.ChangeContactAddress(ctx, store.ContactAddress{OpID: msg.MessageID, Contact: msg.ContactKey, From: u.contact.Destination,
-		FromAt: u.contact.DestinationAt, To: dest, At: h.contactNow(), StillDials: func(now peer.Contact) bool { return dials(now, own) }})
-	if errors.Is(err, peer.ErrDestinationChanged) || errors.Is(err, peer.ErrNotDialing) {
-		return &routingError{protocol.ErrContactRefused, err.Error()}
-	}
-	if err != nil {
+	if err := h.moveToSpaceLink(ctx, msg, u, dest); err != nil {
 		return err
 	}
 	h.readDestination(msg.ContactKey)
 	h.PairingChanged()
 	h.SyncMessages(msg.ContactKey)
 	return nil
+}
+
+// spaceDestination is the link u's space gives the contact.
+func (h *Hub) spaceDestination(ctx context.Context, key string, u useSpace) (string, *routingError) {
+	pin, ok, err := h.store.SpacePin(ctx, u.space)
+	if err != nil || !ok {
+		return "", &routingError{protocol.ErrNotGranted, "that space isn't joined here"}
+	}
+	dest := spaceLink(h.routesIn(ctx, pin, u.self.Fingerprint(), key))
+	if dest == "" {
+		return "", &routingError{protocol.ErrNotGranted, "the space knows no route to that machine yet"}
+	}
+	return dest, nil
+}
+
+// moveToSpaceLink records the move to dest as an address change, begun and
+// committed at once: the space vouches for the route.
+func (h *Hub) moveToSpaceLink(ctx context.Context, msg protocol.Message, u useSpace, dest string) error {
+	if _, known, err := h.store.BeginContactAddress(ctx, store.AddressOp{ID: msg.MessageID, Contact: msg.ContactKey, Candidate: dest,
+		At: h.contactNow(), PrincipalUID: u.uid}); err != nil || known {
+		return errors.Join(err, errReplayedSwitch(known))
+	}
+	own := u.self.Fingerprint()
+	_, err := h.store.ChangeContactAddress(ctx, store.ContactAddress{OpID: msg.MessageID, Contact: msg.ContactKey, From: u.contact.Destination,
+		FromAt: u.contact.DestinationAt, To: dest, At: h.contactNow(), StillDials: func(now peer.Contact) bool { return dials(now, own) }})
+	if errors.Is(err, peer.ErrDestinationChanged) || errors.Is(err, peer.ErrNotDialing) {
+		return &routingError{protocol.ErrContactRefused, err.Error()}
+	}
+	return err
 }
 
 // errReplayedSwitch: a switch whose ID already ran answers with the
@@ -199,6 +214,13 @@ func (h *Hub) reconnectThroughSpace(ctx context.Context, u useSpace) error {
 	lifted, err := h.store.LiftDetach(ctx, key)
 	if err != nil {
 		return err
+	}
+	if key < u.self.Fingerprint() {
+		// The lower key dials (the space's rule): with the detach lifted
+		// here, their next pass connects the two; this side doesn't race it.
+		h.spacesDue()
+		h.PairingChanged()
+		return nil
 	}
 	g := u.granted
 	g.spaces = []string{u.space}

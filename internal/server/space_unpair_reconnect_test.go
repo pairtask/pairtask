@@ -9,11 +9,12 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
-// Two running brokers in one space (#507): after either side unpairs, the
-// space connects them again, on both sides and whichever dials; after a
-// block it doesn't, until allowed; then a real message travels. The side
-// that didn't act learns of the unpair from its notice or its next
-// session, and a refused dial backs off, so a reconnect can take a while.
+// Two running brokers in one space (#507, #585): after either side
+// unpairs, the space leaves them apart until that side connects through it
+// on purpose, then connects them again, whichever dials; after a block it
+// doesn't, until allowed; then a real message travels. The side that
+// didn't act learns of the unpair from its notice or its next session, and
+// a refused dial backs off, so a reconnect can take a while.
 
 // spaceContactEpoch is n's pairing epoch with other when the space manages
 // an active pairing neither side ended, else 0.
@@ -84,10 +85,16 @@ func eachSide(t *testing.T, check func(t *testing.T, n, other autoNode)) {
 	}
 }
 
-func TestSpaceReconnectsAfterUnpair(t *testing.T) {
+func TestSpaceStaysOutAfterUnpairUntilConnected(t *testing.T) {
 	eachSide(t, func(t *testing.T, n, other autoNode) {
 		before := spaceContactEpoch(t, n, other)
 		contactChange(t, n, other, protocol.ContactOpUnpair)
+		time.Sleep(2 * time.Second) // passes run on every change: a detached workspace stays out
+		operatorEqual(t, "pairing after the unpair", spaceContactEpoch(t, n, other), int64(0))
+		var epoch int64
+		operatorNoError(t, n.db.QueryRow("SELECT pairing_epoch FROM peer_contacts WHERE identity_key = ?", other.key).Scan(&epoch))
+		connected := useSpaceRoute(t, n, other, epoch, autoSpaceID, "connect-"+n.key[:15])
+		operatorEqual(t, "connect accepted", connected.text("type"), protocol.TypeOperatorContactResult)
 		awaitSpaceReconnect(t, n, other, before)
 	})
 }
