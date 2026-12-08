@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/internal/store"
 )
 
 // The operator has plenty of inbox capacity overall, but this sender used
@@ -18,7 +19,7 @@ import (
 func TestPublicSendReportsOperatorSenderQuota(t *testing.T) {
 	path, _ := startBroker(t)
 	a := connectAgent(t, path, "author")
-	for i := range 16 {
+	for i := range store.OperatorSenderMessages {
 		id := fmt.Sprintf("fill-%d", i)
 		sendTracked(t, a, SendRequest{To: "operator", Text: "pending", MessageID: id})
 		assertStage(t, nextFrame(t, a), id, protocol.StageAccepted)

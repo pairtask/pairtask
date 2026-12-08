@@ -149,8 +149,8 @@ Agents that negotiated v5 can write to the operator: `to: "operator"` with
 - **Replies:** a message with `in_reply_to` must answer an operator message
   that was sent to the sender (`invalid_reply` otherwise). A message without
   it is a question or status update.
-- **Quotas:** each sender may have up to 16 messages and 512 KiB pending; the
-  inbox as a whole up to 256 messages and 8 MiB. The global limits still
+- **Quotas:** each sender may have up to 64 messages and 512 KiB pending; the
+  inbox as a whole up to 512 messages and 8 MiB. The global limits still
   apply. Over quota, the send is rejected with `inbox_full`.
 - **Older agents:** a v4 durable send returns `durability_unavailable`; a v4
   non-durable send returns `unknown_recipient`.
@@ -314,7 +314,7 @@ All conversation, with the author and `origin: "agent"`.
 - **Operator and global limits:** the operator counts toward the 256-recipient limit
   (`recipient_unavailable` above it). If the operator inbox is over quota, the
   whole broadcast is refused with `inbox_full` and a detail naming the
-  operator bound (for example `operator sender messages: 16/16 unacknowledged
+  operator bound (for example `operator sender messages: 64/64 unacknowledged
   messages`); no peer gets it either. A storage failure likewise stores
   nothing.
 - **Retries** keep the membership frozen at first acceptance. A broadcast
