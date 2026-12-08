@@ -4,6 +4,7 @@ package server
 
 import (
 	"fmt"
+	"github.com/pairtask/pairtask/internal/store"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -104,7 +105,7 @@ func TestPublicBroadcastAcceptanceOperatorQuotaIsAtomic(t *testing.T) {
 	f := newOperatorFixture(t, os.Getuid(), "")
 	a := f.peer("alpha", 7)
 	f.peer("beta", 7)
-	for i := range 16 {
+	for i := range store.OperatorSenderMessages {
 		inboxSend(t, a, inboxMessage(fmt.Sprintf("fill-%d", i)))
 	}
 	before := f.count("durable_inbox")
