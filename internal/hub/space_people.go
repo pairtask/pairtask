@@ -281,7 +281,11 @@ func (h *Hub) mapPeople(ctx context.Context, r protocol.SpaceRequest) (spaceStep
 			return h.mapOnlyPeople(local, pin.Space, shown)
 		}
 		h.keepNames(local, people, shown)
-		return &protocol.SpaceResult{People: h.named(local, peopleView(people, shown)), StatusKnown: true, SpaceName: h.rosterLabel(net, local, pin)}, nil
+		rows, err := h.spacePeopleReach(local, h.named(local, peopleView(people, shown)))
+		if err != nil {
+			return nil, err
+		}
+		return &protocol.SpaceResult{People: rows, StatusKnown: true, SpaceName: h.rosterLabel(net, local, pin)}, nil
 	}}, nil
 }
 

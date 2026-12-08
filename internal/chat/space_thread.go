@@ -186,7 +186,7 @@ func (m *Model) spaceAgentRows() []string {
 	}
 	for i, mc := range machines {
 		rows = append(rows, m.spaceMachineRow(mc))
-		rows = append(rows, agentTagRows(mc.agents, qualifier(machines, i))...)
+		rows = append(rows, agentReachRows(mc, qualifier(machines, i))...)
 	}
 	return rows
 }
@@ -212,7 +212,7 @@ func (m *Model) selfInSpace() (spaceMachine, bool) {
 	for _, p := range m.spaceTabs.people {
 		for _, w := range p.Workspaces {
 			if w.Workspace == snap.SelfIdentity {
-				return spaceMachine{key: w.Workspace, name: m.spaceMachineName(w), label: m.spaceMachineLabel(w), agents: spaceAgentNames(w.Agents), online: w.Online}, true
+				return m.spaceMachineView(w), true
 			}
 		}
 	}

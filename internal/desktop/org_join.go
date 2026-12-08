@@ -448,7 +448,7 @@ type PairbookMembersResult struct {
 
 const pairbookMembersDescription = "List the people in a company Pairbook space this machine joined: only itself and the members its access lets it see, " +
 	"each machine online or not and the agents it lists there. status_known is false when the Pairbook keeps no status. " +
-	"A listed agent is advertised, not reachable by that alone; members connect as contacts on their own once both are in."
+	"For another machine's advertised agent, reach says yes, no, or unknown; why explains no. Space membership alone grants no messaging access. Missing reach means an older broker or an agent here."
 
 // pairbookMembers is the space's people as this machine may see them.
 func (n *Node) pairbookMembers(ctx context.Context, args PairbookMembersArgs) (PairbookMembersResult, error) {
