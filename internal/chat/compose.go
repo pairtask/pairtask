@@ -505,9 +505,8 @@ func (m *Model) globalKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if handle := globalKeys[key]; handle != nil {
 		return handle(m), true
 	}
-	if position, ok := altDigit(key); ok {
-		m.refreshDirectory()
-		m.jumpView(position)
+	if digit, ok := altDigit(key); ok {
+		m.altJump(digit)
 		return nil, true
 	}
 	return nil, false
@@ -520,7 +519,7 @@ func altDigit(key string) (int, bool) {
 		return 0, false
 	}
 	position := int(digit[0] - '0')
-	return position, position >= 1 && position <= 9
+	return position, position >= 0 && position <= 9 // 0 only as a second digit (altJump)
 }
 
 // panelKey: Esc closes the panel, and "/" starts a command over it, so a

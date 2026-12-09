@@ -129,11 +129,13 @@ func TestGroupConversationAcceptanceBarShowsOverflowAndFitsSmallFrames(t *testin
 	}
 	h := conversationHarness(t, ids...)
 	h.input(tea.WindowSizeMsg{Width: 52, Height: 24})
+	// The strip wraps rather than leave any conversation out (the home
+	// desktop's nav, 2026-12-08).
 	bar := closeConversationBar(t, h)
-	if len(strings.Split(bar, "\n")) > 3 {
-		t.Fatal("bar exceeded three rows")
+	if strings.Contains(bar, "more") {
+		t.Fatalf("the strip left conversations out:\n%s", bar)
 	}
-	v3Contains(t, bar, "more")
+	v3Contains(t, bar, "worker-00")
 	conversationOpen(h, "worker-17")
 	v3Contains(t, closeConversationBar(t, h), "worker-17")
 	v2Type(h, "draft remains")
@@ -149,7 +151,6 @@ func TestGroupConversationAcceptanceBarShowsOverflowAndFitsSmallFrames(t *testin
 	bar = closeConversationBar(t, h)
 	v3Contains(t, bar, "1 hidden")
 	v3Contains(t, bar, "unread")
-	v3Contains(t, bar, "more")
 }
 
 func TestGroupConversationAcceptanceOldHistoryDoesNotReopenButNewGroupMessageDoes(t *testing.T) {

@@ -21,7 +21,7 @@ func TestPairedTabStyleAcceptanceRecipientsMatchLocalAudienceEmphasis(t *testing
 			h.input(tea.WindowSizeMsg{Width: 180, Height: 36})
 			v2Type(h, draft)
 			row := v3AudienceRow(t, h)
-			who := "Office · aaaa's operator"
+			who := "Office's operator"
 			if draft != "" {
 				who = "reviewer@Office"
 			}
@@ -63,10 +63,12 @@ func TestPairedTabStyleAcceptanceHeldDraftKeepsErrorColour(t *testing.T) {
 func TestPairedTabStyleAcceptanceInactiveBandAndSelectionRemainDistinct(t *testing.T) {
 	h, _ := recipientScopeHarness(t)
 	h.input(tea.WindowSizeMsg{Width: 180, Height: 36})
-	selected := v3StyleAt(t, formattingRow(t, h, "⇄ Office"), "Office")
+	selected := v3StyleAt(t, formattingRow(t, h, "● Office"), "Office")
 	h.input(chatKey(tea.KeyTab, tea.ModShift))
-	inactive := v3StyleAt(t, formattingRow(t, h, "⇄ Office"), "Office")
-	formattingReadableStyle(t, "inactive paired tab", inactive)
+	inactive := v3StyleAt(t, formattingRow(t, h, "● Office"), "Office")
+	// The strip shows a machine as its state glyph and plain name (the
+	// home desktop's nav, 2026-12-08); only the selection is a band.
+	chatEqual(t, "inactive paired tab is not faint", inactive.Attrs&uv.AttrFaint != 0, false)
 	formattingReadableStyle(t, "selected paired tab", selected)
 	if reflect.DeepEqual(selected, inactive) {
 		t.Fatal("paired background obscures selected tab")

@@ -60,9 +60,12 @@ func TestContactsChatAcceptanceDeduplicatesIdentityAndRebuildsAfterReconnect(t *
 	chatEqual(t, "explicit contact distinct from group and All", views[0].Contact != "" && len(views[0].Group) == 0 && !views[0].All, true)
 	h.input(chatKey(tea.KeyTab, 0))
 	view := ansi.Strip(h.m.View().Content)
-	for _, want := range []string{"⇄ operator", key, "waiting for them to accept", "nothing is sent until it is"} {
+	for _, want := range []string{"⇄ operator", "waiting for them to accept", "nothing is sent until it is"} {
 		v3Contains(t, view, want)
 	}
+	// The full identity is behind /info (the home desktop, 2026-12-08).
+	v2Command(h, "/info")
+	v3Contains(t, h.m.State().Status, key)
 	h.input(chatKey(tea.KeyTab, tea.ModShift))
 	h.reconnectTo(newChatScript(), "epoch")
 	row.Confirmed = true
@@ -198,7 +201,8 @@ func TestContactsChatAcceptanceLiveEventsCoalesceAndKeepDraftAndIdentity(t *test
 	chatEqual(t, "quiet refresh creates no messages", len(h.m.State().Entries), 0)
 	h.input(chatKey(tea.KeyTab, 0))
 	v3Contains(t, ansi.Strip(h.m.View().Content), "confirmed on both sides")
-	v3Contains(t, ansi.Strip(h.m.View().Content), key)
+	v2Command(h, "/info")
+	v3Contains(t, h.m.State().Status, key)
 }
 
 func TestContactsChatAcceptanceQuietRefreshNeverRevealsInvitationCode(t *testing.T) {

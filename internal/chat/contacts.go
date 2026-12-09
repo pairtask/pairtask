@@ -70,13 +70,24 @@ func ownName(c protocol.PairingContactView) string {
 	return shownName(c.Name)
 }
 
-// contactLabelOf is machineLabelOf for a key, or its short key when the
-// snapshot doesn't list it.
+// contactLabelOf is how a paired machine is shown in its tab, header and
+// composer: its name, with four hex of its key only when another machine
+// here has the same name or it has none (the home desktop's nav rule,
+// 2026-12-08); its short key when the snapshot doesn't list it. /pair
+// status and the commands keep the key.
 func (m *Model) contactLabelOf(key viewKey) string {
-	if c, ok := m.pendingContact(key); ok {
+	c, ok := m.pendingContact(key)
+	if !ok {
+		return protocol.MachineLabel("", key.contact)
+	}
+	name := c.LocalName
+	if name == "" {
+		name = ownName(c)
+	}
+	if name == "" || m.nameShared(machineRef{name: name, key: c.IdentityKey}) {
 		return machineLabelOf(c)
 	}
-	return protocol.MachineLabel("", key.contact)
+	return name
 }
 
 // workspaceName is the name this side has for a paired workspace, else

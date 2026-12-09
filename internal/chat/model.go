@@ -188,6 +188,7 @@ type Model struct {
 	width          int                    // the conversation's width: the terminal's, less the sidebar
 	termWidth      int                    // the terminal's width
 	sidebar        bool                   // the conversations are wanted in a sidebar (Ctrl+B)
+	jump           navJump                // the last Alt+digit, for a two-digit number
 	height         int
 }
 

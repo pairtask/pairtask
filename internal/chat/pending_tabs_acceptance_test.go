@@ -23,7 +23,7 @@ func TestPendingPairingTabWaitsForThemAfterTheLiveTabs(t *testing.T) {
 	chatEqual(t, "the live tab isn't pending", views[0].Pending, false)
 	chatEqual(t, "the pending tab last", views[1].Contact, waiting)
 	chatEqual(t, "the pending tab is pending", views[1].Pending, true)
-	chatEqual(t, "its label says what it waits on", views[1].Label, "⇄ alice-laptop · bbbb · waiting for them to accept")
+	chatEqual(t, "its label says what it waits on", views[1].Label, "⇄ alice-laptop · waiting for them to accept")
 
 	selectContact(h, waiting)
 	screen := ansi.Strip(h.m.View().Content)
@@ -58,7 +58,7 @@ func TestPendingRequestTabAcceptsWithEnter(t *testing.T) {
 	views := contactChatViews(h)
 	chatEqual(t, "the live contact and the waiting request; nothing for a decided one", len(views), 2)
 	chatEqual(t, "the request tab last", views[1].Contact, asking)
-	chatEqual(t, "its label", views[1].Label, "⇄ carol-desktop · dddd · your approval needed")
+	chatEqual(t, "its label", views[1].Label, "⇄ carol-desktop · your approval needed")
 	chatEqual(t, "dimmed", views[1].Pending, true)
 
 	selectContact(h, asking)
@@ -105,7 +105,7 @@ func TestUnpairedMachineAskingAgainWaitsForApproval(t *testing.T) {
 
 	views := contactChatViews(h)
 	chatEqual(t, "one tab for the machine", len(views), 1)
-	chatEqual(t, "it waits on this side", views[0].Label, "⇄ dave-laptop · ffff · your approval needed")
+	chatEqual(t, "it waits on this side", views[0].Label, "⇄ dave-laptop · your approval needed")
 	selectContact(h, key)
 	screen := ansi.Strip(h.m.View().Content)
 	v3Contains(t, screen, "asked to pair with yours again")

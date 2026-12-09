@@ -158,6 +158,7 @@ var commands = []command{
 	{name: "clear", help: "hide everything above this point (nothing is deleted)", check: noArgs, run: (*Model).clearCommand},
 	{name: "dnd", usage: "@a [on|off]", help: "do-not-disturb for one agent", check: dndArg, run: (*Model).dndCommand},
 	{name: "urgent", usage: "@a TEXT", help: "interrupts even in /dnd", check: urgentArg, run: (*Model).urgentCommand},
+	{name: "info", help: "this conversation's details: a paired machine's full identity", check: noArgs, run: (*Model).infoCommand},
 	{name: "version", help: "the app and host releases the host last reported, and how to update them on the host", check: noArgs, run: (*Model).versionCommand},
 	{name: "help", help: "keys, commands and addressing", check: noArgs, run: func(m *Model, _ argument) tea.Cmd { m.toggleHelp(); return nil }},
 	{name: "quit", aliases: []string{"exit"}, help: "quit", check: noArgs, run: func(m *Model, _ argument) tea.Cmd { return m.quit() }},
