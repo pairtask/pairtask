@@ -131,7 +131,9 @@ reachable from here. The `@agent@machine` picker offers agents whose current
 paired directory confirms sharing, not ones with sharing still unknown. A typed
 tag to an explicitly unavailable agent is refused before the chat queues a
 message. A missing annotation from an older broker keeps the earlier behavior.
-The receiver's actual sharing checks are unchanged.
+The sidebar keeps unavailable advertised agents visible with the reason;
+jumping to one opens its conversation without prefilling an address or
+replacing the draft. The receiver's actual sharing checks are unchanged.
 
 ## Commands
 
