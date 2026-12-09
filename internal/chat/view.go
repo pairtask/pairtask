@@ -104,9 +104,9 @@ func (m *Model) screen() string {
 	rows = append(rows, m.footer())
 	screen := fitLines(strings.Join(rows, "\n"), m.width)
 	if !m.sidebarShown() {
-		return screen
+		return m.withSelection(screen)
 	}
-	return strings.Join(m.withSidebar(strings.Split(screen, "\n")), "\n")
+	return m.withSelection(strings.Join(m.withSidebar(strings.Split(screen, "\n")), "\n"))
 }
 
 // entryRows is what the newest message needs to show its header, the first

@@ -396,24 +396,13 @@ func (c *composer) protectedDraft() bool {
 	return !c.draftEmpty() || c.reply != nil || c.to != nil
 }
 
-// cycleView moves the selection along the visible bar; Tab is unchanged
-// by the nav (the home desktop, 2026-12-08), whose numbers are Alt's.
+// cycleView moves the selection down (or up) the nav as it is drawn: the
+// column's conversations top to bottom, or the strip's items in its order
+// (Siamion, 2026-12-09: Tab followed the old bar order across the column).
 func (m *Model) cycleView(step int) {
-	positions := m.positions()
-	i := max(0, slices.Index(positions, m.conv.selected))
-	m.selectView(positions[(i+step+len(positions))%len(positions)])
-}
-
-// positions is the visible bar in order: All, then the directory without the
-// hidden conversations.
-func (m *Model) positions() []viewKey {
-	keys := []viewKey{allKey}
-	for _, key := range m.conv.order {
-		if !m.conv.hidden[key] {
-			keys = append(keys, key)
-		}
-	}
-	return keys
+	keys := m.navTabKeys()
+	i := max(0, slices.Index(keys, m.conv.selected))
+	m.selectView(keys[(i+step+len(keys))%len(keys)])
 }
 
 // unreadIn counts the unread entries a conversation holds; for All that is

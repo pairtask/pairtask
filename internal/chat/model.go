@@ -75,6 +75,10 @@ type Options struct {
 	// hears Ctrl+B turning it off or on, to keep the choice.
 	Sidebar        bool
 	SidebarChanged func(bool)
+	// SidebarWidth starts the sidebar at this width (0: the default), and
+	// SidebarWidthChanged keeps a width the divider was dragged to.
+	SidebarWidth        int
+	SidebarWidthChanged func(int)
 }
 
 // Connection states.
@@ -189,6 +193,9 @@ type Model struct {
 	termWidth      int                    // the terminal's width
 	sidebar        bool                   // the conversations are wanted in a sidebar (Ctrl+B)
 	jump           navJump                // the last Alt+digit, for a two-digit number
+	navWidth       int                    // the sidebar's width as dragged; 0 for the default
+	dragging       bool                   // the divider is being dragged
+	sel            *selection             // the conversation text being selected, while the button is down
 	height         int
 }
 
@@ -214,6 +221,7 @@ func New(opts Options) *Model {
 	}
 	m := &Model{opts: opts, conn: Connecting, pending: map[string]pendingRequest{}, width: 100, height: 30}
 	m.sidebar = opts.Sidebar
+	m.navWidth = opts.SidebarWidth
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.timeline = newTimeline()
 	m.inbox.queuedAcks = map[string]*queuedAck{}
@@ -383,8 +391,8 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 		m.mono = msg.Profile <= colorprofile.ASCII
 	case tea.PasteMsg:
 		return m.paste(msg)
-	case tea.MouseWheelMsg:
-		return m.wheel(msg)
+	case tea.MouseMsg:
+		return m.mouse(msg)
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	case diagramSavedMsg:

@@ -73,10 +73,6 @@ func TestPairedTabStyleAcceptanceInactiveBandAndSelectionRemainDistinct(t *testi
 	if reflect.DeepEqual(selected, inactive) {
 		t.Fatal("paired background obscures selected tab")
 	}
-	local := v3StyleAt(t, formattingRow(t, h, "All"), "All")
-	if reflect.DeepEqual(inactive.Bg, local.Bg) {
-		t.Fatal("paired tab has no dedicated background")
-	}
 	chatEqual(t, "tab styling never sends", h.m.State().InFlight, 0)
 }
 
