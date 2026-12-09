@@ -64,7 +64,7 @@ func TestContactRoutingAcceptanceMissingCapabilityCannotSendOrShare(t *testing.T
 	h.reply(req, contactChatReply(contactChatRow(key, "remote", true)))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	h.input(chatKey(tea.KeyEscape, 0))
-	h.input(chatKey(tea.KeyTab, 0))
+	tabToContact(h, key)
 	req = h.take(protocol.TypeOperatorContact)
 	h.reply(req, contactMessagesPage(key))
 	h.await(func() bool { return h.m.State().InFlight == 0 })

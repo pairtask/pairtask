@@ -19,8 +19,10 @@ import (
 // with the same numbers.
 
 const (
-	sidebarWidth    = 44  // the column, its rule included
+	sidebarWidth    = 44  // the column, its rule included, until it is dragged
 	sidebarMinTotal = 100 // the narrowest terminal it shows in
+	sidebarMin      = 24  // the narrowest the divider can be dragged to
+	chatMinWidth    = 56  // what the divider always leaves the conversation
 )
 
 // sidebarShown: wanted, and the terminal is wide enough for it.
@@ -30,7 +32,7 @@ func (m *Model) sidebarShown() bool {
 
 // overSidebar: the pointer is on the sidebar's column.
 func (m *Model) overSidebar(x int) bool {
-	return m.sidebarShown() && x < sidebarWidth
+	return m.sidebarShown() && x < m.sidebarCols()
 }
 
 // toggleSidebar turns the sidebar off or on, and says so to whoever keeps
@@ -44,10 +46,20 @@ func (m *Model) toggleSidebar() tea.Cmd {
 	return nil
 }
 
+// sidebarCols is the column's width, its rule included: as dragged, kept
+// between sidebarMin and what leaves the conversation chatMinWidth.
+func (m *Model) sidebarCols() int {
+	w := m.navWidth
+	if w == 0 {
+		w = sidebarWidth
+	}
+	return max(sidebarMin, min(w, m.termWidth-chatMinWidth))
+}
+
 // contentWidth is the width left for the conversation beside the sidebar.
 func (m *Model) contentWidth() int {
 	if m.sidebarShown() {
-		return m.termWidth - sidebarWidth
+		return m.termWidth - m.sidebarCols()
 	}
 	return m.termWidth
 }
@@ -66,7 +78,7 @@ func (m *Model) sidebarLines(height int) []string {
 	rows = append(rows, tail...)
 	out := make([]string, height)
 	for i := range out {
-		out[i] = padCells(rowAt(rows, i), sidebarWidth-1) + navRule.Render("│")
+		out[i] = padCells(rowAt(rows, i), m.sidebarCols()-1) + navRule.Render("│")
 	}
 	return out
 }
@@ -100,7 +112,7 @@ func (m *Model) sidebarList() ([]sidebarLine, int) {
 	for _, it := range m.navItems() {
 		if it.group != group {
 			group = it.group
-			list = append(list, sidebarLine{}, sidebarLine{text: mutedStyle.Render(" " + fitName(m.navHeading(group), sidebarWidth-2))})
+			list = append(list, sidebarLine{}, sidebarLine{text: mutedStyle.Render(" " + fitName(m.navHeading(group), m.sidebarCols()-2))})
 		}
 		if it.kind != navAgent && it.view.Selected {
 			selected = len(list)
@@ -139,14 +151,14 @@ func (m *Model) navRow(it navItem) string {
 	if it.right != "" {
 		right = m.rightLabel(it)
 	}
-	room := sidebarWidth - 1 - 3 - it.depth - ansi.StringWidth(right) - 1
+	room := m.sidebarCols() - 1 - 3 - it.depth - ansi.StringWidth(right) - 1
 	body := padCells(m.navBody(it, max(1, room-2)), room)
 	line := num + " " + strings.Repeat(" ", it.depth) + body + right
 	switch {
 	case it.kind != navAgent && it.view.Selected:
-		return navPick.Bold(true).Render(padCells(ansi.Strip(line), sidebarWidth-1))
+		return navPick.Bold(true).Render(padCells(ansi.Strip(line), m.sidebarCols()-1))
 	case m.agentHinted(it):
-		return navHint.Render(padCells(ansi.Strip(line), sidebarWidth-1))
+		return navHint.Render(padCells(ansi.Strip(line), m.sidebarCols()-1))
 	case it.view.Pending:
 		return mutedStyle.Render(ansi.Strip(line))
 	}

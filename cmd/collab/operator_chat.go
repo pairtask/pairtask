@@ -46,6 +46,8 @@ func runOperatorChat(ctx context.Context, args []string, stdout, stderr io.Write
 	prefs := chatPrefsPath()
 	opts.Sidebar = sidebarWanted(prefs)
 	opts.SidebarChanged = func(on bool) { keepSidebar(prefs, on) }
+	opts.SidebarWidth = sidebarWidthWanted(prefs)
+	opts.SidebarWidthChanged = func(w int) { keepSidebarWidth(prefs, w) }
 	stopSync := startSpaceAutoSync(ctx, operatorCall{socket: cfg.socket, timeout: cfg.timeout}, spaceAutoSyncEvery)
 	m, err := chat.Run(ctx, opts, os.Stdin, output)
 	stopSync()

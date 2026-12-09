@@ -21,7 +21,7 @@ func pairedTabCapabilityHarness(t *testing.T, capable bool) (*chatHarness, strin
 	h.reply(pairingChatRequest(h, "list"), contactChatReply(contactChatRow(key, "Office", true)))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	h.input(chatKey(tea.KeyEscape, 0))
-	h.input(chatKey(tea.KeyTab, 0))
+	tabToContact(h, key)
 	h.reply(h.take(protocol.TypeOperatorContact), contactMessagesPage(key))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	return h, key

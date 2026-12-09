@@ -12,7 +12,8 @@ import (
 // the choice for this run only.
 
 type chatPrefs struct {
-	Sidebar *bool `json:"sidebar,omitempty"`
+	Sidebar      *bool `json:"sidebar,omitempty"`
+	SidebarWidth int   `json:"sidebar_width,omitempty"` // as the divider was last dragged
 }
 
 // chatPrefsPath is <user config dir>/pairtask/chat.json.
@@ -43,12 +44,31 @@ func readChatPrefs(path string) (chatPrefs, bool) {
 	return p, json.Unmarshal(b, &p) == nil
 }
 
-// keepSidebar writes the choice, replacing the file whole.
+// sidebarWidthWanted is the width the divider was last dragged to, 0 for
+// the default.
+func sidebarWidthWanted(path string) int {
+	p, _ := readChatPrefs(path)
+	return p.SidebarWidth
+}
+
+// keepSidebar writes the choice, keeping the rest of the file.
 func keepSidebar(path string, on bool) {
+	keepChatPrefs(path, func(p *chatPrefs) { p.Sidebar = &on })
+}
+
+// keepSidebarWidth writes the dragged width, keeping the rest.
+func keepSidebarWidth(path string, width int) {
+	keepChatPrefs(path, func(p *chatPrefs) { p.SidebarWidth = width })
+}
+
+// keepChatPrefs changes the file's preferences, replacing it whole.
+func keepChatPrefs(path string, change func(*chatPrefs)) {
 	if path == "" {
 		return
 	}
-	b, err := json.Marshal(chatPrefs{Sidebar: &on})
+	p, _ := readChatPrefs(path)
+	change(&p)
+	b, err := json.Marshal(p)
 	if err != nil || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
 		return
 	}
