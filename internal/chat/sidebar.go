@@ -78,7 +78,7 @@ func (m *Model) sidebarLines(height int) []string {
 	rows = append(rows, tail...)
 	out := make([]string, height)
 	for i := range out {
-		out[i] = padCells(rowAt(rows, i), m.sidebarCols()-1) + navRule.Render("│")
+		out[i] = padCells(ansi.Truncate(rowAt(rows, i), m.sidebarCols()-1, ""), m.sidebarCols()-1) + navRule.Render("│")
 	}
 	return out
 }
@@ -125,12 +125,31 @@ func (m *Model) sidebarList() ([]sidebarLine, int) {
 // sidebarTail is the closed conversations' summary, when there are any,
 // and the keys.
 func (m *Model) sidebarTail() []string {
-	keys := mutedStyle.Render(" Tab ⇧Tab move · ⏎ open · Alt+1-" + strconv.Itoa(len(m.navItems())) + " jump")
-	hidden, unread := m.hiddenCounts()
-	if hidden == 0 {
-		return []string{"", keys}
+	tail := []string{""}
+	if hidden, unread := m.hiddenCounts(); hidden > 0 {
+		tail = append(tail, mutedStyle.Render(" "+strconv.Itoa(hidden)+" hidden · "+strconv.Itoa(unread)+" unread"))
 	}
-	return []string{"", mutedStyle.Render(" " + strconv.Itoa(hidden) + " hidden · " + strconv.Itoa(unread) + " unread"), keys}
+	return append(tail, m.keysLines()...)
+}
+
+// keysLines say how to move and jump, /jump for a terminal whose Option
+// key never sends Alt, on as many rows as the column's width needs.
+func (m *Model) keysLines() []string {
+	n := strconv.Itoa(len(m.navItems()))
+	parts := []string{"Tab ⇧Tab move", "⏎ open", "Alt+1-" + n + " or /jump N"}
+	width := m.sidebarCols() - 2
+	var lines []string
+	line := ""
+	for _, p := range parts {
+		if line != "" && ansi.StringWidth(line+" · "+p) > width {
+			lines, line = append(lines, mutedStyle.Render(" "+line)), ""
+		}
+		if line != "" {
+			line += " · "
+		}
+		line += p
+	}
+	return append(lines, mutedStyle.Render(" "+line))
 }
 
 // rowAt is rows[i], or "" past the end.
