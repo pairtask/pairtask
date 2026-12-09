@@ -63,23 +63,16 @@ def leave_link(args):
 
 
 def only_space(args):
-    """The one --space value in args, or None when there is none, more than
-    one (Go takes the last; an offer must never guess), or a "--" ends the
-    flags."""
-    if "--" in args:
-        return None
-    values = []
-    for i, arg in enumerate(args):
-        m = SPACE_FLAG.match(arg)
-        if not m:
-            continue
-        if m.group(1) is not None:
-            values.append(m.group(2))
-        elif i + 1 < len(args):
-            values.append(args[i + 1])
-        else:
-            return None
-    return values[0] if len(values) == 1 else None
+    """The space ID when args are exactly one selector, `--space ID` or
+    `--space=ID` (or with one dash), else None: with any other option
+    (--name, say) the offer can't be sure which space Go chose, so it
+    isn't made. The command itself is unaffected."""
+    if len(args) == 2 and args[0] in ("--space", "-space"):
+        return args[1]
+    if len(args) == 1:
+        m = SPACE_FLAG.match(args[0])
+        return m.group(2) if m and m.group(1) is not None else None
+    return None
 
 
 # Desktop says in its Info.plist that it takes these steps: a Desktop
@@ -98,6 +91,8 @@ def desktop_handoff(app=DESKTOP_APP):
         with open(os.path.join(app, "Contents", "Info.plist"), "rb") as f:
             info = plistlib.load(f)
     except (OSError, ValueError, plistlib.InvalidFileException):
+        return OLD
+    if not isinstance(info, dict):  # a plist whose root isn't a dict
         return OLD
     return CAPABLE if info.get(HANDOFF_KEY) is True else OLD
 
