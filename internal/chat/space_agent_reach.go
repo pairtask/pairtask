@@ -26,7 +26,10 @@ func agentReachMap(agents []protocol.SpaceAgent) map[string]protocol.SpaceAgent 
 // is not a grant; neither a missing directory nor an unrecognized future
 // reach value may be offered as if the sharing were confirmed.
 func (mc spaceMachine) agentProblem(name string) string {
-	a := mc.reach[name]
+	return spaceAgentProblem(mc.reach[name])
+}
+
+func spaceAgentProblem(a protocol.SpaceAgent) string {
 	switch a.Reach {
 	case "", protocol.SpaceReachYes:
 		return "" // absent is the legacy broker's behavior
