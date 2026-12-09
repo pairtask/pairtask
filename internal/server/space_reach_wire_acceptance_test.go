@@ -23,17 +23,17 @@ func TestSpaceMapPeopleWireAnnotatesCurrentAgentReach(t *testing.T) {
 	// the actual pair's current epoch; the roster itself grants nothing.
 	operatorNoError(t, p.low.st.PeerMessages().SetPeerDirectory(context.Background(), p.high.key, []string{"shared"}, time.Now()))
 	got := readReachWire(t, p.low)
-	assertAgentReach(t, got, p.low.key, "local", "", "")
-	assertAgentReach(t, got, p.high.key, "shared", "yes", "")
-	assertAgentReach(t, got, p.high.key, "unshared", "no", "not_shared")
-	assertAgentReach(t, got, p.stalled.key, "tester", "no", "not_connected")
+	assertAgentReach(t, got, p.low.key, reachAgentWire{Name: "local"})
+	assertAgentReach(t, got, p.high.key, reachAgentWire{Name: "shared", Reach: "yes"})
+	assertAgentReach(t, got, p.high.key, reachAgentWire{Name: "unshared", Reach: "no", Why: "not_shared"})
+	assertAgentReach(t, got, p.stalled.key, reachAgentWire{Name: "tester", Reach: "no", Why: "not_connected"})
 	// Construct a fresh confirmed contact with no directory yet, in the
 	// otherwise real broker. The stalled directory has no working address.
 	ep, err := p.stalled.h.PairingEndpoint()
 	operatorNoError(t, err)
 	messageConfirm(p.low.redeemOperatorFixture, ep.Identity, 91)
 	got = readReachWire(t, p.low)
-	assertAgentReach(t, got, p.stalled.key, "tester", "unknown", "")
+	assertAgentReach(t, got, p.stalled.key, reachAgentWire{Name: "tester", Reach: "unknown"})
 }
 func addReachRoster(t *testing.T, p autoPair) {
 	t.Helper()
@@ -71,27 +71,27 @@ func readReachWire(t *testing.T, n autoNode) []reachPersonWire {
 	operatorNoError(t, json.Unmarshal(b, &people))
 	return people
 }
-func assertAgentReach(t *testing.T, people []reachPersonWire, workspace, name, reach, why string) {
+func assertAgentReach(t *testing.T, people []reachPersonWire, workspace string, want reachAgentWire) {
 	t.Helper()
 	for _, p := range people {
 		for _, w := range p.Workspaces {
 			if w.Workspace == workspace {
-				assertReachAgent(t, w, name, reachAgentWire{Name: name, Reach: reach, Why: why})
+				assertReachAgent(t, w, want)
 				return
 			}
 		}
 	}
 	t.Fatalf("workspace %s absent from roster", workspace)
 }
-func assertReachAgent(t *testing.T, w reachWorkspaceWire, name string, want reachAgentWire) {
+func assertReachAgent(t *testing.T, w reachWorkspaceWire, want reachAgentWire) {
 	t.Helper()
 	for _, a := range w.Agents {
-		if a.Name == name {
+		if a.Name == want.Name {
 			if a != want {
-				t.Errorf("agent %s at %s: got reach=%q why=%q, want reach=%q why=%q", name, w.Workspace, a.Reach, a.Why, want.Reach, want.Why)
+				t.Errorf("agent %s at %s: got reach=%q why=%q, want reach=%q why=%q", want.Name, w.Workspace, a.Reach, a.Why, want.Reach, want.Why)
 			}
 			return
 		}
 	}
-	t.Fatalf("agent %s absent from roster", name)
+	t.Fatalf("agent %s absent from roster", want.Name)
 }
