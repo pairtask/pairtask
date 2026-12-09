@@ -51,21 +51,22 @@ const (
 
 // navItem is one row of the nav.
 type navItem struct {
-	kind   navKind
-	group  int
-	num    int
-	depth  int // 0, 2 or 4 cells in
-	key    viewKey
-	agent  string // navAgent: the name its number types
-	prefix string // navAgent: what its number types, "@name " or "@name@machine "
-	view   ConversationView
-	glyph  string
-	tone   navTone
-	name   string
-	owner  string
-	right  string // a state ("unpaired", "away 2h", "offline") or "N hosts"
-	unread int
-	needs  int
+	kind    navKind
+	group   int
+	num     int
+	depth   int // 0, 2 or 4 cells in
+	key     viewKey
+	agent   string // navAgent: the name its number types
+	prefix  string // navAgent: what its number types, "@name " or "@name@machine "
+	blocked string // navAgent: why its space reach does not admit a prefill
+	view    ConversationView
+	glyph   string
+	tone    navTone
+	name    string
+	owner   string
+	right   string // a state ("unpaired", "away 2h", "offline") or "N hosts"
+	unread  int
+	needs   int
 }
 
 // navItems is the nav in order, numbered.
@@ -302,10 +303,33 @@ func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.Spac
 	}
 	host.glyph = toneGlyph(host.tone)
 	items := []navItem{host}
+	at := agentAt{group: navSpaces, key: host.key, machine: machine, tone: host.tone, depth: 4}
 	for _, a := range w.Agents {
-		items = append(items, agentItem(agentAt{group: navSpaces, key: host.key, machine: machine, tone: host.tone, depth: 4}, a.Name))
+		items = append(items, spaceHostAgent(at, a))
 	}
 	return items
+}
+
+// spaceHostAgent keeps advertised agents visible in the nav but makes
+// explicit reach refusals read-only, just as the space's picker does.
+func spaceHostAgent(at agentAt, a protocol.SpaceAgent) navItem {
+	item := agentItem(at, a.Name)
+	if problem := spaceAgentProblem(a); problem != "" {
+		item.blocked, item.right = problem, navReachLabel(problem)
+		item.tone = toneDown
+	}
+	return item
+}
+
+func navReachLabel(problem string) string {
+	switch problem {
+	case "not shared with this machine":
+		return "not shared"
+	case sharingUnknown:
+		return "sharing not confirmed"
+	default:
+		return problem
+	}
 }
 
 // managedHost is a pairing a space made that its roster doesn't list now.
@@ -496,12 +520,20 @@ func (m *Model) jumpNav(n int) {
 		if it.num != n {
 			continue
 		}
-		if !m.selectView(it.key) || it.kind != navAgent {
-			return
-		}
-		m.compose.setDraft(it.prefix, false)
+		m.openNavItem(it)
 		return
 	}
+}
+
+func (m *Model) openNavItem(it navItem) {
+	if !m.selectView(it.key) || it.kind != navAgent {
+		return
+	}
+	if it.blocked != "" {
+		m.status = safe(it.agent) + ": " + it.blocked
+		return // preserve the conversation's draft
+	}
+	m.compose.setDraft(it.prefix, false)
 }
 
 // navJumpWindow is how soon a second Alt+digit makes a two-digit number.
@@ -538,7 +570,10 @@ type navJump struct {
 // agentHinted: the agent row whose address is typed in its machine's
 // open conversation, dimly marked while it is.
 func (m *Model) agentHinted(it navItem) bool {
-	return it.kind == navAgent && m.conv.selected == it.key && strings.HasPrefix(m.compose.editor.Value(), it.prefix)
+	if it.kind != navAgent || it.blocked != "" {
+		return false
+	}
+	return m.conv.selected == it.key && strings.HasPrefix(m.compose.editor.Value(), it.prefix)
 }
 
 // machineRef is a machine's name and key, for telling same-named

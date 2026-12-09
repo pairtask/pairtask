@@ -33,8 +33,8 @@ func addSpaceTools(s *mcp.Server, client messagingClient) {
 		return
 	}
 	mcp.AddTool(s, &mcp.Tool{Name: "space_members", Description: "Read who is in this workspace's Pairbook space: the people and workspaces it may see, " +
-		"whether each is online, and the agents each lists there. Read-only. A listed agent is advertised, not reachable by that alone: " +
-		"messaging still needs a paired workspace that shares it (see workspaces). status_known is false when the Pairbook keeps no status."},
+		"whether each is online, and the agents each lists there. Read-only. For another workspace's advertised agents, reach says yes, no, or unknown here; why explains no. " +
+		"Only confirmed sharing permits a send; space membership is not a grant. Missing reach means an older broker or an agent here. status_known is false when the Pairbook keeps no status."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in SpaceMembersArgs) (*mcp.CallToolResult, SpaceMembersResult, error) {
 			out, err := c.SpaceMembers(ctx, in.Space)
 			return nil, out, err
