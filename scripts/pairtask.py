@@ -21,6 +21,7 @@ from sandbox_remote import REMOTE
 import sandbox_operator_shortcuts as shortcuts
 from sandbox_operator_config import existing_deployment
 import sandbox_tools_update
+import desktop_companion
 
 SCRIPTS = Path(__file__).resolve().parent
 PROJECT = "pairtask"
@@ -311,7 +312,9 @@ def main(argv=None):
     preflight(steps)
     if argv[0] == "start":
         return start_admitted(argv[1:], steps)
-    return execute(steps)
+    code = execute(steps)
+    desktop_companion.offer(argv, code)  # #584: Desktop on this Mac too, only if asked
+    return code
 
 
 def start_admitted(rest, steps):

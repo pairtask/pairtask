@@ -70,10 +70,30 @@ func enrollAnswer(f *enroll.Flow, out enroll.Outcome, err error) (any, error) {
 	case err != nil:
 		return nil, err
 	case out == enroll.Waiting:
-		return done("Confirmed; an admin hasn't approved yet. After they do, run this same pairtask space join command again to finish."), nil
+		return enrolled{State: enrollAwaiting, Space: f.Enroll.Space,
+			Message: "Confirmed; an admin hasn't approved yet. After they do, run this same pairtask space join command again to finish."}, nil
 	}
-	return done("Joined " + f.Enroll.Space + " as " + f.Name + ". Members connect within minutes: pairtask space status shows it. " + shareHint), nil
+	return enrolled{State: enrollJoined, Space: f.Enroll.Space,
+		Message: "Joined " + f.Enroll.Space + " as " + f.Name + ". Members connect within minutes: pairtask space status shows it. " + shareHint}, nil
 }
+
+// enrolled is where a join through an organization link ended: joined, or
+// confirmed and waiting for an admin. --json gives the state as data, so a
+// caller (the Desktop app joining this Mac's sandbox, #584) tells a
+// pending join from a finished one without reading the words.
+type enrolled struct {
+	State   string `json:"state"`
+	Space   string `json:"space"`
+	Message string `json:"message"`
+}
+
+func (e enrolled) String() string { return e.Message }
+
+// The states enrolled reports.
+const (
+	enrollJoined   = "joined"
+	enrollAwaiting = "awaiting_approval"
+)
 
 // openBrowser opens the enrollment's URL on a desktop, best effort; the
 // URL is printed either way.
