@@ -630,6 +630,7 @@ func addNodeTools(s *mcp.Server, n *Node) {
 	readOnly, additive := true, false
 	addDisconnectTools(s, n)
 	addShareTools(s, n)
+	addReviewGrantTools(s, n)
 	mcp.AddTool(s, &mcp.Tool{Name: "set_name", Description: setNameDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: &additive}},
 		func(_ context.Context, _ *mcp.CallToolRequest, args SetNameArgs) (*mcp.CallToolResult, SetNameResult, error) {
 			out, err := n.setName(args)
