@@ -26,18 +26,18 @@ func TestDesktopReviewGrantSettingsRoundTrip(t *testing.T) {
 	connectMacAgent(t, f.dir, "other").Close()
 	f.shareOK(t, true, []string{"reviewer"}, []string{"reviewer"})
 	checkDesktopReviewGrants(t, f, nil)
-	setDesktopReviewGrant(t, f, "reviewer", "ask", true, false)
-	setDesktopReviewGrant(t, f, "other", "auto", true, true)
+	setDesktopReviewGrant(t, f, protocol.ReviewGrantView{Agent: "reviewer", Mode: "ask", Publish: true})
+	setDesktopReviewGrant(t, f, protocol.ReviewGrantView{Agent: "other", Mode: "auto", Publish: true, Formal: true})
 	checkDesktopReviewGrants(t, f, []protocol.ReviewGrantView{
 		{Agent: "other", Mode: "auto", Publish: true, Formal: true},
 		{Agent: "reviewer", Mode: "ask", Publish: true},
 	})
-	setDesktopReviewGrant(t, f, "reviewer", "auto", false, false)
+	setDesktopReviewGrant(t, f, protocol.ReviewGrantView{Agent: "reviewer", Mode: "auto"})
 	checkDesktopReviewGrants(t, f, []protocol.ReviewGrantView{
 		{Agent: "other", Mode: "auto", Publish: true, Formal: true},
 		{Agent: "reviewer", Mode: "auto"},
 	})
-	setDesktopReviewGrant(t, f, "reviewer", "off", false, false)
+	setDesktopReviewGrant(t, f, protocol.ReviewGrantView{Agent: "reviewer", Mode: "off"})
 	checkDesktopReviewGrants(t, f, []protocol.ReviewGrantView{{Agent: "other", Mode: "auto", Publish: true, Formal: true}})
 	if shared := f.inbox(t).Conversations[0].Shared; !slices.Equal(shared, []string{"reviewer"}) {
 		t.Fatalf("review changes mutated message sharing: %v", shared)
@@ -55,29 +55,38 @@ func checkDesktopReviewGrants(t *testing.T, f *desktopMCPFixture, want []protoco
 		t.Fatalf("broker page: %+v, want %v", page, want)
 	}
 }
-func setDesktopReviewGrant(t *testing.T, f *desktopMCPFixture, agent, mode string, publish, formal bool) {
+func setDesktopReviewGrant(t *testing.T, f *desktopMCPFixture, want protocol.ReviewGrantView) {
 	t.Helper()
 	var out reviewGrantAnswer
-	decodeDesktopMCP(t, desktopTool(t, f.client, "set_review_grant", map[string]any{"contact": f.bIdentity, "agent": agent, "mode": mode, "publish": publish, "formal": formal}), &out)
+	args := map[string]any{"contact": f.bIdentity, "agent": want.Agent, "mode": want.Mode, "publish": want.Publish, "formal": want.Formal}
+	decodeDesktopMCP(t, desktopTool(t, f.client, "set_review_grant", args), &out)
 	if out.Contact != f.bIdentity {
 		t.Fatalf("changed wrong contact: %+v", out)
 	}
-	for _, g := range out.Grants {
-		if g.Agent == agent {
-			if mode == "off" || g.Mode != mode || g.Publish != publish || g.Formal != formal {
-				t.Fatalf("wrong changed grant: %+v", g)
-			}
-			return
+	assertChangedGrant(t, out.Grants, want)
+}
+
+func assertChangedGrant(t *testing.T, grants []protocol.ReviewGrantView, want protocol.ReviewGrantView) {
+	t.Helper()
+	i := slices.IndexFunc(grants, func(g protocol.ReviewGrantView) bool { return g.Agent == want.Agent })
+	if want.Mode == "off" {
+		if i >= 0 {
+			t.Fatalf("off retained a grant: %+v", grants[i])
 		}
+		return
 	}
-	if mode != "off" {
-		t.Fatalf("missing accepted grant: %+v", out)
+	if i < 0 {
+		t.Fatalf("missing accepted grant: %v", grants)
+	}
+	if grants[i] != want {
+		t.Fatalf("wrong changed grant: %+v, want %+v", grants[i], want)
 	}
 }
+
 func TestDesktopReviewGrantRefusalsLeaveSettingsUnchanged(t *testing.T) {
 	f := newDesktopMCPFixture(t)
 	f.redeem(t)
-	setDesktopReviewGrant(t, f, "reviewer", "ask", true, false)
+	setDesktopReviewGrant(t, f, protocol.ReviewGrantView{Agent: "reviewer", Mode: "ask", Publish: true})
 	for _, bad := range []map[string]any{
 		{"contact": f.bIdentity, "agent": "*", "mode": "auto"},
 		{"contact": f.bIdentity, "agent": "", "mode": "auto"},
