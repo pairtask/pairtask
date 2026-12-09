@@ -129,7 +129,7 @@ func TestContactRecipientScopeAcceptanceUnreadDirectoryDoesNotBlockLocalName(t *
 	revision := h.m.State().Revision + 1
 	h.wire.in <- protocol.Message{Type: protocol.TypeEvent, Event: &protocol.SessionEvent{Kind: protocol.EventPresenceChanged, AgentID: "local-only", SessionID: "local-session", State: "connected", Watermark: protocol.Watermark{Epoch: "epoch", Revision: revision}}}
 	h.await(func() bool { return h.m.State().Revision == revision })
-	h.input(chatKey(tea.KeyTab, 0))
+	tabToContact(h, key)
 	page := h.take(protocol.TypeOperatorContact) // Keep the directory response pending.
 	chatEqual(t, "directory remains unread", page.ContactOp, protocol.ContactOpList)
 	v2Type(h, "@local-only question")

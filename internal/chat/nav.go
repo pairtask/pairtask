@@ -1,11 +1,13 @@
 package chat
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -525,6 +527,26 @@ func (m *Model) jumpNav(n int) {
 	}
 }
 
+// jumpArg accepts one nav number.
+func jumpArg(a argument) error {
+	if n, err := strconv.Atoi(strings.TrimSpace(string(a))); err != nil || n < 1 {
+		return errors.New("expects a nav number, as shown beside each item")
+	}
+	return nil
+}
+
+// jumpCommand is Alt+N for a terminal that never sends Alt: on a Mac the
+// Option key often types a character instead (Siamion, 2026-12-09).
+func (m *Model) jumpCommand(a argument) tea.Cmd {
+	n, _ := strconv.Atoi(strings.TrimSpace(string(a)))
+	if n > len(m.navItems()) {
+		m.status = "/jump: the nav has " + strconv.Itoa(len(m.navItems())) + " items"
+		return nil
+	}
+	m.jumpNav(n)
+	return nil
+}
+
 func (m *Model) openNavItem(it navItem) {
 	if !m.selectView(it.key) || it.kind != navAgent {
 		return
@@ -565,6 +587,32 @@ func (m *Model) secondDigit() bool {
 type navJump struct {
 	n  int
 	at time.Time
+}
+
+// navTabKeys are the conversations Tab visits, in the order they are
+// drawn: every row of the column that opens one of its own, an agent's
+// row and a second row of one machine left out; in the strip, its items.
+func (m *Model) navTabKeys() []viewKey {
+	strip := !m.sidebarShown()
+	seen := map[viewKey]bool{}
+	var keys []viewKey
+	for _, it := range m.navItems() {
+		if tabSkips(it, strip) || seen[it.key] {
+			continue
+		}
+		seen[it.key] = true
+		keys = append(keys, it.key)
+	}
+	return keys
+}
+
+// tabSkips: an agent's row, which only types an address, and in the strip
+// a row it doesn't show.
+func tabSkips(it navItem, strip bool) bool {
+	if it.kind == navAgent {
+		return true
+	}
+	return strip && it.depth > 0
 }
 
 // agentHinted: the agent row whose address is typed in its machine's

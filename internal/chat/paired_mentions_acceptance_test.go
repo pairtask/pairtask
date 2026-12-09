@@ -37,7 +37,7 @@ func pairedMentionsChatNamed(t *testing.T, capable bool, name string) (*chatHarn
 		h.wire.in <- protocol.Message{Type: protocol.TypeEvent, Event: &protocol.SessionEvent{Kind: protocol.EventPresenceChanged, AgentID: id, SessionID: "session-" + id, State: "connected", ProtocolVersion: protocol.Version, Watermark: protocol.Watermark{Epoch: "epoch", Revision: revision}}}
 		h.await(func() bool { return h.m.State().Revision == revision })
 	}
-	h.input(chatKey(tea.KeyTab, 0))
+	tabToContact(h, key)
 	read := h.take(protocol.TypeOperatorContact)
 	chatEqual(t, "paired fixture selected Office", read.ContactKey, key)
 	page := contactMessagesPage(key)

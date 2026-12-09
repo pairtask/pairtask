@@ -228,3 +228,19 @@ func TestReviewSidebarKeepsAgentNamesWhole(t *testing.T) {
 func isConversationRow(s string) bool {
 	return slices.ContainsFunc([]string{"agent-", "bob-sandbox", "All"}, func(name string) bool { return strings.Contains(s, name) })
 }
+
+// tabToContact presses Tab until the paired machine's conversation is
+// open: Tab follows the nav as drawn, where this machine's agents come
+// before the direct peers.
+func tabToContact(h *chatHarness, key string) {
+	h.t.Helper()
+	for range len(h.m.State().Conversations) + 1 {
+		h.input(chatKey(tea.KeyTab, 0))
+		for _, v := range h.m.State().Conversations {
+			if v.Contact == key && v.Selected {
+				return
+			}
+		}
+	}
+	h.t.Fatalf("Tab never reached %s", key)
+}
