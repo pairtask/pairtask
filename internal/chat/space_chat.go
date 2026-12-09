@@ -22,6 +22,7 @@ import (
 type spaceMachine struct {
 	key, name, label string
 	agents           []string
+	reach            map[string]protocol.SpaceAgent
 	online           bool
 }
 
@@ -65,7 +66,7 @@ func (m *Model) otherMachines(people []protocol.SpacePerson) []spaceMachine {
 			if w.Workspace == self {
 				continue
 			}
-			out = append(out, spaceMachine{key: w.Workspace, name: m.spaceMachineName(w), label: m.spaceMachineLabel(w), agents: spaceAgentNames(w.Agents), online: w.Online})
+			out = append(out, m.spaceMachineView(w))
 		}
 	}
 	return out
@@ -188,7 +189,7 @@ func (m *Model) spaceCandidates(fragment string) []string {
 			continue
 		}
 		q := qualifier(machines, i)
-		for _, a := range taggable(mc.agents) {
+		for _, a := range taggable(mc.reachableAgents()) {
 			tags = append(tags, a+"@"+q)
 		}
 		tags = append(tags, protocol.OperatorID+"@"+q)
@@ -288,9 +289,12 @@ func (m *Model) placeThereInSpace(a spaceAddress, machines []spaceMachine, t tag
 // the space's, one this side can't message now, or an agent it doesn't list.
 func (m *Model) tagTarget(machines []spaceMachine, t tagWord) (spaceMachine, string) {
 	mc, problem := machineFor(machines, t.scope)
+	reachProblem := mc.agentProblem(t.name)
 	switch {
 	case problem != "":
 		return mc, problem
+	case !t.operator() && reachProblem != "":
+		return mc, safe(t.name) + ": " + reachProblem
 	case !m.canSend(mc.key):
 		return mc, safe(mc.label) + ": " + cmp.Or(m.machineReach(mc.key), "not reachable from here")
 	case !lists(mc, t):

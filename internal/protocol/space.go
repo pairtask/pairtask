@@ -145,7 +145,19 @@ type SpaceAgent struct {
 	Name    string `json:"name"`
 	Role    string `json:"role,omitempty"`
 	Summary string `json:"summary,omitempty"`
+	// Reach is the local contact's current sharing knowledge (#586).
+	// Missing means this broker did not annotate the agent (or it is ours).
+	Reach string `json:"reach,omitempty"`
+	Why   string `json:"why,omitempty"`
 }
+
+const (
+	SpaceReachYes     = "yes"
+	SpaceReachNo      = "no"
+	SpaceReachUnknown = "unknown"
+	SpaceNotConnected = "not_connected"
+	SpaceNotShared    = "not_shared"
+)
 
 // SpaceEnroll is a started enrollment: what the host signs the join with
 // (the space, the map to base it on, the challenge whose SHA-256 is its
