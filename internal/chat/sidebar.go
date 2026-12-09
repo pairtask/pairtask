@@ -170,6 +170,9 @@ func (m *Model) navBody(it navItem, width int) string {
 
 // navNameStyle colours an agent's name by its kind; others are plain.
 func (m *Model) navNameStyle(it navItem) lipgloss.Style {
+	if it.blocked != "" {
+		return mutedStyle
+	}
 	if it.kind == navAgent || it.group == navHere {
 		return agentNameStyle(it.name)
 	}

@@ -65,7 +65,7 @@ const (
 	spaceJoinDescription = "Join a Pairbook space with the invite link its owner shared (https://HOST/v0/spaces/ID#token=...&owner=...); for a company Pairbook's join link (https://HOST/join#space=...) use pairbook_join instead. The link's owner fingerprint is pinned here and never sent; " +
 		"the request waits until the owner approves it. Joining shares nothing and creates no contact."
 	spaceMembersDescription = "List a Pairbook space's members: for an invite-link space, those the pinned owner vouches for now; for a company Pairbook space, " +
-		"the people this machine may see there with their machines and listed agents (as pairbook_members). The space may be left out when this machine is in exactly one."
+		"the people this machine may see there with their machines and listed agents (as pairbook_members), including reach and why when the broker knows local sharing. The space may be left out when this machine is in exactly one."
 )
 
 // spaceJoin is the same operator_space join the CLI sends; the answer
