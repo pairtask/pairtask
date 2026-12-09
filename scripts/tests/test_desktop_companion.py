@@ -25,16 +25,17 @@ class DesktopCompanion(unittest.TestCase):
         ok, asked, opened = offered(["space", "join", LINK])
         self.assertTrue(ok)
         self.assertIn("its own approval", asked[0])
-        self.assertEqual(opened[0][0], "open")
-        self.assertEqual(unquote(opened[0][1].split("#link=", 1)[1]), LINK)
+        self.assertEqual(opened[0][:3], ["open", "-a", dc.DESKTOP_APP])
+        self.assertEqual(unquote(opened[0][3].split("#link=", 1)[1]), LINK)
 
     def test_node_leave_offers_desktop_leave_for_that_space(self):
         ok, asked, opened = offered(["space", "v0", "leave", "--space", SPACE])
         self.assertTrue(ok)
         self.assertIn("out of this space", asked[0])
-        self.assertEqual(opened, [["open", "pairtask://leave#space=" + SPACE]])
+        leave = ["open", "-a", dc.DESKTOP_APP, "pairtask://leave#space=" + SPACE]
+        self.assertEqual(opened, [leave])
         _, _, opened = offered(["space", "v0", "leave", "--space=" + SPACE])
-        self.assertEqual(opened, [["open", "pairtask://leave#space=" + SPACE]])
+        self.assertEqual(opened, [leave])
 
     def test_nothing_else_is_offered(self):
         for argv in (["space", "join", "https://pairbook.example/v0/spaces/x#token=t"],  # an invite, not an org link
@@ -59,6 +60,26 @@ class DesktopCompanion(unittest.TestCase):
         self.assertFalse(dc.offer(["space", "join", LINK], 0, ask=closed, opener=opened.append,
                                   platform_name="darwin", environ={}, interactive=True, app_exists=True))
         self.assertEqual(opened, [])
+
+    def test_a_desktop_without_the_steps_gets_a_note_not_a_question(self):
+        ok, asked, opened = offered(["space", "join", LINK], app=dc.OLD)
+        self.assertEqual((ok, asked, opened), (False, [], []))
+
+    def test_the_capability_is_read_from_desktops_info_plist(self):
+        import plistlib
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(dc.desktop_handoff(d + "/missing.app"))
+            app = Path(d) / "Pairtask.app"
+            (app / "Contents").mkdir(parents=True)
+            self.assertEqual(dc.desktop_handoff(str(app)), dc.OLD)  # no Info.plist
+            plist = app / "Contents" / "Info.plist"
+            plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "ai.pairtask.app"}))
+            self.assertEqual(dc.desktop_handoff(str(app)), dc.OLD)
+            plist.write_bytes(plistlib.dumps({dc.HANDOFF_KEY: "yes"}))
+            self.assertEqual(dc.desktop_handoff(str(app)), dc.OLD)  # only a real true
+            plist.write_bytes(plistlib.dumps({dc.HANDOFF_KEY: True}))
+            self.assertEqual(dc.desktop_handoff(str(app)), dc.CAPABLE)
 
 
 if __name__ == "__main__":
