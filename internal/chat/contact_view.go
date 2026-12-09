@@ -194,13 +194,12 @@ func (m *Model) contactHeader(c protocol.PairingContactView) []string {
 
 // contactCardLines are the card's title, key and how it syncs.
 func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
-	lines := wrap(titleStyle.Render("⇄ "+safe(machineLabelOf(c)))+mutedStyle.Render(" · "+m.cardState(c)), m.transcriptWidth())
-	lines = append(lines, m.contactDetailRows("identity "+safe(c.IdentityKey), mutedStyle)...)
+	lines := wrap(m.cardTitle(c), m.transcriptWidth())
 	switch {
 	case !m.contactsAvailable():
 		lines = append(lines, m.contactDetailRows("this broker doesn't carry contact messages; upgrade it", mutedStyle)...)
 	case unpairedHere(c):
-		lines = append(lines, m.contactDetailRows(m.unpairedCardNote(c), warnStyle)...)
+		lines = append(lines, m.noteRows(m.unpairedCardNote(c), warnStyle)...)
 	case !c.Confirmed: // an approval tab is never a confirmed contact
 		lines = append(lines, m.contactDetailRows(m.unconfirmedNote(c), mutedStyle)...)
 	case pausedHere(c):
@@ -217,6 +216,18 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
 	return lines
 }
 
+// cardTitle is "⇄ name · state". The full identity is behind /info; an
+// unpaired machine's state is the composer's one line (the home desktop,
+// 2026-12-08).
+func (m *Model) cardTitle(c protocol.PairingContactView) string {
+	key := contactKey(c.IdentityKey)
+	title := titleStyle.Render("⇄ " + safe(m.contactLabelOf(key)))
+	if unpairedHere(c) && m.pendingPairing(key) == notPending {
+		return title
+	}
+	return title + mutedStyle.Render(" · "+m.cardState(c))
+}
+
 // cardState is how the card's title says the contact stands: what a
 // pending pairing waits on, else standsAs.
 func (m *Model) cardState(c protocol.PairingContactView) string {
@@ -224,6 +235,14 @@ func (m *Model) cardState(c protocol.PairingContactView) string {
 		return p.words()
 	}
 	return standsAs(c)
+}
+
+// noteRows are a card note's rows, none for an empty note.
+func (m *Model) noteRows(note string, style lipgloss.Style) []string {
+	if note == "" {
+		return nil
+	}
+	return m.contactDetailRows(note, style)
 }
 
 // contactDetailRows keep a card fact and its continuation indented, so a

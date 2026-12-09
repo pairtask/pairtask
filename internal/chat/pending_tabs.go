@@ -115,7 +115,7 @@ func (m *Model) unpairedCardNote(c protocol.PairingContactView) string {
 	if m.pendingPairing(contactKey(c.IdentityKey)) == approvalNeeded {
 		return repairAsked
 	}
-	return "read-only: nothing is sent, acknowledged or shared; pairing directly again needs a fresh code"
+	return "" // the composer says it once: unpaired · history kept · read-only
 }
 
 // repairAsked is the card line of an unpaired machine whose request to

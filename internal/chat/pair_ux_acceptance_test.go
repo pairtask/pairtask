@@ -98,10 +98,11 @@ func TestPairUXAcceptanceAmbiguousShortKeyNeverDecides(t *testing.T) {
 
 func TestPairUXAcceptanceContactLabelsKeepStableIdentities(t *testing.T) {
 	key := "sha256:" + strings.Repeat("d", 64)
-	// #557: a machine shows as its own name and four hex of its key, or
-	// "Unnamed" and the key; never an address or this side's label.
+	// #557: a machine shows as its own name, or "Unnamed" and four hex of
+	// its key; never an address or this side's label. A name no other
+	// machine here has needs no key (the home desktop, 2026-12-08).
 	for i, tc := range []struct{ name, destination, label string }{
-		{" Home Mac ", "100.64.0.2:7445", "Home Mac · dddd"},
+		{" Home Mac ", "100.64.0.2:7445", "Home Mac"},
 		{"workspace", "100.64.0.2:7445", "Unnamed · dddd"},
 		{"", "[fd00::1]:7445", "Unnamed · dddd"},
 		{"   ", "", "Unnamed · dddd"},
@@ -208,7 +209,7 @@ func TestPairUXAcceptanceSignedNameIsTheShownName(t *testing.T) {
 	row := contactChatRow(key, "workspace-at-pairing", true)
 	row.MachineName = "siamion-home-sandbox"
 	h := contactChatHarness(t, row)
-	chatEqual(t, "tab shows the signed name", contactChatViews(h)[0].Label, "⇄ siamion-home-sandbox · aaaa")
+	chatEqual(t, "tab shows the signed name", contactChatViews(h)[0].Label, "⇄ siamion-home-sandbox")
 }
 
 // #557, the operator 2026-12-07: a rename here wins on this side only,
@@ -220,14 +221,14 @@ func TestPairUXAcceptanceLocalRenameWinsHereAndKeepsTheOriginal(t *testing.T) {
 	row.MachineName = "new-name"
 	row.LocalName = "my-name"
 	h := contactChatHarness(t, row)
-	chatEqual(t, "tab", contactChatViews(h)[0].Label, "⇄ my-name · aaaa")
+	chatEqual(t, "tab", contactChatViews(h)[0].Label, "⇄ my-name")
 	h.input(chatKey(tea.KeyTab, 0))
 	req := h.take(protocol.TypeOperatorContact)
 	h.reply(req, contactMessagesPage(key))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	hint := h.m.State().Hint
-	v3Contains(t, hint, "to ⇄ my-name · aaaa")
-	v3Contains(t, hint, "→ my-name · aaaa's operator")
+	v3Contains(t, hint, "to ⇄ my-name · ")
+	v3Contains(t, hint, "→ my-name's operator")
 	if strings.Contains(hint, "old-name") {
 		t.Fatalf("hint shows the old pairing name: %s", hint)
 	}

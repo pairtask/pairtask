@@ -9,7 +9,7 @@ import (
 
 // barMaxRows bounds the conversation bar; beyond it, "+N more" stands for the
 // tabs that don't fit, and the selected tab always shows.
-const barMaxRows = 3
+const barMaxRows = 8
 
 // conversationViews lists the bar for the state view: All, then the
 // directory in order, hidden conversations included and marked.
@@ -100,16 +100,52 @@ type barTab struct {
 	selected bool
 }
 
-// barTabs renders the visible tabs in order.
+// barTabs is the top strip: the nav's top-level items in its order and
+// with its numbers, a dim "│" between groups (the home desktop's narrow
+// strip, 2026-12-08). Agents on other machines and a space's hosts aren't
+// in it; it wraps rather than leave any item out.
 func (m *Model) barTabs() []barTab {
 	var tabs []barTab
-	for _, c := range m.conversationViews() {
-		if c.Hidden {
+	group := navAll
+	for _, it := range m.navItems() {
+		if it.depth > 0 {
 			continue
 		}
-		tabs = append(tabs, renderTab(c))
+		if it.group != group {
+			group = it.group
+			tabs = append(tabs, barTab{text: ruleStyle.Render("│") + " ", width: 2})
+		}
+		tabs = append(tabs, m.stripTab(it))
 	}
 	return tabs
+}
+
+// stripTab is one item of the strip: its number dim, then "All •3 !2",
+// "#room •1", an agent's name, "● machine" or "◇ space".
+func (m *Model) stripTab(it navItem) barTab {
+	label := m.stripLabel(it)
+	counts := it.counts()
+	if counts != "" {
+		counts = " " + counts
+	}
+	num := strconv.Itoa(it.num)
+	text := mutedStyle.Render(num) + " " + label + counts + " "
+	if it.view.Selected {
+		text = pickStyle.Render(num+" "+ansi.Strip(label)) + pickStyle.Bold(true).Render(ansi.Strip(counts)) + " "
+	}
+	return barTab{text: text, width: ansi.StringWidth(text), selected: it.view.Selected}
+}
+
+func (m *Model) stripLabel(it navItem) string {
+	switch it.group {
+	case navAll:
+		return titleStyle.Render("All")
+	case navRooms:
+		return "#" + it.name
+	case navHere:
+		return agentNameStyle(it.name).Render(it.name)
+	}
+	return toneStyle(it.tone).Render(it.glyph) + " " + it.name
 }
 
 func renderTab(c ConversationView) barTab {
