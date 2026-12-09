@@ -31,19 +31,53 @@ func (m *Model) chatLeft() int {
 	return 0
 }
 
-// clampToChat is the pointer, moved off the nav onto the conversation's
-// left edge.
+// clampToChat is the pointer kept to the transcript: off the nav onto its
+// left edge, above its first row onto that row's start, and below its last
+// row onto that row's end, so the bar, the composer and the draft are never
+// selected.
 func (m *Model) clampToChat(ms tea.Mouse) point {
-	return point{max(ms.X, m.chatLeft()), max(0, ms.Y)}
+	top, bottom := m.transcriptRows()
+	switch {
+	case ms.Y < top:
+		return point{m.chatLeft(), top}
+	case ms.Y > bottom:
+		return point{m.termWidth, bottom}
+	}
+	return point{max(ms.X, m.chatLeft()), ms.Y}
+}
+
+// transcriptRows are the screen rows of the conversation's messages.
+func (m *Model) transcriptRows() (int, int) {
+	l := m.layout()
+	top := l.bar
+	for _, on := range []bool{l.header, l.agentStatus, l.divider} {
+		if on {
+			top++
+		}
+	}
+	return top, top + l.transcript - 1
+}
+
+// inTranscript: a press on the conversation's messages.
+func (m *Model) inTranscript(ms tea.Mouse) bool {
+	top, bottom := m.transcriptRows()
+	return ms.X >= m.chatLeft() && ms.Y >= top && ms.Y <= bottom
 }
 
 // ordered is the selection from its top-left end.
 func (s selection) ordered() (point, point) {
-	a, b := s.from, s.to
-	if b.y < a.y || (b.y == a.y && b.x < a.x) {
-		a, b = b, a
+	if s.to.before(s.from) {
+		return s.to, s.from
 	}
-	return a, b
+	return s.from, s.to
+}
+
+// before: p comes earlier in reading order than q.
+func (p point) before(q point) bool {
+	if p.y != q.y {
+		return p.y < q.y
+	}
+	return p.x < q.x
 }
 
 // span is the columns [from, to) the selection covers on row y.

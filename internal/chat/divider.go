@@ -29,7 +29,7 @@ func (m *Model) mouseDown(ms tea.Mouse) tea.Cmd {
 	case ms.Button != tea.MouseLeft:
 	case m.onDivider(ms.X):
 		m.dragging = true
-	case ms.X >= m.chatLeft():
+	case m.inTranscript(ms):
 		m.sel = &selection{from: point{ms.X, ms.Y}, to: point{ms.X, ms.Y}}
 	}
 	return nil
