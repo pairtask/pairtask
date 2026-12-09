@@ -196,6 +196,9 @@ func (m *Model) stillSendable(machines []spaceMachine, op *spaceOp) string {
 	if gone := missingAgents(machines[i].agents, op.msg.ContactTo); gone != "" {
 		return gone + " no longer listed there"
 	}
+	if blocked := machines[i].blockedAgent(op.msg.ContactTo); blocked != "" {
+		return blocked
+	}
 	if gone := m.missingHere(op.msg.ContactHere); gone != "" {
 		return gone + " no longer here"
 	}

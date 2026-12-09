@@ -37,6 +37,8 @@ type autoDirectory struct {
 	// address" (#589). Off, a plain 404 reads as "can't tell", the timing
 	// every other fixture test was written against.
 	strictNotFound bool
+	statusEnabled  bool
+	people         []space.PersonStatus
 }
 
 func (d *autoDirectory) serve(t *testing.T) {
@@ -44,8 +46,20 @@ func (d *autoDirectory) serve(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT "+path, d.putAddress)
 	mux.HandleFunc("GET "+path, d.getAddress)
+	if d.statusEnabled {
+		const base = "/v1/spaces/" + autoSpaceID
+		mux.HandleFunc("GET "+base+"/status", d.getStatus)
+		mux.HandleFunc("PUT "+base+"/presence", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) })
+		mux.HandleFunc("PUT "+base+"/agents", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	}
 	d.server = httptest.NewTLSServer(mux)
 	t.Cleanup(d.server.Close)
+}
+
+func (d *autoDirectory) getStatus(w http.ResponseWriter, _ *http.Request) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_ = json.NewEncoder(w).Encode(d.people)
 }
 
 func (d *autoDirectory) putAddress(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +121,10 @@ type autoPair struct {
 }
 
 func newAutoPair(t *testing.T) autoPair {
+	return newAutoPairWithStatus(t, false)
+}
+
+func newAutoPairWithStatus(t *testing.T, statusEnabled bool) autoPair {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "person")
 	keys, err := personkey.Create(dir)
@@ -116,7 +134,7 @@ func newAutoPair(t *testing.T) autoPair {
 	operatorNoError(t, err)
 	me, err := spaceowner.Load(keys)
 	operatorNoError(t, err)
-	d := &autoDirectory{addresses: map[string]pairbook.SignedAddress{}, entered: make(chan struct{}, 1)}
+	d := &autoDirectory{addresses: map[string]pairbook.SignedAddress{}, entered: make(chan struct{}, 1), statusEnabled: statusEnabled}
 	d.serve(t)
 	var nodes []autoNode
 	for range 3 {
