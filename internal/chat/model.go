@@ -368,6 +368,8 @@ func (m *Model) tickUpdate(msg tea.Msg) (tea.Cmd, bool) {
 		return m.onStatusTick(), true
 	case SpaceTabsTick:
 		return m.onSpaceTabsTick(msg), true
+	case connectionCheckTick:
+		return m.onCheckTick(msg), true
 	case SpaceActionDone:
 		return m.onSpaceActionDone(msg), true
 	case ReviewBlinkMsg:

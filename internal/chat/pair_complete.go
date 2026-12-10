@@ -17,7 +17,7 @@ const pendingAcceptance = "pending_acceptance"
 var pairVerbs = []string{"open", "find", "status", "cancel", "accept", "reject", "redeem", "settle"}
 
 // contactPairVerbs are offered too in a contact's tab, where they act.
-var contactPairVerbs = []string{pairShare, pairUnshare, pairReviews, pairApprove, pairDecline, pairName, pairAddress, pairPause, pairResume, pairUnpair,
+var contactPairVerbs = []string{pairShare, pairUnshare, pairReviews, pairApprove, pairDecline, pairName, pairAddress, pairCheck, pairPause, pairResume, pairUnpair,
 	pairBlock, pairAcceptKey, pairRequireSeals}
 
 // pairVerbsHere are the /pair words that act in the open tab.
@@ -45,6 +45,7 @@ var pairUsages = map[string]string{
 	"approve":        "approve ID: in a ⇄ tab, let one of its review requests through",
 	"decline":        "decline ID: in a ⇄ tab, refuse one of its review requests",
 	"name":           "name NAME|--clear: in a ⇄ tab, what this side calls that workspace",
+	"check":          "check: in a ⇄ tab, see now whether that workspace answers, what it shares and what it may ask of agents here",
 	"pause":          "pause: in a ⇄ tab, block new traffic with that workspace, both ways, until resume",
 	"resume":         "resume: in a ⇄ tab, let queued messages flow with that workspace again",
 	"unpair":         "unpair [NAME|KEY]: end the direct pairing, its history kept; a team space you share may connect it again; a card asks you to confirm",

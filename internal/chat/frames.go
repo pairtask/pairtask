@@ -178,6 +178,7 @@ var responseHandlers = map[string]responseHandler{
 	kindContactShare:       (*Model).contactShareResult,
 	kindContactName:        (*Model).contactNameResult,
 	kindContactPause:       (*Model).contactPauseResult,
+	kindContactCheck:       (*Model).contactCheckResult,
 	kindContactAcceptKey:   (*Model).contactAcceptKeyResult,
 	kindContactRequireSeal: (*Model).contactRequireSealsResult,
 	kindContactUnpair:      (*Model).contactUnpairResult,

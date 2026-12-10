@@ -94,7 +94,7 @@ func checkProblem(p pendingSync, s protocol.ContactSyncView) string {
 }
 
 const checkConnectionDescription = "Only at the Mac owner's request: check one paired machine now. Asks it for a session, " +
-	"waits up to " + "10s" + " for it, and answers whether it was reached (or why not), its last success, the agents it shares " +
+	"waits up to 10 seconds for it, and answers whether it was reached (or why not), its last success, the agents it shares " +
 	"and this Mac shares with it, and the review permissions this Mac grants it. Changes nothing."
 
 func addCheckConnectionTool(s *mcp.Server, n *Node) {
