@@ -27,17 +27,25 @@ const (
 	checkEvery  = time.Second
 )
 
-// connectionCheck is the check under way: the sync state when the broker
-// was asked, which an answer or a failure moves on from.
+// connectionCheck is the check under way: when it was asked for, and the
+// sync state the broker then had, which an answer or a failure moves on
+// from.
 type connectionCheck struct {
 	gen      int
 	contact  string
+	asked    time.Time
 	before   protocol.ContactSyncView
 	deadline time.Time
 }
 
 // connectionCheckTick looks at a check again; a newer check drops it.
 type connectionCheckTick struct{ gen int }
+
+// drop gives up the check under way: after a disconnect, what is heard
+// later isn't its answer.
+func (c *connectionCheck) drop() {
+	*c = connectionCheck{gen: c.gen + 1}
+}
 
 // checkCommand is /pair check, for the contact whose tab is open.
 func (m *Model) checkCommand(fields pairWords) tea.Cmd {
@@ -50,7 +58,7 @@ func (m *Model) checkCommand(fields pairWords) tea.Cmd {
 		m.status = "paused by you: /pair resume, then /pair " + fields[0]
 		return nil
 	}
-	m.contacts.check.gen++
+	m.contacts.check = connectionCheck{gen: m.contacts.check.gen + 1, asked: time.Now()}
 	m.status = "checking " + m.contactLabelOf(key) + "…"
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSync, ContactKey: key.contact}
 	return m.request(kindContactCheck, msg, key.contact, strconv.Itoa(m.contacts.check.gen))
@@ -66,8 +74,8 @@ func (m *Model) contactCheckResult(req pendingRequest, resp protocol.Message) te
 		m.status = "not checked: " + refusalReason(resp)
 		return nil
 	}
-	m.contacts.check = connectionCheck{gen: m.contacts.check.gen, contact: req.ids[0], before: *resp.ContactSync,
-		deadline: time.Now().Add(checkBudget)}
+	check := &m.contacts.check
+	check.contact, check.before, check.deadline = req.ids[0], *resp.ContactSync, time.Now().Add(checkBudget)
 	return m.lookAgain()
 }
 
@@ -99,40 +107,46 @@ func (c connectionCheck) ended(now protocol.ContactSyncView) bool {
 	return c.reached(now) || now.Failures > c.before.Failures
 }
 
-// reached: a session completed since the broker was asked.
+// reached: a session completed since the check was asked for. An older
+// broker may already count one that finished before its answer, so one
+// later than the asking counts too.
 func (c connectionCheck) reached(now protocol.ContactSyncView) bool {
 	if now.LastSuccess == nil {
 		return false
 	}
-	return c.before.LastSuccess == nil || now.LastSuccess.After(*c.before.LastSuccess)
+	if c.before.LastSuccess == nil || now.LastSuccess.After(*c.before.LastSuccess) {
+		return true
+	}
+	return now.LastSuccess.After(c.asked)
 }
 
 // checkWords are the check's answer, for the status line.
 func (m *Model) checkWords(check connectionCheck, t *contactThread) string {
 	name := m.contactLabelOf(contactKey(check.contact))
 	if check.reached(t.sync) {
-		return name + " answered · " + sharesWords(t) + " · " + grantsWords(t.grants)
+		return name + " answered · shares " + agentWords(t.directory) + " · you share " + agentWords(t.shared) + " · " + grantsWords(t.grants)
 	}
-	return name + " didn't answer: " + check.problem(t.sync)
+	return name + check.problem(t.sync)
 }
 
-// problem is why the check got no answer.
+// problem is why the check got no answer. A side that doesn't open the
+// sessions can't find out by itself, so it doesn't say the other is down.
 func (c connectionCheck) problem(now protocol.ContactSyncView) string {
 	switch {
 	case now.Failures > c.before.Failures && now.LastFailure != "":
-		return safe(now.LastFailure)
+		return " didn't answer: " + safe(now.LastFailure)
 	case !now.Dials:
-		return "it connects to this workspace, not the other way, and didn't within " + checkBudget.String()
+		return " can't be checked from here now: it opens the connection, and hasn't yet"
 	}
-	return "nothing within " + checkBudget.String()
+	return " didn't answer within " + checkBudget.String()
 }
 
-// sharesWords are the agents the workspace shares with this one.
-func sharesWords(t *contactThread) string {
-	if len(t.directory) == 0 {
-		return "shares no agents"
+// agentWords are agents as @names, or "no agents".
+func agentWords(agents []string) string {
+	if len(agents) == 0 {
+		return "no agents"
 	}
-	return "shares @" + safe(strings.Join(t.directory, " @"))
+	return "@" + safe(strings.Join(agents, " @"))
 }
 
 // grantsWords are what the workspace may ask of agents here.
@@ -142,7 +156,19 @@ func grantsWords(grants []protocol.ReviewGrantView) string {
 	}
 	words := make([]string, 0, len(grants))
 	for _, g := range grants {
-		words = append(words, g.Agent+" "+g.Mode)
+		words = append(words, grantWord(g))
 	}
 	return "may ask for reviews: " + safe(strings.Join(words, ", "))
+}
+
+// grantWord is one permission: "claude-1 auto +publish +formal".
+func grantWord(g protocol.ReviewGrantView) string {
+	word := g.Agent + " " + g.Mode
+	if g.Publish {
+		word += " +publish"
+	}
+	if g.Formal {
+		word += " +formal"
+	}
+	return word
 }
