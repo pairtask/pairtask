@@ -2,9 +2,9 @@ package chat
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -145,37 +145,29 @@ func machineFor(machines []spaceMachine, scope string) (spaceMachine, string) {
 // answersTo: the machine's name, its name as a tag (tagName) or its first
 // four hex is scope.
 func (o spaceMachine) answersTo(scope string) bool {
-	if validTagName(scope) && (o.name == scope || tagName(o.name) == scope) {
+	if validTagName(scope) && slices.Contains([]string{o.name, tagName(o.name)}, scope) {
 		return true
 	}
 	return key4(o.key) == scope
 }
+
+// tagGap is a run of characters a tag can't hold; tagQuotes are dropped
+// rather than leaving a gap.
+var (
+	tagGap    = regexp.MustCompile(`[^A-Za-z0-9_.]+`)
+	tagQuotes = strings.NewReplacer("'", "", "’", "", `"`, "")
+)
 
 // tagName is a machine's name as one word a tag can carry, so an address
 // reads @agent@ChunFans-Mac, not @agent@6e15 (Siamion, 2026-12-10):
 // apostrophes and quotes go, every other run of characters a tag can't
 // hold becomes one "-". "" when nothing typeable is left.
 func tagName(name string) string {
-	var b strings.Builder
-	dash := false
-	for _, r := range name {
-		switch {
-		case r == '\'' || r == '’' || r == '"':
-			continue
-		case r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '.'):
-			if dash && b.Len() > 0 {
-				b.WriteByte('-')
-			}
-			dash = false
-			b.WriteRune(r)
-		default:
-			dash = true
-		}
+	t := strings.Trim(tagGap.ReplaceAllString(tagQuotes.Replace(name), "-"), "-")
+	if !validTagName(t) {
+		return ""
 	}
-	if t := b.String(); validTagName(t) {
-		return t
-	}
-	return ""
+	return t
 }
 
 // ambiguity says which machines a scope can't tell apart.
