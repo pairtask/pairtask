@@ -429,6 +429,26 @@ type SenderUsage struct {
 	Unacknowledged int    `json:"unacknowledged"`
 	Unreceived     int    `json:"unreceived"`
 	Bytes          int    `json:"bytes"`
+	// Direct is the part the per-sender quota counts: messages to the
+	// operator alone, without public posts (#530). An older broker leaves
+	// it out, and then every message counted.
+	Direct *QuotaUsage `json:"direct,omitempty"`
+}
+
+// QuotaUsage is a sender's unacknowledged messages and bytes that count
+// against the operator's per-sender quota.
+type QuotaUsage struct {
+	Unacknowledged int `json:"unacknowledged"`
+	Bytes          int `json:"bytes"`
+}
+
+// Quota is what the per-sender quota counts for u: its direct messages,
+// or all of them from a broker that doesn't say.
+func (u SenderUsage) Quota() QuotaUsage {
+	if u.Direct != nil {
+		return *u.Direct
+	}
+	return QuotaUsage{Unacknowledged: u.Unacknowledged, Bytes: u.Bytes}
 }
 
 type RetainedUsage struct {

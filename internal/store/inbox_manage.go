@@ -52,14 +52,15 @@ func (s *Store) OperatorInboxStatus(ctx context.Context) (protocol.InboxStatus, 
 	if err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT m.sender, COUNT(*), COALESCE(SUM(i.received_at IS NULL),0), COALESCE(SUM(d.wire_bytes),0) `+pending+` GROUP BY m.sender ORDER BY m.sender`, protocol.OperatorID)
+	rows, err := tx.QueryContext(ctx, `SELECT m.sender, COUNT(*), COALESCE(SUM(i.received_at IS NULL),0), COALESCE(SUM(d.wire_bytes),0),
+		COALESCE(SUM(m.recipient != '*'),0), COALESCE(SUM(CASE WHEN m.recipient != '*' THEN d.wire_bytes ELSE 0 END),0) `+pending+` GROUP BY m.sender ORDER BY m.sender`, protocol.OperatorID)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var u protocol.SenderUsage
-		if err := rows.Scan(&u.AgentID, &u.Unacknowledged, &u.Unreceived, &u.Bytes); err != nil {
+		u := protocol.SenderUsage{Direct: &protocol.QuotaUsage{}}
+		if err := rows.Scan(&u.AgentID, &u.Unacknowledged, &u.Unreceived, &u.Bytes, &u.Direct.Unacknowledged, &u.Direct.Bytes); err != nil {
 			return out, err
 		}
 		out.Senders = append(out.Senders, u)

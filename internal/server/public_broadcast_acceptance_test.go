@@ -101,19 +101,17 @@ func TestPublicBroadcastAcceptanceRequiresDurableAcknowledgments(t *testing.T) {
 	}
 }
 
-func TestPublicBroadcastAcceptanceOperatorQuotaIsAtomic(t *testing.T) {
+func TestPublicBroadcastAcceptanceWholeOperatorQuotaIsAtomic(t *testing.T) {
 	f := newOperatorFixture(t, os.Getuid(), "")
 	a := f.peer("alpha", 7)
 	f.peer("beta", 7)
-	for i := range store.OperatorSenderMessages {
-		inboxSend(t, a, inboxMessage(fmt.Sprintf("fill-%d", i)))
-	}
+	seedInboxMessages(t, f, store.OperatorInboxMessages)
 	before := f.count("durable_inbox")
 	messages := f.count("messages")
 	a.write(publicMessage("overflow"))
 	err := a.read()
 	operatorEqual(t, "quota error", err.Code, "inbox_full")
-	operatorEqual(t, "operator identified", strings.Contains(err.Detail, "operator"), true)
+	operatorEqual(t, "whole operator quota identified", strings.Contains(err.Detail, "operator inbox messages"), true)
 	operatorEqual(t, "no message stored", f.count("messages"), messages)
 	operatorEqual(t, "no peer delivery persisted", f.count("durable_inbox"), before)
 }
