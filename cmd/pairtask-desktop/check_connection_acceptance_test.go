@@ -32,7 +32,10 @@ func TestDesktopCheckConnectionReachesAndRereads(t *testing.T) {
 	setDesktopReviewGrant(t, f, grant)
 	var out checkAnswer
 	decodeDesktopMCP(t, desktopTool(t, f.client, "check_connection", map[string]any{"contact": f.bIdentity}), &out)
-	if out.Contact != f.bIdentity || !out.Reached || out.Problem != "" {
+	if out.Contact != f.bIdentity {
+		t.Fatalf("checked the wrong machine: %+v", out)
+	}
+	if !out.Reached || out.Problem != "" {
 		t.Fatalf("check: %+v, want reached with no problem", out)
 	}
 	if !slices.Equal(out.Shared, []string{"reviewer"}) || !slices.Equal(out.ReviewGrants, []protocol.ReviewGrantView{grant}) {
