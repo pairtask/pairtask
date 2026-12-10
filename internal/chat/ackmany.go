@@ -309,7 +309,7 @@ func (m *Model) boundWarnings() []string {
 	var out []string
 	for _, u := range m.usage.Senders {
 		if state := m.boundState(u); state != "" {
-			out = append(out, bandWarn.Render(fmt.Sprintf("%s %d/%d %s%s", safe(u.AgentID), u.Unacknowledged, m.usage.Limits.SenderMessages, state, m.everywhere())))
+			out = append(out, bandWarn.Render(fmt.Sprintf("%s %d/%d%s %s%s", safe(u.AgentID), u.Quota().Unacknowledged, m.usage.Limits.SenderMessages, directLabel(u), state, m.everywhere())))
 		}
 	}
 	if len(out) > 0 && !m.conv.selected.common() {
@@ -318,13 +318,23 @@ func (m *Model) boundWarnings() []string {
 	return out
 }
 
+// directLabel names what the quota counts, " direct", when the broker
+// reports it apart (#530); an older broker's count is everything, unnamed.
+func directLabel(u protocol.SenderUsage) string {
+	if u.Direct == nil {
+		return ""
+	}
+	return " direct"
+}
+
 // boundState is "AT BOUND", "near bound" (three quarters), or "".
+// Only direct messages count toward it; room posts don't (#530).
 func (m *Model) boundState(u protocol.SenderUsage) string {
-	limits := m.usage.Limits
+	limits, q := m.usage.Limits, u.Quota()
 	switch {
-	case u.Unacknowledged >= limits.SenderMessages || u.Bytes >= limits.SenderBytes:
+	case q.Unacknowledged >= limits.SenderMessages || q.Bytes >= limits.SenderBytes:
 		return "AT BOUND"
-	case u.Unacknowledged*4 >= limits.SenderMessages*3 || u.Bytes*4 >= limits.SenderBytes*3:
+	case q.Unacknowledged*4 >= limits.SenderMessages*3 || q.Bytes*4 >= limits.SenderBytes*3:
 		return "near bound"
 	}
 	return ""

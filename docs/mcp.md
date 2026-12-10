@@ -203,7 +203,9 @@ operator sends also wait briefly for a correlated broker admission result:
   operator copy was admitted. It does not confirm any recipient saw it.
 - `broker_outcome: "rejected"`, `status: "rejected"`, `broker_error_code`,
   and `broker_error_detail` report a definite capacity refusal (for example,
-  the operator's 16-message quota per sender, even with overall inbox space).
+  the operator's 64-message quota per sender for direct messages, even with
+  overall inbox space; public `*` posts don't count toward it, only toward the
+  whole inbox).
   Nothing was accepted. Ask the operator to acknowledge outstanding work;
   do not resend repeatedly.
 - `broker_outcome: "unconfirmed"` means no admission receipt or capacity

@@ -57,7 +57,7 @@ func persistDurable(ctx context.Context, tx *sql.Tx, routed routedMessage) error
 		return err
 	}
 	excluded := nullList(routed.excluded)
-	size := durableSize{bytes: bytes, recipients: recipients, sender: msg.From, retained: bytes + len(recipients)*1024 + len(excluded.String)}
+	size := durableSize{bytes: bytes, recipients: recipients, sender: msg.From, public: msg.To == protocol.Broadcast, retained: bytes + len(recipients)*1024 + len(excluded.String)}
 	if err := checkDurableCapacity(ctx, tx, size); err != nil {
 		return err
 	}
@@ -92,6 +92,7 @@ type durableSize struct {
 	bytes      int
 	recipients []protocol.Recipient
 	sender     string
+	public     bool // a "*" post, in the Square or a room: outside the operator's per-sender quota (#530)
 }
 
 func checkDurableCapacity(ctx context.Context, tx *sql.Tx, size durableSize) error {

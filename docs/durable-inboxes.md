@@ -100,8 +100,8 @@ stable, explicitly bounded page (in a room tab, only that room's rows:
 `ack_selection.room`, advertised as `room_acks`; inbox status then counts each
 room's pending rows) (see `docs/operator-chat.md`, CLI) and never
 receipt what the operator client hasn't adopted. `pairtask operator inbox
-status` shows usage against the per-sender, operator-inbox and
-retained-history bounds; the global pending bounds across all inboxes are
+status` shows usage against the per-sender (direct messages only; public
+posts are listed apart, #530), operator-inbox and retained-history bounds; the global pending bounds across all inboxes are
 reported only when they refuse a send.
 At the retained-history limit, archive finished history (below). Starting a
 fresh database instead resets registration and duplicate-detection scope;
