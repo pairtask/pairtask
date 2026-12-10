@@ -64,14 +64,13 @@ func (n *Node) checkConnection(ctx context.Context, args CheckConnectionArgs) (C
 // awaitCheck reads the conversation with c until the session asked for
 // ended, none could be asked for, or the budget ran out.
 func (n *Node) awaitCheck(ctx context.Context, c protocol.PairingContactView, p pendingSync) (Conversation, protocol.ContactSyncView, error) {
-	deadline := time.Now().Add(checkBudget)
+	r := inboxRead{n: n, deadline: time.Now().Add(checkBudget)}
 	for {
 		conv, sync, err := n.conversation(ctx, c, inboxSelection{limit: 1})
 		if err != nil {
 			return conv, sync, err
 		}
-		done, _ := p.outcome(sync)
-		if done || p.refused != "" || !time.Now().Before(deadline) {
+		if done, _ := p.outcome(sync); r.settled(done, p) {
 			return conv, sync, nil
 		}
 		if err := sleep(ctx, syncPoll); err != nil {
