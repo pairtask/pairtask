@@ -97,6 +97,13 @@ func (c *LazyClient) broken() bool {
 	return c.client.connectionError() != nil
 }
 
+// Connect registers now instead of on the first messaging call. A failure
+// is returned and changes nothing: the next call dials again.
+func (c *LazyClient) Connect(ctx context.Context) error {
+	_, err := c.connection(ctx)
+	return err
+}
+
 func (c *LazyClient) Send(ctx context.Context, to, text string) error {
 	client, err := c.connection(ctx)
 	if err != nil {
