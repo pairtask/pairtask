@@ -2,6 +2,7 @@ package chat
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -91,7 +92,7 @@ func (m *Model) spaceMachineName(w protocol.SpaceWorkspace) string {
 // no other.
 func qualifier(machines []spaceMachine, i int) string {
 	mc := machines[i]
-	for _, token := range []string{mc.name, key4(mc.key)} {
+	for _, token := range []string{mc.name, tagName(mc.name), key4(mc.key)} {
 		if validTagName(token) && namesOnly(machines, token, mc.key) {
 			return token
 		}
@@ -141,12 +142,32 @@ func machineFor(machines []spaceMachine, scope string) (spaceMachine, string) {
 	return spaceMachine{}, ambiguity(found, scope)
 }
 
-// answersTo: the machine's name or first four hex is scope.
+// answersTo: the machine's name, its name as a tag (tagName) or its first
+// four hex is scope.
 func (o spaceMachine) answersTo(scope string) bool {
-	if validTagName(scope) && o.name == scope {
+	if validTagName(scope) && slices.Contains([]string{o.name, tagName(o.name)}, scope) {
 		return true
 	}
 	return key4(o.key) == scope
+}
+
+// tagGap is a run of characters a tag can't hold; tagQuotes are dropped
+// rather than leaving a gap.
+var (
+	tagGap    = regexp.MustCompile(`[^A-Za-z0-9_.]+`)
+	tagQuotes = strings.NewReplacer("'", "", "’", "", `"`, "")
+)
+
+// tagName is a machine's name as one word a tag can carry, so an address
+// reads @agent@ChunFans-Mac, not @agent@6e15 (Siamion, 2026-12-10):
+// apostrophes and quotes go, every other run of characters a tag can't
+// hold becomes one "-". "" when nothing typeable is left.
+func tagName(name string) string {
+	t := strings.Trim(tagGap.ReplaceAllString(tagQuotes.Replace(name), "-"), "-")
+	if !validTagName(t) {
+		return ""
+	}
+	return t
 }
 
 // ambiguity says which machines a scope can't tell apart.
