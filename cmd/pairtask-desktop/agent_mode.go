@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -21,6 +22,21 @@ func (a *agentFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&a.channel, "claude-channel", false, "advertise Claude Code's channel, so new messages wake the session; also needs Claude's own channel opt-in")
 }
 
+// startRegistration bounds the registration an app's own agent makes as
+// it starts.
+const startRegistration = 30 * time.Second
+
+// registerAtStart registers the app's own agent as the app starts, so a
+// restart is all it takes for the Mac to list it, ready to share and to
+// grant reviews to (Siamion, 2026-12-10: restarting wasn't enough; it had
+// to be prompted). A failure here is quiet: the first tool call dials
+// again and reports it.
+func registerAtStart(ctx context.Context, c *bridge.LazyClient) {
+	ctx, cancel := context.WithTimeout(ctx, startRegistration)
+	defer cancel()
+	_ = c.Connect(ctx)
+}
+
 // runAsAgent serves agent's MCP tools on transport: the same tools a Box
 // agent has, registered with this Mac's node at its agent socket. The node
 // itself is kept running by this process's copy (it owns it, or forwards
@@ -32,6 +48,7 @@ func runAsAgent(ctx context.Context, dir string, agent agentFlags, transport mcp
 		return err
 	}
 	defer c.Close()
+	go registerAtStart(ctx, c)
 	if !agent.channel {
 		return bridge.NewMCP(c).Run(ctx, transport)
 	}
