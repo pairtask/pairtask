@@ -41,8 +41,11 @@ a discussion space that doesn't enforce task ownership or approvals.
   recipients include the sender's logical ID; otherwise `invalid_reply`. A
   reply is a correlation claim, not proof that one message caused another.
 - **Quotas,** checked atomically when the message is stored and measured as
-  encoded wire bytes: per sender at most 16 pending messages and 512 KiB; the
-  whole inbox at most 256 messages and 8 MiB; the global caps still apply.
+  encoded wire bytes: per sender at most 64 pending direct messages and
+  512 KiB (public `*` posts, the Square and rooms, neither count nor are
+  checked: one full quota refused a room reply for everyone, #530); the whole
+  inbox at most 512 messages and 8 MiB, every post included; the global caps
+  still apply.
   Over a bound the send gets `inbox_full`, naming the bound, and the operator
   session gets `send_refused`, since only the operator can free it. Pending
   ends only with the operator's acknowledgment.

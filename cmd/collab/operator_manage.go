@@ -83,17 +83,38 @@ func writeInboxStatus(w io.Writer, s protocol.InboxStatus) {
 	fmt.Fprintf(w, "operator inbox: %d unacknowledged (%d not yet received), %s of %s, %d/%d messages; head #%d, oldest unacknowledged #%d\n",
 		s.Unacknowledged, s.Unreceived, humanBytes(s.Bytes), humanBytes(s.Limits.InboxBytes), s.Unacknowledged, s.Limits.InboxMessages, s.HeadSeq, s.OldestUnacknowledgedSeq)
 	for _, u := range s.Senders {
-		fmt.Fprintf(w, "  %-24q %3d/%d unacknowledged (%d not yet received), %s of %s%s\n", u.AgentID, u.Unacknowledged, s.Limits.SenderMessages, u.Unreceived, humanBytes(u.Bytes), humanBytes(s.Limits.SenderBytes), nearBound(u, s.Limits))
+		writeSenderUsage(w, u, s.Limits)
 	}
 	fmt.Fprintf(w, "retained history: %d/%d messages, %s of %s\n", s.Retained.Messages, s.Retained.LimitMessages, humanBytes(s.Retained.Bytes), humanBytes(s.Retained.LimitBytes))
 }
 
-// nearBound marks a sender at or near its bound, where new sends get refused.
+// writeSenderUsage is one sender's line: against the quota, its direct
+// messages and, apart, everything it sent, room posts included (#530); from
+// an older broker that doesn't say, everything, as before.
+func writeSenderUsage(w io.Writer, u protocol.SenderUsage, l protocol.InboxLimits) {
+	if u.Direct == nil {
+		fmt.Fprintf(w, "  %-24q %3d/%d unacknowledged (%d not yet received), %s of %s%s\n", u.AgentID, u.Unacknowledged, l.SenderMessages, u.Unreceived, humanBytes(u.Bytes), humanBytes(l.SenderBytes), nearBound(u, l))
+		return
+	}
+	fmt.Fprintf(w, "  %-24q %3d/%d direct unacknowledged, %s of %s; %d in all with room posts (%d not yet received)%s\n", u.AgentID, u.Direct.Unacknowledged, l.SenderMessages, humanBytes(u.Direct.Bytes), humanBytes(l.SenderBytes), u.Unacknowledged, u.Unreceived, nearBound(u, l))
+}
+
+// quotaWord is "direct " where the broker counts direct messages apart.
+func quotaWord(u protocol.SenderUsage) string {
+	if u.Direct == nil {
+		return ""
+	}
+	return "direct "
+}
+
+// nearBound marks a sender at or near its bound, where its direct messages
+// get refused; its room posts don't count (#530).
 func nearBound(u protocol.SenderUsage, l protocol.InboxLimits) string {
+	q := u.Quota()
 	switch {
-	case u.Unacknowledged >= l.SenderMessages || u.Bytes >= l.SenderBytes:
-		return "  AT BOUND: this sender's messages are refused until acknowledged"
-	case u.Unacknowledged*4 >= l.SenderMessages*3 || u.Bytes*4 >= l.SenderBytes*3:
+	case q.Unacknowledged >= l.SenderMessages || q.Bytes >= l.SenderBytes:
+		return "  AT BOUND: this sender's " + quotaWord(u) + "messages are refused until acknowledged"
+	case q.Unacknowledged*4 >= l.SenderMessages*3 || q.Bytes*4 >= l.SenderBytes*3:
 		return "  near bound"
 	}
 	return ""

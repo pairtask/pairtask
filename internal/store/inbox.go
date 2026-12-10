@@ -19,6 +19,12 @@ const OperatorInboxSession = "operator-inbox"
 // a working night of an agent's room updates (Siamion, 2026-12-08: "raise
 // the number"); the inbox as a whole keeps room for several senders near
 // their bound.
+//
+// The per-sender quota counts only direct messages to the operator. Public
+// posts ("*", the Square and rooms) are neither counted nor checked
+// against it (#530, Siamion 2026-12-10, option C): a full quota refused a
+// room reply for everyone in the room, the operator included. The inbox as
+// a whole still bounds them.
 const (
 	OperatorSenderMessages = 64
 	OperatorSenderBytes    = 512 << 10
@@ -28,6 +34,23 @@ const (
 
 // pageEnvelopeReserve keeps the page frame below the wire limit after framing.
 const pageEnvelopeReserve = 4 << 10
+
+// checkOperatorSenderQuota bounds one sender's unacknowledged direct
+// messages to the operator; its public posts don't count.
+func checkOperatorSenderQuota(ctx context.Context, tx *sql.Tx, pending string, size durableSize) error {
+	var count, bytes int
+	query := pending + ` AND m.sender = ? AND m.recipient != ?`
+	if err := tx.QueryRowContext(ctx, query, protocol.OperatorID, size.sender, protocol.Broadcast).Scan(&count, &bytes); err != nil {
+		return err
+	}
+	if count >= OperatorSenderMessages {
+		return inboxFull("operator sender messages", count, OperatorSenderMessages, "unacknowledged messages")
+	}
+	if bytes+size.bytes > OperatorSenderBytes {
+		return inboxFull("operator sender bytes", bytes+size.bytes, OperatorSenderBytes, "unacknowledged bytes")
+	}
+	return nil
+}
 
 var (
 	ErrInvalidReply  = errors.New("in_reply_to must name an operator message delivered to this sender")
@@ -40,16 +63,12 @@ var (
 
 func checkOperatorInboxCapacity(ctx context.Context, tx *sql.Tx, size durableSize) error {
 	pending := `SELECT COUNT(*), COALESCE(SUM(d.wire_bytes),0) FROM durable_inbox i JOIN durable_messages d USING(message_id) JOIN message_metadata mm USING(message_id) JOIN messages m USING(seq) WHERE i.agent_id = ? AND i.acknowledged_at IS NULL`
+	if !size.public {
+		if err := checkOperatorSenderQuota(ctx, tx, pending, size); err != nil {
+			return err
+		}
+	}
 	var count, bytes int
-	if err := tx.QueryRowContext(ctx, pending+` AND m.sender = ?`, protocol.OperatorID, size.sender).Scan(&count, &bytes); err != nil {
-		return err
-	}
-	if count >= OperatorSenderMessages {
-		return inboxFull("operator sender messages", count, OperatorSenderMessages, "unacknowledged messages")
-	}
-	if bytes+size.bytes > OperatorSenderBytes {
-		return inboxFull("operator sender bytes", bytes+size.bytes, OperatorSenderBytes, "unacknowledged bytes")
-	}
 	if err := tx.QueryRowContext(ctx, pending, protocol.OperatorID).Scan(&count, &bytes); err != nil {
 		return err
 	}
