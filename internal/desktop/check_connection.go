@@ -27,12 +27,15 @@ type CheckConnectionArgs struct {
 // it completed during the check. Problem says why not: a refusal here
 // (paused, unpaired), its last failure, or that none finished in time.
 type CheckConnectionResult struct {
-	Contact      string                     `json:"contact"`
-	Name         string                     `json:"name,omitempty"`
-	CheckedAt    time.Time                  `json:"checked_at"`
-	Reached      bool                       `json:"reached"`
-	Live         bool                       `json:"live,omitempty"`
-	Problem      string                     `json:"problem,omitempty"`
+	Contact   string    `json:"contact"`
+	Name      string    `json:"name,omitempty"`
+	CheckedAt time.Time `json:"checked_at"`
+	Reached   bool      `json:"reached"`
+	Live      bool      `json:"live,omitempty"`
+	Problem   string    `json:"problem,omitempty"`
+	// Waiting: not reached, but not known to be down either. It opens the
+	// sessions, and opened none during the check.
+	Waiting      bool                       `json:"waiting,omitempty"`
 	LastSuccess  *time.Time                 `json:"last_success,omitempty"`
 	Directory    []string                   `json:"directory,omitempty"`
 	Shared       []string                   `json:"shared,omitempty"`
@@ -54,7 +57,7 @@ func (n *Node) checkConnection(ctx context.Context, args CheckConnectionArgs) (C
 	out.Live, out.LastSuccess = sync.Live, sync.LastSuccess
 	out.Directory, out.Shared = conv.Directory, conv.Shared
 	if !out.Reached {
-		out.Problem = checkProblem(p, sync)
+		out.Problem, out.Waiting = checkProblem(p, sync)
 	}
 	grants, err := n.reviewGrants(ctx, ReviewGrantsArgs{Contact: c.IdentityKey})
 	out.ReviewGrants = grants.Grants
@@ -79,17 +82,18 @@ func (n *Node) awaitCheck(ctx context.Context, c protocol.PairingContactView, p 
 	}
 }
 
-// checkProblem is why a check didn't reach the machine.
-func checkProblem(p pendingSync, s protocol.ContactSyncView) string {
+// checkProblem is why a check didn't reach the machine, and whether it
+// only waits for it: this side can't open a session to find out.
+func checkProblem(p pendingSync, s protocol.ContactSyncView) (problem string, waiting bool) {
 	switch {
 	case p.refused != "":
-		return p.refused
+		return p.refused, false
 	case s.Failures > p.failures && s.LastFailure != "":
-		return s.LastFailure
+		return s.LastFailure, false
 	case !s.Dials:
-		return "it dials this Mac, so a check here waits for its next session; none came in " + checkBudget.String()
+		return "it opens the connection to this Mac, and hasn't yet", true
 	}
-	return "no session with it finished within " + checkBudget.String()
+	return "no answer within " + checkBudget.String(), false
 }
 
 const checkConnectionDescription = "Only at the Mac owner's request: check one paired machine now. Asks it for a session, " +
