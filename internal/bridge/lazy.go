@@ -52,15 +52,10 @@ func NewLazyClient(cfg ClientConfig) (*LazyClient, error) {
 // connection serializes the initial dial while allowing waiting callers to
 // cancel. A failed initial dial can be retried on a later tool call.
 func (c *LazyClient) connection(ctx context.Context) (*Client, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case c.gate <- struct{}{}:
-	}
-	defer func() { <-c.gate }()
-	if err := ctx.Err(); err != nil {
+	if err := c.acquire(ctx); err != nil {
 		return nil, err
 	}
+	defer c.release()
 	if c.closed {
 		return nil, errors.New("MCP connection closed")
 	}
@@ -74,6 +69,22 @@ func (c *LazyClient) connection(ctx context.Context) (*Client, error) {
 	}
 	return c.client, nil
 }
+
+// acquire takes the gate that serializes dialing, unless ctx ends first.
+func (c *LazyClient) acquire(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case c.gate <- struct{}{}:
+	}
+	if err := ctx.Err(); err != nil {
+		c.release()
+		return err
+	}
+	return nil
+}
+
+func (c *LazyClient) release() { <-c.gate }
 
 // dropAfterGap forgets a broken connection whose error a call has
 // already returned, when this client redials; the gate is held.
@@ -97,11 +108,35 @@ func (c *LazyClient) broken() bool {
 	return c.client.connectionError() != nil
 }
 
-// Connect registers now instead of on the first messaging call. A failure
-// is returned and changes nothing: the next call dials again.
-func (c *LazyClient) Connect(ctx context.Context) error {
-	_, err := c.connection(ctx)
-	return err
+// announceRelease is how long an announcement keeps this client's calls
+// waiting after it let go, for the broker to notice.
+const announceRelease = 200 * time.Millisecond
+
+// Announce makes the agent known to the broker, so it can be shared and
+// granted reviews before its first call, and lets go of its inbox at once:
+// another process may run as the same agent, and the first one to make a
+// call keeps the inbox, as without an announcement. Once a call has
+// connected it does nothing: a broken connection is the next call's to
+// report. A refusal (another process is that agent now, so it is known) or
+// any other failure is returned and changes nothing.
+func (c *LazyClient) Announce(ctx context.Context) error {
+	if err := c.acquire(ctx); err != nil {
+		return err
+	}
+	defer c.release()
+	if c.closed || c.client != nil {
+		return nil
+	}
+	client, err := c.dial(ctx)
+	if err != nil {
+		return err
+	}
+	client.Close()
+	select {
+	case <-ctx.Done():
+	case <-time.After(announceRelease):
+	}
+	return nil
 }
 
 func (c *LazyClient) Send(ctx context.Context, to, text string) error {
