@@ -31,6 +31,7 @@ type composer struct {
 	reply  *replyTarget // frozen reply target
 	cmd    *commandLine
 	picker *picker
+	picked spacePicks
 }
 
 // replyTarget is frozen from a received entry when /reply runs.
@@ -101,7 +102,7 @@ func (c *composer) setDraft(text string, pasted bool) {
 // resetDraft clears the draft and the metadata that belongs to it.
 func (c *composer) resetDraft() {
 	c.editor.Reset()
-	c.pasted, c.to, c.reply, c.picker, c.guard, c.slash = false, nil, nil, nil, "", false
+	c.pasted, c.to, c.reply, c.picker, c.guard, c.slash, c.picked = false, nil, nil, nil, "", false, nil
 }
 
 // editorKey handles a key while the draft has the input.
@@ -204,6 +205,7 @@ func (m *Model) afterEdit() {
 		c.pasted, c.slash = false, false
 	}
 	c.guard = "" // any edit arms the send guard again
+	m.dropPicks()
 	m.refreshAgentPicker()
 }
 
@@ -301,6 +303,7 @@ func (m *Model) complete(id string) {
 	c.editor.SetValue(value[:cut] + "@" + id + " ")
 	c.editor.CursorEnd()
 	c.picker = nil
+	m.pinPick(parseTag(id))
 	m.afterEdit()
 }
 

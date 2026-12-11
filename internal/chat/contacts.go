@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"net"
 	"strings"
 
@@ -61,13 +62,11 @@ func machineLabelOf(c protocol.PairingContactView) string {
 	return protocol.MachineLabel(name, c.IdentityKey)
 }
 
-// ownName is the name the machine gives itself: the one it signed, else
-// the one it paired under; "" when it has none.
+// ownName is the machine's name before this operator's own rename: the
+// one its Pairbook gave it, the one it signed, or the one it paired under;
+// "" when it has none.
 func ownName(c protocol.PairingContactView) string {
-	if c.MachineName != "" {
-		return c.MachineName
-	}
-	return shownName(c.Name)
+	return cmp.Or(c.GivenName, c.MachineName, shownName(c.Name))
 }
 
 // contactLabelOf is how a paired machine is shown in its tab, header and

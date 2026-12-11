@@ -1,8 +1,6 @@
 package chat
 
 import (
-	"cmp"
-
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -59,10 +57,7 @@ func contactReach(c protocol.PairingContactView) string {
 }
 
 // spaceMachineLabel is how a space shows a machine, by the one-name rule
-// its tab follows: this operator's own rename (here only), else the name
-// the machine signed as the contact knows it, else the one the space
-// lists, else the one it paired under.
+// its tab follows.
 func (m *Model) spaceMachineLabel(w protocol.SpaceWorkspace) string {
-	c, _ := m.contact(w.Workspace)
-	return protocol.MachineLabel(cmp.Or(c.LocalName, c.MachineName, w.Name, shownName(c.Name)), w.Workspace)
+	return protocol.MachineLabel(m.spaceMachineName(w), w.Workspace)
 }

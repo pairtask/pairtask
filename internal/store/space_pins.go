@@ -74,7 +74,7 @@ func (s *Store) UnpinSpace(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"space_maps", "space_map_suspensions", "space_addresses", "space_shares", "space_labels"} {
+	for _, table := range []string{"space_maps", "space_map_suspensions", "space_addresses", "space_shares", "space_labels", "space_given_names"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE space = ?`, id); err != nil {
 			return err
 		}
