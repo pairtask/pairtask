@@ -101,6 +101,9 @@ tries at once.
   [If it doesn't connect](#if-it-doesnt-connect).
 - `not yet observed`: no sync attempt since this broker started.
 
+To find out now, `/pair check` in the other workspace's ⇄ tab asks it for a
+session and says within a few seconds whether it answered.
+
 Below that, **Waiting for you** lists what needs your decision, and
 **Waiting for them** what the other side still has to do. If a refresh
 fails, the last state stays on screen with the time it was read.

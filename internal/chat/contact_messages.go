@@ -63,6 +63,7 @@ type contactOp struct {
 type contactState struct {
 	threads map[string]*contactThread
 	send    *contactOp            // one send at a time
+	check   connectionCheck       // the newest /pair check
 	reads   map[string]*contactOp // by operation ID
 	acking  map[string]*contactOp // acknowledgments in flight, by operation ID (#287)
 }
@@ -428,6 +429,7 @@ func (m *Model) contactsDisconnected() {
 	}
 	m.spaceSendsDisconnected()
 	m.unpairDisconnected()
+	m.contacts.check.drop()
 	for _, op := range m.contacts.reads {
 		op.unknown = true
 	}

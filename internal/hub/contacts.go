@@ -232,9 +232,11 @@ func (h *Hub) contactSync(ctx context.Context, req operatorRequest, auditID int6
 	if err := h.store.FinishOperatorAudit(ctx, auditID, store.AuditOutcome{Result: store.AuditAccepted}); err != nil {
 		return protocol.Message{}, err
 	}
-	h.SyncMessages(msg.ContactKey)
+	// The state before the session is asked for: a round or failure quick
+	// enough to finish while this answer is made is one that came after it.
 	view := h.contactSyncView(msg.ContactKey)
 	view.Requested = true
+	h.SyncMessages(msg.ContactKey)
 	return protocol.Message{Type: protocol.TypeOperatorContactResult, MessageID: msg.MessageID, ContactKey: msg.ContactKey,
 		ContactOp: msg.ContactOp, ContactSync: &view}, nil
 }
