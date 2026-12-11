@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -21,6 +22,22 @@ func (a *agentFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&a.channel, "claude-channel", false, "advertise Claude Code's channel, so new messages wake the session; also needs Claude's own channel opt-in")
 }
 
+// announceBudget bounds the announcement an app's own agent makes as it
+// starts.
+const announceBudget = 30 * time.Second
+
+// announceAtStart makes the app's own agent known as the app starts, so a
+// restart is all it takes for this Mac to list it, ready to share and to
+// grant reviews to (Siamion, 2026-12-10: restarting wasn't enough; it had
+// to be prompted). It doesn't hold the agent's inbox: an app may start this
+// more than once, or only to list its tools. A failure is quiet: the first
+// tool call registers, and reports it.
+func announceAtStart(ctx context.Context, c *bridge.LazyClient) {
+	ctx, cancel := context.WithTimeout(ctx, announceBudget)
+	defer cancel()
+	_ = c.Announce(ctx)
+}
+
 // runAsAgent serves agent's MCP tools on transport: the same tools a Box
 // agent has, registered with this Mac's node at its agent socket. The node
 // itself is kept running by this process's copy (it owns it, or forwards
@@ -32,6 +49,9 @@ func runAsAgent(ctx context.Context, dir string, agent agentFlags, transport mcp
 		return err
 	}
 	defer c.Close()
+	announcing, stop := context.WithCancel(ctx)
+	defer stop() // before c.Close, which waits for an announcement under way
+	go announceAtStart(announcing, c)
 	if !agent.channel {
 		return bridge.NewMCP(c).Run(ctx, transport)
 	}
