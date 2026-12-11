@@ -262,7 +262,8 @@ var errNotInSpace = errors.New("this workspace isn't in the space now: no curren
 // mapPeople is who this workspace may see in a space: itself and the
 // workspaces its current map grants it, by person, with their status. A
 // Pairbook that keeps no status gives the signed map's view, status
-// unknown; any other refusal (a 403 above all) is the answer.
+// unknown, and so does one whose status is partial; any other refusal (a
+// 403 above all) is the answer.
 func (h *Hub) mapPeople(ctx context.Context, r protocol.SpaceRequest) (spaceStep, *routingError) {
 	pin, rerr := h.pinFor(ctx, r.Space)
 	if rerr != nil {
@@ -277,7 +278,7 @@ func (h *Hub) mapPeople(ctx context.Context, r protocol.SpaceRequest) (spaceStep
 		if err != nil {
 			return nil, err
 		}
-		if !known {
+		if !known || !h.listsSelf(people) {
 			return h.mapOnlyPeople(local, pin.Space, shown)
 		}
 		h.keepStatusNames(local, pin.Space, statusNames{people, shown})
