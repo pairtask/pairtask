@@ -55,16 +55,18 @@ func (h *Hub) fetchStatus(ctx context.Context, pin space.Pin, st space.Statuser)
 	if err != nil {
 		return
 	}
-	if h.listsSelf(people) { // else it is partial: the last one stands
-		h.statusCache.put(pin.Space, people, h.authority.now())
+	h.rearmSeen(ctx, people)
+	if !h.listsSelf(people) {
+		return // partial: the last one stands
 	}
+	h.statusCache.put(pin.Space, people, h.authority.now())
 	if shown, err := h.visible(pin.Space); err == nil {
 		h.keepStatusNames(ctx, pin.Space, statusNames{people, shown})
 	}
-	h.rearmSeen(ctx, people)
 }
 
-// listsSelf: the status lists this machine, as every complete one does.
+// listsSelf: the status lists this machine, as every whole one does. One
+// that doesn't is partial, and nothing it says is kept.
 func (h *Hub) listsSelf(people []space.PersonStatus) bool {
 	ep, err := h.PairingEndpoint()
 	if err != nil {
