@@ -8,7 +8,9 @@ const sharingUnknown = "sharing not confirmed yet"
 // per-agent reach annotations. Older brokers omit Reach; their roster and
 // pairing checks still work exactly as before.
 func (m *Model) spaceMachineView(w protocol.SpaceWorkspace) spaceMachine {
+	c, _ := m.contact(w.Workspace)
 	return spaceMachine{key: w.Workspace, name: m.spaceMachineName(w), label: m.spaceMachineLabel(w),
+		given: c.LocalName == "" && w.GivenName != "", own: machineNames{c.MachineName, w.Name, shownName(c.Name)},
 		agents: spaceAgentNames(w.Agents), reach: agentReachMap(w.Agents), online: w.Online}
 }
 

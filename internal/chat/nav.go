@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strconv"
@@ -647,7 +648,7 @@ func (m *Model) contactsShare(r machineRef) bool {
 func (m *Model) rosterShares(r machineRef) bool {
 	for _, p := range m.spaceTabs.people {
 		if slices.ContainsFunc(p.Workspaces, func(w protocol.SpaceWorkspace) bool {
-			return w.Workspace != r.key && strings.EqualFold(w.Name, r.name)
+			return w.Workspace != r.key && strings.EqualFold(cmp.Or(w.GivenName, w.Name), r.name)
 		}) {
 			return true
 		}

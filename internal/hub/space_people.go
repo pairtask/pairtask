@@ -280,8 +280,8 @@ func (h *Hub) mapPeople(ctx context.Context, r protocol.SpaceRequest) (spaceStep
 		if !known {
 			return h.mapOnlyPeople(local, pin.Space, shown)
 		}
-		h.keepNames(local, people, shown)
-		rows, err := h.spacePeopleReach(local, h.named(local, peopleView(people, shown)))
+		h.keepStatusNames(local, pin.Space, statusNames{people, shown})
+		rows, err := h.spacePeopleReach(local, h.namedIn(local, pin.Space, peopleView(people, shown)))
 		if err != nil {
 			return nil, err
 		}
@@ -344,7 +344,7 @@ func (h *Hub) mapOnlyPeople(ctx context.Context, id string, shown map[string]boo
 		who := p.Selector()
 		people = append(people, space.PersonStatus{Person: who, Name: p.Name, Role: p.Role, Workspaces: bound[who]})
 	}
-	return &protocol.SpaceResult{People: h.named(ctx, peopleView(people, shown))}, nil
+	return &protocol.SpaceResult{People: h.namedIn(ctx, id, peopleView(people, shown))}, nil
 }
 
 // peopleView is people with only the workspaces shown admits; a person
