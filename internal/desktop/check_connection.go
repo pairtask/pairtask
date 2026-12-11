@@ -53,7 +53,9 @@ func (n *Node) checkConnection(ctx context.Context, args CheckConnectionArgs) (C
 	if err != nil {
 		return out, err
 	}
-	_, out.Reached = p.outcome(sync)
+	if p.refused == "" { // asked for none, so a session since isn't its answer
+		_, out.Reached = p.outcome(sync)
+	}
 	out.Live, out.LastSuccess = sync.Live, sync.LastSuccess
 	out.Directory, out.Shared = conv.Directory, conv.Shared
 	if !out.Reached {
