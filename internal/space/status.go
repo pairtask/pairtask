@@ -44,6 +44,9 @@ type WorkspaceStatus struct {
 	// NameRecord is the machine's own signed name (#557), passed on as the
 	// machine sent it; the reader verifies it against Workspace.
 	NameRecord *pairbook.SignedName `json:"name_record,omitempty"`
+	// GivenName is the machine's central name: the Pairbook's word, not
+	// the machine's, and only displayed.
+	GivenName string `json:"given_name,omitempty"`
 }
 
 // PersonStatus is one person and the workspaces of theirs shown to this

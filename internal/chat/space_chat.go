@@ -22,6 +22,8 @@ import (
 // spaceMachine is one other machine of the space, as the roster lists it.
 type spaceMachine struct {
 	key, name, label string
+	given            bool         // name is the one the space's Pairbook gave it
+	own              machineNames // the names it has without that one
 	agents           []string
 	reach            map[string]protocol.SpaceAgent
 	online           bool
@@ -81,10 +83,14 @@ func spaceAgentNames(agents []protocol.SpaceAgent) []string {
 	return out
 }
 
-// spaceMachineName is the name a space shows a machine by, without its key.
+// spaceMachineName is the name a space shows a machine by, without its
+// key: this operator's own rename (here only), else the name this space's
+// Pairbook gave it, the one it signed as the contact knows it, the one the
+// space lists, or the one it paired under. A name another space's Pairbook
+// gave it isn't this one's to show.
 func (m *Model) spaceMachineName(w protocol.SpaceWorkspace) string {
 	c, _ := m.contact(w.Workspace)
-	return cmp.Or(c.LocalName, c.MachineName, w.Name, shownName(c.Name))
+	return cmp.Or(c.LocalName, w.GivenName, c.MachineName, w.Name, shownName(c.Name))
 }
 
 // qualifier is how a tag names machine i: its name, else its first four
@@ -133,6 +139,9 @@ func machineFor(machines []spaceMachine, scope string) (spaceMachine, string) {
 			found = append(found, o)
 		}
 	}
+	if len(found) == 1 {
+		found = append(found, found[0].rivals(machines, scope)...)
+	}
 	switch len(found) {
 	case 1:
 		return found[0], ""
@@ -145,10 +154,7 @@ func machineFor(machines []spaceMachine, scope string) (spaceMachine, string) {
 // answersTo: the machine's name, its name as a tag (tagName) or its first
 // four hex is scope.
 func (o spaceMachine) answersTo(scope string) bool {
-	if validTagName(scope) && slices.Contains([]string{o.name, tagName(o.name)}, scope) {
-		return true
-	}
-	return key4(o.key) == scope
+	return machineNames{o.name}.include(scope) || key4(o.key) == scope
 }
 
 // tagGap is a run of characters a tag can't hold; tagQuotes are dropped
@@ -309,7 +315,7 @@ func (m *Model) placeThereInSpace(a spaceAddress, machines []spaceMachine, t tag
 // tagTarget is the machine a tag writes to, or why it can't: none of
 // the space's, one this side can't message now, or an agent it doesn't list.
 func (m *Model) tagTarget(machines []spaceMachine, t tagWord) (spaceMachine, string) {
-	mc, problem := machineFor(machines, t.scope)
+	mc, problem := m.taggedMachine(machines, t)
 	reachProblem := mc.agentProblem(t.name)
 	switch {
 	case problem != "":

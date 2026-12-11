@@ -129,6 +129,10 @@ type PairingContactView struct {
 	// MachineName is the name the machine itself signed (#557), the one
 	// every surface shows; empty until it sent a record that verifies.
 	MachineName string `json:"machine_name,omitempty"`
+	// GivenName is what a Pairbook calls it: the space its route goes
+	// through, else the first by ID that grants it and names it. Shown
+	// over MachineName and under LocalName; it decides nothing else.
+	GivenName string `json:"given_name,omitempty"`
 	// SpaceManaged: a team space made this pairing and manages it; false
 	// for one made by hand, by code or by link, even when a space also
 	// lists the workspace. What a client names the route by (desktop#57).

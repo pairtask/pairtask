@@ -92,6 +92,7 @@ type contactCounts struct {
 	managed  map[string]bool                  // contacts whose current pairing a space manages
 	holds    store.Holds                      // every contact's holds, either way (#511)
 	names    map[string]string                // each machine's own signed name (#557)
+	given    store.GivenNames                 // what each space's Pairbook calls its machines
 	routes   map[string][]protocol.SpaceRoute // the shared spaces granting each machine now (#585)
 	detached map[string]bool                  // the machines this operator detached by an unpair (#585)
 }
@@ -112,6 +113,7 @@ func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
 		return c, err
 	}
 	c.names = h.machineNames(ctx)
+	c.given = h.givenNames(ctx)
 	c.routes = h.grantedRoutes(ctx)
 	c.detached = h.detachedNow(ctx)
 	c.holds, err = h.store.PeerMessages().HoldsNow(ctx)
