@@ -45,6 +45,7 @@ const (
 	SpaceOpMapShare       = "map_share"        // space, agent: list the agent in the space (advertises it; messaging stays with contact sharing)
 	SpaceOpMapUnshare     = "map_unshare"      // space, agent: stop listing it
 	SpaceOpMapPeople      = "map_people"       // space → people: who this workspace may see, online and listed agents; status_known false if the Pairbook keeps none
+	SpaceOpMapName        = "map_name"         // space, node, name: what the space's Pairbook calls the machine node, one of this person's; an empty name removes it
 
 	// ErrSpace is a refused space operation; the detail names why.
 	ErrSpace            = "space_refused"
@@ -65,7 +66,7 @@ type SpaceRequest struct {
 	ID        string   `json:"id,omitempty"`           // create: explicit space ID; random when empty
 	Name      string   `json:"name,omitempty"`         // create, join: this workspace's name in the space; the pairing name when empty
 	Link      string   `json:"link,omitempty"`         // join: the invite link
-	Node      string   `json:"node,omitempty"`         // approve, revoke: the member's key ID
+	Node      string   `json:"node,omitempty"`         // approve, revoke: the member's key ID; map_name: the machine's
 	Addresses []string `json:"addresses,omitempty"`    // publish: HOST:PORT
 	ValidFor  int64    `json:"valid_for_ms,omitempty"` // invite, approve, publish
 
