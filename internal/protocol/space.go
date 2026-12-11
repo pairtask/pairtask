@@ -124,10 +124,14 @@ type SpaceWorkspace struct {
 	Workspace string `json:"workspace"`
 	// Name is the machine's own name, from the record its key signed
 	// (#557); empty for a machine that has none, shown as "Unnamed · key".
-	Name     string       `json:"name,omitempty"`
-	Online   bool         `json:"online"`
-	LastSeen time.Time    `json:"last_seen,omitzero"`
-	Agents   []SpaceAgent `json:"agents,omitempty"`
+	Name string `json:"name,omitempty"`
+	// GivenName is what this space's Pairbook calls the machine, set
+	// there by an admin or the machine's owner; shown over Name, in this
+	// space. It decides nothing else.
+	GivenName string       `json:"given_name,omitempty"`
+	Online    bool         `json:"online"`
+	LastSeen  time.Time    `json:"last_seen,omitzero"`
+	Agents    []SpaceAgent `json:"agents,omitempty"`
 	// Readers are the apps reading that machine's own inbox now (#497),
 	// never among its shared Agents.
 	Readers []SpaceReader `json:"readers,omitempty"`

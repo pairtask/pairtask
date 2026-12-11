@@ -262,7 +262,8 @@ var errNotInSpace = errors.New("this workspace isn't in the space now: no curren
 // mapPeople is who this workspace may see in a space: itself and the
 // workspaces its current map grants it, by person, with their status. A
 // Pairbook that keeps no status gives the signed map's view, status
-// unknown; any other refusal (a 403 above all) is the answer.
+// unknown, and so does one whose status is partial; any other refusal (a
+// 403 above all) is the answer.
 func (h *Hub) mapPeople(ctx context.Context, r protocol.SpaceRequest) (spaceStep, *routingError) {
 	pin, rerr := h.pinFor(ctx, r.Space)
 	if rerr != nil {
@@ -277,11 +278,11 @@ func (h *Hub) mapPeople(ctx context.Context, r protocol.SpaceRequest) (spaceStep
 		if err != nil {
 			return nil, err
 		}
-		if !known {
+		if !known || !h.listsSelf(people) {
 			return h.mapOnlyPeople(local, pin.Space, shown)
 		}
-		h.keepNames(local, people, shown)
-		rows, err := h.spacePeopleReach(local, h.named(local, peopleView(people, shown)))
+		h.keepStatusNames(local, pin.Space, statusNames{people, shown})
+		rows, err := h.spacePeopleReach(local, h.namedIn(local, pin.Space, peopleView(people, shown)))
 		if err != nil {
 			return nil, err
 		}
@@ -344,7 +345,7 @@ func (h *Hub) mapOnlyPeople(ctx context.Context, id string, shown map[string]boo
 		who := p.Selector()
 		people = append(people, space.PersonStatus{Person: who, Name: p.Name, Role: p.Role, Workspaces: bound[who]})
 	}
-	return &protocol.SpaceResult{People: h.named(ctx, peopleView(people, shown))}, nil
+	return &protocol.SpaceResult{People: h.namedIn(ctx, id, peopleView(people, shown))}, nil
 }
 
 // peopleView is people with only the workspaces shown admits; a person

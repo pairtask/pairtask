@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -51,13 +52,30 @@ const statusMaxAge = 3 * presenceEvery
 func (h *Hub) fetchStatus(ctx context.Context, pin space.Pin, st space.Statuser) {
 	people, err := st.Status(ctx, pin)
 	h.noStatus.note(pin.Base, err, h.authority.now())
-	if err == nil {
-		h.statusCache.put(pin.Space, people, h.authority.now())
-		if shown, err := h.visible(pin.Space); err == nil {
-			h.keepNames(ctx, people, shown)
-		}
-		h.rearmSeen(ctx, people)
+	if err != nil {
+		return
 	}
+	h.rearmSeen(ctx, people)
+	if !h.listsSelf(people) {
+		return // partial: the last one stands
+	}
+	h.statusCache.put(pin.Space, people, h.authority.now())
+	if shown, err := h.visible(pin.Space); err == nil {
+		h.keepStatusNames(ctx, pin.Space, statusNames{people, shown})
+	}
+}
+
+// listsSelf: the status lists this machine, as every whole one does. One
+// that doesn't is partial, and nothing it says is kept.
+func (h *Hub) listsSelf(people []space.PersonStatus) bool {
+	ep, err := h.PairingEndpoint()
+	if err != nil {
+		return false
+	}
+	me := ep.Identity.Fingerprint()
+	return slices.ContainsFunc(people, func(p space.PersonStatus) bool {
+		return slices.ContainsFunc(p.Workspaces, func(w space.WorkspaceStatus) bool { return w.Workspace == me })
+	})
 }
 
 // rearmSeen gives each machine the roster shows online its undelivered
@@ -118,7 +136,7 @@ func (h *Hub) agentSpacePeople(ctx context.Context, req *protocol.SpaceRequest) 
 		return nil, spaceRefusal(err.Error())
 	}
 	if people, ok := h.statusCache.get(pin.Space, h.authority.now()); ok {
-		rows, err := h.spacePeopleReach(ctx, h.named(ctx, peopleView(people, shown)))
+		rows, err := h.spacePeopleReach(ctx, h.namedIn(ctx, pin.Space, peopleView(people, shown)))
 		if err != nil {
 			return nil, spaceRefusal("agent sharing knowledge is unavailable")
 		}
