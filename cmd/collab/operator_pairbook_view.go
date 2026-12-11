@@ -26,8 +26,9 @@ type memberView struct {
 	Person     string                    `json:"person"` // lineage, hex
 	Workspaces []string                  `json:"workspaces"`
 	Status     []protocol.SpaceWorkspace `json:"status,omitempty"`
-	// Names are the machines' own names by key (#557), kept apart so they
-	// show when the Pairbook keeps no status too.
+	// Names are what the space shows its machines by, by key (#557): the
+	// Pairbook's name for one, else its own. Kept apart so they show when
+	// the Pairbook keeps no status too.
 	Names map[string]string `json:"names,omitempty"`
 }
 
@@ -42,15 +43,16 @@ func (l memberList) String() string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// name keeps w's own name, when it has one.
+// name keeps w's name, when it has one.
 func (m *memberView) name(w protocol.SpaceWorkspace) {
-	if w.Name == "" {
+	name := shownName(w)
+	if name == "" {
 		return
 	}
 	if m.Names == nil {
 		m.Names = map[string]string{}
 	}
-	m.Names[w.Workspace] = w.Name
+	m.Names[w.Workspace] = name
 }
 
 // statusOf is the member's workspaces with status, or bare when unknown.
