@@ -37,6 +37,8 @@ const operatorPairbookUsage = `usage: pairtask space COMMAND [--space ID|NAME|PR
   leave [--yes]                  take you, with every machine of yours, out of the space;
                                  without --yes, only say who and which machines would leave
   unbind WORKSPACE [--yes]       take one of your machines out; the rest stay
+  name MACHINE NAME               name one of your machines for everyone in the space; --clear instead of
+                                 NAME shows its own name again
   publish HOST:PORT... [--valid 24h]  host: other members reach this workspace directly here; renewed
                                  while you're in. Without it, they reach it through the relay
   unpublish                       stop hosting: the address record is deleted and no longer renewed
@@ -56,6 +58,7 @@ type pairbookArgs struct {
 	valid        time.Duration
 	addressValid time.Duration
 	yes          bool // leave, unbind: send after saying what leaves
+	clear        bool // name: show the machine's own name again
 }
 
 // pairbookCommand is one command's run.
@@ -77,6 +80,7 @@ var pairbookCommands = map[string]pairbookCommand{
 	"share":     pairbookShare,
 	"admin":     pairbookAdmin,
 	"unshare":   pairbookUnshare,
+	"name":      pairbookName,
 }
 
 // runOperatorPairbook runs one pairbook command.
@@ -108,6 +112,7 @@ func parsePairbook(args []string, call *operatorCall, stderr io.Writer) (pairboo
 	flags.DurationVar(&a.valid, "for", 7*24*time.Hour, "invite: how long the link is valid")
 	flags.DurationVar(&a.addressValid, "valid", 24*time.Hour, "publish: how long each address record is valid (at most 24h)")
 	flags.BoolVar(&a.yes, "yes", false, "leave, unbind: send; without it, only say who and which machines would leave")
+	flags.BoolVar(&a.clear, "clear", false, "name: show the machine's own name again")
 	words, rest := leadingWords(args[1:])
 	code := parseFlags(flags, rest, operatorPairbookUsage, stderr, func(more []string) error {
 		a.words = append(words, more...)
