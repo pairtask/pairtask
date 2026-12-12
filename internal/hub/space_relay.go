@@ -246,18 +246,32 @@ func (s relaySlots) open(ctx context.Context, spaceID string, prev *relaySlot) (
 	if err != nil {
 		return nil, err
 	}
-	relays, err := rd.Relays(ctx, pin)
-	if err != nil || len(relays) == 0 {
-		return nil, errors.Join(err, errNoRelays)
-	}
-	l, err := space.ListenRelay(ctx, rd.RelayEnd(pin, relays[0].ID))
+	relay, err := firstRelay(ctx, rd, pin)
 	if err != nil {
 		return nil, err
 	}
-	slot := &relaySlot{relay: relays[0].ID, l: l}
+	l, err := space.ListenRelay(ctx, rd.RelayEnd(pin, relay))
+	if err != nil {
+		return nil, err
+	}
+	slot := &relaySlot{relay: relay, l: l}
+	s.h.log.Info("relay slot open", "space", spaceID, "relay", slot.relay)
 	go s.accept(ctx, l)
 	s.renewReach(ctx, spaceID, slot)
 	return slot, nil
+}
+
+// firstRelay is the Pairbook's first relay: why its list couldn't be read,
+// or errNoRelays only when it lists none.
+func firstRelay(ctx context.Context, rd space.RelayDirectory, pin space.Pin) (string, error) {
+	relays, err := rd.Relays(ctx, pin)
+	if err != nil {
+		return "", err
+	}
+	if len(relays) == 0 {
+		return "", errNoRelays
+	}
+	return relays[0].ID, nil
 }
 
 // renewReach publishes the slot's RelayReach when never published or at
@@ -270,9 +284,18 @@ func (s relaySlots) renewReach(ctx context.Context, spaceID string, slot *relayS
 	if err == nil {
 		err = rd.PublishRelayReach(ctx, pin, []string{slot.relay}, relayReachValid)
 	}
+	s.reachPublished(spaceID, slot, err)
+}
+
+// reachPublished notes how a publish of slot's RelayReach went: why it
+// failed, or the first success; renewals stay quiet.
+func (s relaySlots) reachPublished(spaceID string, slot *relaySlot, err error) {
 	if err != nil {
 		s.h.log.Info("relay reach not published", "space", spaceID, "err", err)
 		return
+	}
+	if slot.reachAt.IsZero() {
+		s.h.log.Info("relay reach published", "space", spaceID)
 	}
 	slot.reachAt = time.Now()
 }
