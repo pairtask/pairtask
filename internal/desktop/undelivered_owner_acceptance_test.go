@@ -77,13 +77,18 @@ func offlineTool(t *testing.T, client *mcp.ClientSession, name string, args any)
 
 func (out offlineOwnerResult) checkUndelivered(t *testing.T, oldest time.Time) {
 	t.Helper()
-	want := offlineOwnerNotice{Contact: offlineWorkspaceKey, Name: offlineWorkspaceName, Count: 1, OldestAt: oldest, Why: offlineSyncFailure}
 	if len(out.Undelivered) != 1 {
-		t.Fatalf("undelivered = %+v, want one notice for %+v", out.Undelivered, want)
+		t.Fatalf("undelivered = %+v, want one notice for %s", out.Undelivered, offlineWorkspaceName)
 	}
 	got := out.Undelivered[0]
-	if got.Contact != want.Contact || got.Name != want.Name || got.Count != want.Count || !got.OldestAt.Equal(want.OldestAt) || !strings.Contains(got.Why, want.Why) {
-		t.Fatalf("undelivered = %+v, want %+v", got, want)
+	if got.Contact != offlineWorkspaceKey || got.Name != offlineWorkspaceName {
+		t.Fatalf("notice names %q (%s), want %q (%s)", got.Name, got.Contact, offlineWorkspaceName, offlineWorkspaceKey)
+	}
+	if got.Count != 1 || !got.OldestAt.Equal(oldest) {
+		t.Fatalf("notice reports %d since %v, want one since %v", got.Count, got.OldestAt, oldest)
+	}
+	if !strings.Contains(got.Why, offlineSyncFailure) {
+		t.Fatalf("notice reason %q, want it to contain %q", got.Why, offlineSyncFailure)
 	}
 	if out.Ready {
 		t.Fatal("outbound queue reported as an incoming message")
