@@ -247,14 +247,18 @@ func (s relaySlots) open(ctx context.Context, spaceID string, prev *relaySlot) (
 		return nil, err
 	}
 	relays, err := rd.Relays(ctx, pin)
-	if err != nil || len(relays) == 0 {
-		return nil, errors.Join(err, errNoRelays)
+	if err != nil {
+		return nil, err // the list couldn't be read: not "no relays"
+	}
+	if len(relays) == 0 {
+		return nil, errNoRelays
 	}
 	l, err := space.ListenRelay(ctx, rd.RelayEnd(pin, relays[0].ID))
 	if err != nil {
 		return nil, err
 	}
 	slot := &relaySlot{relay: relays[0].ID, l: l}
+	s.h.log.Info("relay slot open", "space", spaceID, "relay", slot.relay)
 	go s.accept(ctx, l)
 	s.renewReach(ctx, spaceID, slot)
 	return slot, nil
@@ -273,6 +277,9 @@ func (s relaySlots) renewReach(ctx context.Context, spaceID string, slot *relayS
 	if err != nil {
 		s.h.log.Info("relay reach not published", "space", spaceID, "err", err)
 		return
+	}
+	if slot.reachAt.IsZero() {
+		s.h.log.Info("relay reach published", "space", spaceID) // renewals stay quiet
 	}
 	slot.reachAt = time.Now()
 }
