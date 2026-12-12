@@ -54,11 +54,19 @@ func waitingOf(c protocol.PairingContactView) *protocol.WaitingView {
 // sendWaiting is what a send to c says when c is known to be unreachable
 // now: the message is queued, and delivery isn't confirmed. "" otherwise.
 func sendWaiting(c protocol.PairingContactView) string {
-	s := c.Summary
-	if s == nil || s.Sync.Live || (s.Held == nil && s.Sync.FailingSince == nil) {
+	if !knownUnreachable(c.Summary) {
 		return ""
 	}
 	return "Queued; delivery isn't confirmed: " + contactName(c) + " " + protocol.WaitingReason(c) + ". check_inbox shows its state."
+}
+
+// knownUnreachable: no live link, and its inbox is full or its sessions
+// fail now.
+func knownUnreachable(s *protocol.PairingContactSummary) bool {
+	if s == nil || s.Sync.Live {
+		return false
+	}
+	return s.Held != nil || s.Sync.FailingSince != nil
 }
 
 // newlyUndelivered is what of found consumer wasn't told yet. A contact
