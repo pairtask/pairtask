@@ -34,7 +34,7 @@ func main() {
 
 // run dispatches the subcommand: daemon (the always-on agent), version
 // (this binary's release and exact build), status (who runs the node, and
-// its settings), clients, connect and disconnect
+// its settings), start (launch Claude Code or Codex), clients, connect and disconnect
 // (add pairtask to an agent client's MCP servers, or take it out), agent
 // (install it as a login item), or mcp, which is also what no subcommand
 // means, so Claude Desktop's extension keeps working as it is.
@@ -54,6 +54,7 @@ var subcommands = map[string]func(args []string, log *slog.Logger) error{
 	"agent":      func(args []string, _ *slog.Logger) error { return runAgent(args, hostAgentEnv(), os.Stdout) },
 	"status":     func(args []string, _ *slog.Logger) error { return runStatus(args, hostAgentEnv(), os.Stdout) },
 	"clients":    func(args []string, _ *slog.Logger) error { return runClients(args, hostClientEnv(), os.Stdout) },
+	"start":      func(args []string, _ *slog.Logger) error { return runStart(args, hostStartRuntime()) },
 	"skills":     func(args []string, _ *slog.Logger) error { return runSkills(args, hostClientEnv(), os.Stdout) },
 	"connect":    func(args []string, _ *slog.Logger) error { return runConnect(args, hostClientEnv(), os.Stdout, add) },
 	"disconnect": func(args []string, _ *slog.Logger) error { return runConnect(args, hostClientEnv(), os.Stdout, remove) },
@@ -94,6 +95,11 @@ func runMCP(args []string, log *slog.Logger) error {
 	cfg, err := parseFlagsWith(args, agent.register)
 	if err != nil {
 		return err
+	}
+	if agent.autoListen {
+		if agent.id == "" || !agent.channel {
+			return errors.New("--auto-listen needs --agent-id and --claude-channel")
+		}
 	}
 	cfg.Log = log
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

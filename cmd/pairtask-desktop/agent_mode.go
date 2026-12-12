@@ -13,13 +13,14 @@ import (
 
 // agentFlags are mcp's flags for running as one of this Mac's agents.
 type agentFlags struct {
-	id      string
-	channel bool
+	id                  string
+	channel, autoListen bool
 }
 
 func (a *agentFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&a.id, "agent-id", "", "run as this Mac's agent ID (e.g. claude-desktop, codex): its own inbox, rooms, mentions and replies, as a Box agent; empty runs as the Mac's owner")
-	fs.BoolVar(&a.channel, "claude-channel", false, "advertise Claude Code's channel, so new messages wake the session; also needs Claude's own channel opt-in")
+	fs.BoolVar(&a.channel, "claude-channel", false, "advertise Claude Code's channel capability for an opted-in host and active listener")
+	fs.BoolVar(&a.autoListen, "auto-listen", false, "activate the Claude channel after initialization in a session launched explicitly for Pairtask")
 }
 
 // announceBudget bounds the announcement an app's own agent makes as it
@@ -49,14 +50,19 @@ func runAsAgent(ctx context.Context, dir string, agent agentFlags, transport mcp
 		return err
 	}
 	defer c.Close()
-	announcing, stop := context.WithCancel(ctx)
-	defer stop() // before c.Close, which waits for an announcement under way
-	go announceAtStart(announcing, c)
+	if !agent.autoListen {
+		announcing, stop := context.WithCancel(ctx)
+		defer stop() // before c.Close, which waits for an announcement under way
+		go announceAtStart(announcing, c)
+	}
 	if !agent.channel {
 		return bridge.NewMCP(c).Run(ctx, transport)
 	}
 	t := &bridge.ChannelTransport{Transport: transport}
 	listener := bridge.NewListener(ctx, c, t)
 	defer listener.Close()
+	if agent.autoListen {
+		return bridge.NewAutoChannelMCP(listener).Run(ctx, t)
+	}
 	return bridge.NewHostMCP(listener, true).Run(ctx, t)
 }
