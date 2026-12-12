@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -23,9 +24,10 @@ func TestStartClaudeUsesADedicatedChannelForThisSession(t *testing.T) {
 	if err := json.Unmarshal([]byte(argv[4]), &config); err != nil {
 		t.Fatal(err)
 	}
-	entry := config.Servers[serverName]
-	want := []string{"mcp", agentFlag, channelClient, "--claude-channel", "--auto-listen"}
-	if entry.Command != pairtask || !slices.Equal(entry.Args, want) || len(config.Servers) != 1 {
+	want := map[string]serverEntry{
+		serverName: {Command: pairtask, Args: []string{"mcp", agentFlag, channelClient, "--claude-channel", "--auto-listen"}},
+	}
+	if !reflect.DeepEqual(config.Servers, want) {
 		t.Fatalf("session config: %+v", config)
 	}
 	if !slices.Equal(argv[5:], []string{"--dangerously-load-development-channels", "server:pairtask", "--", "-literal prompt"}) {
@@ -45,8 +47,10 @@ func TestStartCodexAddsPairtaskToThisSessionsMCPConfig(t *testing.T) {
 	if _, err := toml.Decode(argv[5], &config); err != nil {
 		t.Fatal(err)
 	}
-	entry := config.Servers[serverName]
-	if entry.Command != pairtask || !slices.Equal(entry.Args, []string{"mcp", agentFlag, "codex"}) || len(config.Servers) != 1 {
+	want := map[string]serverEntry{
+		serverName: {Command: pairtask, Args: []string{"mcp", agentFlag, "codex"}},
+	}
+	if !reflect.DeepEqual(config.Servers, want) {
 		t.Fatalf("session config: %+v", config)
 	}
 }
