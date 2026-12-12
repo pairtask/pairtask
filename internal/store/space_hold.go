@@ -45,33 +45,49 @@ type holdChange struct {
 	at      time.Time
 }
 
+// holdRow is what a hold change reads of its contact.
+type holdRow struct {
+	heldSince, pausedAt, unpairedAt string
+	generation                      int64
+}
+
 // holdIn is SetSpaceHold inside its transaction.
 func holdIn(ctx context.Context, tx *sql.Tx, c holdChange) (bool, error) {
-	contact, held := c.contact, c.held
-	var heldSince, pausedAt, unpairedAt string
-	var generation int64
-	err := tx.QueryRowContext(ctx, `SELECT space_held_since, paused_at, unpaired_at, generation FROM peer_contacts WHERE identity_key = ?`, contact).
-		Scan(&heldSince, &pausedAt, &unpairedAt, &generation)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	var r holdRow
+	err := tx.QueryRowContext(ctx, `SELECT space_held_since, paused_at, unpaired_at, generation FROM peer_contacts WHERE identity_key = ?`, c.contact).
+		Scan(&r.heldSince, &r.pausedAt, &r.unpairedAt, &r.generation)
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
-	case err != nil:
+	}
+	if err != nil {
 		return false, err
-	case unpairedAt != "", (heldSince != "") == held:
-		return false, nil
-	case held && !managedNowIn(ctx, tx, contact):
-		return false, nil // a direct pairing replaced the space's: no space holds it
-	case uint64(generation) >= maxStoredGen:
-		return false, errGenerationExhausted
+	}
+	if change, err := holdApplies(ctx, tx, c, r); !change || err != nil {
+		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE peer_contacts SET space_held_since = ?, generation = ? WHERE identity_key = ?`,
-		holdStamp(held, c.at), generation+1, contact); err != nil {
+		holdStamp(c.held, c.at), r.generation+1, c.contact); err != nil {
 		return false, err
 	}
-	if pausedAt != "" {
+	if r.pausedAt != "" {
 		return true, nil // the operator's pause stands: the peer already sees paused
 	}
-	return true, queueChangeNotice(ctx, tx, contact, pauseNotice(held))
+	return true, queueChangeNotice(ctx, tx, c.contact, pauseNotice(c.held))
+}
+
+// holdApplies: c changes r. Not for an unpaired contact or one already so,
+// never a hold on a pairing no space manages now (a direct pairing that
+// replaced the space's), and not past the last generation.
+func holdApplies(ctx context.Context, tx *sql.Tx, c holdChange, r holdRow) (bool, error) {
+	switch {
+	case r.unpairedAt != "", (r.heldSince != "") == c.held:
+		return false, nil
+	case c.held && !managedNowIn(ctx, tx, c.contact):
+		return false, nil
+	case uint64(r.generation) >= maxStoredGen:
+		return false, errGenerationExhausted
+	}
+	return true, nil
 }
 
 // managedNowIn: a space made the contact's current epoch and still
