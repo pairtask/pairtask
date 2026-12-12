@@ -192,8 +192,9 @@ class ProvisionVersionTests(unittest.TestCase):
         args = SimpleNamespace(action="pairing-on", remote="local", destroy=False,
                                state_dir=None, project="unit")
         with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
-            location = Path(temp) / "locations.json"
-            state = Path(temp) / args.project
+            root = Path(temp).resolve()
+            location = root / "locations.json"
+            state = root / args.project
             stack.enter_context(patch.object(operator_config, "worktree_directories", return_value=[]))
             stack.enter_context(patch.object(PROVISION, "arguments", return_value=args))
             stack.enter_context(patch.object(PROVISION, "query_server",
