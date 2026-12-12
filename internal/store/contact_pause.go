@@ -45,7 +45,7 @@ type linkFence struct {
 // side (unpairedByThem), and its authority.
 type contactState struct {
 	confirmed, paused, unpaired bool
-	unpairedByThem              bool
+	unpairedByThem, spaceHeld   bool
 	sessionAuthority
 }
 
@@ -55,11 +55,11 @@ func readContactState(ctx context.Context, q rowQuerier, contact string) (contac
 		return contactState{}, err
 	}
 	s := contactState{confirmed: true}
-	var pausedAt, unpairedAt, peerState string
+	var pausedAt, unpairedAt, peerState, heldSince string
 	var id []byte
-	err = q.QueryRowContext(ctx, `SELECT paused_at, unpaired_at, peer_state, generation, pairing_epoch, pairing_id FROM peer_contacts WHERE identity_key = ?`, contact).
-		Scan(&pausedAt, &unpairedAt, &peerState, &s.generation, &s.epoch, &id)
-	s.paused, s.unpaired, s.pairingID = pausedAt != "", unpairedAt != "", string(id)
+	err = q.QueryRowContext(ctx, `SELECT paused_at, unpaired_at, peer_state, space_held_since, generation, pairing_epoch, pairing_id FROM peer_contacts WHERE identity_key = ?`, contact).
+		Scan(&pausedAt, &unpairedAt, &peerState, &heldSince, &s.generation, &s.epoch, &id)
+	s.paused, s.unpaired, s.pairingID, s.spaceHeld = pausedAt != "", unpairedAt != "", string(id), heldSince != ""
 	s.unpairedByThem = peerState == remoteUnpaired
 	return s, err
 }
@@ -87,6 +87,8 @@ func (p *PeerMessages) Admit(ctx context.Context, contact string) (*PeerMessages
 		return nil, ErrUnpairedByThem
 	case s.paused:
 		return nil, ErrPaused
+	case s.spaceHeld:
+		return nil, ErrSpaceHeld
 	}
 	return &PeerMessages{db: p.db, fence: &linkFence{contact: contact, sessionAuthority: s.sessionAuthority}, gate: p.gate, own: p.own}, nil
 }
@@ -128,7 +130,7 @@ func (s contactState) admits(authority sessionAuthority) bool {
 }
 
 func (s contactState) active() bool {
-	return s.confirmed && !s.paused && !s.ended()
+	return s.confirmed && !s.paused && !s.spaceHeld && !s.ended()
 }
 
 // ended: the pairing was ended, here or by the other side.
@@ -369,7 +371,7 @@ func applyPause(ctx context.Context, tx *sql.Tx, r ContactPause, generation int6
 		pausedStamp(r), generation, r.Contact); err != nil {
 		return err
 	}
-	if err := queueChangeNotice(ctx, tx, r.Contact, pauseNotice(r.Paused)); err != nil {
+	if err := queuePauseNotice(ctx, tx, r); err != nil {
 		return err
 	}
 	if !r.Paused {

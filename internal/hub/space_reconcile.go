@@ -213,12 +213,30 @@ func (h *Hub) retireIfUngranted(ctx context.Context, self, w string, epoch int64
 		return false, err
 	}
 	if _, granted := desired[w]; granted {
-		return false, nil
+		return h.spaceHold(ctx, w, false)
 	}
-	if kept, err := h.grantedWhenLapsed(ctx, self, w); kept || err != nil {
+	kept, err := h.grantedWhenLapsed(ctx, self, w)
+	switch {
+	case err != nil:
 		return false, err
+	case kept:
+		return h.spaceHold(ctx, w, true)
 	}
 	return h.store.RetireSpaceContact(ctx, w, epoch, h.authority.now())
+}
+
+// spaceHold starts or ends the spaces' hold on w (#608): a start ends its
+// live link, and either change's notice leaves at once.
+func (h *Hub) spaceHold(ctx context.Context, w string, held bool) (bool, error) {
+	changed, err := h.store.SetSpaceHold(ctx, w, held, h.authority.now())
+	if !changed || err != nil {
+		return false, err
+	}
+	if held {
+		h.dropLive(w)
+	}
+	h.noticesDue()
+	return true, nil
 }
 
 // grantedWhenLapsed: a space whose map lapsed, unrefused, last granted w.
