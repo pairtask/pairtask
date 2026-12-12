@@ -38,6 +38,7 @@ func (h *Hub) grantedRoutes(ctx context.Context) map[string][]protocol.SpaceRout
 type linkFacts struct {
 	routes   []protocol.SpaceRoute
 	detached bool
+	held     *spaceHold // lapsed maps hold it paused (#608)
 }
 
 // linkState fills view's state from its pairing, its notices and its sync.
@@ -57,6 +58,10 @@ func linkState(view *protocol.PairingContactView, facts linkFacts) {
 		view.State, view.UnpairedBy, view.StateSince = protocol.LinkUnpaired, protocol.UnpairedByThem, view.PeerStateAt
 	case !view.Confirmed:
 		return // pending: its own fields say where it stands
+	case facts.held != nil:
+		since := facts.held.since
+		view.State, view.PausedReason, view.StateSince, view.AvailableThrough = protocol.LinkPaused, pairbookUnreachable, &since, facts.held.spaces
+		return
 	case failingNow(view):
 		view.State, view.FailingAddress, view.StateSince = protocol.LinkUnreachable, view.Destination, view.Summary.Sync.FailingSince
 	default:
