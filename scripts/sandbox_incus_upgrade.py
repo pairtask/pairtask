@@ -305,11 +305,19 @@ def blockers(obs: Observation, tx: List[TxLine]) -> List[str]:
     found += pool_blockers(obs)
     found += package_blockers(obs)
     found += [f"the transaction would {op} {name}" for op, name, _ in tx if op not in ("Inst", "Conf")]
+    found += held_dependencies(obs, tx)
     if obs.policy_rc_d_exists:
         found.append(f"{POLICY} already exists; it belongs to the VM's administrator")
     if obs.backup_free_bytes < backup_bytes(obs) + SPACE_MARGIN:
         found.append(f"{BACKUP_DIR} lacks room for a backup of {backup_root(obs)}")
     return found
+
+
+def held_dependencies(obs: Observation, tx: List[TxLine]) -> List[str]:
+    """Held packages outside Incus's own the transaction would upgrade: apply
+    unholds only Incus's, so the install would fail after Incus stopped."""
+    return [f"the transaction would upgrade the held package {name}; apply only unholds Incus's packages"
+            for op, name, _ in tx if op == "Inst" and name in obs.holds and name not in PACKAGES]
 
 
 def pool_blockers(obs: Observation) -> List[str]:
@@ -732,6 +740,15 @@ def upgrade_now(runner: Runner, yes: bool, confirm, say) -> List[Step]:
     if supported_text(found):
         say(f"Incus server {found} is supported; nothing to upgrade.")
         return []
+    manifest = fresh_plan(runner, say)
+    if not (yes or confirm()):
+        raise UpgradeError("not upgraded: declined before any package or service changed")
+    return apply(runner, manifest, True)
+
+
+def fresh_plan(runner: Runner, say) -> dict:
+    """Refresh the package lists, then plan and say it; UpgradeError with
+    the blockers when it can't go ahead."""
     update = runner.vm(["apt-get", "update"], APT)
     if update.returncode != 0:
         raise UpgradeError("apt-get update in the VM failed: " + update.stderr.strip())
@@ -740,6 +757,4 @@ def upgrade_now(runner: Runner, yes: bool, confirm, say) -> List[Step]:
         say(line)
     if manifest["blockers"]:
         raise UpgradeError("can't upgrade: " + "; ".join(manifest["blockers"]))
-    if not (yes or confirm()):
-        raise UpgradeError("not upgraded: declined before any package or service changed")
-    return apply(runner, manifest, True)
+    return manifest
