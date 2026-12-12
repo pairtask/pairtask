@@ -216,13 +216,17 @@ func (c codexConfig) separated() string {
 
 // toml is the entry as pairtask's Codex table.
 func (e serverEntry) toml() string {
+	return "[" + ourTable + "]\n" +
+		"command = " + tomlText(e.Command).quoted() + "\n" +
+		"args = " + e.tomlArgs() + "\n"
+}
+
+func (e serverEntry) tomlArgs() string {
 	args := make([]string, len(e.Args))
 	for i, a := range e.Args {
 		args[i] = tomlText(a).quoted()
 	}
-	return "[" + ourTable + "]\n" +
-		"command = " + tomlText(e.Command).quoted() + "\n" +
-		"args = [" + strings.Join(args, ", ") + "]\n"
+	return "[" + strings.Join(args, ", ") + "]"
 }
 
 // tomlText is text to write into a Codex config.

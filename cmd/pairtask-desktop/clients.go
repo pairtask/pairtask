@@ -26,7 +26,7 @@ import (
 // the file changes, and the previous file is kept beside it as .bak.
 
 const clientsUsage = `usage: pairtask-desktop clients [--json]
-       pairtask-desktop connect CLIENT [--shares-inbox | --claude-channel] [--dry-run]
+       pairtask-desktop connect CLIENT [--shares-inbox | --claude-channel=false] [--dry-run]
        pairtask-desktop disconnect CLIENT [--dry-run]
 CLIENT is one of: ` + "claude-desktop, claude-code, codex, cursor"
 
@@ -44,7 +44,7 @@ const (
 const channelClient = "claude-code"
 
 // channelNote is what a channel connection still needs from Claude Code.
-const channelNote = "New messages wake a Claude Code session once Claude Code allows this channel. Until it is allowlisted, start it with: claude --dangerously-load-development-channels server:pairtask. Without that, messages still arrive when Claude checks its inbox.\n"
+const channelNote = "Run pairtask-desktop start claude to launch with the channel listening. To start Claude Code directly, use claude --dangerously-load-development-channels server:pairtask and call listen in the session.\n"
 
 // clientID names a client on the command line.
 type clientID string
@@ -379,7 +379,7 @@ func (e clientEnv) finishConnect(c client, act action, out io.Writer) {
 
 // connectOpts are connect's flags.
 type connectOpts struct {
-	dry, sharesInbox, channel bool
+	dry, sharesInbox, channel, channelSet bool
 }
 
 // connectAction is what connect does with its flags: a channel only for
@@ -390,6 +390,9 @@ func connectAction(act action, opts connectOpts, id clientID) (action, error) {
 	}
 	if opts.sharesInbox {
 		return channelRefused(opts, addShared)
+	}
+	if !opts.channelSet {
+		opts.channel = id == channelClient
 	}
 	if !opts.channel {
 		return add, nil
@@ -405,7 +408,7 @@ func connectAction(act action, opts connectOpts, id clientID) (action, error) {
 // disconnect takes the whole entry out.
 func disconnectFlags(opts connectOpts) error {
 	if opts.channel {
-		return errors.New("--claude-channel is for connect: disconnect takes pairtask out entirely; to keep it without the channel, connect claude-code again")
+		return errors.New("--claude-channel is for connect: disconnect takes pairtask out entirely; to keep the connection in manual mode, run connect claude-code --claude-channel=false")
 	}
 	return nil
 }
@@ -424,11 +427,16 @@ func connectArgs(args []string) (clientID, connectOpts, error) {
 	var o connectOpts
 	fs.BoolVar(&o.dry, "dry-run", false, "print the new config instead of writing it")
 	fs.BoolVar(&o.sharesInbox, "shares-inbox", false, "the app reads this Mac's messages, with no inbox of its own")
-	fs.BoolVar(&o.channel, "claude-channel", false, "claude-code: new messages wake the session (needs Claude Code's channel opt-in)")
+	fs.BoolVar(&o.channel, "claude-channel", false, "advertise the Claude Code channel (enabled for claude-code by default)")
 	ids, flags := splitArgs(args)
 	if err := fs.Parse(flags); err != nil || len(ids) != 1 {
 		return "", o, errors.New(clientsUsage)
 	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "claude-channel" {
+			o.channelSet = true
+		}
+	})
 	return clientID(ids[0]), o, nil
 }
 

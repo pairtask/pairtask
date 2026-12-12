@@ -401,10 +401,7 @@ func entryArgs(t *testing.T, c client) []string {
 	return entry.Args
 }
 
-// Claude Code's channel is opt-in (Claude Tag follow-up a): connect with
-// --claude-channel adds it to the entry and says what Claude Code still
-// needs; a plain connect takes it out again.
-func TestConnectClaudeCodeWithItsChannelIsOptIn(t *testing.T) {
+func TestConnectClaudeCodeCanExplicitlyTurnItsChannelOff(t *testing.T) {
 	env := testEnv(t)
 	c, err := env.client(channelClient)
 	if err != nil {
@@ -420,9 +417,11 @@ func TestConnectClaudeCodeWithItsChannelIsOptIn(t *testing.T) {
 	if !strings.Contains(out.String(), "--dangerously-load-development-channels server:pairtask") {
 		t.Fatalf("no opt-in note: %q", out.String())
 	}
-	connect(t, env, channelClient, false)
+	if err := runConnect([]string{channelClient, "--claude-channel=false"}, env, &out, add); err != nil {
+		t.Fatal(err)
+	}
 	if args := entryArgs(t, c); slices.Contains(args, "--claude-channel") {
-		t.Fatalf("a plain connect kept the channel: %q", args)
+		t.Fatalf("the manual connection kept the channel: %q", args)
 	}
 }
 
