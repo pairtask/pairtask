@@ -146,3 +146,13 @@ func (c contactCounts) heldNow(contact string) *spaceHold {
 func (c contactCounts) spaceOnly(contact string) bool {
 	return c.managed[contact] && len(c.routes[contact]) == 0
 }
+
+// spaceHeldNow: contact's link is paused by lapsed maps, so a live link
+// admitted before they lapsed goes no further (#608). Unknown counts as
+// held: a round that can't tell waits for the next.
+func (h *Hub) spaceHeldNow(contact string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), PairingGrace)
+	defer cancel()
+	_, paused, err := h.spaceHeld(ctx, contact)
+	return paused || err != nil
+}
