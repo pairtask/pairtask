@@ -59,6 +59,8 @@ func holdIn(ctx context.Context, tx *sql.Tx, c holdChange) (bool, error) {
 		return false, err
 	case unpairedAt != "", (heldSince != "") == held:
 		return false, nil
+	case held && !managedNowIn(ctx, tx, contact):
+		return false, nil // a direct pairing replaced the space's: no space holds it
 	case uint64(generation) >= maxStoredGen:
 		return false, errGenerationExhausted
 	}
@@ -70,6 +72,15 @@ func holdIn(ctx context.Context, tx *sql.Tx, c holdChange) (bool, error) {
 		return true, nil // the operator's pause stands: the peer already sees paused
 	}
 	return true, queueChangeNotice(ctx, tx, contact, pauseNotice(held))
+}
+
+// managedNowIn: a space made the contact's current epoch and still
+// manages it, read in the hold's own transaction.
+func managedNowIn(ctx context.Context, tx *sql.Tx, contact string) bool {
+	var managed bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM space_contacts s JOIN peer_contacts c
+ON c.identity_key = s.workspace AND c.pairing_epoch = s.epoch WHERE s.workspace = ? AND c.unpaired_at = '')`, contact).Scan(&managed)
+	return err == nil && managed
 }
 
 var errGenerationExhausted = errors.New("the contact's generation is exhausted")
