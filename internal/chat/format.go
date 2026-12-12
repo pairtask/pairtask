@@ -97,7 +97,7 @@ func (f *formatter) codeIndent() indent {
 
 func (f *formatter) blankRow() {
 	if f.blank {
-		f.b.lines[len(f.b.lines)-1].collapsedRows++
+		f.b.lines[len(f.b.lines)-1].clipboard.hiddenRows++
 		f.b.skip() // collapsed: the source line still counts
 		return
 	}
@@ -115,7 +115,7 @@ func (f *formatter) code(line string) {
 	pos := 0
 	for i, part := range parts {
 		at, gap := wrapPart(plain, part, pos)
-		row := renderLine{id: f.b.id, src: f.b.src, col: at, text: string(in) + fenceStyle.Render(part), copyIndent: len(in)}
+		row := renderLine{id: f.b.id, src: f.b.src, col: at, text: string(in) + fenceStyle.Render(part), clipboard: copyLayout{indent: len(in)}}
 		f.b.lines = append(f.b.lines, row.withWrap(i, len(in), gap))
 		pos = at + len(part)
 	}
@@ -171,7 +171,7 @@ func (f *formatter) styledLine(text string, l lead, base lipgloss.Style) {
 			prefix = l.first
 		}
 		pos = at + len(part)
-		row := renderLine{id: f.b.id, src: f.b.src, col: l.skip + in.origin(at), text: string(body) + prefix + in.render(segment{at, pos}, base), copyIndent: len(body)}
+		row := renderLine{id: f.b.id, src: f.b.src, col: l.skip + in.origin(at), text: string(body) + prefix + in.render(segment{at, pos}, base), clipboard: copyLayout{indent: len(body)}}
 		f.b.lines = append(f.b.lines, row.withWrap(i, len(body)+ansi.StringWidth(prefix), gap))
 	}
 	f.b.src++

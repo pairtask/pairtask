@@ -142,7 +142,7 @@ func (m *Model) selectedText(a, b point) string {
 	for i := start; i <= end; i++ {
 		from, to := m.span(top+i, a, b)
 		row := rows[i]
-		from, to = max(from-left, row.copyIndent), to-left
+		from, to = max(from-left, row.clipboard.indent), to-left
 		if to <= from {
 			continue
 		}
@@ -151,7 +151,7 @@ func (m *Model) selectedText(a, b point) string {
 		}
 		visible := ansi.Strip(ansi.Truncate(row.text, m.width, "…"))
 		part := ansi.Cut(visible, from, to)
-		if i == end || !rows[i+1].wrapped {
+		if i == end || !rows[i+1].clipboard.wrapped {
 			part = strings.TrimRight(part, " ")
 		}
 		out.WriteString(part)
@@ -160,8 +160,8 @@ func (m *Model) selectedText(a, b point) string {
 }
 
 func (l renderLine) copyBreak(previous renderLine) string {
-	if l.wrapped {
-		return l.wrapGap
+	if l.clipboard.wrapped {
+		return l.clipboard.gap
 	}
-	return strings.Repeat("\n", 1+previous.collapsedRows)
+	return strings.Repeat("\n", 1+previous.clipboard.hiddenRows)
 }
