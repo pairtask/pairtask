@@ -17,13 +17,16 @@ import (
 // same text in view when a resize re-wraps it. Selection uses the soft
 // break's missing spaces and ignores the display indent.
 type renderLine struct {
-	id            string
-	src, col      int
-	text          string
-	wrapped       bool
-	wrapGap       string
-	copyIndent    int
-	collapsedRows int
+	id        string
+	src, col  int
+	text      string
+	clipboard copyLayout
+}
+
+type copyLayout struct {
+	indent, hiddenRows int
+	gap                string
+	wrapped            bool
 }
 
 func plainRows(parts []string) []renderLine {
@@ -44,7 +47,7 @@ func rowTexts(rows []renderLine) []string {
 
 func (l renderLine) withWrap(i, indent int, gap string) renderLine {
 	if i > 0 {
-		l.wrapped, l.wrapGap, l.copyIndent = true, gap, indent
+		l.clipboard = copyLayout{wrapped: true, gap: gap, indent: indent}
 	}
 	return l
 }
@@ -66,7 +69,7 @@ func wrappedRows(text string, parts []string, in indent) []renderLine {
 		plain := ansi.Strip(part)
 		at, gap := wrapPart(text, plain, end)
 		col += ansi.StringWidth(gap)
-		row := renderLine{col: col, text: string(in) + part, copyIndent: len(in)}
+		row := renderLine{col: col, text: string(in) + part, clipboard: copyLayout{indent: len(in)}}
 		rows = append(rows, row.withWrap(i, len(in), gap))
 		end = min(len(text), at+len(plain))
 		col += ansi.StringWidth(plain)
@@ -211,7 +214,7 @@ func (b *lineBuilder) addLaidOut(l *bodyLayout) {
 func (b *lineBuilder) add(parts []string, in indent) {
 	col := 0
 	for _, part := range parts {
-		b.lines = append(b.lines, renderLine{id: b.id, src: b.src, col: col, text: string(in) + part, copyIndent: len(in)})
+		b.lines = append(b.lines, renderLine{id: b.id, src: b.src, col: col, text: string(in) + part, clipboard: copyLayout{indent: len(in)}})
 		col += ansi.StringWidth(ansi.Strip(part))
 	}
 	b.src++
@@ -220,7 +223,7 @@ func (b *lineBuilder) add(parts []string, in indent) {
 func (b *lineBuilder) addRows(rows []renderLine) {
 	base, end := 0, 0
 	for i, row := range rows {
-		if i > 0 && !row.wrapped {
+		if i > 0 && !row.clipboard.wrapped {
 			base = end
 		}
 		row.id, row.src = b.id, b.src
