@@ -213,6 +213,9 @@ type SpaceMapStatus struct {
 	Refresh   string     `json:"refresh_error,omitempty"`
 	Managed   []string   `json:"managed,omitempty"` // contacts this space connected
 	Refused   []string   `json:"refused,omitempty"` // workspaces the operator refused
+	// ListedAgentCount is how many agents this workspace lists in the space.
+	// Absent when the broker has no count.
+	ListedAgentCount *int `json:"listed_agent_count,omitempty"`
 }
 
 // SpacePin is a space this workspace created or joined.

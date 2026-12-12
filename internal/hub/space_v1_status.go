@@ -32,11 +32,20 @@ func (h *Hub) mapStatus(ctx context.Context, _ protocol.SpaceRequest) (spaceStep
 	if err != nil {
 		h.log.Warn("spaces: labels unavailable", "err", err)
 	}
+	shares, err := h.store.SpaceShareCounts(ctx)
+	if err != nil {
+		h.log.Warn("spaces: listing counts unavailable", "err", err)
+		shares = nil
+	}
 	out := &protocol.SpaceResult{Maps: []protocol.SpaceMapStatus{}, Pins: []protocol.SpacePin{}}
 	for _, pin := range pins {
 		st, err := h.spaceMapStatus(ctx, pin.Space, local)
 		if err != nil {
 			return spaceStep{}, spaceRefusal(err.Error())
+		}
+		if shares != nil {
+			count := shares[pin.Space]
+			st.ListedAgentCount = &count
 		}
 		out.Maps = append(out.Maps, st)
 		out.Pins = append(out.Pins, h.labelledPinView(pin, labels))
