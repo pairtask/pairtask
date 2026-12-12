@@ -188,10 +188,41 @@ func TestConnectRefusesInlineCodexServers(t *testing.T) {
 
 func TestClientsReportsEachClient(t *testing.T) {
 	env := testEnv(t)
-	env.exe = "/Applications/Pairtask Preview.app/Contents/MacOS/pairtask-desktop"
 	writeFile(t, filepath.Join(env.home, ".cursor", "mcp.json"), `{"mcpServers":{"pairtask":{"command":"/old/pairtask-desktop","args":["mcp"]}}}`)
 	writeFile(t, filepath.Join(env.home, ".codex", "config.toml"), codexSample)
 	connect(t, env, "codex", false)
+	got := map[string]string{}
+	for _, s := range clientReports(t, env) {
+		got[s.ID] = describe(s)
+	}
+	want := map[string]string{"codex": "connected as agent codex", "cursor": "connected to another copy of pairtask", "claude-desktop": "not installed", "claude-code": "not installed"}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("%s: %q, want %q", id, got[id], w)
+		}
+	}
+}
+
+func TestClientsReportsLaunchArgumentsForNativeCLIs(t *testing.T) {
+	env := testEnv(t)
+	env.exe = "/Applications/Pairtask Preview.app/Contents/MacOS/pairtask-desktop"
+	got := map[string][]string{}
+	for _, s := range clientReports(t, env) {
+		got[s.ID] = s.Launch
+	}
+	want := map[string][]string{
+		"claude-code":    {env.exe, "start", "claude"},
+		"codex":          {env.exe, "start", "codex"},
+		"claude-desktop": nil,
+		"cursor":         nil,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("launch arguments = %#v, want %#v", got, want)
+	}
+}
+
+func clientReports(t *testing.T, env clientEnv) []clientStatus {
+	t.Helper()
 	var out bytes.Buffer
 	if err := runClients([]string{"--json"}, env, &out); err != nil {
 		t.Fatal(err)
@@ -200,23 +231,7 @@ func TestClientsReportsEachClient(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &all); err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]string{}
-	launch := map[string][]string{
-		"claude-code": {env.exe, "start", "claude"},
-		"codex":       {env.exe, "start", "codex"},
-	}
-	for _, s := range all {
-		got[s.ID] = describe(s)
-		if !slices.Equal(s.Launch, launch[s.ID]) {
-			t.Errorf("%s launch: %q, want %q", s.ID, s.Launch, launch[s.ID])
-		}
-	}
-	want := map[string]string{"codex": "connected as agent codex", "cursor": "connected to another copy of pairtask", "claude-desktop": "not installed", "claude-code": "not installed"}
-	for id, w := range want {
-		if got[id] != w {
-			t.Errorf("%s: %q, want %q", id, got[id], w)
-		}
-	}
+	return all
 }
 
 func TestConnectRejectsAnUnknownClient(t *testing.T) {
