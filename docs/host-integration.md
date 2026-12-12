@@ -31,6 +31,10 @@ and organization settings still control access to channels. The Codex
 launch uses ordinary MCP. Use the inbox tools from an active Codex turn to
 check for messages.
 
+Call `local_agents` from a Desktop agent session to find local agent IDs for
+`send`. A `listening` entry has an active channel with delivery to the host
+unconfirmed.
+
 `pairtask-desktop connect claude-code` adds the channel capability to your
 saved connection. When starting Claude Code directly, enable the Pairtask
 channel and call `listen` in the session. For a saved manual connection

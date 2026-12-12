@@ -45,7 +45,8 @@ func announceAtStart(ctx context.Context, c *bridge.LazyClient) {
 // to the copy that does), and the client reconnects when another copy
 // takes the node over, after one call reports the gap.
 func runAsAgent(ctx context.Context, dir string, agent agentFlags, transport mcp.Transport) error {
-	c, err := bridge.NewRedialingClient(bridge.ClientConfig{SocketPath: desktop.AgentSocketPath(dir), AgentID: agent.id,
+	socket := desktop.AgentSocketPath(dir)
+	c, err := bridge.NewRedialingClient(bridge.ClientConfig{SocketPath: socket, AgentID: agent.id,
 		Harness: "pairtask-desktop", ChannelAdvertised: agent.channel})
 	if err != nil {
 		return err
@@ -56,14 +57,18 @@ func runAsAgent(ctx context.Context, dir string, agent agentFlags, transport mcp
 		defer stop() // before c.Close, which waits for an announcement under way
 		go announceAtStart(announcing, c)
 	}
+	run := func(s *mcp.Server, t mcp.Transport) error {
+		desktop.AddLocalAgentsTool(s, socket)
+		return s.Run(ctx, t)
+	}
 	if !agent.channel {
-		return bridge.NewMCP(c).Run(ctx, transport)
+		return run(bridge.NewMCP(c), transport)
 	}
 	t := &bridge.ChannelTransport{Transport: transport}
 	listener := bridge.NewListener(ctx, c, t)
 	defer listener.Close()
 	if agent.autoListen {
-		return bridge.NewAutoChannelMCP(listener).Run(ctx, t)
+		return run(bridge.NewAutoChannelMCP(listener), t)
 	}
-	return bridge.NewHostMCP(listener, true).Run(ctx, t)
+	return run(bridge.NewHostMCP(listener, true), t)
 }
