@@ -72,8 +72,18 @@ workspace controlling what it shares.
 
    Run it again later to upgrade, then restart your agent sessions
    ([why](docs/sandbox.md#after-an-upgrade-restart-agent-sessions)). Upgrades
-   end running sessions and keep your projects. If it stops on the Incus
-   server version, see [upgrades](docs/sandbox.md#upgrades).
+   end running sessions and keep your projects.
+
+   **macOS: if it stops on the Incus server version** (a new Mac does today,
+   since Colima ships Incus 7.1), upgrade the VM's Incus, then run the
+   installer again:
+
+   ```sh
+   pk vm incus-upgrade
+   ```
+
+   It shows what it will do and asks first
+   ([details](docs/sandbox.md#upgrade-the-vms-incus)).
 
    To update only the agent tools (Claude Code, Codex and the CodeScene MCP
    server), without replacing the sandbox:

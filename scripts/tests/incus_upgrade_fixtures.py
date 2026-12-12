@@ -46,6 +46,6 @@ def manifest_for(obs):
             "server_version": obs.server_version, "expected_server": "7.5", "pins": pins,
             "transaction": transaction_for(pins), "holds": list(obs.holds),
             "units": {name: asdict(unit) for name, unit in obs.units.items()},
-            "instances": copy.deepcopy(obs.instances), "pools": copy.deepcopy(obs.pools),
+            "instances": copy.deepcopy(obs.instances), "volumes": obs.volumes, "pools": copy.deepcopy(obs.pools),
             "packages": {name: asdict(package) for name, package in obs.packages.items()},
             "blockers": []}

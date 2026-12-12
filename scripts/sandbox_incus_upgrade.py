@@ -1,8 +1,12 @@
 """Upgrade the held Incus packages of the dedicated Colima VM (#312): a
 read-only plan that writes a manifest, and an apply that re-derives and
 re-checks everything before it stops Incus, backs it up, installs exactly
-the planned versions and restores what it found. Only self-contained `dir`
-storage under /var/lib/incus is supported; any other pool stops the plan.
+the planned versions and restores what it found. With instances, only
+self-contained `dir` storage under /var/lib/incus is supported; any other
+pool stops the plan. An empty VM (no instances, no custom volumes), which
+every fresh install starts as, holds nothing a pool backup would keep: any
+pool will do, and the backup is Incus's database. `upgrade_now` is the one
+command: refresh the lists, plan, ask, apply.
 
 Every command goes through an injected Runner. The manifest is data only:
 apply never takes commands, paths or package scope from it.
@@ -38,7 +42,8 @@ VERSION = re.compile(r"[0-9][0-9A-Za-z.+~:-]*")
 # mktemp -d's private, newly made directory for one apply's backup.
 BACKUP_RESERVED = re.compile(re.escape(BACKUP_DIR) + r"/pairtask-incus-[A-Za-z0-9]{10}")
 CLEANUP = ("remove our policy-rc.d", "restore holds", "restore Incus units")
-SNAPSHOT = ("server_version", "holds", "units", "instances", "pools", "packages")
+SNAPSHOT = ("server_version", "holds", "units", "instances", "volumes", "pools", "packages")
+DATABASE = INCUS_DIR + "/database"
 
 # A simulated transaction line: ("Inst" | "Conf" | "Remv" | ..., package, version).
 TxLine = Tuple[str, str, str]
@@ -88,6 +93,7 @@ class Unit:
 class Observation:
     server_version: Optional[str] = None
     instances: List[Dict[str, str]] = field(default_factory=list)  # {project, name, status}
+    volumes: int = 0  # custom storage volumes, in every project
     pools: List[Dict[str, str]] = field(default_factory=list)      # {name, driver, source}
     packages: Dict[str, Package] = field(default_factory=dict)
     holds: List[str] = field(default_factory=list)
@@ -97,6 +103,7 @@ class Observation:
     incus_root: Optional[str] = None
     backup_free_bytes: int = 0
     incus_bytes: int = 0
+    database_bytes: int = 0
     # Per package, whether its candidate is at least what is installed
     # (dpkg --compare-versions CANDIDATE ge INSTALLED): False is a downgrade,
     # None unknown; both block.
@@ -116,6 +123,7 @@ def observe(runner: Runner) -> Observation:
     obs.instances = [{"project": str(i.get("project", "default")), "name": str(i.get("name")), "status": str(i.get("status"))}
                      for i in incus_json(runner, ["list", "--all-projects", "--format", "json", TARGET["remote"] + ":"])]
     obs.pools = [pool_entry(runner, p) for p in incus_json(runner, ["storage", "list", "--format", "json", TARGET["remote"] + ":"])]
+    obs.volumes = custom_volumes(runner, obs.pools)
     obs.incus_root = realpath(runner, INCUS_DIR)
     obs.packages = parse_policy(vm_out(runner, ["apt-cache", "policy", *PACKAGES], QUERY))
     obs.holds = vm_out(runner, ["apt-mark", "showhold"], QUERY).split()
@@ -123,8 +131,25 @@ def observe(runner: Runner) -> Observation:
     obs.policy_rc_d_exists = runner.vm(["test", "-e", POLICY], QUERY).returncode == 0
     obs.backup_free_bytes = first_int(vm_out(runner, ["df", "--output=avail", "-B1", BACKUP_DIR], QUERY).split()[1:])
     obs.incus_bytes = first_int(vm_out(runner, ["du", "-sb", INCUS_DIR], QUERY).split())
+    obs.database_bytes = first_int(vm_out(runner, ["du", "-sb", DATABASE], QUERY).split())
     obs.upgrades = {name: compare(runner, package) for name, package in obs.packages.items()}
     return obs
+
+
+def custom_volumes(runner: Runner, pools: List[Dict[str, Optional[str]]]) -> int:
+    """How many custom storage volumes the VM's Incus holds, in every pool
+    and project: the client lists one pool at a time."""
+    count = 0
+    for pool in pools:
+        found = incus_json(runner, ["storage", "volume", "list", "--all-projects", "--format", "json",
+                                    f"{TARGET['remote']}:{pool['name']}"])
+        count += sum(1 for v in found if isinstance(v, dict) and v.get("type") == "custom")
+    return count
+
+
+def empty(obs: Observation) -> bool:
+    """No instance and no custom volume anywhere: nothing a pool backup keeps."""
+    return not obs.instances and obs.volumes == 0
 
 
 def pool_entry(runner: Runner, pool: dict) -> Dict[str, Optional[str]]:
@@ -238,7 +263,10 @@ def compare(runner: Runner, package: Package) -> Optional[bool]:
 
 def transaction(runner: Runner, pins: Dict[str, str]) -> List[TxLine]:
     """The lines of `apt-get -s install pkg=ver ...` for exactly these pins."""
-    return parse_transaction(vm_out(runner, ["apt-get", "-s", "install", "-y", "--no-remove", *pin_args(pins)], APT))
+    # A simulation only; apt refuses even to simulate a change to a held
+    # package (Colima holds Incus) without --allow-change-held-packages.
+    return parse_transaction(vm_out(runner, ["apt-get", "-s", "install", "-y", "--no-remove",
+                                             "--allow-change-held-packages", *pin_args(pins)], APT))
 
 
 def pin_args(pins: Dict[str, str]) -> List[str]:
@@ -274,19 +302,36 @@ def blockers(obs: Observation, tx: List[TxLine]) -> List[str]:
     found += unit_blockers(obs)
     if obs.incus_root != INCUS_DIR:
         found.append(f"{INCUS_DIR} isn't a plain directory here (resolves to {obs.incus_root}); upgrade manually")
-    found += [f"storage pool {p['name']} ({p['driver']}) isn't self-contained under {INCUS_DIR}; back it up "
-              "and upgrade manually" for p in obs.pools if not self_contained(p)]
+    found += pool_blockers(obs)
     found += package_blockers(obs)
     found += [f"the transaction would {op} {name}" for op, name, _ in tx if op not in ("Inst", "Conf")]
     if obs.policy_rc_d_exists:
         found.append(f"{POLICY} already exists; it belongs to the VM's administrator")
-    if obs.backup_free_bytes < obs.incus_bytes + SPACE_MARGIN:
-        found.append(f"{BACKUP_DIR} lacks room for a backup of {INCUS_DIR}")
+    if obs.backup_free_bytes < backup_bytes(obs) + SPACE_MARGIN:
+        found.append(f"{BACKUP_DIR} lacks room for a backup of {backup_root(obs)}")
     return found
 
 
-# The unit states apply can restore exactly.
-UNIT_ACTIVE, UNIT_ENABLED = ("active", "inactive"), ("enabled", "disabled")
+def pool_blockers(obs: Observation) -> List[str]:
+    """Pools a full-server backup wouldn't hold; none matter in an empty VM."""
+    if empty(obs):
+        return []
+    return [f"storage pool {p['name']} ({p['driver']}) isn't self-contained under {INCUS_DIR}; back it up "
+            "and upgrade manually (https://github.com/pairtask/pairtask/issues/326)" for p in obs.pools if not self_contained(p)]
+
+
+def backup_root(obs: Observation) -> str:
+    """What apply backs up: the database alone in an empty VM, else all of Incus."""
+    return DATABASE if empty(obs) else INCUS_DIR
+
+
+def backup_bytes(obs: Observation) -> int:
+    return obs.database_bytes if empty(obs) else obs.incus_bytes
+
+
+# The unit states apply can restore exactly. indirect and static
+# enablement is left as it is, and the after-check confirms it unchanged.
+UNIT_ACTIVE, UNIT_ENABLED = ("active", "inactive"), ("enabled", "disabled", "indirect", "static")
 
 
 def unit_blockers(obs: Observation) -> List[str]:
@@ -357,7 +402,7 @@ def plan(runner: Runner) -> dict:
             "expected_server": expected_server(incus.candidate or ""), "pins": pins,
             "transaction": [list(line) for line in tx], "holds": list(obs.holds),
             "units": {name: asdict(unit) for name, unit in obs.units.items()},
-            "instances": obs.instances, "pools": obs.pools,
+            "instances": obs.instances, "volumes": obs.volumes, "pools": obs.pools,
             "packages": {name: asdict(package) for name, package in obs.packages.items()},
             "blockers": blockers(obs, tx)}
 
@@ -524,7 +569,7 @@ class Upgrade:
         obs = self.obs
         return {"server_version": obs.server_version, "holds": list(obs.holds),
                 "units": {name: asdict(unit) for name, unit in obs.units.items()},
-                "instances": obs.instances, "pools": obs.pools,
+                "instances": obs.instances, "volumes": obs.volumes, "pools": obs.pools,
                 "packages": {name: asdict(package) for name, package in obs.packages.items()}}
 
     def upgrade(self) -> None:
@@ -556,7 +601,7 @@ class Upgrade:
         reserved = BACKUP_RESERVED.fullmatch(directory) is not None
         self.step("reserve a new backup directory", reserved, directory)
         path = f"{directory}/incus.tar.gz"
-        members = [INCUS_DIR.lstrip("/")] + [f for f in ("etc/subuid", "etc/subgid")
+        members = [backup_root(self.obs).lstrip("/")] + [f for f in ("etc/subuid", "etc/subgid")
                                              if self.runner.vm(["test", "-e", "/" + f], QUERY).returncode == 0]
         made = self.runner.vm(["tar", "--numeric-owner", "--xattrs", "--acls", "-czpf", path, "-C", "/", *members], TAR)
         self.step("back up " + INCUS_DIR, made.returncode == 0, made.stderr.strip() or path)
@@ -677,3 +722,24 @@ class Upgrade:
         found = server_version(incus_json(self.runner, ["query", TARGET["remote"] + ":/1.0"]))
         ok = found == self.expected and supported_text(found)
         self.step("server is " + self.expected, ok, "" if ok else f"server reports {found}; the backup is {backup}")
+
+
+def upgrade_now(runner: Runner, yes: bool, confirm, say) -> List[Step]:
+    """The one command (pk vm incus-upgrade): nothing when the server is
+    supported; else refresh the package lists, plan, say the plan, ask (or
+    take yes), and apply it. UpgradeError says why it stopped."""
+    found = server_version(incus_json(runner, ["query", TARGET["remote"] + ":/1.0"]))
+    if supported_text(found):
+        say(f"Incus server {found} is supported; nothing to upgrade.")
+        return []
+    update = runner.vm(["apt-get", "update"], APT)
+    if update.returncode != 0:
+        raise UpgradeError("apt-get update in the VM failed: " + update.stderr.strip())
+    manifest = json.loads(json.dumps(plan(runner)))
+    for line in describe(manifest):
+        say(line)
+    if manifest["blockers"]:
+        raise UpgradeError("can't upgrade: " + "; ".join(manifest["blockers"]))
+    if not (yes or confirm()):
+        raise UpgradeError("not upgraded: declined before any package or service changed")
+    return apply(runner, manifest, True)
