@@ -58,6 +58,9 @@ func (m *Model) contactPauseResult(req pendingRequest, resp protocol.Message) te
 	m.pairing.snapshot = &snapshot
 	m.refreshDirectory()
 	m.status = "resumed: queued messages can flow again"
+	if c, ok := m.contact(req.ids[0]); ok && spaceHeld(c) {
+		m.status = "resumed by you; still " + spaceHeldState + ", it resumes by itself"
+	}
 	if op == pairPause {
 		m.status = "paused: new traffic is blocked until /pair resume"
 	}
