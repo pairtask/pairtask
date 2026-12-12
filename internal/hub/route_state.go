@@ -68,7 +68,7 @@ func linkState(view *protocol.PairingContactView, facts linkFacts) {
 // maps hold it, unreachable while failing, else connected. It says whether
 // the spaces that could connect it apply, as they do while unreachable.
 func pairedState(view *protocol.PairingContactView, held *spaceHold) bool {
-	if heldPaused(view, held) {
+	if heldPaused(view, held) || pausedThere(view) {
 		return false
 	}
 	if failingNow(view) {
@@ -86,6 +86,16 @@ func heldPaused(view *protocol.PairingContactView, held *spaceHold) bool {
 	}
 	since := held.since
 	view.State, view.PausedReason, view.StateSince, view.AvailableThrough = protocol.LinkPaused, pairbookUnreachable, &since, held.spaces
+	return true
+}
+
+// pausedThere marks view paused when the peer said it is: its operator
+// paused it, or its spaces hold it (#608); either way nothing flows.
+func pausedThere(view *protocol.PairingContactView) bool {
+	if view.PeerState != protocol.LinkPaused {
+		return false
+	}
+	view.State, view.StateSince = protocol.LinkPaused, view.PeerStateAt
 	return true
 }
 

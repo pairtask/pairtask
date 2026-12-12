@@ -218,6 +218,9 @@ var laterColumns = []struct{ table, column, decl string }{
 	{"contact_notices_out", "budget", "INTEGER NOT NULL DEFAULT 5"},
 	// When it was last re-armed; NULL for never.
 	{"contact_notices_out", "rearmed_at", "TEXT"},
+	// When its spaces began holding a space-made contact (#608): a lapsed
+	// map still grants it and no current one does; "" while not held.
+	{"peer_contacts", "space_held_since", "TEXT NOT NULL DEFAULT ''"},
 }
 
 // columnAdded runs once, in the transaction that adds its column: what the
