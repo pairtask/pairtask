@@ -4,6 +4,7 @@ import "github.com/pairtask/pairtask/internal/protocol"
 
 func (l *Listener) statusLocked() ListenerStatus {
 	out := l.status
+	out.AgentChannelStatus = protocol.ChannelStatus(out.ChannelAdvertised, out.ChannelAdvertised && out.State == "listening_delivery_unconfirmed")
 	out.BufferedFrames, out.BufferedBytes = len(l.queue), l.bytes
 	return out
 }

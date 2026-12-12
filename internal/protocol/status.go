@@ -44,6 +44,7 @@ type StatusSnapshot struct {
 }
 
 type SessionStatus struct {
+	AgentChannelStatus
 	AgentID          string     `json:"agent_id"`
 	SessionID        string     `json:"session_id"`
 	State            string     `json:"state"`

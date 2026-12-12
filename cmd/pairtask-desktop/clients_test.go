@@ -188,6 +188,7 @@ func TestConnectRefusesInlineCodexServers(t *testing.T) {
 
 func TestClientsReportsEachClient(t *testing.T) {
 	env := testEnv(t)
+	env.exe = "/Applications/Pairtask Preview.app/Contents/MacOS/pairtask-desktop"
 	writeFile(t, filepath.Join(env.home, ".cursor", "mcp.json"), `{"mcpServers":{"pairtask":{"command":"/old/pairtask-desktop","args":["mcp"]}}}`)
 	writeFile(t, filepath.Join(env.home, ".codex", "config.toml"), codexSample)
 	connect(t, env, "codex", false)
@@ -200,8 +201,15 @@ func TestClientsReportsEachClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := map[string]string{}
+	launch := map[string][]string{
+		"claude-code": {env.exe, "start", "claude"},
+		"codex":       {env.exe, "start", "codex"},
+	}
 	for _, s := range all {
 		got[s.ID] = describe(s)
+		if !slices.Equal(s.Launch, launch[s.ID]) {
+			t.Errorf("%s launch: %q, want %q", s.ID, s.Launch, launch[s.ID])
+		}
 	}
 	want := map[string]string{"codex": "connected as agent codex", "cursor": "connected to another copy of pairtask", "claude-desktop": "not installed", "claude-code": "not installed"}
 	for id, w := range want {

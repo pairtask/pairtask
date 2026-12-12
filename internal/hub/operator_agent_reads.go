@@ -20,8 +20,12 @@ func (h *Hub) operatorAgentReads(ctx context.Context, clients map[string]*Client
 	}
 	out := make([]protocol.AgentRead, 0, len(reads))
 	for _, r := range reads {
-		out = append(out, protocol.AgentRead{AgentID: r.AgentID, Online: clients[r.AgentID] != nil,
-			Unread: r.Unread, OldestUnreadAt: r.OldestUnreadAt, LastReadAt: r.LastReadAt})
+		row := protocol.AgentRead{AgentID: r.AgentID, Unread: r.Unread, OldestUnreadAt: r.OldestUnreadAt, LastReadAt: r.LastReadAt}
+		if c := clients[r.AgentID]; c != nil {
+			row.Online = true
+			row.AgentChannelStatus = protocol.ChannelStatus(c.ChannelAdvertised, c.channelActive)
+		}
+		out = append(out, row)
 	}
 	detail := fmt.Sprintf("agents=%d", len(out))
 	if _, err := h.store.RecordOperatorAudit(ctx, store.OperatorAudit{Action: "agent_reads", PrincipalUID: req.uid, Result: store.AuditAccepted, Detail: detail}); err != nil {

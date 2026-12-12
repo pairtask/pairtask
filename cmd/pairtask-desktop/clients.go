@@ -57,8 +57,9 @@ const serverName = "pairtask"
 
 // client is one agent client and where it keeps its servers.
 type client struct {
-	ID    string // as given on the command line
-	Label string
+	ID       string // as given on the command line
+	Label    string
+	StartCLI string // argument to start for clients with a native CLI
 	// Config is the file listing its servers; Home is a folder whose
 	// presence means the client is installed.
 	Config, Home string
@@ -137,8 +138,8 @@ func (e clientEnv) clients() []client {
 	}
 	return []client{
 		{ID: "claude-desktop", Label: "Claude Desktop", Config: filepath.Join(claudeDir, "claude_desktop_config.json"), Home: claudeDir, JSONKey: "mcpServers", Names: []string{"claude-ai", "claude desktop", "claude-desktop"}},
-		{ID: "claude-code", Label: "Claude Code", Config: filepath.Join(e.home, ".claude.json"), Home: filepath.Join(e.home, ".claude"), JSONKey: "mcpServers", Names: []string{"claude-code"}},
-		{ID: "codex", Label: "Codex", Config: filepath.Join(e.home, ".codex", "config.toml"), Home: filepath.Join(e.home, ".codex"), Names: []string{"codex"}},
+		{ID: "claude-code", Label: "Claude Code", StartCLI: "claude", Config: filepath.Join(e.home, ".claude.json"), Home: filepath.Join(e.home, ".claude"), JSONKey: "mcpServers", Names: []string{"claude-code"}},
+		{ID: "codex", Label: "Codex", StartCLI: "codex", Config: filepath.Join(e.home, ".codex", "config.toml"), Home: filepath.Join(e.home, ".codex"), Names: []string{"codex"}},
 		{ID: "cursor", Label: "Cursor", Config: filepath.Join(e.home, ".cursor", "mcp.json"), Home: filepath.Join(e.home, ".cursor"), JSONKey: "mcpServers", Names: []string{"cursor"}},
 	}
 }
@@ -162,9 +163,10 @@ type clientStatus struct {
 	Other bool `json:"other,omitempty"`
 	// Agent is the agent ID the client runs as; empty when connected as the
 	// Mac's owner (owner mode, how v0.3 connected every app).
-	Agent  string `json:"agent,omitempty"`
-	Config string `json:"config"`
-	Error  string `json:"error,omitempty"`
+	Agent  string   `json:"agent,omitempty"`
+	Config string   `json:"config"`
+	Error  string   `json:"error,omitempty"`
+	Launch []string `json:"launch,omitempty"` // executable and arguments for this client's CLI launch
 	// LastSeen is when the client last started this node's MCP server:
 	// configured but never seen means it hasn't been restarted yet.
 	LastSeen *time.Time `json:"last_seen,omitempty"`
@@ -188,6 +190,9 @@ func runClients(args []string, env clientEnv, out io.Writer) error {
 	for _, c := range env.clients() {
 		s := env.status(c)
 		s.LastSeen = c.lastSeen(seen)
+		if c.StartCLI != "" && filepath.IsAbs(env.exe) {
+			s.Launch = []string{env.exe, "start", c.StartCLI}
+		}
 		all = append(all, s)
 	}
 	if *asJSON {

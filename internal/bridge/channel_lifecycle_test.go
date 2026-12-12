@@ -48,3 +48,20 @@ func TestAutoChannelDuplicateIdentityIsVisibleAndOwnerSurvives(t *testing.T) {
 	assertEqual(t, "failed activation inactive", l.Status().State, "inactive")
 	assertEqual(t, "owner preserved", owner.connectionError(), nil)
 }
+
+func TestChannelListensWithoutStatusSupportOnEarlierBroker(t *testing.T) {
+	c, remote := pipeClient(t)
+	c.protocolVersion = protocol.Version // An earlier same-version node did not echo channel support.
+	wire := fileRefsReadFrame(remote)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	p := &testPublisher{messages: make(chan protocol.Message, 1)}
+	l := NewListener(ctx, &LazyClient{gate: make(chan struct{}, 1), client: c, channelAdvertised: true}, p)
+	defer l.Close()
+
+	state, err := l.Activate(ctx)
+	requireNoError(t, err)
+	assertEqual(t, "local listener still starts", state.ChannelActive, true)
+	requireNoError(t, c.Send(ctx, "peer", "delivery still works"))
+	assertEqual(t, "only the ordinary message reaches the earlier broker", (<-wire).Type, protocol.TypeMsg)
+}
