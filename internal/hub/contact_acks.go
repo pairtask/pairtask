@@ -97,6 +97,7 @@ type contactCounts struct {
 	held     map[string]spaceHold             // what lapsed maps grant, by workspace (#608)
 	routes   map[string][]protocol.SpaceRoute // the shared spaces granting each machine now (#585)
 	detached map[string]bool                  // the machines this operator detached by an unpair (#585)
+	madeBy   map[string]string                // the space that made each pairing, ended or not (#612)
 }
 
 func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
@@ -119,11 +120,21 @@ func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
 	c.held = h.heldGrants(ctx)
 	c.routes = h.grantedRoutes(ctx)
 	c.detached = h.detachedNow(ctx)
+	c.madeBy = h.spaceMadeBy(ctx)
 	if c.holds, err = h.store.PeerMessages().HoldsNow(ctx); err != nil {
 		return c, err
 	}
 	c.waiting, err = h.store.PeerMessages().WaitingNow(ctx)
 	return c, err
+}
+
+// spaceMadeBy is the space that made each pairing; none when unreadable.
+func (h *Hub) spaceMadeBy(ctx context.Context) map[string]string {
+	made, err := h.store.SpaceMadeBy(ctx)
+	if err != nil {
+		h.log.Warn("contacts: pairing origins unavailable", "err", err)
+	}
+	return made
 }
 
 // detachedNow is the machines this operator detached (#585); none when
