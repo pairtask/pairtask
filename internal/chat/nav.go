@@ -289,9 +289,19 @@ func (m *Model) hostScopes() map[string]string {
 	return scopes
 }
 
+// offlineWord is how a host the roster doesn't show online is marked:
+// "offline" when the Pairbook keeps status, else nothing, since nothing is
+// known (#612).
+func (m *Model) offlineWord() string {
+	if m.spaceTabs.statusKnown {
+		return "offline"
+	}
+	return ""
+}
+
 // hostItems are one host and its agents.
 func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.SpaceWorkspace, scope string) []navItem {
-	host := navItem{kind: navHost, group: navSpaces, depth: 2, key: space, name: safe(w.Name), owner: safe(p.Name), tone: toneDown, right: "offline"}
+	host := navItem{kind: navHost, group: navSpaces, depth: 2, key: space, name: safe(w.Name), owner: safe(p.Name), tone: toneDown, right: m.offlineWord()}
 	if w.Name == "" {
 		host.name = protocol.MachineLabel("", w.Workspace)
 	}
@@ -346,10 +356,10 @@ func (m *Model) managedHost(c protocol.PairingContactView) []navItem {
 // and the nav shows it.
 func (m *Model) managedSpace(key viewKey) (string, bool) {
 	c, ok := m.contact(key.contact)
-	if !ok || !c.SpaceManaged {
+	if !ok || !c.SpaceManaged && c.MadeBySpace == "" {
 		return "", false
 	}
-	space := relaySpaceOf(c.Destination)
+	space := spaceOfPairing(c)
 	if space == "" && m.rosterLists(c.IdentityKey) {
 		space = m.spaceTabs.rosterFor
 	}
@@ -358,6 +368,15 @@ func (m *Model) managedSpace(key viewKey) (string, bool) {
 	}
 	_, shown := m.spaceTab(space)
 	return space, shown && !m.conv.hidden[spaceKey(space)]
+}
+
+// spaceOfPairing is the space c's pairing came from: the one that made it
+// (#612), else the one its relay route goes through.
+func spaceOfPairing(c protocol.PairingContactView) string {
+	if c.MadeBySpace != "" {
+		return c.MadeBySpace
+	}
+	return relaySpaceOf(c.Destination)
 }
 
 // rosterLists: the space roster read lists the workspace.

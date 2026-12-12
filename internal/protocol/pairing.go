@@ -139,6 +139,10 @@ type PairingContactView struct {
 	// Always sent: a client takes a missing value for a broker that
 	// doesn't know, and an explicit false for a pairing made by hand.
 	SpaceManaged bool `json:"space_managed"`
+	// MadeBySpace is the space whose connection made this pairing's
+	// current epoch, whether or not it still manages it: an ended one
+	// stays that space's (#612). Empty for one made by hand, code or link.
+	MadeBySpace string `json:"made_by_space,omitempty"`
 	// PausedAt is when this side's operator paused it (#276): no traffic
 	// either way until resumed; nil while active.
 	PausedAt *time.Time `json:"paused_at,omitempty"`
