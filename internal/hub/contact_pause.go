@@ -51,8 +51,8 @@ func (h *Hub) afterPause(contact string, paused bool) {
 // session, inbound or dialled, and the live link it becomes, uses only the
 // store it was admitted with.
 func (h *Hub) admit(ctx context.Context, contact string) (messaging.Store, error) {
-	if _, paused, err := h.spaceHeld(ctx, contact); paused || err != nil {
-		return nil, errors.Join(err, errSpaceHeld(paused))
+	if fenced, err := h.spaceFenced(ctx, contact); fenced || err != nil {
+		return nil, errors.Join(err, errSpaceHeld(fenced))
 	}
 	s, err := h.store.PeerMessages().Admit(ctx, contact)
 	if err != nil {
