@@ -14,7 +14,7 @@ import (
 // end of the first row, whole rows between, and the last row up to the
 // pointer. It never leaves the conversation: a pointer over the nav counts
 // as the conversation's left edge, so no nav cell is highlighted or copied.
-// The release copies the selected text, each row's trailing spaces cut.
+// The release copies the selected text, rejoining lines split for display.
 // A terminal's own selection (Shift or Option held) is the terminal's.
 
 type point struct{ x, y int }
@@ -125,19 +125,43 @@ func (m *Model) copySelection() tea.Cmd {
 		return nil
 	}
 	a, b := m.sel.ordered()
-	rows := strings.Split(ansi.Strip(m.screen()), "\n")
-	var out []string
-	for y := max(0, a.y); y <= b.y && y < len(rows); y++ {
-		from, to := m.span(y, a, b)
-		if to <= from {
-			continue
-		}
-		out = append(out, strings.TrimRight(ansi.Cut(rows[y], from, to), " "))
-	}
-	text := strings.TrimRight(strings.Join(out, "\n"), "\n")
+	text := m.selectedText(a, b)
 	if text == "" {
 		return nil
 	}
 	m.status = "copied the selection"
 	return tea.SetClipboard(text)
+}
+
+func (m *Model) selectedText(a, b point) string {
+	rows := m.mainArea(m.layout())
+	top, _ := m.transcriptRows()
+	left := m.chatLeft()
+	start, end := max(0, a.y-top), min(len(rows)-1, b.y-top)
+	var out strings.Builder
+	for i := start; i <= end; i++ {
+		from, to := m.span(top+i, a, b)
+		row := rows[i]
+		from, to = max(from-left, row.copyIndent), to-left
+		if to <= from {
+			continue
+		}
+		if i > start {
+			out.WriteString(row.copyBreak(rows[i-1]))
+		}
+		visible := ansi.Strip(ansi.Truncate(row.text, m.width, "…"))
+		part := ansi.Cut(visible, from, to)
+		if i == end || !rows[i+1].wrapped {
+			part = strings.TrimRight(part, " ")
+		}
+		out.WriteString(part)
+	}
+	return strings.TrimRight(out.String(), "\n")
+}
+
+func (l renderLine) copyBreak(previous renderLine) string {
+	if l.wrapped {
+		return l.wrapGap
+	}
+	return strings.Repeat("\n", 1+previous.collapsedRows)
 }

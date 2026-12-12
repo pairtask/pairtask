@@ -14,11 +14,64 @@ import (
 // renderLine is one visual line of the transcript: the entry it belongs to,
 // the logical line within the entry (src) and the cell offset of this wrapped
 // segment within that logical line (col). Anchoring by src and col keeps the
-// same text in view when a resize re-wraps it.
+// same text in view when a resize re-wraps it. Selection uses the soft
+// break's missing spaces and ignores the display indent.
 type renderLine struct {
-	id       string
-	src, col int
-	text     string
+	id            string
+	src, col      int
+	text          string
+	wrapped       bool
+	wrapGap       string
+	copyIndent    int
+	collapsedRows int
+}
+
+func plainRows(parts []string) []renderLine {
+	rows := make([]renderLine, len(parts))
+	for i, part := range parts {
+		rows[i].text = part
+	}
+	return rows
+}
+
+func rowTexts(rows []renderLine) []string {
+	parts := make([]string, len(rows))
+	for i, row := range rows {
+		parts[i] = row.text
+	}
+	return parts
+}
+
+func (l renderLine) withWrap(i, indent int, gap string) renderLine {
+	if i > 0 {
+		l.wrapped, l.wrapGap, l.copyIndent = true, gap, indent
+	}
+	return l
+}
+
+// wrapPart locates the next visible part after the previous part's end.
+// Word wrapping can omit intervening spaces. A hard wrap has no gap.
+func wrapPart(text, part string, end int) (start int, gap string) {
+	if i := strings.Index(text[end:], part); i >= 0 {
+		return end + i, text[end : end+i]
+	}
+	return end, ""
+}
+
+func wrappedRows(text string, parts []string, in indent) []renderLine {
+	text = ansi.Strip(text)
+	rows := make([]renderLine, 0, len(parts))
+	end, col := 0, 0
+	for i, part := range parts {
+		plain := ansi.Strip(part)
+		at, gap := wrapPart(text, plain, end)
+		col += ansi.StringWidth(gap)
+		row := renderLine{col: col, text: string(in) + part, copyIndent: len(in)}
+		rows = append(rows, row.withWrap(i, len(in), gap))
+		end = min(len(text), at+len(plain))
+		col += ansi.StringWidth(plain)
+	}
+	return rows
 }
 
 // indent is the prefix of an entry's wrapped lines.
@@ -55,7 +108,7 @@ func (m *Model) entryLines(e *entry) []renderLine {
 	width := m.transcriptWidth()
 	b := lineBuilder{id: e.msg.MessageID, seq: e.msg.Seq, renders: e.drawingsFor()}
 	b.add([]string{""}, flush)
-	b.add(e.headerAt(width, m.entryHeader), flush)
+	b.addRows(e.headerAt(width, m.entryHeader))
 	if e.msg.InReplyTo != "" {
 		b.add([]string{mutedStyle.Render("↳ " + m.replyLabel(e))}, body)
 	}
@@ -64,8 +117,8 @@ func (m *Model) entryLines(e *entry) []renderLine {
 	} else {
 		b.addLaidOut(e.bodyAt(width))
 	}
-	b.add(m.claimLines(e, width-len(body)), body)
-	b.add(e.statusAt(m.statusText(e), width), body)
+	b.addRows(m.claimLines(e, width))
+	b.addRows(e.statusAt(m.statusText(e), width))
 	if e.gapBelow {
 		b.add([]string{warnStyle.Render("── older messages may be missing here · /history loads them ──")}, body)
 	}
@@ -109,10 +162,10 @@ func (e *entry) bodyAt(width int) *bodyLayout {
 // message's own fields, which don't change, so the width is the whole key.
 type headerLayout struct {
 	width int
-	parts []string
+	parts []renderLine
 }
 
-func (e *entry) headerAt(width int, render func(*entry) []string) []string {
+func (e *entry) headerAt(width int, render func(*entry) []renderLine) []renderLine {
 	if h := e.header; h != nil && h.width == width {
 		return h.parts
 	}
@@ -125,7 +178,7 @@ func (e *entry) headerAt(width int, render func(*entry) []string) []string {
 type statusLayout struct {
 	text  string
 	width int
-	parts []string
+	parts []renderLine
 }
 
 // fits reports whether this layout is of the given state text and width.
@@ -133,7 +186,7 @@ func (s *statusLayout) fits(text string, width int) bool {
 	return s != nil && s.text == text && s.width == width
 }
 
-func (e *entry) statusAt(text string, width int) []string {
+func (e *entry) statusAt(text string, width int) []renderLine {
 	if e.status.fits(text, width) {
 		return e.status.parts
 	}
@@ -158,22 +211,22 @@ func (b *lineBuilder) addLaidOut(l *bodyLayout) {
 func (b *lineBuilder) add(parts []string, in indent) {
 	col := 0
 	for _, part := range parts {
-		b.lines = append(b.lines, renderLine{id: b.id, src: b.src, col: col, text: string(in) + part})
+		b.lines = append(b.lines, renderLine{id: b.id, src: b.src, col: col, text: string(in) + part, copyIndent: len(in)})
 		col += ansi.StringWidth(ansi.Strip(part))
 	}
 	b.src++
 }
 
-// addText adds a wrapped plain-text line; col is each part's byte offset in
-// the unwrapped text, which doesn't depend on where the wrap broke it.
-func (b *lineBuilder) addText(text string, parts []string, in indent) {
-	pos := 0
-	for _, part := range parts {
-		if i := strings.Index(text[pos:], part); i >= 0 {
-			pos += i
+func (b *lineBuilder) addRows(rows []renderLine) {
+	base, end := 0, 0
+	for i, row := range rows {
+		if i > 0 && !row.wrapped {
+			base = end
 		}
-		b.lines = append(b.lines, renderLine{id: b.id, src: b.src, col: pos, text: string(in) + part})
-		pos += len(part)
+		row.id, row.src = b.id, b.src
+		row.col += base
+		end = row.col + ansi.StringWidth(row.text)
+		b.lines = append(b.lines, row)
 	}
 	b.src++
 }
@@ -188,11 +241,12 @@ func (m *Model) statusText(e *entry) string {
 }
 
 // statusLines wraps the delivery state; a sent message's is muted.
-func statusLines(e *entry, text string, width int) []string {
-	if e.direction == "received" {
-		return wrap(text, width-len(body))
+func statusLines(e *entry, text string, width int) []renderLine {
+	parts := wrap(text, width-len(body))
+	if e.direction != "received" {
+		parts = styled(parts, mutedStyle)
 	}
-	return styled(wrap(text, width-len(body)), mutedStyle)
+	return wrappedRows(text, parts, body)
 }
 
 func styled(parts []string, style lipgloss.Style) []string {
@@ -202,7 +256,7 @@ func styled(parts []string, style lipgloss.Style) []string {
 	return parts
 }
 
-func (m *Model) entryHeader(e *entry) []string {
+func (m *Model) entryHeader(e *entry) []renderLine {
 	width := m.transcriptWidth()
 	stamp := ""
 	if e.msg.TS != nil {
@@ -219,10 +273,11 @@ func (m *Model) entryHeader(e *entry) []string {
 	seq := mutedStyle.Render(fmt.Sprintf("#%d", e.msg.Seq))
 	gap := width - ansi.StringWidth(left) - ansi.StringWidth(seq)
 	if gap >= 2 {
-		return []string{left + strings.Repeat(" ", gap) + seq}
+		return []renderLine{{text: left + strings.Repeat(" ", gap) + seq}}
 	}
 	// Narrow: the number leads, and a long sender wraps instead of being cut.
-	return wrap(seq+"  "+left, width)
+	text := seq + "  " + left
+	return wrappedRows(text, wrap(text, width), flush)
 }
 
 // receivedAudience names who a received message went to: everyone for an
