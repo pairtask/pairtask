@@ -39,15 +39,21 @@ func AddLocalAgentsTool(s *mcp.Server, socket string) {
 
 func localAgentList(snapshot protocol.StatusSnapshot) localAgentsResult {
 	out := localAgentsResult{Agents: []localAgent{}, Truncated: snapshot.SessionsTruncated}
-	seen := make(map[string]bool, len(snapshot.Sessions))
-	// The broker lists live sessions before recent sessions, newest first
-	// within the history. Use the first observation of each agent ID.
+	positions := make(map[string]int, len(snapshot.Sessions))
 	for _, s := range snapshot.Sessions {
-		if seen[s.AgentID] {
+		if s.AgentID == "" {
 			continue
 		}
-		seen[s.AgentID] = true
-		out.Agents = append(out.Agents, localAgentFromSession(s))
+		agent := localAgentFromSession(s)
+		i, seen := positions[s.AgentID]
+		switch {
+		case !seen:
+			positions[s.AgentID] = len(out.Agents)
+			out.Agents = append(out.Agents, agent)
+		case agent.Online:
+			// A live session takes precedence over history in either order.
+			out.Agents[i] = agent
+		}
 	}
 	return out
 }
