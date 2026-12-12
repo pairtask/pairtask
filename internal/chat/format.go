@@ -97,6 +97,7 @@ func (f *formatter) codeIndent() indent {
 
 func (f *formatter) blankRow() {
 	if f.blank {
+		f.b.lines[len(f.b.lines)-1].collapsedRows++
 		f.b.skip() // collapsed: the source line still counts
 		return
 	}
@@ -112,12 +113,11 @@ func (f *formatter) code(line string) {
 	in := f.codeIndent()
 	parts := strings.Split(ansi.Hardwrap(plain, max(1, f.width-len(in)), true), "\n")
 	pos := 0
-	for _, part := range parts {
-		if at := strings.Index(plain[pos:], part); at >= 0 {
-			pos += at
-		}
-		f.b.lines = append(f.b.lines, renderLine{id: f.b.id, src: f.b.src, col: pos, text: string(in) + fenceStyle.Render(part)})
-		pos += len(part)
+	for i, part := range parts {
+		at, gap := wrapPart(plain, part, pos)
+		row := renderLine{id: f.b.id, src: f.b.src, col: at, text: string(in) + fenceStyle.Render(part), copyIndent: len(in)}
+		f.b.lines = append(f.b.lines, row.withWrap(i, len(in), gap))
+		pos = at + len(part)
 	}
 	f.b.src++
 }
@@ -165,15 +165,14 @@ func (f *formatter) styledLine(text string, l lead, base lipgloss.Style) {
 	parts := wrap(in.plain, avail)
 	pos := 0
 	for i, part := range parts {
-		if at := strings.Index(in.plain[pos:], part); at >= 0 {
-			pos += at
-		}
+		at, gap := wrapPart(in.plain, part, pos)
 		prefix := l.rest
 		if i == 0 {
 			prefix = l.first
 		}
-		f.b.lines = append(f.b.lines, renderLine{id: f.b.id, src: f.b.src, col: l.skip + in.origin(pos), text: string(body) + prefix + in.render(segment{pos, pos + len(part)}, base)})
-		pos += len(part)
+		pos = at + len(part)
+		row := renderLine{id: f.b.id, src: f.b.src, col: l.skip + in.origin(at), text: string(body) + prefix + in.render(segment{at, pos}, base), copyIndent: len(body)}
+		f.b.lines = append(f.b.lines, row.withWrap(i, len(body)+ansi.StringWidth(prefix), gap))
 	}
 	f.b.src++
 }

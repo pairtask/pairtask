@@ -48,7 +48,7 @@ func allReleased(assignments []protocol.Assignment) bool {
 
 // assignmentLines are the muted lines for a sent message's assignments,
 // wrapped to the width.
-func (m *Model) assignmentLines(e *entry, width int) []string {
+func (m *Model) assignmentLines(e *entry, width int) []renderLine {
 	if e.direction != "sent" {
 		return nil
 	}
@@ -56,11 +56,8 @@ func (m *Model) assignmentLines(e *entry, width int) []string {
 	if summary == "" {
 		return nil
 	}
-	var lines []string
-	for _, line := range wrap("◇ "+summary, width) {
-		lines = append(lines, mutedStyle.Render(line))
-	}
-	return lines
+	text := "◇ " + summary
+	return wrappedRows(text, styled(wrap(text, width-len(body)), mutedStyle), body)
 }
 
 // assignmentRows are /claims rows: each assignee and its state with its

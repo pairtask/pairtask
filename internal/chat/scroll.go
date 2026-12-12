@@ -53,15 +53,11 @@ func (m *Model) anchorIndex(lines []renderLine) int {
 }
 
 // transcriptWindow is the visible part of the transcript.
-func (m *Model) transcriptWindow(height int) []string {
+func (m *Model) transcriptWindow(height int) []renderLine {
 	lines := m.transcript()
 	start := m.top(lines, height)
 	end := min(len(lines), start+height)
-	window := make([]string, 0, end-start)
-	for _, l := range lines[start:end] {
-		window = append(window, l.text)
-	}
-	return window
+	return lines[start:end]
 }
 
 // scrollPage moves a page up (-1) or down (1). Paging up past the oldest

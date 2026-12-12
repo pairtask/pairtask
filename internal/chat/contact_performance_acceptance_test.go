@@ -90,13 +90,13 @@ func TestContactPerformanceAcceptanceTrustRefreshChangesCachedVerdict(t *testing
 	thread := m.contacts.thread(contact)
 	thread.signing = roots
 	thread.merge([]protocol.ContactMessageView{row})
-	trusted := strings.Join(m.contactLines(contact).lines, "\n")
+	trusted := strings.Join(rowTexts(m.contactLines(contact).lines), "\n")
 	if !strings.Contains(trusted, "signed by their operator") {
 		t.Fatalf("accepted key did not verify: %s", trusted)
 	}
 	thread.signing.roots[0].Approved = false
 	thread.merge(nil) // a new page can change roots without adding messages
-	untrusted := strings.Join(m.contactLines(contact).lines, "\n")
+	untrusted := strings.Join(rowTexts(m.contactLines(contact).lines), "\n")
 	if !strings.Contains(untrusted, "key not accepted") || strings.Contains(untrusted, "signed by their operator") {
 		t.Fatalf("key change kept the cached trust verdict: %s", untrusted)
 	}
