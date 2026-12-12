@@ -48,6 +48,8 @@ func contactReach(c protocol.PairingContactView) string {
 		return "unpaired by you"
 	case pausedHere(c):
 		return "paused by you"
+	case spaceHeld(c):
+		return "paused: Pairbook unreachable"
 	case peerStates[c.PeerState] != "":
 		return peerStates[c.PeerState]
 	case !c.SpaceManaged:

@@ -13,14 +13,23 @@ import (
 // spaces' maps again, and says how that went. The operator's own pause
 // comes first: /pair resume lifts that one.
 
-const kindSpaceRetry = "space retry"
+const (
+	kindSpaceRetry = "space retry"
+	spaceHeldState = "paused: its space's Pairbook can't be reached"
+	spaceHeldNote  = spaceHeldState + " · resumes by itself · /pair resume to try now"
+)
 
 func init() { responseHandlers[kindSpaceRetry] = (*Model).spaceRetryResult }
 
 // spaceHeldHere: contact is paused by its spaces, not by this operator.
 func (m *Model) spaceHeldHere(contact string) bool {
 	c, ok := m.contact(contact)
-	return ok && !pausedHere(c) && c.State == protocol.LinkPaused && c.PausedReason != ""
+	return ok && spaceHeld(c)
+}
+
+// spaceHeld: c's spaces hold it paused, and this operator didn't pause it.
+func spaceHeld(c protocol.PairingContactView) bool {
+	return !pausedHere(c) && c.State == protocol.LinkPaused && c.PausedReason != ""
 }
 
 // spaceRetry asks the broker to read the holding spaces' maps now.

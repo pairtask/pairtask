@@ -18,7 +18,7 @@ import (
 // direct pairing, or one another current map grants, isn't affected.
 
 // errSpacePaused refuses a session with a link its spaces hold paused.
-var errSpacePaused = errors.New("paused: its space's Pairbook can't be reached; it resumes once the Pairbook answers")
+var errSpacePaused = errors.New("paused: no current map of its spaces grants it; it resumes once its space's Pairbook answers with one that does")
 
 // pairbookUnreachable is a link's PausedReason while lapsed maps hold it.
 const pairbookUnreachable = "pairbook_unreachable"
@@ -118,6 +118,24 @@ func retried(route protocol.SpaceRoute, err error) protocol.SpaceRetry {
 
 func init() { spaceOps[protocol.SpaceOpMapRetry] = (*Hub).mapRetry }
 
+// spaceFenced: contact is space-made and no current map grants it, so no
+// traffic flows, whatever a lapsed map would show or a reconcile decide
+// (codex-1's review of #610: a map that withdraws it, read by Resume,
+// must not reopen it until the reconcile retires it).
+func (h *Hub) spaceFenced(ctx context.Context, contact string) (bool, error) {
+	ep, err := h.PairingEndpoint()
+	if err != nil || h.store == nil {
+		return false, nil
+	}
+	managed, err := h.store.SpaceManagedContact(ctx, contact)
+	if err != nil || !managed {
+		return false, err
+	}
+	desired, err := h.desiredPeers(ctx, ep.Identity.Fingerprint())
+	_, granted := desired[contact]
+	return !granted || err != nil, err
+}
+
 // heldGrants are what lapsed maps grant now, for the views; none when they
 // can't be read.
 func (h *Hub) heldGrants(ctx context.Context) map[string]spaceHold {
@@ -153,6 +171,6 @@ func (c contactCounts) spaceOnly(contact string) bool {
 func (h *Hub) spaceHeldNow(contact string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), PairingGrace)
 	defer cancel()
-	_, paused, err := h.spaceHeld(ctx, contact)
-	return paused || err != nil
+	fenced, err := h.spaceFenced(ctx, contact)
+	return fenced || err != nil
 }
