@@ -61,9 +61,8 @@ def guidance(remote: str) -> str:
     if remote == "local":
         return ("Upgrade the host's Incus packages from the repository you installed them from; "
                 "pairtask doesn't manage this host's Incus. See docs/sandbox.md, Incus server version.")
-    return ("The Colima VM holds its Incus packages, so `apt upgrade` and `brew upgrade incus` won't move the server: "
-            "upgrade the held incus packages inside the VM deliberately, after stopping the sandbox and backing up "
-            "Incus. See docs/sandbox.md, Incus server version.")
+    return ("Run: pk vm incus-upgrade (it plans, asks, then upgrades the VM's Incus). "
+            "See docs/sandbox.md, Incus server version.")
 
 
 def check(metadata: object, remote: str) -> str:
@@ -89,4 +88,11 @@ def query_server(remote: str, run=None) -> object:
         return json.loads(result.stdout)
     except (subprocess.SubprocessError, OSError, ValueError) as err:
         raise IncusVersionError(f"Incus server version on {remote} is unverified (its /1.0 query failed: "
-                                f"{type(err).__name__}); pairtask requires {REQUIREMENT}.") from err
+                                f"{type(err).__name__}); pairtask requires {REQUIREMENT}.{unreachable_hint(remote)}") from err
+
+
+def unreachable_hint(remote: str) -> str:
+    """What to try when the server didn't answer: on macOS, the VM may not run."""
+    if remote == "local":
+        return " Check that Incus runs: incus version local:"
+    return " If the pairtask VM isn't running, start it: pk vm apply"
