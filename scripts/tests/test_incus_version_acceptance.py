@@ -19,6 +19,7 @@ from unittest.mock import Mock, patch
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 import sandbox_incus_version as policy
+import sandbox_operator_config as operator_config
 import sandbox_operator_plan as plan_policy
 import sandbox_operator_workflow as workflow
 
@@ -186,6 +187,36 @@ class ProvisionVersionTests(unittest.TestCase):
                 PROVISION.main()
                 query.assert_called_once_with("local")
                 operation.assert_called_once_with(args, Path("/mock/state"), metadata("7.0.2")["environment"])
+
+    def test_pairing_retry_after_incus_upgrade_reuses_the_operator_state(self):
+        args = SimpleNamespace(action="pairing-on", remote="local", destroy=False,
+                               state_dir=None, project="unit")
+        with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
+            location = Path(temp) / "locations.json"
+            state = Path(temp) / args.project
+            stack.enter_context(patch.object(operator_config, "worktree_directories", return_value=[]))
+            stack.enter_context(patch.object(PROVISION, "arguments", return_value=args))
+            stack.enter_context(patch.object(PROVISION, "query_server",
+                                             side_effect=[metadata("7.1"), metadata("7.7")]))
+            stack.enter_context(patch.object(
+                PROVISION, "deployment_directory",
+                side_effect=lambda explicit, project: operator_config.deployment_directory(
+                    explicit, project, SCRIPTS.parent, location),
+            ))
+            stack.enter_context(patch.object(
+                PROVISION, "remember",
+                side_effect=lambda directory, project: operator_config.remember(directory, project, location),
+            ))
+            rollout = stack.enter_context(patch.object(PROVISION, "rollout"))
+
+            with self.assertRaisesRegex(ValueError, "unsupported"):
+                PROVISION.main()
+            self.assertTrue(state.is_dir())
+            rollout.assert_not_called()
+
+            PROVISION.main()
+            rollout.assert_called_once_with(args, state, metadata("7.7")["environment"])
+            self.assertEqual(operator_config.read_registry(location), {args.project: str(state)})
 
     def test_unknown_version_blocks_apply(self):
         with self.invocation("apply", metadata("unknown")) as (_, _, directory, operation):
