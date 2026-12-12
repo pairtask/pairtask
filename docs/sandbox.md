@@ -129,7 +129,7 @@ Four different things can be upgraded, each with its own command:
 | --- | --- | --- |
 | `pairtask` and the workspace | the [one-line installer](#2-install-or-upgrade) again | Updates the `pairtask` command first, then replaces the containers like `pk upgrade`. Add `--no-provision` to update only the command. |
 | The workspace | `pk upgrade` | Downloads the release and replaces the containers' images and tools, with the `pairtask` you have. Keeps projects and agent home; ends sessions. |
-| The Incus server in the macOS VM | `pk vm incus-plan`, then `pk vm incus-apply` | Only when the server is too old: [upgrade the VM's Incus](#upgrade-the-vms-incus). |
+| The Incus server in the macOS VM | `pk vm incus-upgrade` | Only when the server is too old: [upgrade the VM's Incus](#upgrade-the-vms-incus). |
 | The Mac's Incus client | `brew upgrade incus` | The `incus` command on your Mac only, never the server in the VM. |
 
 On Linux the server is your host's Incus: upgrade it from the repository you
@@ -161,142 +161,154 @@ tools), start a new session rather than resuming one.
 
 ### Incus server version
 
-The Incus **server** must be 7.0.x at 7.0.2 or later, or 7.5 or later
-(7.0.x is the LTS track). `pk install`, `pk start`, `pk vm apply` and
-`pk upgrade` check the server's own version and stop on any other, naming it,
-the requirement and the way forward; `pk plan` only warns. Older servers (6.0.x, 7.0.0–7.0.1, 7.1–7.4) can give two containers
-created at the same moment overlapping host UID/GID ranges, which weakens the
-file-permission separation between `secured` and `workspace` (fixed upstream
-in Incus 7.0.2 and 7.5). Check the
-server line, not the client:
+pairtask needs the Incus **server** at 7.0.x at 7.0.2 or later, or 7.5 or later. Other versions (6.0, 7.0.0–7.0.1, 7.1–7.4) can give two
+containers overlapping user IDs, which weakens the separation between
+`secured` and `workspace`. `pk install`, `pk start`, `pk vm apply` and
+`pk upgrade` stop on them and say so.
+
+**Check yours** (the server line, not the client):
 
 ```sh
 incus version colima-pairtask:     # Linux: incus version local:
 ```
 
-- **Stay on your track.** On 6.0 LTS, move to the fixed 7.0 LTS (7.0.2+). On
-  7.1–7.4, upgrade forward to 7.5+; don't move to 7.0 LTS, because Incus
-  can't downgrade its database.
-- **Colima holds Incus.** Its VM image installs Incus from zabbly `stable` and
-  `apt-mark hold`s the Incus packages, so `apt upgrade` in the VM skips them,
-  and `brew upgrade incus` updates the Mac client, not the VM's server.
-  [Upgrade the VM's Incus](#upgrade-the-vms-incus) deliberately, with the
-  sandbox stopped and Incus backed up.
-- **Upgrading alone doesn't repair an existing overlap.** After upgrading,
-  check that the existing containers' ranges don't overlap:
+**If it's too old:**
 
-  ```sh
-  K=volatile.idmap.current
-  incus --project pairtask config get colima-pairtask:secured $K
-  incus --project pairtask config get colima-pairtask:workspace $K
-  ```
+- **macOS:** run `pk vm incus-upgrade`. That's all; see
+  [Upgrade the VM's Incus](#upgrade-the-vms-incus) for what it does.
+- **Linux:** upgrade Incus the way you installed it. On 6.0, move to 7.0.2+;
+  on 7.1–7.4, move to 7.5+. Never go back to 7.0 from 7.1+: Incus can't
+  downgrade its database.
 
-  Each entry maps container IDs to host IDs `[Hostid, Hostid + Maprange)`.
-  The two containers' UID ranges must not overlap, and the same for their GID
-  ranges. If they do overlap, ask before repairing anything.
+Not sure what's in the VM or which storage it has? Both checks only read:
+
+```sh
+incus list colima-pairtask: --all-projects   # what's in the VM
+incus storage list colima-pairtask:          # the DRIVER column
+```
+
+`brew upgrade incus` and `apt upgrade` don't help: the first updates the
+Mac's client, not the server; the second skips the Incus packages, which
+Colima holds in place.
+
+**After any upgrade**, check that the containers' ID ranges don't overlap,
+since upgrading doesn't repair an overlap made before:
+
+```sh
+K=volatile.idmap.current
+incus --project pairtask config get colima-pairtask:secured $K
+incus --project pairtask config get colima-pairtask:workspace $K
+```
+
+Each entry maps container IDs to host IDs from `Hostid` up to
+`Hostid + Maprange`. The two containers' UID ranges must not overlap, nor
+their GID ranges. If they do, ask before repairing anything.
 
 ### Upgrade the VM's Incus
 
-macOS only. pairtask can upgrade the Colima VM's held Incus packages for you,
-with a read-only plan first and then an apply.
-
-**Check your storage pool first.** Automatic apply supports only a `dir` pool
-stored under `/var/lib/incus`. Colima's Incus runtime creates a ZFS pool named
-`default`, and pairtask uses it, so **on a default setup the automatic upgrade
-is not available: the plan stops with the storage blocker**. Check yours:
+macOS. One command, no arguments:
 
 ```sh
-incus storage list colima-pairtask:     # the DRIVER column
+pk vm incus-upgrade
 ```
 
-If it isn't `dir`, stop here: don't run the steps below, since they stop
-your containers for an upgrade that can't apply. There is no validated
-upgrade path for this pool yet; it is tracked in
-[#326](https://github.com/pairtask/pairtask/issues/326). Don't upgrade the
-packages by hand from this guide.
+It refreshes the VM's package lists, works out the upgrade and shows it. It
+asks before it stops the server or installs anything (`--yes` skips the
+question). Then it stops Incus, backs it up, installs the new version, puts
+the package holds and services back as they were, and checks the new server
+version. Run the installer again afterwards to finish setting up the sandbox.
 
-Using a `pairtask` from before `pk vm incus-plan` existed? Update the command
-first without touching the containers, run the steps, then upgrade the
-workspace:
+- **A new or empty VM** (no containers, no custom volumes; every fresh
+  install): any storage will do, Colima's default ZFS included. The backup
+  is Incus's database alone, since there's nothing else to keep.
+- **A VM with containers:** stop them first (step 2 below). It then works on
+  `dir` storage under `/var/lib/incus`, backing up all of it. On Colima's
+  default `zfs` storage it stops and says so: there's no safe automatic path
+  for that case yet ([#326](https://github.com/pairtask/pairtask/issues/326)).
+- **Already supported:** it says so and changes nothing.
+- **No newer supported Incus from zabbly stable:** it stops and says so.
+
+If it stops before upgrading, it says why, and Incus is as it was. If a
+step fails during the upgrade, it names the step and the backup; see
+[if apply fails](#if-apply-fails) below.
+
+#### Step by step
+
+The same upgrade as a separate plan and apply, for when you want to review
+the plan as a file first.
+
+**1. Plan, before stopping anything.** It reads the VM and writes a manifest
+file; nothing changes:
+
+```sh
+pk vm incus-plan --manifest "$HOME/pairtask-incus-upgrade.json"
+```
+
+Pick an unused file name: it won't overwrite one. Read the `Blocked:` line.
+Running containers block it (step 2 deals with them); anything else must be
+fixed first, then plan again with a new file. A plan is only valid until
+something in the VM changes. The blockers it can report:
+
+- an instance in any project that isn't stopped;
+- a pool that isn't a `dir` pool inside `/var/lib/incus`: ZFS, LVM or Btrfs
+  need their own backup and a manual upgrade;
+- `/var/lib/incus` that isn't a plain directory;
+- an Incus unit in a state apply couldn't restore;
+- no newer supported Incus available from zabbly stable, or one that would
+  go backwards;
+- a package change that removes anything;
+- an existing `/usr/sbin/policy-rc.d`;
+- too little space in `/var/backups` for the backup.
+
+**2. Stop everything.** First note what
+`incus list colima-pairtask: --all-projects` shows running: you'll start
+exactly those again. Exit agent sessions and close `pk chat` and any
+`pk shell`. Then `pk stop`, which stops `secured` and `workspace` but not the
+VM (don't add `--vm`). With pairing on, also
+`incus --project pairtask stop colima-pairtask:connector`. Stop anything else
+only if it's yours: `incus --project PROJECT stop colima-pairtask:NAME`.
+
+**3. Plan again** with a new file name, now that everything is stopped, and
+check `Blocked:` is empty. If you give up here, nothing has changed: start
+again what you stopped.
+
+**4. Apply that exact plan:**
+
+```sh
+pk vm incus-apply --manifest "$HOME/pairtask-incus-upgrade-2.json" --yes
+```
+
+It re-reads everything and stops if anything differs from the plan. Then it
+stops Incus and backs it up, with `/etc/subuid` and `/etc/subgid`, to
+`/var/backups/pairtask-incus-<random>/incus.tar.gz`, and checks the
+archive. In a VM with containers the backup is all of `/var/lib/incus`; in
+an empty VM it is only `/var/lib/incus/database`. Then it installs exactly
+the planned versions, puts the package holds and services back as they
+were, and checks the new server version.
+
+**5. Start and check:** `pk start`, plus `connector`
+(`incus --project pairtask start colima-pairtask:connector`, then
+`pk pairing status`) and anything else you stopped, and only those. Then
+`pk status`, `incus version colima-pairtask:` and the
+[overlap check](#incus-server-version).
+
+<a id="if-apply-fails"></a>**If apply fails,** it names the step and the backup, and changes nothing
+further itself: it never restores, downgrades or deletes. To restore, follow
+Incus's [full server backup](https://linuxcontainers.org/incus/docs/main/backup/)
+guide inside the VM (`colima ssh -p pairtask`): stop Incus, put back what
+the archive holds and the subuid/subgid files, and start it. A full backup
+replaces `/var/lib/incus`. A database-only backup (from an empty VM) holds
+`/var/lib/incus/database` alone: put back only that directory, never use it
+in place of all of `/var/lib/incus`.
+
+**`pk vm incus-upgrade` missing** (`pairtask vm needs one of: …`)? Your
+`pairtask` predates it. Update just the command first, leaving the VM and
+containers alone, then run it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/pairtask/pairtask/main/install.sh | sh -s -- --no-provision
-# steps 1–8 below
-pk upgrade
+pk vm incus-upgrade
 ```
-
-Running the installer without `--no-provision` is safe too: it updates
-`pairtask` before it provisions, and on an old server the provisioning step
-stops at the version check before it changes anything.
-
-In a host terminal:
-
-1. **Check that you need it.** Run `incus version colima-pairtask:`. If the
-   `Server version` line is 7.0.2–7.0.x or 7.5+, stop here.
-2. **Exit agent sessions**, and close `pk chat` and any `pk shell`.
-3. **Stop the containers, not the VM:** `pk stop`. It stops `workspace` and
-   `secured` only; don't add `--vm`, since the plan reads the running VM. If
-   the VM is already stopped, `pk vm apply` starts it; on an old server it
-   then reports the version error, which is expected here, and the VM stays up.
-4. **List every instance:** `incus list colima-pairtask: --all-projects`.
-   Any instance in any project that isn't `STOPPED` blocks the plan. Note
-   which ones are running now: you start exactly those again in step 8. With
-   pairing on, stop `connector` too:
-   `incus --project pairtask stop colima-pairtask:connector`. Stop anything
-   else by hand only if you own it and are sure:
-   `incus --project PROJECT stop colima-pairtask:NAME`.
-5. **Plan:** `pk vm incus-plan --manifest ~/incus-upgrade.json`. It changes
-   nothing in the VM and writes that manifest file itself; don't create it.
-   It refuses to overwrite an existing file, so remove an old manifest first
-   (`rm ~/incus-upgrade.json`) or pick a new name.
-6. **Read the blockers** it prints after `Blocked:` (listed below). Fix what
-   you can, remove the manifest and plan again: after any change in the VM,
-   only a fresh plan is valid. If you give up here, nothing in the VM has
-   changed: start again exactly what you stopped (`pk start`, plus any
-   instance you stopped in step 4).
-7. **Apply that exact manifest:**
-   `pk vm incus-apply --manifest ~/incus-upgrade.json --yes`. Incus is stopped
-   while it runs. If it fails, it names the step and the backup; follow the
-   recovery guidance below before starting anything.
-8. **Start and check:** `pk start` (it starts `secured` and `workspace`). If
-   `connector` was running in step 4, start it again with
-   `incus --project pairtask start colima-pairtask:connector` and check
-   `pk pairing status`. Start any other instance you stopped, and only those.
-   Then `pk status`, `incus version colima-pairtask:` for the new server
-   version, and the [idmap overlap check](#incus-server-version).
-
-The plan reads the server version, every instance in every project, the
-storage pools, the Incus packages (installed, candidate and origin), the
-exact apt transaction, the holds and the units. It writes them to the
-manifest and lists anything that blocks the upgrade:
-
-- an instance in any project that isn't stopped;
-- a pool that isn't a `dir` pool physically inside `/var/lib/incus` (ZFS, LVM
-  and Btrfs pools, Colima's default among them, need their own backup and a
-  manual upgrade);
-- `/var/lib/incus` that isn't a plain directory;
-- an Incus unit in a state apply couldn't put back;
-- a candidate older than what's installed, not from zabbly stable, or not a
-  supported server version;
-- a transaction that removes anything;
-- an existing `/usr/sbin/policy-rc.d`;
-- too little space in `/var/backups`.
-
-Apply refuses a manifest with blockers, re-reads all of it and stops unless
-it still matches the plan. Then it:
-1. stops Incus;
-2. backs up `/var/lib/incus` (and `/etc/subuid`, `/etc/subgid`) to
-   `incus.tar.gz` in a new directory `/var/backups/pairtask-incus-<random>/`, and
-   checks the archive;
-3. installs exactly the planned versions, with service starts held off;
-4. puts back the holds and the units' states;
-5. checks the server reports the planned version.
-
-It never restores, downgrades or deletes anything itself; on a failure it
-names the step and the backup. To restore that backup, follow the Incus
-[full server backup](https://linuxcontainers.org/incus/docs/main/backup/)
-guide inside the VM (`colima ssh -p pairtask`): stop Incus, replace
-`/var/lib/incus` and the subuid/subgid files from the archive, and start it.
 
 ## Docker and Compose
 
@@ -476,7 +488,7 @@ script a command runs.
 | --- | --- |
 | any `pairtask COMMAND` | `python3 scripts/pairtask.py COMMAND` |
 | `pk vm plan` / `pk vm apply` | `python3 scripts/sandbox-host.py plan` / `apply` |
-| `pk vm incus-plan` / `pk vm incus-apply` | `python3 scripts/sandbox-host.py incus-plan` / `incus-apply` (same flags) |
+| `pk vm incus-upgrade` / `incus-plan` / `incus-apply` | `python3 scripts/sandbox-host.py incus-upgrade` / `incus-plan` / `incus-apply` (same flags) |
 | `pk install` | macOS: `python3 scripts/sandbox-host.py apply`, then `python3 scripts/sandbox-provision.py rollout` |
 | `pk upgrade` | `python3 scripts/sandbox-provision.py rollout` |
 | `pk plan` / `pk apply` / `pk recover` | `python3 scripts/sandbox-provision.py plan` / `apply` / `recover` |
