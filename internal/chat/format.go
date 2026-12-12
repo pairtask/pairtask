@@ -112,12 +112,11 @@ func (f *formatter) code(line string) {
 	plain := safeText(line)
 	in := f.codeIndent()
 	parts := strings.Split(ansi.Hardwrap(plain, max(1, f.width-len(in)), true), "\n")
-	pos := 0
+	cursor := wrapCursor{text: plain}
 	for i, part := range parts {
-		at, gap := wrapPart(plain, part, pos)
+		at, gap := cursor.take(part)
 		row := renderLine{id: f.b.id, src: f.b.src, col: at, text: string(in) + fenceStyle.Render(part), clipboard: copyLayout{indent: len(in)}}
 		f.b.lines = append(f.b.lines, row.withWrap(i, len(in), gap))
-		pos = at + len(part)
 	}
 	f.b.src++
 }
@@ -163,15 +162,14 @@ func (f *formatter) styledLine(text string, l lead, base lipgloss.Style) {
 	in := inlineSpans(text)
 	avail := max(1, f.width-len(body)-ansi.StringWidth(l.first))
 	parts := wrap(in.plain, avail)
-	pos := 0
+	cursor := wrapCursor{text: in.plain}
 	for i, part := range parts {
-		at, gap := wrapPart(in.plain, part, pos)
+		at, gap := cursor.take(part)
 		prefix := l.rest
 		if i == 0 {
 			prefix = l.first
 		}
-		pos = at + len(part)
-		row := renderLine{id: f.b.id, src: f.b.src, col: l.skip + in.origin(at), text: string(body) + prefix + in.render(segment{at, pos}, base), clipboard: copyLayout{indent: len(body)}}
+		row := renderLine{id: f.b.id, src: f.b.src, col: l.skip + in.origin(at), text: string(body) + prefix + in.render(segment{at, cursor.end}, base), clipboard: copyLayout{indent: len(body)}}
 		f.b.lines = append(f.b.lines, row.withWrap(i, len(body)+ansi.StringWidth(prefix), gap))
 	}
 	f.b.src++
