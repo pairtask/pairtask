@@ -356,7 +356,7 @@ func (m *Model) managedHost(c protocol.PairingContactView) []navItem {
 // and the nav shows it.
 func (m *Model) managedSpace(key viewKey) (string, bool) {
 	c, ok := m.contact(key.contact)
-	if !ok || !c.SpaceManaged && c.MadeBySpace == "" {
+	if !ok || !fromSpace(c) {
 		return "", false
 	}
 	space := spaceOfPairing(c)
@@ -368,6 +368,11 @@ func (m *Model) managedSpace(key viewKey) (string, bool) {
 	}
 	_, shown := m.spaceTab(space)
 	return space, shown && !m.conv.hidden[spaceKey(space)]
+}
+
+// fromSpace: a space made c's pairing, and manages it or did.
+func fromSpace(c protocol.PairingContactView) bool {
+	return c.SpaceManaged || c.MadeBySpace != ""
 }
 
 // spaceOfPairing is the space c's pairing came from: the one that made it
