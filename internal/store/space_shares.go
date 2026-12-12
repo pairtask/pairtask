@@ -47,3 +47,23 @@ func (s *Store) SpaceShares(ctx context.Context, space string) ([]string, error)
 	}
 	return out, rows.Err()
 }
+
+// SpaceShareCounts counts the agents this workspace lists in each space.
+// A space with no listing has no entry.
+func (s *Store) SpaceShareCounts(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT space, count(*) FROM space_shares GROUP BY space`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := make(map[string]int)
+	for rows.Next() {
+		var space string
+		var count int
+		if err := rows.Scan(&space, &count); err != nil {
+			return nil, err
+		}
+		counts[space] = count
+	}
+	return counts, rows.Err()
+}
