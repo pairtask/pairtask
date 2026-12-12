@@ -96,8 +96,10 @@ func runMCP(args []string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if agent.autoListen && (agent.id == "" || !agent.channel) {
-		return errors.New("--auto-listen needs --agent-id and --claude-channel")
+	if agent.autoListen {
+		if agent.id == "" || !agent.channel {
+			return errors.New("--auto-listen needs --agent-id and --claude-channel")
+		}
 	}
 	cfg.Log = log
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
