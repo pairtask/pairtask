@@ -160,6 +160,13 @@ func (l statusList) String() string {
 	var b strings.Builder
 	for _, st := range l {
 		fmt.Fprintf(&b, "%s  %s%s%s\n", st.Space, st.State, untilNote(st), refreshNote(st))
+		if st.ListedAgentCount != nil && *st.ListedAgentCount == 0 {
+			if len(l) == 1 {
+				fmt.Fprintln(&b, "  "+shareHint)
+			} else {
+				fmt.Fprintf(&b, "  %s --space %s.\n", strings.TrimSuffix(shareHint, "."), st.Space)
+			}
+		}
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
