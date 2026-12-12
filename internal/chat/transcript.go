@@ -14,11 +14,13 @@ import (
 // renderLine is one visual line of the transcript: the entry it belongs to,
 // the logical line within the entry (src) and the cell offset of this wrapped
 // segment within that logical line (col). Anchoring by src and col keeps the
-// same text in view when a resize re-wraps it.
+// same text in view when a resize re-wraps it. Selection uses the soft
+// break's missing spaces and ignores the display indent.
 type renderLine struct {
-	id       string
-	src, col int
-	text     string
+	id        string
+	src, col  int
+	text      string
+	clipboard copyLayout
 }
 
 // indent is the prefix of an entry's wrapped lines.
@@ -55,7 +57,7 @@ func (m *Model) entryLines(e *entry) []renderLine {
 	width := m.transcriptWidth()
 	b := lineBuilder{id: e.msg.MessageID, seq: e.msg.Seq, renders: e.drawingsFor()}
 	b.add([]string{""}, flush)
-	b.add(e.headerAt(width, m.entryHeader), flush)
+	b.addRows(e.headerAt(width, m.entryHeader))
 	if e.msg.InReplyTo != "" {
 		b.add([]string{mutedStyle.Render("↳ " + m.replyLabel(e))}, body)
 	}
@@ -64,8 +66,8 @@ func (m *Model) entryLines(e *entry) []renderLine {
 	} else {
 		b.addLaidOut(e.bodyAt(width))
 	}
-	b.add(m.claimLines(e, width-len(body)), body)
-	b.add(e.statusAt(m.statusText(e), width), body)
+	b.addRows(m.claimLines(e, width))
+	b.addRows(e.statusAt(m.statusText(e), width))
 	if e.gapBelow {
 		b.add([]string{warnStyle.Render("── older messages may be missing here · /history loads them ──")}, body)
 	}
@@ -109,10 +111,10 @@ func (e *entry) bodyAt(width int) *bodyLayout {
 // message's own fields, which don't change, so the width is the whole key.
 type headerLayout struct {
 	width int
-	parts []string
+	parts []renderLine
 }
 
-func (e *entry) headerAt(width int, render func(*entry) []string) []string {
+func (e *entry) headerAt(width int, render func(*entry) []renderLine) []renderLine {
 	if h := e.header; h != nil && h.width == width {
 		return h.parts
 	}
@@ -125,7 +127,7 @@ func (e *entry) headerAt(width int, render func(*entry) []string) []string {
 type statusLayout struct {
 	text  string
 	width int
-	parts []string
+	parts []renderLine
 }
 
 // fits reports whether this layout is of the given state text and width.
@@ -133,7 +135,7 @@ func (s *statusLayout) fits(text string, width int) bool {
 	return s != nil && s.text == text && s.width == width
 }
 
-func (e *entry) statusAt(text string, width int) []string {
+func (e *entry) statusAt(text string, width int) []renderLine {
 	if e.status.fits(text, width) {
 		return e.status.parts
 	}
@@ -158,22 +160,22 @@ func (b *lineBuilder) addLaidOut(l *bodyLayout) {
 func (b *lineBuilder) add(parts []string, in indent) {
 	col := 0
 	for _, part := range parts {
-		b.lines = append(b.lines, renderLine{id: b.id, src: b.src, col: col, text: string(in) + part})
+		b.lines = append(b.lines, renderLine{id: b.id, src: b.src, col: col, text: string(in) + part, clipboard: copyLayout{indent: len(in)}})
 		col += ansi.StringWidth(ansi.Strip(part))
 	}
 	b.src++
 }
 
-// addText adds a wrapped plain-text line; col is each part's byte offset in
-// the unwrapped text, which doesn't depend on where the wrap broke it.
-func (b *lineBuilder) addText(text string, parts []string, in indent) {
-	pos := 0
-	for _, part := range parts {
-		if i := strings.Index(text[pos:], part); i >= 0 {
-			pos += i
+func (b *lineBuilder) addRows(rows []renderLine) {
+	base, end := 0, 0
+	for i, row := range rows {
+		if i > 0 && !row.clipboard.wrapped {
+			base = end
 		}
-		b.lines = append(b.lines, renderLine{id: b.id, src: b.src, col: pos, text: string(in) + part})
-		pos += len(part)
+		row.id, row.src = b.id, b.src
+		row.col += base
+		end = row.col + ansi.StringWidth(row.text)
+		b.lines = append(b.lines, row)
 	}
 	b.src++
 }
@@ -188,11 +190,12 @@ func (m *Model) statusText(e *entry) string {
 }
 
 // statusLines wraps the delivery state; a sent message's is muted.
-func statusLines(e *entry, text string, width int) []string {
-	if e.direction == "received" {
-		return wrap(text, width-len(body))
+func statusLines(e *entry, text string, width int) []renderLine {
+	parts := wrap(text, width-len(body))
+	if e.direction != "received" {
+		parts = styled(parts, mutedStyle)
 	}
-	return styled(wrap(text, width-len(body)), mutedStyle)
+	return wrappedRows(text, parts, body)
 }
 
 func styled(parts []string, style lipgloss.Style) []string {
@@ -202,7 +205,7 @@ func styled(parts []string, style lipgloss.Style) []string {
 	return parts
 }
 
-func (m *Model) entryHeader(e *entry) []string {
+func (m *Model) entryHeader(e *entry) []renderLine {
 	width := m.transcriptWidth()
 	stamp := ""
 	if e.msg.TS != nil {
@@ -219,10 +222,11 @@ func (m *Model) entryHeader(e *entry) []string {
 	seq := mutedStyle.Render(fmt.Sprintf("#%d", e.msg.Seq))
 	gap := width - ansi.StringWidth(left) - ansi.StringWidth(seq)
 	if gap >= 2 {
-		return []string{left + strings.Repeat(" ", gap) + seq}
+		return []renderLine{{text: left + strings.Repeat(" ", gap) + seq}}
 	}
 	// Narrow: the number leads, and a long sender wraps instead of being cut.
-	return wrap(seq+"  "+left, width)
+	text := seq + "  " + left
+	return wrappedRows(text, wrap(text, width), flush)
 }
 
 // receivedAudience names who a received message went to: everyone for an
