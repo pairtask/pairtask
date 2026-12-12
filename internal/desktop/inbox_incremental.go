@@ -302,6 +302,9 @@ type WaitArgs struct {
 type WaitResult struct {
 	Ready    bool     `json:"ready"`
 	Contacts []string `json:"contacts"` // the workspaces with received messages this consumer hasn't seen
+	// Undelivered is messages from here that have waited a while to leave,
+	// newly for this consumer: it returns for those too (#437).
+	Undelivered []UndeliveredView `json:"undelivered,omitempty"`
 }
 
 const (
@@ -361,9 +364,10 @@ func (w *inboxWait) run(ctx context.Context) (WaitResult, error) {
 		if err != nil {
 			return WaitResult{}, err
 		}
+		out := WaitResult{Ready: len(unseen) > 0, Contacts: unseen, Undelivered: w.undelivered(ctx)}
 		left := time.Until(w.deadline)
-		if len(unseen) > 0 || left <= 0 {
-			return WaitResult{Ready: len(unseen) > 0, Contacts: unseen}, nil
+		if out.answers() || left <= 0 {
+			return out, nil
 		}
 		if err := sleep(ctx, min(waitPoll, left)); err != nil {
 			return WaitResult{}, err
@@ -380,6 +384,24 @@ func (w *inboxWait) sync(ctx context.Context) {
 	for _, c := range w.contacts {
 		w.n.requestSync(ctx, c.IdentityKey)
 	}
+}
+
+// answers: there is something to return before the timeout.
+func (r WaitResult) answers() bool { return r.Ready || len(r.Undelivered) > 0 }
+
+// undelivered is what of this node's waiting messages to the workspaces
+// waited for is new to the consumer; none when the pairings can't be read.
+func (w *inboxWait) undelivered(ctx context.Context) []UndeliveredView {
+	snap, err := w.n.pairing(ctx)
+	if err != nil {
+		return nil
+	}
+	watched := map[string]bool{}
+	for _, c := range w.contacts {
+		watched[c.IdentityKey] = true
+	}
+	contacts := slices.DeleteFunc(snap.Contacts, func(c protocol.PairingContactView) bool { return !watched[c.IdentityKey] })
+	return w.n.newlyUndelivered(w.consumer, contacts, undelivered(contacts, time.Now()))
 }
 
 // unseen is the workspaces with a received message above the consumer's

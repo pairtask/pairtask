@@ -220,10 +220,10 @@ func (m *Model) quietPairingResult(_ pendingRequest, resp protocol.Message) tea.
 		m.quietReadFailed(resp)
 	}
 	if !m.pairing.stale {
-		return nil
+		return m.armWaitCheck()
 	}
 	m.pairing.stale = false
-	return m.refreshContacts()
+	return tea.Batch(m.refreshContacts(), m.armWaitCheck())
 }
 
 // quietReadFailed marks the kept listing as no longer current, so what
