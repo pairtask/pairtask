@@ -228,7 +228,7 @@ func (f *spaceOutageFixture) deliverAfterOutage(t *testing.T, contact peer.Conta
 	messageWorkerOK(t, err)
 	defer listener.Close()
 	served := make(chan error, 1)
-	go func() { served <- serveOutageMessages(ctx, listener, remote, f.self, db, f.now) }()
+	go func() { served <- f.serveOutageMessages(ctx, listener, remote, db) }()
 	f.hub.SetPairing(PairingConfig{Clock: func() time.Time { return f.now }, Dial: func(ctx context.Context, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", listener.Addr().String())
 	}})
@@ -247,23 +247,23 @@ func (f *spaceOutageFixture) deliverAfterOutage(t *testing.T, contact peer.Conta
 	}
 }
 
-func serveOutageMessages(ctx context.Context, listener net.Listener, remote *peer.WorkspaceIdentity, self string, db *store.Store, now time.Time) error {
+func (f *spaceOutageFixture) serveOutageMessages(ctx context.Context, listener net.Listener, remote *peer.WorkspaceIdentity, db *store.Store) error {
 	raw, err := listener.Accept()
 	if err != nil {
 		return err
 	}
 	defer raw.Close()
-	clock := func() time.Time { return now }
-	conn, err := firstcontact.ServerWith(ctx, raw, remote, clock, firstcontact.ServerOptions{MessagePins: func(fp string) bool { return fp == self }})
+	clock := func() time.Time { return f.now }
+	conn, err := firstcontact.ServerWith(ctx, raw, remote, clock, firstcontact.ServerOptions{MessagePins: func(fp string) bool { return fp == f.self }})
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	admitted, err := db.PeerMessages().Admit(ctx, self)
+	admitted, err := db.PeerMessages().Admit(ctx, f.self)
 	if err != nil {
 		return err
 	}
-	s := messaging.Session{Frames: conn.MessageFrames(ctx), Store: admitted, Contact: self, Now: clock}
+	s := messaging.Session{Frames: conn.MessageFrames(ctx), Store: admitted, Contact: f.self, Now: clock}
 	_, version, err := s.OpenServe(ctx)
 	if err == nil && version >= messaging.LiveVersion {
 		s.Version = version
