@@ -45,6 +45,7 @@ const (
 	SpaceOpMapShare       = "map_share"        // space, agent: list the agent in the space (advertises it; messaging stays with contact sharing)
 	SpaceOpMapUnshare     = "map_unshare"      // space, agent: stop listing it
 	SpaceOpMapPeople      = "map_people"       // space → people: who this workspace may see, online and listed agents; status_known false if the Pairbook keeps none
+	SpaceOpMapRetry       = "map_retry"        // contact: read again now the maps of the spaces whose lapsed maps hold it paused (#608)
 	SpaceOpMapName        = "map_name"         // space, node, name: what the space's Pairbook calls the machine node, one of this person's; an empty name removes it
 
 	// ErrSpace is a refused space operation; the detail names why.
@@ -82,6 +83,15 @@ type SpaceRequest struct {
 
 	Enrollment string `json:"enrollment,omitempty"` // map_enroll_send, map_enroll_state
 	Agent      string `json:"agent,omitempty"`      // map_share, map_unshare
+	Contact    string `json:"contact,omitempty"`    // map_retry: the paused contact's key
+}
+
+// SpaceRetry is one space's map read again by map_retry: ok, or why not
+// (still unreachable is an outcome, not an error).
+type SpaceRetry struct {
+	Space string `json:"space"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
 }
 
 // SpaceResult answers a space operation.
@@ -109,6 +119,7 @@ type SpaceResult struct {
 	People      []SpacePerson     `json:"people,omitempty"`       // map_people
 	StatusKnown bool              `json:"status_known,omitempty"` // map_people: the Pairbook reported status
 	Shares      []string          `json:"shares,omitempty"`       // map_share, map_unshare: the agents now listed
+	Retried     []SpaceRetry      `json:"retried,omitempty"`      // map_retry
 }
 
 // SpacePerson is a person and the status of their workspaces this

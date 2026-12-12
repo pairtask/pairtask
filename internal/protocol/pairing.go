@@ -142,6 +142,10 @@ type PairingContactView struct {
 	// PausedAt is when this side's operator paused it (#276): no traffic
 	// either way until resumed; nil while active.
 	PausedAt *time.Time `json:"paused_at,omitempty"`
+	// PausedReason says why a link is paused without the operator having
+	// paused it: "pairbook_unreachable" while only lapsed maps grant a
+	// space-made link (#608). It resumes by itself.
+	PausedReason string `json:"paused_reason,omitempty"`
 	// UnpairedAt is when this side's operator unpaired it (#276): its
 	// history stays readable, nothing more travels; nil while paired.
 	// PairingEpoch is its current or last pairing; Legacy, that the
@@ -422,6 +426,7 @@ type SpaceRoute struct {
 // The link states a contact is shown in (#585).
 const (
 	LinkConnected   = "connected"
+	LinkPaused      = "paused" // held by itself, PausedReason says why (#608)
 	LinkUnreachable = "unreachable"
 	LinkUnpaired    = "unpaired"
 	UnpairedByYou   = "you"

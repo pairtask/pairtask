@@ -38,6 +38,7 @@ func (h *Hub) grantedRoutes(ctx context.Context) map[string][]protocol.SpaceRout
 type linkFacts struct {
 	routes   []protocol.SpaceRoute
 	detached bool
+	held     *spaceHold // lapsed maps hold it paused (#608)
 }
 
 // linkState fills view's state from its pairing, its notices and its sync.
@@ -57,13 +58,35 @@ func linkState(view *protocol.PairingContactView, facts linkFacts) {
 		view.State, view.UnpairedBy, view.StateSince = protocol.LinkUnpaired, protocol.UnpairedByThem, view.PeerStateAt
 	case !view.Confirmed:
 		return // pending: its own fields say where it stands
-	case failingNow(view):
-		view.State, view.FailingAddress, view.StateSince = protocol.LinkUnreachable, view.Destination, view.Summary.Sync.FailingSince
-	default:
-		view.State = protocol.LinkConnected
+	case !pairedState(view, facts.held):
 		return
 	}
 	view.AvailableThrough = facts.routes
+}
+
+// pairedState is a confirmed, current pairing's state: paused while lapsed
+// maps hold it, unreachable while failing, else connected. It says whether
+// the spaces that could connect it apply, as they do while unreachable.
+func pairedState(view *protocol.PairingContactView, held *spaceHold) bool {
+	if heldPaused(view, held) {
+		return false
+	}
+	if failingNow(view) {
+		view.State, view.FailingAddress, view.StateSince = protocol.LinkUnreachable, view.Destination, view.Summary.Sync.FailingSince
+		return true
+	}
+	view.State = protocol.LinkConnected
+	return false
+}
+
+// heldPaused marks view paused when lapsed maps hold its link (#608).
+func heldPaused(view *protocol.PairingContactView, held *spaceHold) bool {
+	if held == nil {
+		return false
+	}
+	since := held.since
+	view.State, view.PausedReason, view.StateSince, view.AvailableThrough = protocol.LinkPaused, pairbookUnreachable, &since, held.spaces
+	return true
 }
 
 // failingNow: the sync's newest outcome is a failure.
