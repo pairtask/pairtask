@@ -31,15 +31,23 @@ func (s *Store) SetSpaceHold(ctx context.Context, contact string, held bool, at 
 		return false, err
 	}
 	defer tx.Rollback()
-	changed, err = holdIn(ctx, tx, contact, held, at)
+	changed, err = holdIn(ctx, tx, holdChange{contact, held, at})
 	if err != nil || !changed {
 		return false, err
 	}
 	return true, tx.Commit()
 }
 
+// holdChange is a hold starting (held) or ending on a contact, at.
+type holdChange struct {
+	contact string
+	held    bool
+	at      time.Time
+}
+
 // holdIn is SetSpaceHold inside its transaction.
-func holdIn(ctx context.Context, tx *sql.Tx, contact string, held bool, at time.Time) (bool, error) {
+func holdIn(ctx context.Context, tx *sql.Tx, c holdChange) (bool, error) {
+	contact, held := c.contact, c.held
 	var heldSince, pausedAt, unpairedAt string
 	var generation int64
 	err := tx.QueryRowContext(ctx, `SELECT space_held_since, paused_at, unpaired_at, generation FROM peer_contacts WHERE identity_key = ?`, contact).
@@ -55,7 +63,7 @@ func holdIn(ctx context.Context, tx *sql.Tx, contact string, held bool, at time.
 		return false, errGenerationExhausted
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE peer_contacts SET space_held_since = ?, generation = ? WHERE identity_key = ?`,
-		holdStamp(held, at), generation+1, contact); err != nil {
+		holdStamp(held, c.at), generation+1, contact); err != nil {
 		return false, err
 	}
 	if pausedAt != "" {
