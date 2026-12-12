@@ -58,6 +58,9 @@ func checkDesktopChannelStartup(t *testing.T, autoListen bool, wantState string)
 		desktopTool(t, session, "listen", map[string]any{})
 	}
 	expectDesktopChannel(t, f, true, expectedChannel(true))
+	expectLocalAgent(t, session, testLocalAgent{
+		AgentID: "claude-code", Online: true, WakeState: "listening", AgentChannelStatus: expectedChannel(true),
+	})
 	session.Close()
 	expectDesktopChannel(t, f, false, protocol.AgentChannelStatus{})
 
