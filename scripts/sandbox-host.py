@@ -208,13 +208,13 @@ def mount_output(args):
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["plan", "apply", "mounts-plan", "mounts-apply", "incus-plan", "incus-apply",
-                                           "dns-plan", "dns-apply"])
+                                           "incus-upgrade", "dns-plan", "dns-apply"])
     parser.add_argument("--mounts-file", type=Path, help="JSON list of project_name/host_path/container_mount_path/container_readonly mount objects")
     parser.add_argument("--output", type=Path, help="Override the discovered deployment mount-variable file")
     parser.add_argument("--project", default="pairtask", help="Deployment project for automatic state discovery")
     parser.add_argument("--share-user", help="Dedicated local Linux sharing account; required for writable mounts")
     parser.add_argument("--manifest", type=Path, help="incus-plan writes, incus-apply reads, this upgrade manifest")
-    parser.add_argument("--yes", action="store_true", help="incus-apply: change the VM's Incus as the manifest plans")
+    parser.add_argument("--yes", action="store_true", help="incus-apply, incus-upgrade: change the VM's Incus without asking")
     sandbox_vm_dns.add_args(parser)
     args = parser.parse_args()
     sandbox_vm_dns.validate_args(parser, args)
@@ -233,14 +233,41 @@ def incus_upgrade(args):
     if platform.system() != "Darwin":
         raise ValueError("Incus upgrades here are for the macOS Colima VM; on Linux, upgrade the host's Incus "
                          "from the repository you installed it from (docs/sandbox.md)")
+    if args.action == "incus-upgrade":
+        require_dedicated_remote()
+        upgrade_in_one(args, upgrade)
+        return
     if args.manifest is None:
-        raise ValueError(f"{args.action} needs --manifest FILE")
+        raise ValueError(f"{args.action} needs --manifest FILE; or run pk vm incus-upgrade, which needs none")
     require_dedicated_remote()
     print(UPGRADE_SCOPE, flush=True)
     if args.action == "incus-plan":
         plan_upgrade(args, upgrade)
     else:
         apply_upgrade(args, upgrade)
+
+
+def upgrade_in_one(args, upgrade):
+    """pk vm incus-upgrade: plan, ask, apply, in one go (#326 for pools it can't)."""
+    try:
+        steps = upgrade.upgrade_now(upgrade.Runner(), args.yes, ask_upgrade, lambda line: print(line, flush=True))
+    except upgrade.UpgradeError as err:
+        print_steps(err.steps)
+        print_backup(err.steps)
+        if isinstance(err, upgrade.UpgradeInterrupted):
+            raise SystemExit(130) from err
+        raise
+    print_steps(steps)
+    if steps:
+        print("Incus upgraded. Now run: pk upgrade (or the installer again) to finish setting up the sandbox.")
+
+
+def ask_upgrade() -> bool:
+    """Upgrade now? Only a terminal can say yes; anything else is no."""
+    if not sys.stdin.isatty():
+        print("Not a terminal: pass --yes to upgrade without asking.", flush=True)
+        return False
+    return input("Upgrade Incus now? It stops Incus for a minute. [y/N] ").strip().lower() in ("y", "yes")
 
 
 def require_dedicated_remote():

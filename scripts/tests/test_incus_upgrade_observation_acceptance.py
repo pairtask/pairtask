@@ -59,6 +59,33 @@ class UpgradeReadBoundaryTests(unittest.TestCase):
         self.assertTrue(any("--all-projects" in argv for argv in queries))
         self.assertTrue(all("colima-pairtask:" in " ".join(argv) for argv in queries))
 
+    def test_observe_checks_custom_volumes_across_projects_in_each_storage_pool(self):
+        runner = Mock()
+        runner.vm.side_effect = self.vm_read
+        volume_queries = []
+
+        def incus_read(argv, timeout):
+            if argv[:2] == ["storage", "list"]:
+                pools = [
+                    {"name": name, "driver": "dir", "config": {"source": "/var/lib/incus/" + name}}
+                    for name in ("default", "other")
+                ]
+                return subprocess.CompletedProcess(argv, 0, json.dumps(pools), "")
+            if argv[:3] == ["storage", "volume", "list"]:
+                self.assertIn("--all-projects", argv)
+                self.assertIn(argv[-1], ("colima-pairtask:default", "colima-pairtask:other"))
+                volume_queries.append(argv[-1])
+                data = [{"type": "image"}]
+                if argv[-1].endswith(":other"):
+                    data.append({"type": "custom", "project": "another-project"})
+                return subprocess.CompletedProcess(argv, 0, json.dumps(data), "")
+            return self.incus_read(argv, timeout)
+
+        runner.incus.side_effect = incus_read
+        obs = upgrade.observe(runner)
+        self.assertCountEqual(volume_queries, ["colima-pairtask:default", "colima-pairtask:other"])
+        self.assertEqual(obs.volumes, 1)
+
     def vm_read(self, argv, timeout):
         self.assertGreater(timeout, 0)
         if argv[:2] == ["apt-cache", "policy"]:
@@ -80,6 +107,8 @@ class UpgradeReadBoundaryTests(unittest.TestCase):
             data = {"environment": {"server_version": "7.1"}}
         elif argv[0] == "list":
             data = observation().instances
+        elif argv[:3] == ["storage", "volume", "list"]:
+            data = []  # no custom volumes (#326's empty-VM check)
         else:
             self.assertEqual(argv[:2], ["storage", "list"])
             data = [{"name": "default", "driver": "dir", "config": {"source": "/var/lib/incus/storage-pools/default"}}]
