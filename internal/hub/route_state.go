@@ -58,9 +58,7 @@ func linkState(view *protocol.PairingContactView, facts linkFacts) {
 		view.State, view.UnpairedBy, view.StateSince = protocol.LinkUnpaired, protocol.UnpairedByThem, view.PeerStateAt
 	case !view.Confirmed:
 		return // pending: its own fields say where it stands
-	case facts.held != nil:
-		since := facts.held.since
-		view.State, view.PausedReason, view.StateSince, view.AvailableThrough = protocol.LinkPaused, pairbookUnreachable, &since, facts.held.spaces
+	case heldPaused(view, facts.held):
 		return
 	case failingNow(view):
 		view.State, view.FailingAddress, view.StateSince = protocol.LinkUnreachable, view.Destination, view.Summary.Sync.FailingSince
@@ -69,6 +67,16 @@ func linkState(view *protocol.PairingContactView, facts linkFacts) {
 		return
 	}
 	view.AvailableThrough = facts.routes
+}
+
+// heldPaused marks view paused when lapsed maps hold its link (#608).
+func heldPaused(view *protocol.PairingContactView, held *spaceHold) bool {
+	if held == nil {
+		return false
+	}
+	since := held.since
+	view.State, view.PausedReason, view.StateSince, view.AvailableThrough = protocol.LinkPaused, pairbookUnreachable, &since, held.spaces
+	return true
 }
 
 // failingNow: the sync's newest outcome is a failure.

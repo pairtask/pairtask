@@ -136,8 +136,13 @@ func (h *Hub) heldGrants(ctx context.Context) map[string]spaceHold {
 // current map grants and a lapsed one does.
 func (c contactCounts) heldNow(contact string) *spaceHold {
 	hold, held := c.held[contact]
-	if !held || !c.managed[contact] || len(c.routes[contact]) > 0 {
+	if !held || !c.spaceOnly(contact) {
 		return nil
 	}
 	return &hold
+}
+
+// spaceOnly: a space made contact's link, and no current map grants it.
+func (c contactCounts) spaceOnly(contact string) bool {
+	return c.managed[contact] && len(c.routes[contact]) == 0
 }
