@@ -58,16 +58,16 @@ func (s contactSides) recipients(v protocol.ContactMessageView) string {
 
 // messageHead is "HH:MM  FROM → TO", marked [remote] when received, wrapped
 // rather than cut when the tab is narrow.
-func (m *Model) messageHead(s contactSides, v protocol.ContactMessageView) []string {
+func (m *Model) messageHead(s contactSides, v protocol.ContactMessageView) []renderLine {
 	head := mutedStyle.Render(v.CreatedAt.Local().Format("15:04")+"  ") +
 		s.senderStyled(v) + " → " + s.recipients(v)
 	if v.Direction == "in" {
 		head += mutedStyle.Render(" [remote]") + ackMark(v)
 	}
 	if ansi.StringWidth(head) <= m.transcriptWidth() {
-		return []string{head}
+		return []renderLine{{text: head}}
 	}
-	return wrap(head, m.transcriptWidth())
+	return wrappedRows(head, wrap(head, m.transcriptWidth()), flush)
 }
 
 // senderStyled colors the sender as local chat does: this side's operator
@@ -114,7 +114,7 @@ func parentDirection(v protocol.ContactMessageView) (string, bool) {
 
 // replyRows is "↳ re HH:MM FROM" for a reply whose parent is loaded, else
 // "↳ re an earlier message"; nothing for a message that answers none.
-func (m *Model) replyRows(s contactSides, v protocol.ContactMessageView, thread map[rowRef]protocol.ContactMessageView) []string {
+func (m *Model) replyRows(s contactSides, v protocol.ContactMessageView, thread map[rowRef]protocol.ContactMessageView) []renderLine {
 	if v.ReplyID == "" {
 		return nil
 	}
@@ -128,7 +128,7 @@ func (m *Model) replyRows(s contactSides, v protocol.ContactMessageView, thread 
 // messageStatusRows are the review, the hold there (#293), the outbound
 // state, each acknowledgment and the review's IDs on either side: one muted
 // line each, in that order.
-func (m *Model) messageStatusRows(s contactSides, v protocol.ContactMessageView) []string {
+func (m *Model) messageStatusRows(s contactSides, v protocol.ContactMessageView) []renderLine {
 	var rows []string
 	if review := strings.TrimPrefix(reviewHead(s.ws, v, m.look(m.reviewSig.dotOff)), " · "); review != "" {
 		rows = append(rows, review)
@@ -173,12 +173,10 @@ func contactClaimRows(s contactSides, v protocol.ContactMessageView) []string {
 }
 
 // mutedRows indents texts as a body, each wrapped at the tab's width.
-func (m *Model) mutedRows(texts []string) []string {
-	var out []string
+func (m *Model) mutedRows(texts []string) []renderLine {
+	var out []renderLine
 	for _, text := range texts {
-		for _, part := range wrap(text, m.transcriptWidth()-len(body)) {
-			out = append(out, string(body)+mutedStyle.Render(part))
-		}
+		out = append(out, m.contactDetailRows(text, mutedStyle)...)
 	}
 	return out
 }

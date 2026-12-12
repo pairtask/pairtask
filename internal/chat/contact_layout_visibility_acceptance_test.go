@@ -39,7 +39,7 @@ func contactVisibilityModel(t *testing.T) (*Model, string) {
 func contactVisibilityLine(t *testing.T, m *Model, key, text string) int {
 	t.Helper()
 	for i, line := range m.contactLines(key).lines {
-		if strings.Contains(ansi.Strip(line), text) {
+		if strings.Contains(ansi.Strip(line.text), text) {
 			return i
 		}
 	}
@@ -59,7 +59,7 @@ func TestContactLayoutVisibilityAcceptanceSeparatorAloneNeverMarksRead(t *testin
 		t.Fatal("unread header has no preceding separator")
 	}
 	l := m.contactLines(key)
-	if strings.TrimSpace(ansi.Strip(l.lines[header-1])) != "" {
+	if strings.TrimSpace(ansi.Strip(l.lines[header-1].text)) != "" {
 		t.Fatal("messages have no blank separator before unread header")
 	}
 	showContactVisibilityLine(m, key, header-1)

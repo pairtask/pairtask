@@ -112,7 +112,7 @@ func TestChatCacheAcceptanceArrivalPreservesAnchor(t *testing.T) {
 	m.timeline.insert(newEntry(msg, "received", false))
 	m.Update(statusTick{})
 	after := m.transcriptWindow(m.layout().transcript)
-	if strings.Join(before, "\n") != strings.Join(after, "\n") || m.view != anchor {
+	if strings.Join(rowTexts(before), "\n") != strings.Join(rowTexts(after), "\n") || m.view != anchor {
 		t.Fatal("arrival moved cached scroll anchor")
 	}
 }
@@ -129,7 +129,7 @@ func TestChatCacheAcceptanceResizePreservesAnchor(t *testing.T) {
 	cacheAcceptanceWidth(t, m, 60)
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 36})
 	restored := m.transcriptWindow(m.layout().transcript)
-	if strings.Join(before, "\n") != strings.Join(restored, "\n") {
+	if strings.Join(rowTexts(before), "\n") != strings.Join(rowTexts(restored), "\n") {
 		t.Fatal("resize roundtrip changed anchored text")
 	}
 }
