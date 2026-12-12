@@ -186,14 +186,16 @@ func (m *Model) newestResult(req pendingRequest, page *protocol.ContactMessagePa
 	t.newestPage(page, current)
 	if current {
 		m.cardsSeePage(contact, page)
+		before := m.status
 		m.noteHolds(contact, page.Held, page.HeldFrom)
+		m.sayAlso(m.status != before, m.notePageWaiting(contact, page))
 	}
 	m.directoryChanged(contact)
 	if t.stale {
 		t.stale = false
-		return m.refreshContact(contact, 0)
+		return tea.Batch(m.refreshContact(contact, 0), m.armWaitCheck())
 	}
-	return m.navAfterPage(contact, true)
+	return tea.Batch(m.navAfterPage(contact, true), m.armWaitCheck())
 }
 
 // olderResult takes an older page of a contact's messages.

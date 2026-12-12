@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -19,10 +20,14 @@ import (
 type InboxNotice struct {
 	Unread     int    `json:"unread,omitempty"`
 	UnreadFrom string `json:"unread_from,omitempty"` // display names, sorted, comma-separated
+	// Undelivered is this node's messages that have waited a while to go,
+	// by workspace, said once until it changes (#437).
+	Undelivered []UndeliveredView `json:"undelivered,omitempty"`
 }
 
 // unreadNote ends the descriptions of the tools that carry the notice.
-const unreadNote = " The unread field counts received messages not yet marked read, and unread_from names the workspaces they came from; call check_inbox to read them."
+const unreadNote = " The unread field counts received messages not yet marked read, and unread_from names the workspaces they came from; call check_inbox to read them. " +
+	"undelivered lists workspaces whose messages from here have waited over two minutes to leave, and why; tell the person, as their delivery isn't confirmed."
 
 // notice counts each paired workspace's unread received messages across
 // its history. A workspace whose pages can't be read is left out: the
@@ -38,6 +43,7 @@ func (n *Node) notice(ctx context.Context, contacts []protocol.PairingContactVie
 	}
 	slices.Sort(from)
 	note.UnreadFrom = strings.Join(from, ", ")
+	note.Undelivered = n.newlyUndelivered("", contacts, undelivered(contacts, time.Now()))
 	return note
 }
 

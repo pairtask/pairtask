@@ -241,8 +241,8 @@ type ContactMessagePage struct {
 	// PagedAfter echoes contact_after when the page was read forward from
 	// it (#425); a broker that predates it never sets it, and a client then
 	// pages the safe way back instead.
-	PagedAfter *int64 `json:"paged_after,omitempty"`
-	Sync     ContactSyncView      `json:"sync"`
+	PagedAfter *int64          `json:"paged_after,omitempty"`
+	Sync       ContactSyncView `json:"sync"`
 	// Shared is this workspace's agents the contact may message; Directory
 	// what the contact last said it shares, a hint for addressing (#222).
 	Shared    []string `json:"shared,omitempty"`
@@ -260,6 +260,9 @@ type ContactMessagePage struct {
 	// absent from an older broker; Held absent when nothing is held.
 	Inbox *InboxLoadView `json:"inbox,omitempty"`
 	Held  *HeldView      `json:"held,omitempty"`
+	// Waiting is this side's messages to the contact not delivered yet, as
+	// on the pairing snapshot (#437); nil when none.
+	Waiting *WaitingView `json:"waiting,omitempty"`
 	// HeldFrom: this side refuses the contact's messages, its inbox here
 	// full, since the hold's first refusal; absent when none is on, or
 	// from an older broker (#511).
