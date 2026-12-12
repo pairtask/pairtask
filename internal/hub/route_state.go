@@ -58,15 +58,25 @@ func linkState(view *protocol.PairingContactView, facts linkFacts) {
 		view.State, view.UnpairedBy, view.StateSince = protocol.LinkUnpaired, protocol.UnpairedByThem, view.PeerStateAt
 	case !view.Confirmed:
 		return // pending: its own fields say where it stands
-	case heldPaused(view, facts.held):
-		return
-	case failingNow(view):
-		view.State, view.FailingAddress, view.StateSince = protocol.LinkUnreachable, view.Destination, view.Summary.Sync.FailingSince
-	default:
-		view.State = protocol.LinkConnected
+	case !pairedState(view, facts.held):
 		return
 	}
 	view.AvailableThrough = facts.routes
+}
+
+// pairedState is a confirmed, current pairing's state: paused while lapsed
+// maps hold it, unreachable while failing, else connected. It says whether
+// the spaces that could connect it apply, as they do while unreachable.
+func pairedState(view *protocol.PairingContactView, held *spaceHold) bool {
+	if heldPaused(view, held) {
+		return false
+	}
+	if failingNow(view) {
+		view.State, view.FailingAddress, view.StateSince = protocol.LinkUnreachable, view.Destination, view.Summary.Sync.FailingSince
+		return true
+	}
+	view.State = protocol.LinkConnected
+	return false
 }
 
 // heldPaused marks view paused when lapsed maps hold its link (#608).

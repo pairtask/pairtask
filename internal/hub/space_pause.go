@@ -103,17 +103,17 @@ func (h *Hub) mapRetry(ctx context.Context, r protocol.SpaceRequest) (spaceStep,
 	return spaceStep{space: hold.spaces[0].Space, job: func(net, _ context.Context) (*protocol.SpaceResult, error) {
 		out := &protocol.SpaceResult{Retried: []protocol.SpaceRetry{}}
 		for _, route := range hold.spaces {
-			out.Retried = append(out.Retried, retried(route.Space, h.RefreshSpace(net, route.Space)))
+			out.Retried = append(out.Retried, retried(route, h.RefreshSpace(net, route.Space)))
 		}
 		return out, nil
 	}}, nil
 }
 
-func retried(space string, err error) protocol.SpaceRetry {
+func retried(route protocol.SpaceRoute, err error) protocol.SpaceRetry {
 	if err != nil {
-		return protocol.SpaceRetry{Space: space, Error: err.Error()}
+		return protocol.SpaceRetry{Space: route.Space, Error: err.Error()}
 	}
-	return protocol.SpaceRetry{Space: space, OK: true}
+	return protocol.SpaceRetry{Space: route.Space, OK: true}
 }
 
 func init() { spaceOps[protocol.SpaceOpMapRetry] = (*Hub).mapRetry }
