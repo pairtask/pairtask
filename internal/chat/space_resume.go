@@ -1,0 +1,53 @@
+package chat
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+// A link its spaces hold paused while their Pairbooks can't be reached
+// (#608) resumes by itself; /pair resume in its tab tries now, reading the
+// spaces' maps again, and says how that went. The operator's own pause
+// comes first: /pair resume lifts that one.
+
+const kindSpaceRetry = "space retry"
+
+func init() { responseHandlers[kindSpaceRetry] = (*Model).spaceRetryResult }
+
+// spaceHeldHere: contact is paused by its spaces, not by this operator.
+func (m *Model) spaceHeldHere(contact string) bool {
+	c, ok := m.contact(contact)
+	return ok && !pausedHere(c) && c.State == protocol.LinkPaused && c.PausedReason != ""
+}
+
+// spaceRetry asks the broker to read the holding spaces' maps now.
+func (m *Model) spaceRetry(contact string) tea.Cmd {
+	m.status = "resume: asking the Pairbook again…"
+	return m.request(kindSpaceRetry, protocol.Message{Type: protocol.TypeOperatorSpace, SpaceRequest: &protocol.SpaceRequest{Op: protocol.SpaceOpMapRetry, Contact: contact}}, contact)
+}
+
+// spaceRetryResult says whether the spaces answered.
+func (m *Model) spaceRetryResult(_ pendingRequest, resp protocol.Message) tea.Cmd {
+	if resp.Type != protocol.TypeOperatorSpaceResult || resp.SpaceResult == nil {
+		m.status = "resume refused: " + refusalReason(resp)
+		return nil
+	}
+	m.status = retryStatus(resp.SpaceResult.Retried)
+	m.refreshDirectory()
+	return nil
+}
+
+// retryStatus: resumed when a space answered, else why none did.
+func retryStatus(retried []protocol.SpaceRetry) string {
+	var why []string
+	for _, r := range retried {
+		if r.OK {
+			return "resumed: its space's Pairbook answered"
+		}
+		why = append(why, r.Error)
+	}
+	return "still paused, it resumes by itself once the Pairbook answers: " + strings.Join(why, "; ")
+}

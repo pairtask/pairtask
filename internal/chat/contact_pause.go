@@ -37,6 +37,9 @@ func (m *Model) pauseCommand(fields pairWords) tea.Cmd {
 		m.status = "open the workspace's ⇄ tab, then /pair " + fields[0]
 		return nil
 	}
+	if fields[0] == pairResume && m.spaceHeldHere(key.contact) {
+		return m.spaceRetry(key.contact)
+	}
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: fields[0], ContactKey: key.contact, MessageID: uuid.NewString()}
 	m.status = fields[0] + "…"
 	return m.request(kindContactPause, msg, key.contact, fields[0])
