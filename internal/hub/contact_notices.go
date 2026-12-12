@@ -184,6 +184,7 @@ func (h *Hub) controlPins(fingerprint string) bool {
 // admitControl binds an inbound control session's store, within the
 // contact's bound; the caller holds the contact's claim.
 func (h *Hub) admitControl(ctx context.Context, contact string) (messaging.ControlStore, error) {
+	h.holdNow(ctx, contact) // a hold its spaces started since the last reconcile goes in this session
 	admitted, err := h.store.PeerMessages().AdmitControl(ctx, contact)
 	if err != nil {
 		return nil, err

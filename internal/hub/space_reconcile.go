@@ -124,10 +124,26 @@ func (r *spaceReconciler) pass(ctx context.Context, h *Hub) error {
 	if err != nil {
 		return err
 	}
+	h.rearmGranted(ctx, desired)
 	for _, target := range r.inTurn(sortedKeys(desired)) {
 		r.maybeDial(ctx, h, spaceDialer{h: h, id: ep.Identity, target: target, peer: desired[target]})
 	}
 	return nil
+}
+
+// rearmGranted gives each machine a current map grants its undelivered
+// notice again (#607): a pairing a space ended while its Pairbook couldn't
+// be reached is told to the peer, which still holds it, so the space can
+// pair them anew. The grant stands for the presence a roster can't show;
+// the store re-arms one at most once per half hour.
+func (h *Hub) rearmGranted(ctx context.Context, desired map[string]grantedPeer) {
+	armed := false
+	for target := range desired {
+		armed = h.rearm(ctx, target) || armed
+	}
+	if armed {
+		h.noticesDue()
+	}
 }
 
 // inTurn is targets starting one further each pass, so with more targets
@@ -213,12 +229,30 @@ func (h *Hub) retireIfUngranted(ctx context.Context, self, w string, epoch int64
 		return false, err
 	}
 	if _, granted := desired[w]; granted {
-		return false, nil
+		return h.spaceHold(ctx, w, false)
 	}
-	if kept, err := h.grantedWhenLapsed(ctx, self, w); kept || err != nil {
+	kept, err := h.grantedWhenLapsed(ctx, self, w)
+	switch {
+	case err != nil:
 		return false, err
+	case kept:
+		return h.spaceHold(ctx, w, true)
 	}
 	return h.store.RetireSpaceContact(ctx, w, epoch, h.authority.now())
+}
+
+// spaceHold starts or ends the spaces' hold on w (#608): a start ends its
+// live link, and either change's notice leaves at once.
+func (h *Hub) spaceHold(ctx context.Context, w string, held bool) (bool, error) {
+	changed, err := h.store.SetSpaceHold(ctx, w, held, h.authority.now())
+	if !changed || err != nil {
+		return false, err
+	}
+	if held {
+		h.dropLive(w)
+	}
+	h.noticesDue()
+	return true, nil
 }
 
 // grantedWhenLapsed: a space whose map lapsed, unrefused, last granted w.
