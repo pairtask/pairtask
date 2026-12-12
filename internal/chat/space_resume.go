@@ -61,3 +61,15 @@ func retryStatus(retried []protocol.SpaceRetry) string {
 	}
 	return "still paused, it resumes by itself once the Pairbook answers: " + strings.Join(why, "; ")
 }
+
+// pauseNoteOf is why c is paused, by this operator or by its spaces; ""
+// when it isn't.
+func pauseNoteOf(c protocol.PairingContactView) string {
+	switch {
+	case pausedHere(c):
+		return pausedNote
+	case spaceHeld(c):
+		return spaceHeldNote
+	}
+	return ""
+}
