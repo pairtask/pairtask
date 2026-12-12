@@ -51,11 +51,22 @@ func (h *Hub) afterPause(contact string, paused bool) {
 // session, inbound or dialled, and the live link it becomes, uses only the
 // store it was admitted with.
 func (h *Hub) admit(ctx context.Context, contact string) (messaging.Store, error) {
+	if _, paused, err := h.spaceHeld(ctx, contact); paused || err != nil {
+		return nil, errors.Join(err, errSpaceHeld(paused))
+	}
 	s, err := h.store.PeerMessages().Admit(ctx, contact)
 	if err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+// errSpaceHeld is errSpacePaused when paused, else nil.
+func errSpaceHeld(paused bool) error {
+	if paused {
+		return errSpacePaused
+	}
+	return nil
 }
 
 // pauseRefusal is what the operator hears of a change refused because the

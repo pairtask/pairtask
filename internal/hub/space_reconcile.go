@@ -215,7 +215,21 @@ func (h *Hub) retireIfUngranted(ctx context.Context, self, w string, epoch int64
 	if _, granted := desired[w]; granted {
 		return false, nil
 	}
+	if kept, err := h.grantedWhenLapsed(ctx, self, w); kept || err != nil {
+		return false, err
+	}
 	return h.store.RetireSpaceContact(ctx, w, epoch, h.authority.now())
+}
+
+// grantedWhenLapsed: a space whose map lapsed, unrefused, last granted w.
+// Its Pairbook couldn't be reached for a while, which is normal for a
+// laptop on the move (Siamion, #607): the pairing waits for the space to
+// answer again, and only the space's withdrawal, a refusal or leaving it
+// ends it.
+func (h *Hub) grantedWhenLapsed(ctx context.Context, self, w string) (bool, error) {
+	held, err := h.lapsedGrants(ctx, self)
+	_, granted := held[w]
+	return granted, err
 }
 
 // maybeDial starts a worker dialing d's target, unless one runs already,
