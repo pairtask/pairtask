@@ -23,60 +23,6 @@ type renderLine struct {
 	clipboard copyLayout
 }
 
-type copyLayout struct {
-	indent, hiddenRows int
-	gap                string
-	wrapped            bool
-}
-
-func plainRows(parts []string) []renderLine {
-	rows := make([]renderLine, len(parts))
-	for i, part := range parts {
-		rows[i].text = part
-	}
-	return rows
-}
-
-func rowTexts(rows []renderLine) []string {
-	parts := make([]string, len(rows))
-	for i, row := range rows {
-		parts[i] = row.text
-	}
-	return parts
-}
-
-func (l renderLine) withWrap(i, indent int, gap string) renderLine {
-	if i > 0 {
-		l.clipboard = copyLayout{wrapped: true, gap: gap, indent: indent}
-	}
-	return l
-}
-
-// wrapPart locates the next visible part after the previous part's end.
-// Word wrapping can omit intervening spaces. A hard wrap has no gap.
-func wrapPart(text, part string, end int) (start int, gap string) {
-	if i := strings.Index(text[end:], part); i >= 0 {
-		return end + i, text[end : end+i]
-	}
-	return end, ""
-}
-
-func wrappedRows(text string, parts []string, in indent) []renderLine {
-	text = ansi.Strip(text)
-	rows := make([]renderLine, 0, len(parts))
-	end, col := 0, 0
-	for i, part := range parts {
-		plain := ansi.Strip(part)
-		at, gap := wrapPart(text, plain, end)
-		col += ansi.StringWidth(gap)
-		row := renderLine{col: col, text: string(in) + part, clipboard: copyLayout{indent: len(in)}}
-		rows = append(rows, row.withWrap(i, len(in), gap))
-		end = min(len(text), at+len(plain))
-		col += ansi.StringWidth(plain)
-	}
-	return rows
-}
-
 // indent is the prefix of an entry's wrapped lines.
 type indent string
 
