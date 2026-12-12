@@ -80,8 +80,10 @@ func (c *Client) Grant(ctx context.Context, pin Pin, to, relay string) (RelayGra
 // pin's space, listing relays in the order a dialer should try them, valid
 // for d, and stores it.
 func (c *Client) PublishRelayReach(ctx context.Context, pin Pin, relays []string, d time.Duration) error {
-	now := c.now()
-	record := pairbook.RelayReach{Version: pairbook.RelayReachVersion, Space: pin.Space, Node: c.self, Relays: relays, IssuedAt: now.UnixMilli(), ExpiresAt: now.Add(d).UnixMilli()}
+	// Allow for a slow directory clock while keeping at least half the
+	// lifetime available when the clocks agree.
+	issued := c.now().Add(-min(pairbook.RequestSkew, d/2))
+	record := pairbook.RelayReach{Version: pairbook.RelayReachVersion, Space: pin.Space, Node: c.self, Relays: relays, IssuedAt: issued.UnixMilli(), ExpiresAt: issued.Add(d).UnixMilli()}
 	sig, err := c.sign(record.SigningBytes())
 	if err != nil {
 		return err
