@@ -17,7 +17,7 @@ func TestSpacePausedResumeChatAcceptanceRetriesTheSpaces(t *testing.T) {
 		want    string
 	}{
 		{"still unreachable", []protocol.SpaceRetry{{Space: "s1", Error: "lookup pairbook.example: no such host"}}, "still paused"},
-		{"answered", []protocol.SpaceRetry{{Space: "s1", OK: true}}, "resumed"},
+		{"answered", []protocol.SpaceRetry{{Space: "s1", OK: true}}, "the Pairbook answered"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, c := pauseChatHarness(t, false, true)
