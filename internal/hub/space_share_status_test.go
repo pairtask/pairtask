@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -37,10 +38,14 @@ func checkMapStatusCounts(t *testing.T, h *Hub, want map[string]int) {
 	if err != nil || len(status.now.Maps) != len(want) {
 		t.Fatalf("map status: %+v %v", status.now, err)
 	}
+	got := make(map[string]int, len(want))
 	for _, st := range status.now.Maps {
-		need, found := want[st.Space]
-		if !found || st.ListedAgentCount == nil || *st.ListedAgentCount != need {
-			t.Fatalf("map status for %s: got count %v, want %d", st.Space, st.ListedAgentCount, need)
+		if st.ListedAgentCount == nil {
+			t.Fatalf("map status for %s did not report a listing count", st.Space)
 		}
+		got[st.Space] = *st.ListedAgentCount
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("map status listing counts = %v, want %v", got, want)
 	}
 }
