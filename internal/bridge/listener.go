@@ -19,6 +19,7 @@ type Publisher interface {
 }
 
 type ListenerStatus struct {
+	protocol.AgentChannelStatus
 	State                    string `json:"state"`
 	SessionID                string `json:"session_id,omitempty"`
 	Submitted                int    `json:"submitted"`
@@ -53,9 +54,10 @@ type Listener struct {
 
 func NewListener(ctx context.Context, client *LazyClient, host Publisher) *Listener {
 	ctx, cancel := context.WithCancel(ctx)
+	advertised := client != nil && client.channelAdvertised
 	return &Listener{LazyClient: client, host: host, ctx: ctx, cancel: cancel,
 		done: make(chan struct{}), notify: make(chan struct{}, 1),
-		status: ListenerStatus{State: "inactive", ManualCheckRequired: true}}
+		status: ListenerStatus{State: "inactive", ManualCheckRequired: true, AgentChannelStatus: protocol.ChannelStatus(advertised, false)}}
 }
 
 // Activate is called by an explicit tool or an opted-in host readiness handler.
@@ -67,12 +69,12 @@ func (l *Listener) Activate(ctx context.Context) (ListenerStatus, error) {
 		return l.statusLocked(), nil
 	}
 	if err := l.ctx.Err(); err != nil {
-		return l.status, err
+		return l.statusLocked(), err
 	}
-	c, err := l.connection(ctx)
+	c, err := l.listenerConnection(ctx)
 	if err != nil {
 		l.status.Error = err.Error()
-		return l.status, err
+		return l.statusLocked(), err
 	}
 	l.started = true
 	l.status.State = "listening_delivery_unconfirmed"
@@ -82,6 +84,17 @@ func (l *Listener) Activate(ctx context.Context) (ListenerStatus, error) {
 	l.status.DurabilitySupported = c.protocolVersion >= protocol.DurableVersion
 	go l.pump(c)
 	return l.statusLocked(), nil
+}
+
+func (l *Listener) listenerConnection(ctx context.Context) (*Client, error) {
+	c, err := l.connection(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if c.channelStatusSupported {
+		return c, c.writeFrame(ctx, protocol.Message{Type: protocol.TypeAgentChannelListening})
+	}
+	return c, nil
 }
 
 func (l *Listener) Status() ListenerStatus {

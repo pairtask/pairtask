@@ -138,7 +138,8 @@ func liveSessions(clients map[string]*Client) ([]protocol.SessionStatus, bool) {
 		c := clients[id]
 		seen := c.lastSeenAt
 		out = append(out, protocol.SessionStatus{AgentID: c.ID, SessionID: c.SessionID,
-			State: "transport_connected", ConnectedAt: c.connectedAt, LastSeenAt: &seen})
+			AgentChannelStatus: protocol.ChannelStatus(c.ChannelAdvertised, c.channelActive),
+			State:              "transport_connected", ConnectedAt: c.connectedAt, LastSeenAt: &seen})
 	}
 	return out, truncated
 }

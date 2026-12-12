@@ -92,7 +92,7 @@ func newHostMCP(l *Listener, claudeChannel, autoListen bool) *mcp.Server {
 			status, err := l.Activate(ctx)
 			return nil, status, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "listener_status", Description: "Inspect listener lifecycle and unconfirmed host submission without connecting to the broker."},
+	mcp.AddTool(s, &mcp.Tool{Name: "listener_status", Description: "Inspect listener lifecycle and unconfirmed host submission without connecting to the broker. Desktop channel flags are omitted when false."},
 		func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			return nil, l.Status(), nil
 		})

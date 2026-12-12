@@ -27,7 +27,8 @@ func (h *Hub) connect(clients map[string]*Client, c *Client) {
 	h.noteEnforcement(c, true)
 	clients[c.ID] = c
 	h.seq++
-	welcome := protocol.Message{Type: protocol.TypeWelcome, AgentID: c.ID, SessionID: c.SessionID, Seq: h.seq, ProtocolVersion: c.ProtocolVersion}
+	welcome := protocol.Message{Type: protocol.TypeWelcome, AgentID: c.ID, SessionID: c.SessionID, Seq: h.seq,
+		ProtocolVersion: c.ProtocolVersion, ChannelAdvertised: c.ChannelAdvertised}
 	welcome = h.welcomeRoots(context.Background(), c, h.welcomeRooms(context.Background(), c, welcome))
 	h.enqueue(clients, c, welcome)
 	for _, msg := range pending {
