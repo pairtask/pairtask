@@ -60,15 +60,14 @@ func (m *Model) claimsOf(e *entry) []protocol.Claim {
 
 // claimLines are the muted lines under a message, one per held claim,
 // wrapped to the width so a narrow view never cuts the role or state.
-func (m *Model) claimLines(e *entry, width int) []string {
+func (m *Model) claimLines(e *entry, width int) []renderLine {
 	lines := m.assignmentLines(e, width)
 	for _, c := range m.claimsOf(e) {
 		if c.State == protocol.ClaimReleased {
 			continue
 		}
-		for _, line := range wrap("◇ "+claimText(c), width) {
-			lines = append(lines, mutedStyle.Render(line))
-		}
+		text := "◇ " + claimText(c)
+		lines = append(lines, wrappedRows(text, styled(wrap(text, width-len(body)), mutedStyle), body)...)
 	}
 	return lines
 }

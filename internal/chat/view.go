@@ -94,7 +94,7 @@ func (m *Model) screen() string {
 	if l.divider {
 		rows = append(rows, m.rule())
 	}
-	rows = append(rows, m.mainArea(l)...)
+	rows = append(rows, rowTexts(m.mainArea(l))...)
 	rows = append(rows, m.audienceDivider(l.boxed))
 	rows = append(rows, m.composerRows(l)...)
 	if l.boxed {
@@ -276,14 +276,14 @@ func (m *Model) rule() string {
 }
 
 // mainArea is the transcript, or an open panel in its place.
-func (m *Model) mainArea(l frameLayout) []string {
+func (m *Model) mainArea(l frameLayout) []renderLine {
 	if l.transcript == 0 {
 		return nil
 	}
-	var lines []string
+	var lines []renderLine
 	switch {
 	case m.panel != nil:
-		lines = m.panelRows(l.transcript)
+		lines = plainRows(m.panelRows(l.transcript))
 	case m.conv.selected.isSpace():
 		lines = m.spaceView(l.transcript)
 	case m.conv.selected.isContact():
@@ -291,8 +291,8 @@ func (m *Model) mainArea(l frameLayout) []string {
 	default:
 		lines = m.transcriptWindow(l.transcript)
 	}
-	for len(lines) < l.transcript {
-		lines = append([]string{""}, lines...)
+	if pad := l.transcript - len(lines); pad > 0 {
+		lines = append(make([]renderLine, pad, l.transcript), lines...)
 	}
 	return lines
 }

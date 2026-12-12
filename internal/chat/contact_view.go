@@ -42,8 +42,8 @@ var notSentReasons = map[string]string{
 // message lines below it with, for each received message, the lines it
 // occupies.
 type contactLayout struct {
-	header []string
-	lines  []string
+	header []renderLine
+	lines  []renderLine
 	spans  []contactSpan
 }
 
@@ -75,9 +75,9 @@ func (m *Model) contactLines(fingerprint string) contactLayout {
 	breaks := epochBreaks(thread)
 	for i, v := range thread {
 		if breaks && newEpoch(thread, i) {
-			l.lines = append(l.lines, "", mutedStyle.Render("── "+epochLabel(v.PairingEpoch)+" ──"))
+			l.lines = append(l.lines, renderLine{}, renderLine{text: mutedStyle.Render("── " + epochLabel(v.PairingEpoch) + " ──")})
 		}
-		l.lines = append(l.lines, "") // a separator, which shows no message
+		l.lines = append(l.lines, renderLine{}) // a separator, which shows no message
 		from := len(l.lines)
 		l.lines = append(l.lines, m.messageLines(c, v, t)...)
 		l.spans = append(l.spans, contactSpan{id: v.ID, direction: v.Direction, epoch: v.PairingEpoch, cursor: v.Cursor, from: from, upto: len(l.lines),
@@ -91,12 +91,12 @@ func (m *Model) contactLines(fingerprint string) contactLayout {
 
 // withContactActions adds transient action cards without changing cached
 // message rows. Most redraws have no cards and need no copy of the history.
-func (m *Model) withContactActions(fingerprint string, lines []string) []string {
+func (m *Model) withContactActions(fingerprint string, lines []renderLine) []renderLine {
 	cards := m.cardLines(contactKey(fingerprint))
 	if len(cards) == 0 {
 		return lines
 	}
-	return append(slices.Clone(lines), cards...)
+	return append(slices.Clone(lines), plainRows(cards)...)
 }
 
 // contactRenderCache is the message area below the card. The card and action
@@ -105,7 +105,7 @@ type contactRenderCache struct {
 	key       contactRenderKey
 	checkedAt time.Time
 	expiresAt time.Time // a future-dated seal can become valid when time reaches this point
-	lines     []string
+	lines     []renderLine
 	spans     []contactSpan
 }
 
@@ -180,7 +180,7 @@ func standsAs(c protocol.PairingContactView) string {
 	return "confirming: the peer has not yet confirmed the decision"
 }
 
-func (m *Model) contactHeader(c protocol.PairingContactView) []string {
+func (m *Model) contactHeader(c protocol.PairingContactView) []renderLine {
 	lines := m.contactCardLines(c)
 	if standing := standingLine(c); standing != "" {
 		lines = append(lines, m.contactDetailRows(standing, warnStyle)...)
@@ -188,13 +188,14 @@ func (m *Model) contactHeader(c protocol.PairingContactView) []string {
 	for _, pending := range pendingKeyLines(m.contacts.threads[c.IdentityKey], c.Signing) {
 		lines = append(lines, m.contactDetailRows(pending, warnStyle)...)
 	}
-	lines = append(lines, m.signingAlertLines(c)...)
-	return append(lines, ruleStyle.Render(strings.Repeat(rule, m.transcriptWidth())))
+	lines = append(lines, plainRows(m.signingAlertLines(c))...)
+	return append(lines, renderLine{text: ruleStyle.Render(strings.Repeat(rule, m.transcriptWidth()))})
 }
 
 // contactCardLines are the card's title, key and how it syncs.
-func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
-	lines := wrap(m.cardTitle(c), m.transcriptWidth())
+func (m *Model) contactCardLines(c protocol.PairingContactView) []renderLine {
+	title := m.cardTitle(c)
+	lines := wrappedRows(title, wrap(title, m.transcriptWidth()), flush)
 	switch {
 	case !m.contactsAvailable():
 		lines = append(lines, m.contactDetailRows("this broker doesn't carry contact messages; upgrade it", mutedStyle)...)
@@ -238,7 +239,7 @@ func (m *Model) cardState(c protocol.PairingContactView) string {
 }
 
 // noteRows are a card note's rows, none for an empty note.
-func (m *Model) noteRows(note string, style lipgloss.Style) []string {
+func (m *Model) noteRows(note string, style lipgloss.Style) []renderLine {
 	if note == "" {
 		return nil
 	}
@@ -247,12 +248,9 @@ func (m *Model) noteRows(note string, style lipgloss.Style) []string {
 
 // contactDetailRows keep a card fact and its continuation indented, so a
 // full key or its acceptance instruction cannot be cut by the frame.
-func (m *Model) contactDetailRows(text string, style lipgloss.Style) []string {
-	var rows []string
-	for _, part := range wrap(text, m.transcriptWidth()-2) {
-		rows = append(rows, style.Render("  "+part))
-	}
-	return rows
+func (m *Model) contactDetailRows(text string, style lipgloss.Style) []renderLine {
+	parts := wrap(text, m.transcriptWidth()-len(body))
+	return wrappedRows(text, styled(parts, style), body)
 }
 
 // departureNote says when a message written now leaves: at once over a
@@ -310,7 +308,7 @@ func dialedAt(c protocol.PairingContactView) string {
 // the message it answers, its text, then its status lines, controls
 // escaped. A contact's text only styles: a diagram in it gets no /diagram
 // command and is never drawn.
-func (m *Model) messageLines(c protocol.PairingContactView, v protocol.ContactMessageView, thread *contactThread) []string {
+func (m *Model) messageLines(c protocol.PairingContactView, v protocol.ContactMessageView, thread *contactThread) []renderLine {
 	s := sidesOf(c)
 	lines := append(m.messageHead(s, v), m.replyRows(s, v, thread.rows)...)
 	text := v.Text
@@ -321,12 +319,12 @@ func (m *Model) messageLines(c protocol.PairingContactView, v protocol.ContactMe
 		text = "(text no longer kept)"
 	}
 	if card := m.upgradeCard(c, v); card != nil {
-		lines = append(lines, card...)
+		lines = append(lines, plainRows(card)...)
 	} else {
 		lines = append(lines, thread.bodyRows(m, v, text)...)
 	}
 	if m.pendingAvailable() {
-		lines = append(lines, reviewCard(s, v)...)
+		lines = append(lines, plainRows(reviewCard(s, v))...)
 	}
 	return append(lines, m.messageStatusRows(s, v)...)
 }
@@ -336,14 +334,14 @@ func (m *Model) messageLines(c protocol.PairingContactView, v protocol.ContactMe
 type contactBodyLayout struct {
 	text  string
 	width int
-	rows  []string
+	rows  []renderLine
 }
 
 func (c contactBodyLayout) holds(text string, width int) bool {
 	return c.text == text && c.width == width
 }
 
-func (t *contactThread) bodyRows(m *Model, v protocol.ContactMessageView, text string) []string {
+func (t *contactThread) bodyRows(m *Model, v protocol.ContactMessageView, text string) []renderLine {
 	if t.bodies == nil {
 		t.bodies = make(map[rowRef]contactBodyLayout)
 	}
@@ -354,9 +352,10 @@ func (t *contactThread) bodyRows(m *Model, v protocol.ContactMessageView, text s
 		}
 	}
 	// formatBody indents the text as a body already, as in local chat.
-	rows := m.formattedRows(lineBuilder{id: v.ID, inert: true}, text, 0)
-	t.bodies[key] = contactBodyLayout{text: text, width: m.width, rows: rows}
-	return rows
+	b := lineBuilder{id: v.ID, inert: true}
+	b.formatBody(text, m.transcriptWidth())
+	t.bodies[key] = contactBodyLayout{text: text, width: m.width, rows: b.lines}
+	return b.lines
 }
 
 func (m *Model) outboundState(v protocol.ContactMessageView) string {
@@ -416,7 +415,7 @@ func (m *Model) contactWindow(fingerprint string, rows int) (contactLayout, int,
 
 // contactCard fills a contact tab: the card on top, then the message lines
 // that fit, newest last.
-func (m *Model) contactCard(key viewKey, rows int) []string {
+func (m *Model) contactCard(key viewKey, rows int) []renderLine {
 	l, start, end := m.contactWindow(key.contact, rows)
 	lines := append(slices.Clone(l.header), l.lines[start:end]...)
 	return lines[:min(len(lines), rows)]

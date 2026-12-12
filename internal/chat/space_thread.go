@@ -39,25 +39,27 @@ func (m *Model) spaceRows(machines []spaceMachine) []spaceRow {
 // spaceView is the open space tab: its name and state, then the
 // conversation, the newest at the bottom; the roster card until the
 // space's machines are known.
-func (m *Model) spaceView(height int) []string {
+func (m *Model) spaceView(height int) []renderLine {
 	machines, problem := m.spaceMachines()
 	if problem != "" {
-		return m.spaceCard(height)
+		return plainRows(m.spaceCard(height))
 	}
 	id := m.conv.selected.spaceID
 	t, _ := m.spaceTab(id)
-	head := []string{titleStyle.Render(safe(m.spaceTitle(id))) + mutedStyle.Render(" · "+spaceStateLine(t.status)+" · "+plural(len(machines), "other machine")+" · /agents lists who's here"),
-		ruleStyle.Render(strings.Repeat(rule, m.transcriptWidth()))}
+	head := []renderLine{
+		{text: titleStyle.Render(safe(m.spaceTitle(id))) + mutedStyle.Render(" · "+spaceStateLine(t.status)+" · "+plural(len(machines), "other machine")+" · /agents lists who's here")},
+		{text: ruleStyle.Render(strings.Repeat(rule, m.transcriptWidth()))},
+	}
 	body := m.spaceRowLines(m.spaceRows(machines))
 	if len(body) == 0 {
-		body = []string{mutedStyle.Render("No messages with this space's machines yet. Type @ to pick an agent.")}
+		body = []renderLine{{text: mutedStyle.Render("No messages with this space's machines yet. Type @ to pick an agent.")}}
 	}
 	return append(head, m.spaceWindow(body, max(0, height-len(head)))...)
 }
 
 // spaceWindow is room lines of the conversation, scrolled up by the tab's
 // offset from the newest.
-func (m *Model) spaceWindow(body []string, room int) []string {
+func (m *Model) spaceWindow(body []renderLine, room int) []renderLine {
 	if len(body) <= room {
 		m.spaceTabs.offset = 0
 		return body
@@ -94,16 +96,18 @@ func (m *Model) spaceRefusesCommand(name string) bool {
 
 // spaceRowLines draws each message: when, which machine and who, then the
 // text, indented.
-func (m *Model) spaceRowLines(rows []spaceRow) []string {
-	var lines []string
+func (m *Model) spaceRowLines(rows []spaceRow) []renderLine {
+	var lines []renderLine
 	width := m.transcriptWidth()
 	for i, r := range rows {
 		if i > 0 {
-			lines = append(lines, "")
+			lines = append(lines, renderLine{})
 		}
-		lines = append(lines, wrap(mutedStyle.Render(r.msg.CreatedAt.Local().Format("15:04"))+" "+spaceRowHead(r), width)...)
-		for _, part := range wrap(safe(r.msg.Text), width-2) {
-			lines = append(lines, "  "+part)
+		head := mutedStyle.Render(r.msg.CreatedAt.Local().Format("15:04")) + " " + spaceRowHead(r)
+		lines = append(lines, wrappedRows(head, wrap(head, width), flush)...)
+		for _, line := range messageText(r.msg.Text).lines() {
+			text := safeText(line)
+			lines = append(lines, wrappedRows(text, wrap(text, width-len(body)), body)...)
 		}
 	}
 	return lines
