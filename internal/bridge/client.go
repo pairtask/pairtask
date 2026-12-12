@@ -51,6 +51,8 @@ type Client struct {
 	redials         bool                   // the next call after a broken connection reconnects
 	roots           []protocol.SigningRoot // the keys seals verify against, from the welcome (#115)
 	ownWorkspace    string                 // this workspace's key, from the welcome; "" when it didn't say
+
+	channelStatusSupported bool // the broker echoed channel support in its welcome
 }
 
 type Inbox struct {
@@ -65,12 +67,13 @@ type Inbox struct {
 }
 
 type ClientConfig struct {
-	SocketPath string
-	AgentID    string
-	Harness    string
-	Model      string
-	Rooms      []string       // v9: rooms to join on registration
-	Forges     forge.Registry // #201: the forge adapters reviews may use on this side
+	SocketPath        string
+	AgentID           string
+	Harness           string
+	Model             string
+	ChannelAdvertised bool
+	Rooms             []string       // v9: rooms to join on registration
+	Forges            forge.Registry // #201: the forge adapters reviews may use on this side
 	// Redials: the next call after a broken connection registers again
 	// (NewRedialingClient), which the connection's error says.
 	Redials bool
@@ -89,7 +92,9 @@ func Dial(ctx context.Context, cfg ClientConfig) (*Client, error) {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	conn.SetDeadline(time.Now().Add(ioTimeout))
-	if err := protocol.WriteFrame(conn, protocol.Message{Type: protocol.TypeHello, AgentID: cfg.AgentID, Harness: cfg.Harness, Model: cfg.Model, ProtocolVersion: protocol.Version, Rooms: cfg.Rooms}); err != nil {
+	hello := protocol.Message{Type: protocol.TypeHello, AgentID: cfg.AgentID, Harness: cfg.Harness, Model: cfg.Model,
+		ProtocolVersion: protocol.Version, Rooms: cfg.Rooms, ChannelAdvertised: cfg.ChannelAdvertised}
+	if err := protocol.WriteFrame(conn, hello); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("send hello: %w", err)
 	}
@@ -108,6 +113,7 @@ func Dial(ctx context.Context, cfg ClientConfig) (*Client, error) {
 		forges: cfg.Forges}
 	c.sessionID = welcome.SessionID
 	c.protocolVersion = welcome.ProtocolVersion
+	c.channelStatusSupported = cfg.ChannelAdvertised && welcome.ChannelAdvertised
 	c.agentID = cfg.AgentID
 	c.redials = cfg.Redials
 	c.takeRoots(welcome)
