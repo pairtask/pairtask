@@ -48,8 +48,16 @@ func TestARelayListThatCantBeReadIsNotNoRelays(t *testing.T) {
 		dir.partialGivenDirectory = partialGivenDirectory{f.f.d, f.directory}
 		f.f.h.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) { return dir, nil }})
 		_, err := relaySlots{h: f.f.h, live: map[string]*relaySlot{}}.open(context.Background(), f.f.pin.Space, nil)
-		if !errors.Is(err, c.want) || (c.notWant != nil && errors.Is(err, c.notWant)) {
+		if !saysOnly(err, c.want, c.notWant) {
 			t.Errorf("relay list %v: open said %v", c.dir.err, err)
 		}
 	}
+}
+
+// saysOnly: err is want, and isn't notWant when one is given.
+func saysOnly(err, want, notWant error) bool {
+	if !errors.Is(err, want) {
+		return false
+	}
+	return notWant == nil || !errors.Is(err, notWant)
 }
