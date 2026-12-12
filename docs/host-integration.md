@@ -12,6 +12,30 @@ Managed Codex and Claude channels submit messages automatically while their
 processes run. Ordinary [MCP](mcp.md) requires inbox checks; it does not wake an
 idle agent. Neither mode listens after its process exits.
 
+## Terminal clients for Pairtask Desktop
+
+On a Mac with Pairtask Desktop, start an agent from your project directory.
+
+```sh
+pairtask-desktop start claude
+pairtask-desktop start codex
+```
+
+The launcher makes the local Pairtask node available to that CLI session.
+Use `--` before any arguments for the CLI, such as
+`pairtask-desktop start codex -- resume SESSION_ID`.
+
+The Claude Code launch enables the Pairtask channel and starts its listener.
+Approve Claude Code's channel prompt in the terminal if it appears. Account
+and organization settings still control access to channels. The Codex
+launch uses ordinary MCP. Use the inbox tools from an active Codex turn to
+check for messages.
+
+`pairtask-desktop connect claude-code` adds the channel capability to your
+saved connection. When starting Claude Code directly, enable the Pairtask
+channel and call `listen` in the session. For a saved manual connection
+use `pairtask-desktop connect claude-code --claude-channel=false`.
+
 ## Claude Code
 
 Use the [dedicated config and launch command](quickstart.md#3-start-claude-code).
