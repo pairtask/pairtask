@@ -204,6 +204,15 @@ type PairingContactSummary struct {
 	// full inbox holds off, and its messages this side refuses.
 	Held     *HeldView     `json:"held,omitempty"`
 	HeldFrom *HeldFromView `json:"held_from,omitempty"`
+	// Waiting is this side's messages to it not delivered yet (#437), for
+	// any reason: how many, and since the oldest was sent. Nil when none.
+	Waiting *WaitingView `json:"waiting,omitempty"`
+}
+
+// WaitingView is messages queued for a contact: how many, and since when.
+type WaitingView struct {
+	Queued int       `json:"queued"`
+	Since  time.Time `json:"since"`
 }
 
 // PairingSettleView is what a settle request scheduled locally; nothing in

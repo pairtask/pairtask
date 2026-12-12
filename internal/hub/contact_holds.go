@@ -26,6 +26,9 @@ func contactSummary(sync protocol.ContactSyncView, counts contactCounts, contact
 	if in, ok := counts.holds.In[contact]; ok {
 		s.HeldFrom = &protocol.HeldFromView{Since: in.Since, Refused: in.Refused}
 	}
+	if w, ok := counts.waiting[contact]; ok {
+		s.Waiting = &protocol.WaitingView{Queued: w.Queued, Since: w.Since}
+	}
 	return s
 }
 

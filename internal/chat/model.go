@@ -166,6 +166,9 @@ type Model struct {
 	contacts    contactState               // messages with paired workspaces (#210)
 	spaceSends  map[string]*spaceSendState // the sends of each space tab's draft, by space (#557)
 	holds       map[string]contactHolds    // each contact's held messages, either way, as last read (#511)
+	waits       map[string]string          // each contact whose messages from here waited too long, by the oldest's time, once said (#437)
+	waitDue     time.Time                  // when the next wait reaches waitTold, if a timer is armed for it
+	nextWait    time.Time                  // when the earliest wait not yet said reaches waitTold, as last read
 	unpair      unpairState                // an unpair's card and its one request (#276)
 
 	compose   composer
@@ -378,6 +381,14 @@ func (m *Model) tickUpdate(msg tea.Msg) (tea.Cmd, bool) {
 		return m.lookupDone(msg), true
 	case pinCheckedMsg:
 		return m.pinsChecked(msg), true
+	}
+	return m.contactTickUpdate(msg)
+}
+
+// contactTickUpdate handles the paired workspaces' timers.
+func (m *Model) contactTickUpdate(msg tea.Msg) (tea.Cmd, bool) {
+	if c, ok := msg.(waitCheck); ok {
+		return m.onWaitCheck(c), true
 	}
 	return nil, false
 }

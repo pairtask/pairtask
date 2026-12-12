@@ -520,8 +520,21 @@ func (h *Hub) inboxState(ctx context.Context, page *protocol.ContactMessagePage)
 	if page.Held, err = h.heldBy(ctx, page.Contact); err != nil {
 		return err
 	}
-	page.HeldFrom, err = h.heldFrom(ctx, page.Contact)
+	if page.HeldFrom, err = h.heldFrom(ctx, page.Contact); err != nil {
+		return err
+	}
+	page.Waiting, err = h.waitingFor(ctx, page.Contact)
 	return err
+}
+
+// waitingFor is this side's messages to contact not delivered yet, nil
+// when none.
+func (h *Hub) waitingFor(ctx context.Context, contact string) (*protocol.WaitingView, error) {
+	w, found, err := h.store.PeerMessages().WaitingFor(ctx, contact)
+	if err != nil || !found {
+		return nil, err
+	}
+	return &protocol.WaitingView{Queued: w.Queued, Since: w.Since}, nil
 }
 
 // heldFrom is the hold on the contact's messages here, nil when none is on.

@@ -3,6 +3,7 @@ package chat
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -24,6 +25,9 @@ type contactHolds struct {
 	out, in string
 }
 
+// on: a hold is on, either way.
+func (h contactHolds) on() bool { return h.out != "" || h.in != "" }
+
 // holdsOf names the holds reported.
 func holdsOf(held *protocol.HeldView, from *protocol.HeldFromView) contactHolds {
 	var h contactHolds
@@ -39,9 +43,12 @@ func holdsOf(held *protocol.HeldView, from *protocol.HeldFromView) contactHolds 
 // snapshotHolds notes every listed contact's holds; a broker that reports
 // none leaves them as they were.
 func (m *Model) snapshotHolds(snapshot *protocol.PairingSnapshot) {
+	m.nextWait = time.Time{}
 	for _, c := range snapshot.Contacts {
 		if c.Summary != nil {
+			before := m.status
 			m.noteHolds(c.IdentityKey, c.Summary.Held, c.Summary.HeldFrom)
+			m.sayAlso(m.status != before, m.noteWaiting(c))
 		}
 	}
 }
@@ -77,8 +84,7 @@ func heldCount(n int) string {
 
 // heldTab is the dot on a contact's tab while a hold is on, either way.
 func (m *Model) heldTab(contact string) string {
-	h := m.holds[contact]
-	if h.out == "" && h.in == "" {
+	if !m.holds[contact].on() && m.waits[contact] == "" {
 		return ""
 	}
 	return heldDot
