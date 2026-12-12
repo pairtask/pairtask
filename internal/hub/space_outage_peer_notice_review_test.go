@@ -33,14 +33,10 @@ func TestSpaceOutagePeerLearnsHoldOnControlSession(t *testing.T) {
 	}
 	_, err = f.remote.dialControl(f.ctx, c, []string{c.Destination})
 	messageWorkerOK(t, err)
-	select {
-	case got := <-f.result:
-		messageWorkerOK(t, got.err)
-		if !got.result.Sent {
-			t.Error("the held workspace sent no state over the authenticated control session")
-		}
-	case <-f.ctx.Done():
-		t.Fatal("the held workspace did not finish the control session")
+	got := addressAwait(t, f.result)
+	messageWorkerOK(t, got.err)
+	if !got.result.Sent {
+		t.Error("the held workspace sent no state over the authenticated control session")
 	}
 	snapshot, err := f.remote.pairingSnapshot(f.ctx)
 	messageWorkerOK(t, err)
