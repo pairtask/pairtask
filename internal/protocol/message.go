@@ -200,6 +200,7 @@ type Message struct {
 	SessionID           string              `json:"session_id,omitempty"`           // broker-assigned connection identity
 	OwnerSessionID      string              `json:"owner_session_id,omitempty"`     // duplicate_id: current inbox owner
 	Harness             string              `json:"harness,omitempty"`              // hello: e.g. "claude-code 1.5"
+	ChannelAdvertised   bool                `json:"channel_advertised,omitempty"`   // hello advertises a host channel. Welcome echoes it when supported.
 	AgentStatus         *AgentStatus        `json:"agent_status,omitempty"`         // agent_status_set request and agent_status_result
 	Source              string              `json:"source,omitempty"`               // agent_activity: who observed it
 	Model               string              `json:"model,omitempty"`                // hello: e.g. "claude-sonnet-4"

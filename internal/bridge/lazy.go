@@ -21,6 +21,8 @@ type LazyClient struct {
 	delegation *listenerDelegation
 	redial     bool // reconnect once a gap was reported
 	gapShown   bool // a call has returned the broken connection's error
+
+	channelAdvertised bool
 }
 
 // NewRedialingClient is a LazyClient for a broker that can move, as the
@@ -42,7 +44,8 @@ func NewLazyClient(cfg ClientConfig) (*LazyClient, error) {
 		return nil, err
 	}
 	return &LazyClient{
-		gate: make(chan struct{}, 1),
+		channelAdvertised: cfg.ChannelAdvertised,
+		gate:              make(chan struct{}, 1),
 		dial: func(ctx context.Context) (*Client, error) {
 			return Dial(ctx, cfg)
 		},

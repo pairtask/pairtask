@@ -235,6 +235,8 @@ func (s *Server) handshake(ctx context.Context, conn net.Conn, r *bufio.Reader) 
 		Model:           msg.Model,
 		ProtocolVersion: min(msg.ProtocolVersion, protocol.Version),
 		Send:            make(chan protocol.Message, sendBufSize),
+
+		ChannelAdvertised: msg.ChannelAdvertised,
 	}, nil
 }
 

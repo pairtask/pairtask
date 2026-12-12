@@ -31,6 +31,9 @@ type Client struct {
 	Disconnect      func()                // closes the transport; must return promptly
 	connectedAt     time.Time
 	lastSeenAt      time.Time
+
+	ChannelAdvertised bool
+	channelActive     bool
 }
 
 // Inbound is a message received from a client, tagged with its sender.
@@ -652,6 +655,8 @@ func (h *Hub) recordDisconnect(c *Client) {
 // agent status. It reports whether it handled the frame.
 func (h *Hub) routeControl(ctx context.Context, clients map[string]*Client, in Inbound) bool {
 	switch {
+	case in.Msg.Type == protocol.TypeAgentChannelListening:
+		in.From.channelActive = in.From.ChannelAdvertised
 	case isStatusFrame(in.Msg.Type):
 		h.handleStatus(ctx, clients, in)
 	case operatorOnly[in.Msg.Type] != "":

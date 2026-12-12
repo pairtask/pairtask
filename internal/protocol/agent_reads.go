@@ -11,6 +11,7 @@ const TypeOperatorAgentReads = "operator_agent_reads"
 // many durable messages wait unacknowledged, the oldest one's time, and
 // when it last acknowledged one.
 type AgentRead struct {
+	AgentChannelStatus
 	AgentID        string     `json:"agent_id"`
 	Online         bool       `json:"online"`
 	Unread         int        `json:"unread"`
