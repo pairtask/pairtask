@@ -98,8 +98,10 @@ def main():
         raise ValueError(f"Use Linux local or macOS {REMOTE}")
     metadata = query_server(args.remote)
     directory = deployment_directory(args.state_dir, args.project)
-    check_version(args, metadata, directory)
+    # Recorded before any check: a directory made here and then refused
+    # (an old Incus) must still be found by the next plain run (#617).
     remember(directory, args.project)
+    check_version(args, metadata, directory)
     operation = {"recover": recover, "tools-retry": tools_retry, **dict.fromkeys(ROLLOUTS, rollout)}.get(args.action, run_operation)
     operation(args, directory, metadata["environment"])
     if args.action in ROLLOUTS and hasattr(args, "discovery"):
