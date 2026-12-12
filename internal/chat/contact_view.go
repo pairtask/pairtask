@@ -204,10 +204,8 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []string {
 		lines = append(lines, m.noteRows(m.unpairedCardNote(c), warnStyle)...)
 	case !c.Confirmed: // an approval tab is never a confirmed contact
 		lines = append(lines, m.contactDetailRows(m.unconfirmedNote(c), mutedStyle)...)
-	case pausedHere(c):
-		lines = append(lines, m.contactDetailRows(pausedNote, warnStyle)...)
-	case spaceHeld(c):
-		lines = append(lines, m.contactDetailRows(spaceHeldNote, warnStyle)...)
+	case pauseNoteOf(c) != "":
+		lines = append(lines, m.contactDetailRows(pauseNoteOf(c), warnStyle)...)
 	default:
 		lines = append(lines, m.contactDetailRows(m.syncLine(c.IdentityKey), mutedStyle)...)
 		if share := sharingLine(m.contacts.threads[c.IdentityKey]); share != "" && m.routingAvailable() {
