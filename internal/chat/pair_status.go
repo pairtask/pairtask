@@ -180,6 +180,9 @@ func pairedRow(c protocol.PairingContactView) []string {
 	if pausedHere(c) {
 		rows = append(rows, warnStyle.Render("      "+pausedNote))
 	}
+	if spaceHeld(c) {
+		rows = append(rows, warnStyle.Render("      "+spaceHeldNote))
+	}
 	if unpairedHere(c) {
 		rows = append(rows, warnStyle.Render("      "+unpairedNote(c)))
 	}

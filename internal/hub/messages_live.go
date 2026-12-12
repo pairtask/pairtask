@@ -189,7 +189,7 @@ func (h *Hub) link(open func(context.Context) messaging.Frames, l *liveLink, fir
 				}
 			}, true
 		},
-		Confirmed: func() bool { return fenceHolds(first.Store) },
+		Confirmed: func() bool { return fenceHolds(first.Store) && !h.spaceHeldNow(contact) },
 		More:      func() bool { return h.hasOutgoing(l) },
 		Timing:    liveTiming(),
 	}
