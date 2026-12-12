@@ -124,10 +124,26 @@ func (r *spaceReconciler) pass(ctx context.Context, h *Hub) error {
 	if err != nil {
 		return err
 	}
+	h.rearmGranted(ctx, desired)
 	for _, target := range r.inTurn(sortedKeys(desired)) {
 		r.maybeDial(ctx, h, spaceDialer{h: h, id: ep.Identity, target: target, peer: desired[target]})
 	}
 	return nil
+}
+
+// rearmGranted gives each machine a current map grants its undelivered
+// notice again (#607): a pairing a space ended while its Pairbook couldn't
+// be reached is told to the peer, which still holds it, so the space can
+// pair them anew. The grant stands for the presence a roster can't show;
+// the store re-arms one at most once per half hour.
+func (h *Hub) rearmGranted(ctx context.Context, desired map[string]grantedPeer) {
+	armed := false
+	for target := range desired {
+		armed = h.rearm(ctx, target) || armed
+	}
+	if armed {
+		h.noticesDue()
+	}
 }
 
 // inTurn is targets starting one further each pass, so with more targets
