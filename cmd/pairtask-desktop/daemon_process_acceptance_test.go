@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -113,13 +114,13 @@ func TestDaemonTakesOverFromExistingMCPOwner(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if got := processWhoami(t, owner); got != want {
+	if got := processWhoami(t, owner); !reflect.DeepEqual(got, want) {
 		t.Fatalf("existing session changed: %+v", got)
 	}
 	owner.close()
 	d.waitOwner(t, dir)
 	client := startMCPProcess(t, dir, "mcp")
-	if got := processWhoami(t, client); got != want {
+	if got := processWhoami(t, client); !reflect.DeepEqual(got, want) {
 		t.Fatalf("identity across takeover: %+v, want %+v", got, want)
 	}
 	client.close()

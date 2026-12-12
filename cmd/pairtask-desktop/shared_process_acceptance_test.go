@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -147,7 +148,7 @@ func testDesktopSharedProcesses(t *testing.T) {
 	first := startDesktopProcess(t, dir)
 	want := processWhoami(t, first)
 	second := startDesktopProcess(t, dir)
-	if got := processWhoami(t, second); got != want {
+	if got := processWhoami(t, second); !reflect.DeepEqual(got, want) {
 		t.Fatalf("second Desktop process did not use first's node: got %+v, want %+v", got, want)
 	}
 	var status desktop.StatusResult
@@ -159,11 +160,11 @@ func testDesktopSharedProcesses(t *testing.T) {
 	if first.cmd.ProcessState == nil {
 		t.Fatal("first Desktop process did not exit before takeover")
 	}
-	if got := processWhoami(t, second); got != want {
+	if got := processWhoami(t, second); !reflect.DeepEqual(got, want) {
 		t.Fatalf("second process lost the identity on takeover: got %+v, want %+v", got, want)
 	}
 	third := startDesktopProcess(t, dir)
-	if got := processWhoami(t, third); got != want {
+	if got := processWhoami(t, third); !reflect.DeepEqual(got, want) {
 		t.Fatalf("third process did not use the new owner: got %+v, want %+v", got, want)
 	}
 }

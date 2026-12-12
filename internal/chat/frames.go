@@ -90,7 +90,11 @@ func (m *Model) presenceChanged(ev *protocol.SessionEvent) tea.Cmd {
 }
 
 func (m *Model) contactMessagesChanged(ev *protocol.SessionEvent) tea.Cmd {
-	return tea.Batch(m.contactsChanged(ev.ContactKey), m.reviewsMoved(), m.cardAsksChanged())
+	page := m.contactsChanged(ev.ContactKey)
+	if page == nil && m.contacts.threads[ev.ContactKey].unloaded() {
+		page = m.waitChanged(ev.ContactKey)
+	}
+	return tea.Batch(page, m.reviewsMoved(), m.cardAsksChanged())
 }
 
 // refreshEvents read again what changed; they carry nothing to apply.
