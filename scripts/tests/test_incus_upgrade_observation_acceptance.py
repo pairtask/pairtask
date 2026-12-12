@@ -22,6 +22,7 @@ class UpgradeReadBoundaryTests(unittest.TestCase):
                                   ("Conf", "incus", "7.5-1"), ("Remv", "legacy", "1.0-1")])
         argv, timeout = runner.vm.call_args.args
         self.assertEqual(argv[:3], ["apt-get", "-s", "install"])
+        self.assertIn("--allow-change-held-packages", argv)
         self.assertIn("incus=7.5-1", argv)
         self.assertGreater(timeout, 0)
         self.assertLessEqual(timeout, upgrade.APT)
@@ -30,6 +31,11 @@ class UpgradeReadBoundaryTests(unittest.TestCase):
         for package, server in (("7.5-1~ubuntu24.04", "7.5"), ("1:7.0.2-20261105", "7.0.2")):
             with self.subTest(package=package):
                 self.assertEqual(upgrade.expected_server(package), server)
+
+    def test_plan_refuses_a_dependency_upgrade_that_would_change_a_storage_package_hold(self):
+        obs = observation()
+        tx = transaction_for(pins_for(obs)) + [("Inst", "zfsutils-linux", "2.2.9-1")]
+        self.assertRegex("\n".join(upgrade.blockers(obs, tx)), r"held package zfsutils-linux")
 
     def test_dpkg_comparison_does_not_sort_package_versions_in_python(self):
         runner = Mock()
