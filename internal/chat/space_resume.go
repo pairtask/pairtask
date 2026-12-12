@@ -40,12 +40,13 @@ func (m *Model) spaceRetryResult(_ pendingRequest, resp protocol.Message) tea.Cm
 	return nil
 }
 
-// retryStatus: resumed when a space answered, else why none did.
+// retryStatus: a space answered, so the link's own state now says whether
+// it resumed or the space withdrew it; else why none did.
 func retryStatus(retried []protocol.SpaceRetry) string {
 	var why []string
 	for _, r := range retried {
 		if r.OK {
-			return "resumed: its space's Pairbook answered"
+			return "the Pairbook answered: the link shows where it stands now"
 		}
 		why = append(why, r.Error)
 	}
