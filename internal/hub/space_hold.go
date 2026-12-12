@@ -6,11 +6,15 @@ import "context"
 // the peer learns of one that began since the last reconcile (#608).
 // A contact no space made, or one that can't be read, is left as it is.
 func (h *Hub) holdNow(ctx context.Context, contact string) {
+	// Under the contacts lock, which installs, activations and
+	// retirements also take, so none moves between the read and the write.
+	h.authority.contactsMu.Lock()
+	defer h.authority.contactsMu.Unlock()
 	held, act := h.holdWanted(ctx, contact)
 	if !act {
 		return
 	}
-	if _, err := h.spaceHoldLocked(ctx, contact, held); err != nil {
+	if _, err := h.spaceHold(ctx, contact, held); err != nil {
 		h.log.Warn("space hold", "contact", contact, "err", err)
 	}
 }
@@ -35,12 +39,4 @@ func (h *Hub) spaceMade(ctx context.Context, contact string) bool {
 	}
 	managed, err := h.store.SpaceManagedContact(ctx, contact)
 	return err == nil && managed
-}
-
-// spaceHoldLocked is spaceHold under the contacts lock, which installs,
-// activations and retirements also take.
-func (h *Hub) spaceHoldLocked(ctx context.Context, contact string, held bool) (bool, error) {
-	h.authority.contactsMu.Lock()
-	defer h.authority.contactsMu.Unlock()
-	return h.spaceHold(ctx, contact, held)
 }
