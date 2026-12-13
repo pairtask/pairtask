@@ -1,5 +1,5 @@
 //go:build !race
 
-package main
+package codexlaunch
 
 const raceDetector = false

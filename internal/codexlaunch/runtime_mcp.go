@@ -1,4 +1,4 @@
-package main
+package codexlaunch
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -56,6 +57,10 @@ func (e *runtimeMCP) requireReady(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
+// relayPrefix is what follows the executable to reach this launcher again
+// (Main's relay).
+var relayPrefix []string
+
 // runtimeTools are the collaboration tools the runtime MCP server serves.
 var runtimeTools = []string{"send", "acknowledge", "receive", "wait_reply", "listener_status", "status", "read_status", "claim", "release_claim", "finish_claim", "read_claims", "join_room", "leave_room", "list_rooms", "workspaces", "space_members", "request_review", "reviews_asked",
 	// #201: the operator asked for agent reviews published without a routine
@@ -79,7 +84,8 @@ func (e *runtimeMCP) config() (map[string]any, error) {
 	for _, name := range runtimeTools {
 		tools[name] = map[string]any{"approval_mode": "approve"}
 	}
-	return map[string]any{"command": binary, "args": []string{"--mcp-socket", e.ln.Addr().String()}, "required": true, "enabled": true, "tools": tools}, nil
+	args := append(slices.Clone(relayPrefix), "--mcp-socket", e.ln.Addr().String())
+	return map[string]any{"command": binary, "args": args, "required": true, "enabled": true, "tools": tools}, nil
 }
 
 func (e *runtimeMCP) serve(ctx context.Context, server *mcp.Server) {
