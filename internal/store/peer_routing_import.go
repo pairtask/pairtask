@@ -440,17 +440,6 @@ func importedMessage(ctx context.Context, tx *sql.Tx, imp RemoteImport, at impor
 	return msg, recipients, nil
 }
 
-// finishImported places an imported message in its room, if any, and
-// gives it its sender's seal.
-func finishImported(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg *protocol.Message) error {
-	if err := placeInRoom(ctx, tx, imp, msg); err != nil {
-		return err
-	}
-	seal, err := sealText(ctx, tx, imp)
-	msg.Seal = seal
-	return err
-}
-
 func contactLabel(ctx context.Context, tx *sql.Tx, contact string) (string, error) {
 	var name string
 	err := tx.QueryRowContext(ctx, `SELECT name FROM peer_contacts WHERE identity_key = ?`, contact).Scan(&name)
@@ -723,15 +712,6 @@ WHERE ri.local_id = ?`, r.Parent))
 		return RemoteImport{}, ErrOutcomeNotice // a refusal this side wrote: nothing there to answer
 	}
 	return parent, nil
-}
-
-// answerableBy: the reply's sender is among the import's recipients, and
-// the reply goes to its sender, or names none and goes where it came from.
-func (imp RemoteImport) answerableBy(reply protocol.Message) bool {
-	if !slices.Contains(imp.Recipients, reply.From) {
-		return false
-	}
-	return reply.To == "" || reply.To == imp.RemoteSender()
 }
 
 // requestOutcome: the import is the notice of an outcome of a review request

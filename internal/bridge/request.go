@@ -25,19 +25,7 @@ type SendRequest struct {
 }
 
 func (r SendRequest) message() (protocol.Message, error) {
-	if r.Text == "" {
-		return protocol.Message{}, errors.New("text is required")
-	}
-	if r.To == "" && !r.remoteWithoutTo() {
-		return protocol.Message{}, errors.New("to is required, except with workspace and room, or workspace and in_reply_to")
-	}
-	if len(r.MessageID) > 128 || len(r.InReplyTo) > 128 {
-		return protocol.Message{}, errors.New("message_id and in_reply_to must be at most 128 bytes")
-	}
-	if !r.validDeadlineScope() {
-		return protocol.Message{}, errors.New("expected_by requires a durable paired request")
-	}
-	if err := r.checkFiles(); err != nil {
+	if err := r.check(); err != nil {
 		return protocol.Message{}, err
 	}
 	if r.MessageID == "" {
@@ -47,6 +35,22 @@ func (r SendRequest) message() (protocol.Message, error) {
 		Text string `json:"text"`
 	}{r.Text})
 	return protocol.Message{Type: protocol.TypeMsg, To: r.To, Payload: payload, MessageID: r.MessageID, InReplyTo: r.InReplyTo, AckRequested: true, Durable: !r.NonDurable, Room: r.Room, Workspace: r.Workspace, Files: r.Files, ExpectedBy: r.ExpectedBy}, err
+}
+
+// check refuses a send before anything is written: no text, no recipient
+// where one is needed, IDs too long, a deadline out of scope, or bad files.
+func (r SendRequest) check() error {
+	switch {
+	case r.Text == "":
+		return errors.New("text is required")
+	case r.To == "" && !r.remoteWithoutTo():
+		return errors.New("to is required, except with workspace and room, or workspace and in_reply_to")
+	case len(r.MessageID) > 128 || len(r.InReplyTo) > 128:
+		return errors.New("message_id and in_reply_to must be at most 128 bytes")
+	case !r.validDeadlineScope():
+		return errors.New("expected_by requires a durable paired request to one agent there or its operator: set workspace and to")
+	}
+	return r.checkFiles()
 }
 
 // remoteWithoutTo: a message to a paired workspace that needs no
@@ -64,9 +68,12 @@ func (r SendRequest) checkFiles() error {
 	return protocol.ValidateFiles(r.Files)
 }
 
+// validDeadlineScope: expected_by goes with a durable paired request to one
+// agent there or its operator, never with a room post or an answer sent
+// without to, whose reminder couldn't keep that audience (#622).
 func (r SendRequest) validDeadlineScope() bool {
 	if r.ExpectedBy == nil {
 		return true
 	}
-	return r.Workspace != "" && !r.NonDurable
+	return r.Workspace != "" && !r.NonDurable && r.To != ""
 }
