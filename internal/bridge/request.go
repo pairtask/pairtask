@@ -3,6 +3,7 @@ package bridge
 import (
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 
@@ -19,6 +20,8 @@ type SendRequest struct {
 	Workspace  string `json:"workspace,omitempty" jsonschema:"A paired workspace you may write to, by name or key from the workspaces tool: to is then one of its agents, or operator for its operator (protocol version 13)"`
 	// Files travel as stated: nothing here opens a path or computes a digest.
 	Files []protocol.FileRef `json:"files,omitempty" jsonschema:"With workspace only: up to 8 files this message refers to, each by a label, its size and its SHA-256 as you state them. Nothing is transferred or checked; the reader compares them with a file it gets another way (protocol version 31)"`
+
+	ExpectedBy *time.Time `json:"expected_by,omitempty" jsonschema:"Optional RFC3339 reply deadline for a durable paired request. When overdue the broker reminds the sender and recipient."`
 }
 
 func (r SendRequest) message() (protocol.Message, error) {
@@ -27,6 +30,9 @@ func (r SendRequest) message() (protocol.Message, error) {
 	}
 	if len(r.MessageID) > 128 || len(r.InReplyTo) > 128 {
 		return protocol.Message{}, errors.New("message_id and in_reply_to must be at most 128 bytes")
+	}
+	if r.ExpectedBy != nil && (r.Workspace == "" || r.NonDurable) {
+		return protocol.Message{}, errors.New("expected_by requires a durable paired request")
 	}
 	if err := r.checkFiles(); err != nil {
 		return protocol.Message{}, err
@@ -37,7 +43,7 @@ func (r SendRequest) message() (protocol.Message, error) {
 	payload, err := json.Marshal(struct {
 		Text string `json:"text"`
 	}{r.Text})
-	return protocol.Message{Type: protocol.TypeMsg, To: r.To, Payload: payload, MessageID: r.MessageID, InReplyTo: r.InReplyTo, AckRequested: true, Durable: !r.NonDurable, Room: r.Room, Workspace: r.Workspace, Files: r.Files}, err
+	return protocol.Message{Type: protocol.TypeMsg, To: r.To, Payload: payload, MessageID: r.MessageID, InReplyTo: r.InReplyTo, AckRequested: true, Durable: !r.NonDurable, Room: r.Room, Workspace: r.Workspace, Files: r.Files, ExpectedBy: r.ExpectedBy}, err
 }
 
 // checkFiles: file references go to a paired workspace only, within the

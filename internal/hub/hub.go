@@ -177,6 +177,8 @@ func (h *Hub) Run(ctx context.Context) {
 	defer h.stopSpaceRefresher()
 	defer h.settleBackground()
 	defer h.disconnectAll(clients)
+	deadlineTick := time.NewTicker(time.Second)
+	defer deadlineTick.Stop()
 	h.beginBackground(ctx)
 	h.restoreSpaceMaps(ctx)
 	h.startSpaceReconciler(ctx)
@@ -188,6 +190,8 @@ func (h *Hub) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 
+		case now := <-deadlineTick.C:
+			h.notifyRequestDeadlines(ctx, clients, now.UTC())
 		case m := <-h.membership:
 			h.member(clients, m)
 
@@ -304,6 +308,7 @@ var agentEnvelopeChecks = []func(protocol.Message, int) *routingError{
 	func(msg protocol.Message, _ int) *routingError { return checkNoAssignment(msg) },
 	func(msg protocol.Message, _ int) *routingError { return checkNoConversation(msg) },
 	func(msg protocol.Message, _ int) *routingError { return checkNoSeal(msg) },
+	checkDeadline,
 	checkWorkspace,
 }
 

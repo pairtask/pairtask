@@ -258,6 +258,7 @@ var sendNeeds = []struct {
 	version int
 	err     error
 }{
+	{func(r SendRequest) bool { return r.ExpectedBy != nil }, protocol.RequestDeadlineVersion, errors.New("expected_by requires broker protocol version 35")},
 	{func(r SendRequest) bool { return r.Workspace != "" }, protocol.WorkspaceVersion, errWorkspacesUnsupported},
 	{func(r SendRequest) bool { return len(r.Files) > 0 }, protocol.FileRefsVersion, errFilesUnsupported},
 	{func(r SendRequest) bool { return !r.NonDurable }, protocol.DurableVersion,
