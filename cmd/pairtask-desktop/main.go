@@ -21,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pairtask/pairtask/internal/buildinfo"
 
+	"github.com/pairtask/pairtask/internal/codexlaunch"
 	"github.com/pairtask/pairtask/internal/desktop"
 )
 
@@ -50,11 +51,15 @@ func run(args []string, log *slog.Logger) error {
 
 // subcommands are run's commands other than mcp, by name.
 var subcommands = map[string]func(args []string, log *slog.Logger) error{
-	"daemon":     runDaemon,
-	"agent":      func(args []string, _ *slog.Logger) error { return runAgent(args, hostAgentEnv(), os.Stdout) },
-	"status":     func(args []string, _ *slog.Logger) error { return runStatus(args, hostAgentEnv(), os.Stdout) },
-	"clients":    func(args []string, _ *slog.Logger) error { return runClients(args, hostClientEnv(), os.Stdout) },
-	"start":      func(args []string, _ *slog.Logger) error { return runStart(args, hostStartRuntime()) },
+	"daemon":  runDaemon,
+	"agent":   func(args []string, _ *slog.Logger) error { return runAgent(args, hostAgentEnv(), os.Stdout) },
+	"status":  func(args []string, _ *slog.Logger) error { return runStatus(args, hostAgentEnv(), os.Stdout) },
+	"clients": func(args []string, _ *slog.Logger) error { return runClients(args, hostClientEnv(), os.Stdout) },
+	"start":   func(args []string, _ *slog.Logger) error { return runStart(args, hostStartRuntime()) },
+	"codex": func(args []string, _ *slog.Logger) error {
+		os.Exit(codexlaunch.Main(args, []string{"codex"}))
+		return nil
+	},
 	"skills":     func(args []string, _ *slog.Logger) error { return runSkills(args, hostClientEnv(), os.Stdout) },
 	"connect":    func(args []string, _ *slog.Logger) error { return runConnect(args, hostClientEnv(), os.Stdout, add) },
 	"disconnect": func(args []string, _ *slog.Logger) error { return runConnect(args, hostClientEnv(), os.Stdout, remove) },

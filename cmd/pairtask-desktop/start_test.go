@@ -98,3 +98,47 @@ func TestStartRejectsAnUnknownClientBeforeLookingForAnExecutable(t *testing.T) {
 		t.Fatalf("expected usage for unknown client: %v", err)
 	}
 }
+
+// #538: with the agent running, Codex starts through this executable's
+// managed mode, so a message for an idle thread starts a turn.
+func TestStartCodexRunsTheManagedSessionWhenTheAgentRuns(t *testing.T) {
+	pairtask := "/Applications/Pairtask.app/pairtask-desktop"
+	var path string
+	var argv []string
+	rt := startRuntime{
+		pairtask:    pairtask,
+		lookPath:    func(string) (string, error) { return "/test/codex", nil },
+		exec:        func(p string, a, _ []string) error { path, argv = p, a; return nil },
+		agentSocket: "/data/agent.sock",
+		isSocket:    func(p string) bool { return p == "/data/agent.sock" },
+	}
+	if err := runStart([]string{"codex", "--", "-m", "a model", "--", "--remote=literal prompt"}, rt); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{pairtask, "codex", "--terminal", agentFlag, "codex", "--socket", "/data/agent.sock", "--codex", "/test/codex", "--",
+		"-m", "a model", "--", "--remote=literal prompt"}
+	if path != pairtask || !slices.Equal(argv, want) {
+		t.Fatalf("managed launch: %s %q", path, argv)
+	}
+}
+
+// #538: without a running agent, Codex starts as before and the person is
+// told it won't wake.
+func TestStartCodexWithoutTheAgentSaysItWontWake(t *testing.T) {
+	var notice strings.Builder
+	var path string
+	rt := startRuntime{
+		pairtask:    "/p/pairtask-desktop",
+		lookPath:    func(string) (string, error) { return "/test/codex", nil },
+		exec:        func(p string, _, _ []string) error { path = p; return nil },
+		agentSocket: "/data/agent.sock",
+		isSocket:    func(string) bool { return false },
+		notice:      &notice,
+	}
+	if err := runStart([]string{"codex"}, rt); err != nil {
+		t.Fatal(err)
+	}
+	if path != "/test/codex" || !strings.Contains(notice.String(), "without live wake") {
+		t.Fatalf("fallback: %s, notice %q", path, notice.String())
+	}
+}
