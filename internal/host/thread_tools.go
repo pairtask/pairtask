@@ -32,6 +32,9 @@ func (p *Proxy) addRuntimeConfig(params map[string]any) error {
 		config = make(map[string]any)
 	}
 	config["mcp_servers.collab_runtime"] = p.RuntimeMCP
+	for _, name := range p.MaskedMCP {
+		config["mcp_servers."+name+".enabled"] = false
+	}
 	params["config"] = config
 	return nil
 }
