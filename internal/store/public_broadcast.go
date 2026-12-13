@@ -39,6 +39,9 @@ func (s *Store) PersistPublicBroadcast(ctx context.Context, msg protocol.Message
 	if err := persistMessage(ctx, tx, route); err != nil {
 		return BroadcastAudience{}, err
 	}
+	if err := stageRoomCopies(ctx, tx, roomPost{msg: msg}); err != nil { // #622
+		return BroadcastAudience{}, err
+	}
 	return audience, tx.Commit()
 }
 

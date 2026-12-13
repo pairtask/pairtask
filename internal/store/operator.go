@@ -117,6 +117,9 @@ type OperatorMessage struct {
 	// Assignees are the tagged agents its reply is assigned to (#278),
 	// stored with it or not at all.
 	Assignees []string
+	// RemoteAssignees are the room's remote members its tags assign
+	// (#622), whose copies say so.
+	RemoteAssignees []RemoteRoomMember
 }
 
 // PersistOperatorMessage commits the message, its frozen scope and the audit
@@ -134,6 +137,9 @@ func (s *Store) PersistOperatorMessage(ctx context.Context, m OperatorMessage) e
 		return err
 	}
 	if err := insertAssignments(ctx, tx, m); err != nil {
+		return err
+	}
+	if err := stageRoomCopies(ctx, tx, roomPost{msg: m.Msg, assigned: m.RemoteAssignees}); err != nil { // #622
 		return err
 	}
 	if err := finishAudit(ctx, tx, m.AuditID, AuditOutcome{Result: AuditAccepted}); err != nil {

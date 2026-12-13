@@ -54,6 +54,7 @@ type Hub struct {
 	importAt   int64         // where the next import pass goes on; owned by Run
 	rescan     atomic.Bool   // an import pass was asked for since the scan began
 	importDue  atomic.Bool   // an import pass is due; signalled on pair.changed (#222)
+	copiesDue  atomic.Bool   // a room copy drain is due; signalled on pair.changed (#622)
 	paused     atomic.Bool   // the app's Off switch: reach no paired workspace (#492)
 	relayKick  chan struct{} // asks ServeRelays for a pass now
 	// inviteSettler ends due invites in the background (#494).
@@ -182,6 +183,7 @@ func (h *Hub) Run(ctx context.Context) {
 	h.startSpaceReconciler(ctx)
 	h.startSpaceRefresher(ctx)
 	h.drainImports(ctx, clients) // what was staged before a restart
+	h.drainRoomCopies(ctx)       // room copies staged before a restart (#622)
 
 	for {
 		select {

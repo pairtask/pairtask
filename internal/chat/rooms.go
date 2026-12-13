@@ -110,6 +110,27 @@ func (m *Model) roomMembers(room string) []string {
 	return nil
 }
 
+// memberCount is how many a room's post reaches: its members here and,
+// named apart, its remote members (#622).
+func memberCount(r protocol.RoomInfo) string {
+	local := fmt.Sprintf("%d members", len(r.Members))
+	if remote := len(r.RemoteMembers); remote > 0 {
+		return local + fmt.Sprintf(", %d remote", remote)
+	}
+	return local
+}
+
+// roomInfo is a room as the latest snapshot has it; the zero value for
+// one it lacks.
+func (m *Model) roomInfo(id string) protocol.RoomInfo {
+	for _, r := range m.rooms {
+		if r.ID == id {
+			return r
+		}
+	}
+	return protocol.RoomInfo{}
+}
+
 // roomRows are the /room panel: every room and its members.
 func (m *Model) roomRows() []string {
 	rows := []string{titleStyle.Render("Rooms") + mutedStyle.Render("  (Esc closes)")}
@@ -120,6 +141,8 @@ func (m *Model) roomRows() []string {
 		members := "no members"
 		if len(r.Members) > 0 {
 			members = safe(strings.Join(r.Members, ", "))
+		} else if len(r.RemoteMembers) > 0 {
+			members = "no members here"
 		}
 		if r.MembersTruncated {
 			members += fmt.Sprintf(" (+%d more)", r.MembersTotal-len(r.Members))

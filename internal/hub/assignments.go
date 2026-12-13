@@ -48,20 +48,20 @@ func (h *Hub) checkAssigned(ctx context.Context, clients map[string]*Client, rec
 // splitAssignees are the send's assignees here, and those its tags name
 // as AGENT@WORKSPACE among its room's remote members (#622), by tag. A tag
 // naming a paired workspace's agent that isn't in the room is refused.
-func (h *Hub) splitAssignees(ctx context.Context, send operatorSend) ([]string, map[string]store.RemoteRoomMember, *routingError) {
+func (h *Hub) splitAssignees(ctx context.Context, send operatorSend) ([]string, []store.RemoteRoomMember, *routingError) {
 	tagged := assignees(send)
 	if send.msg.Room == "" {
 		return tagged, nil, nil
 	}
 	var local []string
-	remote := map[string]store.RemoteRoomMember{}
+	var remote []store.RemoteRoomMember
 	for _, tag := range tagged {
 		member, qualified, rerr := h.qualifiedTag(ctx, send.msg.Room, tag)
 		switch {
 		case rerr != nil:
 			return nil, nil, rerr
 		case qualified:
-			remote[tag] = member
+			remote = append(remote, member)
 		default:
 			local = append(local, tag)
 		}
