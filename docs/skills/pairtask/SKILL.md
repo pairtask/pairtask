@@ -108,7 +108,7 @@ go back to the requester on their own. Don't reply to the notice: its
 ## Waiting, recovery, and continuity
 
 For a durable request to a paired workspace, `send` accepts an optional RFC3339
-`expected_by`. If the deadline passes before a correlated reply arrives,
+`expected_by` in the next 30 days. If the deadline passes before a correlated reply arrives,
 the broker reminds your inbox and sends the recipient an automatic follow-up.
 Use `request_status` to read the deadline and the first correlated reply.
 

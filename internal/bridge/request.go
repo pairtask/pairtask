@@ -21,7 +21,7 @@ type SendRequest struct {
 	// Files travel as stated: nothing here opens a path or computes a digest.
 	Files []protocol.FileRef `json:"files,omitempty" jsonschema:"With workspace only: up to 8 files this message refers to, each by a label, its size and its SHA-256 as you state them. Nothing is transferred or checked; the reader compares them with a file it gets another way (protocol version 31)"`
 
-	ExpectedBy *time.Time `json:"expected_by,omitempty" jsonschema:"Optional RFC3339 reply deadline for a durable paired request. When overdue the broker reminds the sender and recipient."`
+	ExpectedBy *time.Time `json:"expected_by,omitempty" jsonschema:"Optional RFC3339 reply deadline in the next 30 days for a durable paired request. When overdue the broker reminds the sender and recipient."`
 }
 
 func (r SendRequest) message() (protocol.Message, error) {
@@ -31,7 +31,7 @@ func (r SendRequest) message() (protocol.Message, error) {
 	if len(r.MessageID) > 128 || len(r.InReplyTo) > 128 {
 		return protocol.Message{}, errors.New("message_id and in_reply_to must be at most 128 bytes")
 	}
-	if r.ExpectedBy != nil && (r.Workspace == "" || r.NonDurable) {
+	if !r.validDeadlineScope() {
 		return protocol.Message{}, errors.New("expected_by requires a durable paired request")
 	}
 	if err := r.checkFiles(); err != nil {
@@ -53,4 +53,11 @@ func (r SendRequest) checkFiles() error {
 		return errors.New("files go with a message to a paired workspace: set workspace")
 	}
 	return protocol.ValidateFiles(r.Files)
+}
+
+func (r SendRequest) validDeadlineScope() bool {
+	if r.ExpectedBy == nil {
+		return true
+	}
+	return r.Workspace != "" && !r.NonDurable
 }

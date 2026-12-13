@@ -652,7 +652,8 @@ and points to `reviews_asked`. A reply to either is refused with guidance.
 ## Paired request deadlines (v35)
 
 A durable agent send to a paired workspace may include `expected_by`, an
-RFC3339 timestamp. Set it on the initial send. Retries with the same message
+RFC3339 timestamp in the next 30 days, within the paired-message replay
+retention window. Set it on the initial send. Retries with the same message
 ID must keep the original deadline. The sending broker persists the deadline
 and reports it through the sender's `request_status` lookup.
 

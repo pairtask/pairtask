@@ -16,7 +16,6 @@ CREATE TABLE IF NOT EXISTS paired_request_deadlines (
 	expected_by TEXT NOT NULL,
 	local_done INTEGER NOT NULL DEFAULT 0,
 	remote_done INTEGER NOT NULL DEFAULT 0,
-	reminder_cursor INTEGER UNIQUE,
 	next_check TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS due_paired_requests ON paired_request_deadlines(next_check) WHERE local_done=0 OR remote_done=0;
@@ -42,7 +41,7 @@ SELECT pm.local_id, pm.contact, pm.state, pm.created_at, COALESCE(pm.delivered_a
 FROM peer_messages pm JOIN peer_contacts pc ON pc.identity_key=pm.contact
 LEFT JOIN paired_request_deadlines d ON d.cursor=pm.cursor
 WHERE pm.local_id=? AND pm.from_agent=? AND pm.direction='out'
-  AND NOT EXISTS (SELECT 1 FROM paired_request_deadlines reminder WHERE reminder.reminder_cursor=pm.cursor)
+  AND pm.message_id=pm.local_id
 ORDER BY pm.created_at DESC, pm.rowid DESC LIMIT 1`, id, agent).
 		Scan(&v.MessageID, &v.Workspace, &v.Delivery, &queued, &delivered, &v.Refusal, &due, &v.Link, &v.ReplyID)
 	if errors.Is(err, sql.ErrNoRows) {
