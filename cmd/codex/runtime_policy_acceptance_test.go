@@ -24,6 +24,7 @@ func TestRuntimePolicyApprovesOnlyScopedCollaborationStatusAndClaimCalls(t *test
 		"reviews_asked":   {"approval_mode": "approve"},
 		"acknowledge":     {"approval_mode": "approve"},
 		"receive":         {"approval_mode": "approve"},
+		"request_status":  {"approval_mode": "approve"},
 		"wait_reply":      {"approval_mode": "approve"},
 		"listener_status": {"approval_mode": "approve"},
 		"status":          {"approval_mode": "approve"},
