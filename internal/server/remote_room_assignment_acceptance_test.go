@@ -17,7 +17,7 @@ func TestRemoteRoomMembershipAcceptanceQualifiedMentionAndGuestAnswer(t *testing
 	guest.shareRemoteAgents(t, agent)
 	directoryWaitRound(t, host, before)
 	local, _ := roomPeer(host.f.operatorFixture, agent, protocol.Version, room)
-	remoteRoomMember(t, host, "add", room, agent)
+	host.remoteRoomMember("add", room, agent)
 
 	question := roomOperatorMessage(root, room)
 	question["mentions"] = []string{agent + "@" + host.key}
@@ -40,7 +40,9 @@ func TestRemoteRoomMembershipAcceptanceQualifiedMentionAndGuestAnswer(t *testing
 	got := local.read()
 	operatorEqual(t, "answer inherits owner's room", got.Room, room)
 	operatorEqual(t, "answer names original operator question", got.InReplyTo, root)
-	if got.Remote == nil || got.Remote.Contact != host.key || got.Remote.Sender != agent {
+	if got.Remote == nil {
 		t.Fatalf("answer lost guest identity: %+v", got.Remote)
 	}
+	operatorEqual(t, "original workspace", got.Remote.Contact, host.key)
+	operatorEqual(t, "original guest", got.Remote.Sender, agent)
 }

@@ -52,7 +52,7 @@ func TestRemoteRoomCopyWaitsWhilePaused(t *testing.T) {
 	guest.shareRemoteAgents(t, "worker")
 	directoryWaitRound(t, host, before)
 	roomPeer(host.f.operatorFixture, "local", protocol.Version, room)
-	remoteRoomMember(t, host, "add", room, "worker")
+	host.remoteRoomMember("add", room, "worker")
 	pauseServerContact(t, host.f, host.key, true)
 	msg := roomOperatorMessage("while-paused", room)
 	posted := roomOperator(host.f.operatorFixture, msg)
