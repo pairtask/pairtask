@@ -64,6 +64,7 @@ type ImportResult struct {
 	Recipients []protocol.Recipient // its inbox rows, for live delivery
 	ReviewID   string               // the review a request became, when it did
 	Assigned   []string             // the recipients a room copy assigns its reply to (#622)
+	Excluded   []string             // a guest's room post's members it missed: full here, or past the copy bound (#622)
 }
 
 // pendingImport is an inbound row whose message isn't imported yet: its
@@ -381,14 +382,15 @@ func persistImport(ctx context.Context, tx *sql.Tx, imp RemoteImport, at importS
 	if err != nil {
 		return ImportResult{}, err
 	}
-	if err := persistMessage(ctx, tx, routedMessage{msg: msg, recipients: recipients}); err != nil {
+	route, err := importRoute(ctx, tx, imp, routedMessage{msg: msg, recipients: recipients})
+	if err != nil {
+		return ImportResult{}, err
+	}
+	if err := persistMessage(ctx, tx, route); err != nil {
 		return ImportResult{}, err
 	}
 	assigned, err := importAssignments(ctx, tx, imp, msg)
 	if err != nil {
-		return ImportResult{}, err
-	}
-	if _, err := stageGuestPost(ctx, tx, imp, msg); err != nil {
 		return ImportResult{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE message_metadata SET remote_contact = ?, remote_sender = ?, remote_reply_id = ?, remote_reply_author = ?,
@@ -397,7 +399,7 @@ func persistImport(ctx context.Context, tx *sql.Tx, imp RemoteImport, at importS
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE remote_imports SET state = 'imported', local_id = ?, settled_at = ?
 WHERE contact = ? AND pairing_epoch = ? AND remote_id = ?`, imp.LocalID, msgStamp(ts), src.contact, src.epoch, imp.RemoteID)
-	return ImportResult{State: ImportImported, Changed: true, Msg: msg, Recipients: recipients, Assigned: assigned}, err
+	return ImportResult{State: ImportImported, Changed: true, Msg: msg, Recipients: route.recipients, Assigned: assigned, Excluded: route.excluded}, err
 }
 
 // importedMessage is the durable message an import becomes: from the remote
@@ -509,8 +511,11 @@ func answers(imp RemoteImport, parent sentParent) bool {
 	if parent.from != parent.sender || !slices.Contains(imp.Recipients, parent.from) {
 		return false
 	}
-	if imp.Sender == "" {
+	switch imp.Sender {
+	case "":
 		return len(parent.to) == 0
+	case messaging.SystemSender:
+		return true // that side's pairtask telling the agent about its own message (#622)
 	}
 	return slices.Contains(parent.to, imp.Sender)
 }
