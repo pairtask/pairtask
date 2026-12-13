@@ -124,9 +124,15 @@ type OperatorMessage struct {
 
 // PersistOperatorMessage commits the message, its frozen scope and the audit
 // result atomically, so a routed operator message is never left unaudited.
-// The room's remote members whose copies are past their bound are missed
-// (#622), as AGENT@WORKSPACE, and recorded with the excluded.
-func (s *Store) PersistOperatorMessage(ctx context.Context, m OperatorMessage) (missed []string, err error) {
+func (s *Store) PersistOperatorMessage(ctx context.Context, m OperatorMessage) error {
+	_, err := s.PersistOperatorSend(ctx, m)
+	return err
+}
+
+// PersistOperatorSend is PersistOperatorMessage, naming the room's remote
+// members whose copies are past their bound (#622) as AGENT@WORKSPACE;
+// they are recorded with the excluded.
+func (s *Store) PersistOperatorSend(ctx context.Context, m OperatorMessage) (missed []string, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
