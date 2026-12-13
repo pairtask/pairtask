@@ -285,13 +285,7 @@ func queueNew(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error
 	if err := insertMessage(ctx, tx, newRow{key: o.key, m: m, now: o.now, localID: o.localID}); err != nil {
 		return messaging.Row{}, err
 	}
-	if err := keepSeal(ctx, tx, o.key, m.Seal); err != nil {
-		return messaging.Row{}, err
-	}
-	if err := keepFiles(ctx, tx, o.key, m.Files); err != nil {
-		return messaging.Row{}, err
-	}
-	if err := keepRoom(ctx, tx, o.key, m); err != nil {
+	if err := keepBeside(ctx, tx, o.key, m); err != nil {
 		return messaging.Row{}, err
 	}
 	if err := recordedAsk(ctx, tx, o); err != nil {
@@ -431,7 +425,7 @@ type newRow struct {
 // state is a new row's: inbound for this side's agents is routed, never a
 // human's to read.
 func (r newRow) state() string {
-	if r.key.direction == messaging.DirIn && (len(r.m.To) > 0 || r.m.Room != "") {
+	if r.key.direction == messaging.DirIn && forAgents(r.m) {
 		return messaging.StateRouted
 	}
 	return initialState[r.key.direction]

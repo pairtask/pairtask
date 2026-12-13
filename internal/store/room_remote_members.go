@@ -124,43 +124,39 @@ func (s *Store) LeaveRemoteRoom(ctx context.Context, m RemoteRoomMember) error {
 	return err
 }
 
-// RemoteRoomMembers are the room's remote members whose contact is still at
-// the pairing they joined under and not unpaired, sorted.
+// currentMemberJoin keeps the members whose contact is still at the
+// pairing they joined under, unpaired by neither side.
+const currentMemberJoin = `JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = '' AND c.peer_state != 'unpaired'`
+
+// RemoteRoomMembers are the room's current remote members, sorted.
 func (s *Store) RemoteRoomMembers(ctx context.Context, room string) ([]RemoteRoomMember, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.contact, r.agent_id FROM room_remote_members r
-JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = '' AND c.peer_state != 'unpaired'
-WHERE r.room_id = ? ORDER BY r.contact, r.agent_id`, room)
-	if err != nil {
-		return nil, err
+	listed, err := s.currentRemoteMembers(ctx, room, -1)
+	out := make([]RemoteRoomMember, 0, len(listed))
+	for _, m := range listed {
+		out = append(out, RemoteRoomMember{Room: room, Contact: m.Contact, Agent: m.Agent})
 	}
-	defer rows.Close()
-	var out []RemoteRoomMember
-	for rows.Next() {
-		m := RemoteRoomMember{Room: room}
-		if err := rows.Scan(&m.Contact, &m.Agent); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return out, err
 }
 
 // IsRemoteRoomMember: (contact, agent) is a current member of room.
 func (s *Store) IsRemoteRoomMember(ctx context.Context, m RemoteRoomMember) (bool, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_remote_members r
-JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = '' AND c.peer_state != 'unpaired'
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_remote_members r `+currentMemberJoin+`
 WHERE r.room_id = ? AND r.contact = ? AND r.agent_id = ?`, m.Room, m.Contact, m.Agent).Scan(&n)
 	return n != 0, err
 }
 
 // remoteMemberInfo is the room's current remote members as RoomInfo lists
-// them, with what this side calls each workspace; at most
-// protocol.ListedRoomMembers.
+// them; at most protocol.ListedRoomMembers.
 func (s *Store) remoteMemberInfo(ctx context.Context, room string) ([]protocol.RoomRemoteMember, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.agent_id, r.contact, COALESCE(NULLIF(c.local_name, ''), c.name) FROM room_remote_members r
-JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = '' AND c.peer_state != 'unpaired'
-WHERE r.room_id = ? ORDER BY r.contact, r.agent_id LIMIT ?`, room, protocol.ListedRoomMembers)
+	return s.currentRemoteMembers(ctx, room, protocol.ListedRoomMembers)
+}
+
+// currentRemoteMembers are the room's current remote members, with what
+// this side calls each workspace, sorted; at most limit, -1 for all.
+func (s *Store) currentRemoteMembers(ctx context.Context, room string, limit int) ([]protocol.RoomRemoteMember, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.agent_id, r.contact, COALESCE(NULLIF(c.local_name, ''), c.name) FROM room_remote_members r `+currentMemberJoin+`
+WHERE r.room_id = ? ORDER BY r.contact, r.agent_id LIMIT ?`, room, limit)
 	if err != nil {
 		return nil, err
 	}

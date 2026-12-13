@@ -90,12 +90,23 @@ func validateDurability(in Inbound) *routingError {
 	if !in.Msg.AckRequested {
 		return &routingError{protocol.ErrMalformedFrame, "durable delivery requires ack_requested"}
 	}
-	if in.Msg.To != protocol.Broadcast && in.Msg.To != protocol.OperatorID && !remoteWithoutTo(in.Msg) {
-		if err := protocol.ValidateAgentID(in.Msg.To); err != nil {
-			return &routingError{protocol.ErrMalformedFrame, err.Error()}
-		}
+	if !namesAgent(in.Msg) {
+		return nil
+	}
+	if err := protocol.ValidateAgentID(in.Msg.To); err != nil {
+		return &routingError{protocol.ErrMalformedFrame, err.Error()}
 	}
 	return nil
+}
+
+// namesAgent: the message's to is an agent: not everyone, the operator,
+// or left out of a message to a paired workspace that needs none (#622).
+func namesAgent(msg protocol.Message) bool {
+	switch {
+	case msg.To == protocol.Broadcast, msg.To == protocol.OperatorID:
+		return false
+	}
+	return !remoteWithoutTo(msg)
 }
 
 func (h *Hub) resolveRecipients(ctx context.Context, clients map[string]*Client, in Inbound) ([]protocol.Recipient, *routingError) {
