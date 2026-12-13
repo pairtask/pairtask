@@ -128,7 +128,7 @@ func (s *Store) LeaveRemoteRoom(ctx context.Context, m RemoteRoomMember) error {
 // the pairing they joined under and not unpaired, sorted.
 func (s *Store) RemoteRoomMembers(ctx context.Context, room string) ([]RemoteRoomMember, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.contact, r.agent_id FROM room_remote_members r
-JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = ''
+JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = '' AND c.peer_state != 'unpaired'
 WHERE r.room_id = ? ORDER BY r.contact, r.agent_id`, room)
 	if err != nil {
 		return nil, err
@@ -149,7 +149,7 @@ WHERE r.room_id = ? ORDER BY r.contact, r.agent_id`, room)
 func (s *Store) IsRemoteRoomMember(ctx context.Context, m RemoteRoomMember) (bool, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_remote_members r
-JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = ''
+JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = '' AND c.peer_state != 'unpaired'
 WHERE r.room_id = ? AND r.contact = ? AND r.agent_id = ?`, m.Room, m.Contact, m.Agent).Scan(&n)
 	return n != 0, err
 }
@@ -159,7 +159,7 @@ WHERE r.room_id = ? AND r.contact = ? AND r.agent_id = ?`, m.Room, m.Contact, m.
 // protocol.ListedRoomMembers.
 func (s *Store) remoteMemberInfo(ctx context.Context, room string) ([]protocol.RoomRemoteMember, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.agent_id, r.contact, COALESCE(NULLIF(c.local_name, ''), c.name) FROM room_remote_members r
-JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = ''
+JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = '' AND c.peer_state != 'unpaired'
 WHERE r.room_id = ? ORDER BY r.contact, r.agent_id LIMIT ?`, room, protocol.ListedRoomMembers)
 	if err != nil {
 		return nil, err

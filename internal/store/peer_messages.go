@@ -196,6 +196,9 @@ type outgoing struct {
 	supersedes string
 	// sealer seals a new message that carries no seal of its own (#115).
 	sealer PeerSealer
+	// waits: a room copy (#622), which a paused contact keeps queued for
+	// after it resumes instead of refusing; nothing leaves while paused.
+	waits bool
 }
 
 // queueIn is Queue inside its transaction: the existing row for a replay,
@@ -242,7 +245,12 @@ func queueRow(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error
 // there, a contact that can carry its file references, and room in the
 // outbox.
 var newChecks = []func(context.Context, *sql.Tx, outgoing) error{
-	func(ctx context.Context, tx *sql.Tx, o outgoing) error { return requireActive(ctx, tx, o.key.contact) },
+	func(ctx context.Context, tx *sql.Tx, o outgoing) error {
+		if err := requireActive(ctx, tx, o.key.contact); !o.waits || !errors.Is(err, ErrPaused) {
+			return err
+		}
+		return nil
+	},
 	func(ctx context.Context, tx *sql.Tx, o outgoing) error {
 		return refuseUnpairedByThem(ctx, tx, o.key.contact)
 	},
