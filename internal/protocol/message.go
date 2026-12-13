@@ -35,7 +35,7 @@ const (
 )
 
 const (
-	Version                 = SpacePeopleVersion
+	Version                 = RequestStatusVersion
 	AcknowledgmentVersion   = 2
 	DurableVersion          = 3
 	OriginVersion           = 4
@@ -369,6 +369,8 @@ type Message struct {
 	ContactAnnouncing       *Announcing       `json:"contact_announcing,omitempty"`        // discovery: the helper's report on the announcement asked of it
 	ContactFindGeneration   int               `json:"contact_find_generation,omitempty"`   // discovery: the find window the helper's browser is up for
 	ContactFind             *ContactFind      `json:"contact_find,omitempty"`              // find's answer
+
+	RequestStatus *PairedRequestStatus `json:"request_status,omitempty"`
 }
 
 // Operator inbox paging limits.

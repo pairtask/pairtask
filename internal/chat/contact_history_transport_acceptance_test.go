@@ -39,8 +39,8 @@ func TestContactHistoryChatAcceptanceNegotiatesSessionVersion(t *testing.T) {
 	if req.ProtocolVersion != SessionVersion || SessionVersion != protocol.SpacePeopleVersion {
 		t.Fatalf("session_open protocol_version=%d, want %d (space tabs)", req.ProtocolVersion, protocol.SpacePeopleVersion)
 	}
-	if protocol.Version != 33 {
-		t.Fatalf("current protocol=%d, want 33", protocol.Version)
+	if protocol.Version != protocol.RequestStatusVersion {
+		t.Fatalf("current protocol=%d, want %d", protocol.Version, protocol.RequestStatusVersion)
 	}
 	if protocol.ConsentVersion != 24 {
 		t.Fatalf("consent compatibility version changed to %d", protocol.ConsentVersion)

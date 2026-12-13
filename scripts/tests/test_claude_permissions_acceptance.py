@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = ROOT / "infra/image/claude-settings.json"
 TOOLS = {
-    "send", "acknowledge", "receive", "wait", "wait_reply", "listen", "listener_status",
+    "send", "acknowledge", "receive", "wait", "wait_reply", "request_status", "listen", "listener_status",
     "status", "read_status", "claim", "finish_claim", "release_claim", "read_claims",
     "join_room", "leave_room", "list_rooms", "workspaces",
 }
