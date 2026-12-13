@@ -207,6 +207,12 @@ func TestRemoteRoomCopiesSurviveFullOutbox(t *testing.T) {
 // and the operator once, records the full one as excluded, and tells the
 // guest, under its post, whom it missed.
 func TestGuestRoomPostTellsGuestWhomItMissed(t *testing.T) {
+	for name, id := range map[string]string{"short id": "guest-post", "128-byte id": strings.Repeat("g", 128)} {
+		t.Run(name, func(t *testing.T) { guestPostTellsWhomItMissed(t, id) })
+	}
+}
+
+func guestPostTellsWhomItMissed(t *testing.T, id string) {
 	const room = "engineering"
 	sides := newInstantPair(t).sides()
 	remote := &sessionProbe{operatorPeer: sides[1].f.peer("worker", protocol.Version)}
@@ -218,7 +224,7 @@ func TestGuestRoomPostTellsGuestWhomItMissed(t *testing.T) {
 		roomRecipients(t, roomSend(filler, roomMessage(fmt.Sprintf("fill-%d", i), "stalled")), "stalled")
 		stalled.frame()
 	}
-	post := roomMessage("guest-post", "")
+	post := roomMessage(id, "")
 	post["workspace"], post["room"] = guest.key, room
 	operatorEqual(t, "guest accepted", roomSend(remote, post).text("stage"), "accepted")
 	got := nextMessage(local)
@@ -229,7 +235,7 @@ func TestGuestRoomPostTellsGuestWhomItMissed(t *testing.T) {
 	operatorEqual(t, "operator copies", toOperator, 1)
 	operatorEqual(t, "stalled copies", toStalled, 0)
 	notice := nextMessage(remote)
-	operatorEqual(t, "notice parent", notice.InReplyTo, "guest-post")
+	operatorEqual(t, "notice parent", notice.InReplyTo, id)
 	if !strings.Contains(string(notice.Payload), "stalled") {
 		t.Fatalf("notice names nobody missed: %s", notice.Payload)
 	}

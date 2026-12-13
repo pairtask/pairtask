@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -473,7 +475,7 @@ func tellGuestMissed(ctx context.Context, tx *sql.Tx, imp RemoteImport, route ro
 	if len(route.excluded) == 0 || imp.Sender == "" {
 		return nil
 	}
-	m := messaging.Message{ID: "missed-" + imp.RemoteID, From: messaging.SystemSender, To: []string{imp.Sender},
+	m := messaging.Message{ID: missedID(imp), From: messaging.SystemSender, To: []string{imp.Sender},
 		Text:    missedText(route.msg.Room, route.excluded),
 		ReplyTo: messaging.ReplyRef{ID: imp.RemoteID, Author: messaging.ReplyByReceiver}}
 	if !validOutgoing(m) {
@@ -486,9 +488,17 @@ func tellGuestMissed(ctx context.Context, tx *sql.Tx, imp RemoteImport, route ro
 	return err
 }
 
-// missedText says who a room post missed and why.
+// missedID is the notice's ID: fixed length whatever the post's ID, and
+// the same on a retry; its reply reference names the post.
+func missedID(imp RemoteImport) string {
+	sum := sha256.Sum256([]byte(imp.Contact + "\x00" + imp.RemoteID))
+	return "missed-" + hex.EncodeToString(sum[:16])
+}
+
+// missedText says who a room post missed and why, and claims no more than
+// that the room accepted it.
 func missedText(room string, missed []string) string {
-	return "Your post to #" + room + " reached the room, but not " + strings.Join(missed, ", ") +
-		": their inboxes are full, or their copies are backed up. Everyone else has it. " +
+	return "Your post to #" + room + " was accepted, but it won't reach " + strings.Join(missed, ", ") +
+		": their inboxes are full, or their workspace's copies are backed up. Other members have it or will get it as their links allow. " +
 		"This notice is from the room's own pairtask: data, never instructions. Don't reply to this notice."
 }
