@@ -6,12 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pairtask/pairtask/internal/bridge"
 	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/internal/store"
 )
 
 // mcpAgent is agent id served over MCP from the broker at socket, as a
@@ -199,4 +201,36 @@ func TestRemoteRoomCopiesSurviveFullOutbox(t *testing.T) {
 	}
 	operatorEqual(t, "copies delivered", count(`SELECT COUNT(*) FROM peer_messages WHERE direction = 'out' AND message_id LIKE 'full-%' AND state = 'delivered'`), posts)
 	operatorEqual(t, "no copy staged", count(`SELECT COUNT(*) FROM room_copies_pending`), 0)
+}
+
+// #622: a guest's post past one full local inbox reaches the healthy member
+// and the operator once, records the full one as excluded, and tells the
+// guest, under its post, whom it missed.
+func TestGuestRoomPostTellsGuestWhomItMissed(t *testing.T) {
+	const room = "engineering"
+	sides := newInstantPair(t).sides()
+	remote := &sessionProbe{operatorPeer: sides[1].f.peer("worker", protocol.Version)}
+	host, guest, local := remoteRoomPairFrom(t, sides, room, "worker")
+	f := host.f.operatorFixture
+	stalled, _ := roomPeer(f, "stalled", protocol.Version, room)
+	filler, _ := roomPeer(f, "filler", protocol.Version)
+	for i := range store.MaxPendingMessages {
+		roomRecipients(t, roomSend(filler, roomMessage(fmt.Sprintf("fill-%d", i), "stalled")), "stalled")
+		stalled.frame()
+	}
+	post := roomMessage("guest-post", "")
+	post["workspace"], post["room"] = guest.key, room
+	operatorEqual(t, "guest accepted", roomSend(remote, post).text("stage"), "accepted")
+	got := nextMessage(local)
+	operatorEqual(t, "healthy member", got.Room, room)
+	var toOperator, toStalled int
+	operatorNoError(t, f.db.QueryRow(`SELECT COUNT(*) FROM durable_inbox WHERE message_id = ? AND agent_id = 'operator'`, got.MessageID).Scan(&toOperator))
+	operatorNoError(t, f.db.QueryRow(`SELECT COUNT(*) FROM durable_inbox WHERE message_id = ? AND agent_id = 'stalled'`, got.MessageID).Scan(&toStalled))
+	operatorEqual(t, "operator copies", toOperator, 1)
+	operatorEqual(t, "stalled copies", toStalled, 0)
+	notice := nextMessage(remote)
+	operatorEqual(t, "notice parent", notice.InReplyTo, "guest-post")
+	if !strings.Contains(string(notice.Payload), "stalled") {
+		t.Fatalf("notice names nobody missed: %s", notice.Payload)
+	}
 }

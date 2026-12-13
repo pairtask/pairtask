@@ -143,8 +143,13 @@ func (h *Hub) importOne(ctx context.Context, clients map[string]*Client, imp sto
 func (h *Hub) importDone(ctx context.Context, clients map[string]*Client, imp store.RemoteImport, result store.ImportResult) {
 	h.seq++
 	h.deliverImport(clients, result)
-	if result.Msg.Room != "" {
-		h.drainRoomCopies(ctx) // a guest's room post goes on to the room's other guests
+	if result.Msg.Room == "" {
+		return
+	}
+	h.drainRoomCopies(ctx) // a guest's room post goes on to the room's other guests
+	if len(result.Excluded) > 0 {
+		h.log.Info("guest room post missed members", "room", result.Msg.Room, "message_id", result.Msg.MessageID, "missed", result.Excluded)
+		h.SyncMessages(imp.Contact) // its author's notice leaves now
 	}
 }
 

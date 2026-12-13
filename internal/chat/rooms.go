@@ -3,7 +3,6 @@ package chat
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -54,7 +53,7 @@ func (m *Model) roomsCommand(arg argument) tea.Cmd {
 // openRoom selects a room's tab, asking the broker to create it first when
 // it isn't known yet.
 func (m *Model) openRoom(room string) tea.Cmd {
-	if m.roomKnown(room) {
+	if m.roomInfo(room).ID != "" {
 		m.refreshDirectory()
 		m.selectView(roomKey(room))
 		return nil
@@ -93,20 +92,6 @@ func (m *Model) roomResult(req pendingRequest, resp protocol.Message) tea.Cmd {
 		m.selectView(roomKey(req.ids[0]))
 	}
 	m.status = "rooms updated"
-	return nil
-}
-
-func (m *Model) roomKnown(room string) bool {
-	return slices.ContainsFunc(m.rooms, func(r protocol.RoomInfo) bool { return r.ID == room })
-}
-
-// roomMembers is a room's members from the latest snapshot.
-func (m *Model) roomMembers(room string) []string {
-	for _, r := range m.rooms {
-		if r.ID == room {
-			return r.Members
-		}
-	}
 	return nil
 }
 
