@@ -36,13 +36,13 @@ SELECT pm.local_id, pm.contact, pm.state, pm.created_at, COALESCE(pm.delivered_a
   COALESCE((SELECT reply.message_id FROM message_metadata reply
     WHERE reply.in_reply_to != '' AND reply.in_reply_to=pm.local_id AND reply.origin='remote'
       AND reply.remote_contact=pm.contact AND COALESCE(reply.remote_epoch,1)=pm.pairing_epoch
-      AND reply.remote_reply_author=2
+      AND reply.remote_reply_author=2 AND COALESCE(reply.remote_sender,'') != ?
     ORDER BY reply.seq LIMIT 1),'')
 FROM peer_messages pm JOIN peer_contacts pc ON pc.identity_key=pm.contact
 LEFT JOIN paired_request_deadlines d ON d.cursor=pm.cursor
 WHERE pm.local_id=? AND pm.from_agent=? AND pm.direction='out'
   AND pm.message_id=pm.local_id
-ORDER BY pm.created_at DESC, pm.rowid DESC LIMIT 1`, id, agent).
+ORDER BY pm.created_at DESC, pm.rowid DESC LIMIT 1`, protocol.SystemSenderID, id, agent).
 		Scan(&v.MessageID, &v.Workspace, &v.Delivery, &queued, &delivered, &v.Refusal, &due, &v.Link, &v.ReplyID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
