@@ -11,7 +11,7 @@ ARGUMENTS = {
     "publish_review": {"review_id": "permission-review"},
 }
 ALLOWED_TOOLS = {
-    "send", "acknowledge", "receive", "wait", "wait_reply", "listen", "listener_status",
+    "send", "acknowledge", "receive", "wait", "wait_reply", "request_status", "listen", "listener_status",
     "status", "read_status", "claim", "finish_claim", "release_claim", "read_claims",
     "join_room", "leave_room", "list_rooms", "workspaces",
 }
