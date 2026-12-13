@@ -35,7 +35,7 @@ const (
 )
 
 const (
-	Version                 = RequestStatusVersion
+	Version                 = RequestDeadlineVersion
 	AcknowledgmentVersion   = 2
 	DurableVersion          = 3
 	OriginVersion           = 4
@@ -370,6 +370,7 @@ type Message struct {
 	ContactFindGeneration   int               `json:"contact_find_generation,omitempty"`   // discovery: the find window the helper's browser is up for
 	ContactFind             *ContactFind      `json:"contact_find,omitempty"`              // find's answer
 
+	ExpectedBy    *time.Time           `json:"expected_by,omitempty"`
 	RequestStatus *PairedRequestStatus `json:"request_status,omitempty"`
 }
 

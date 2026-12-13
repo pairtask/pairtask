@@ -49,6 +49,7 @@ func (h *Hub) importPass() {
 // background is the loop's work behind the signal: announcements, and an
 // import pass when one is due.
 func (h *Hub) background(ctx context.Context, clients map[string]*Client) {
+	h.processDueDeadlines(ctx, clients)
 	h.announceBackground()
 	if h.importDue.Swap(false) {
 		h.drainImports(ctx, clients)
@@ -360,6 +361,9 @@ func (h *Hub) sendRemote(ctx context.Context, clients map[string]*Client, in Inb
 	if err != nil {
 		return remoteReplyError(err)
 	}
+	if out.ExpectedBy != nil {
+		h.armRequestDeadline(ctx)
+	}
 	if result.Repeated {
 		out.Seq, out.Repeated = result.Seq, true
 	} else {
@@ -392,6 +396,7 @@ var remoteReplyErrors = []struct {
 	detail string
 }{
 	{messaging.ErrNotRecipient, protocol.ErrMalformedFrame, "a reply to a paired workspace's message comes from one of its recipients and goes to its sender"},
+	{store.ErrRequestDeadlineRange, protocol.ErrMalformedFrame, store.ErrRequestDeadlineRange.Error()},
 	{store.ErrNoImport, protocol.ErrMalformedFrame, "in_reply_to names no message from a paired workspace"},
 	{store.ErrOutcomeNotice, protocol.ErrMalformedFrame, "a refusal notice is not a chat reply target; send a new message to that workspace"},
 	{messaging.ErrNotShared, protocol.ErrRecipientUnavailable, "this agent is not shared with that workspace"},

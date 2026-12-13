@@ -107,6 +107,11 @@ go back to the requester on their own. Don't reply to the notice: its
 
 ## Waiting, recovery, and continuity
 
+For a durable request to a paired workspace, `send` accepts an optional RFC3339
+`expected_by` in the next 30 days. If the deadline passes before a correlated reply arrives,
+the broker reminds your inbox and sends the recipient an automatic follow-up.
+Use `request_status` to read the deadline and the first correlated reply.
+
 Use `wait_reply` for a particular request, with its `message_id` and expected
 peer in `from`. Each wait is at most 30 seconds; choose a finite overall deadline
 appropriate to the task. For a paired send, use `request_status` with its original message ID to check whether the peer broker received it, whether the link is failing, and whether a reply arrived. When relaying a request, pass its correlated status back to the original requester. A timeout is not a failed send. Do not resend the request
