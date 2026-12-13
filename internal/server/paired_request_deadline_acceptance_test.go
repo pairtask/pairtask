@@ -82,7 +82,7 @@ func TestFullRequesterInboxDoesNotBlockPeerReminder(t *testing.T) {
 	}
 	const request = "stalled-asker"
 	msg := roomMessage(request, "worker")
-	msg["workspace"], msg["expected_by"] = f.sender.key, time.Now().UTC().Format(time.RFC3339Nano)
+	msg["workspace"], msg["expected_by"] = f.sender.key, time.Now().UTC().Add(time.Second).Format(time.RFC3339Nano)
 	operatorEqual(t, "request accepted", roomSend(f.asker, msg).text("stage"), "accepted")
 	original := f.worker.read()
 	requireWorkspaceAgent(t, original, f.receiver.key, "asker")
@@ -97,6 +97,7 @@ func TestFullRequesterInboxDoesNotBlockPeerReminder(t *testing.T) {
 	// Make the scheduled retry eligible without sleeping for the retry interval.
 	_, err := f.sender.f.db.Exec("UPDATE paired_request_deadlines SET next_check=expected_by WHERE local_done=0")
 	operatorNoError(t, err)
+	operatorEqual(t, "retry rechecks the persisted schedule", roomSend(f.asker, msg).text("stage"), "accepted")
 	nudge := f.asker.read()
 	operatorEqual(t, "recovered inbox receives reminder", nudge.From, protocol.SystemSenderID)
 }
@@ -123,6 +124,17 @@ func TestPausedRequestDeadlineDoesNotCrossPairingEpoch(t *testing.T) {
 	operatorNoError(t, err)
 	operatorEqual(t, "no reminder to new pairing", notices.Contact, "")
 	var queued int
-	operatorNoError(t, f.sender.f.db.QueryRow("SELECT COUNT(*) FROM paired_request_deadlines WHERE remote_done=1 AND reminder_cursor IS NULL").Scan(&queued))
+	operatorNoError(t, f.sender.f.db.QueryRow("SELECT COUNT(*) FROM paired_request_deadlines WHERE remote_done=1").Scan(&queued))
 	operatorEqual(t, "original deadline settled without a peer send", queued, 1)
+}
+
+func TestNewRequestDeadlineMustFallWithinRetention(t *testing.T) {
+	f := pairedClaimSetup(t)
+	for _, due := range []time.Time{time.Now().Add(-time.Hour), time.Now().Add(31 * 24 * time.Hour)} {
+		m := roomMessage("invalid-deadline", "worker")
+		m["workspace"], m["expected_by"] = f.sender.key, due.UTC().Format(time.RFC3339Nano)
+		r := roomSend(f.asker, m)
+		operatorEqual(t, "invalid deadline rejected", r.text("code"), protocol.ErrMalformedFrame)
+	}
+	operatorEqual(t, "nothing scheduled", f.sender.f.count("paired_request_deadlines"), 0)
 }

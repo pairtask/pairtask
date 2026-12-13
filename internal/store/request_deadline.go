@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -80,7 +81,7 @@ func (s *Store) NotifyRequestDeadline(ctx context.Context, cursor int64, deliver
 	if err != nil {
 		return DeadlineNotices{}, err
 	}
-	out, err := r.notify(ctx, tx, cursor, delivery)
+	out, err := r.notify(ctx, tx, delivery)
 	if err != nil {
 		return DeadlineNotices{}, err
 	}
@@ -102,7 +103,7 @@ func readDeadline(ctx context.Context, tx *sql.Tx, cursor int64, now time.Time) 
 	return r, err
 }
 
-func (r *deadlineRequest) notify(ctx context.Context, tx *sql.Tx, cursor int64, d DeadlineDelivery) (DeadlineNotices, error) {
+func (r *deadlineRequest) notify(ctx context.Context, tx *sql.Tx, d DeadlineDelivery) (DeadlineNotices, error) {
 	var out DeadlineNotices
 	if r.answered {
 		r.localDone, r.remoteDone = true, true
@@ -117,7 +118,7 @@ func (r *deadlineRequest) notify(ctx context.Context, tx *sql.Tx, cursor int64, 
 		r.localDone = out.Local != nil
 	}
 	if !r.remoteDone {
-		out.Contact, r.remoteDone, err = r.notifyPeer(ctx, tx, cursor, d)
+		out.Contact, r.remoteDone, err = r.notifyPeer(ctx, tx, d)
 	}
 	return out, err
 }
@@ -156,8 +157,8 @@ func (r deadlineRequest) notifyLocal(ctx context.Context, tx *sql.Tx, d Deadline
 	return &msg, nil
 }
 
-func (r deadlineRequest) notifyPeer(ctx context.Context, tx *sql.Tx, cursor int64, d DeadlineDelivery) (string, bool, error) {
-	if r.ended || r.state == messaging.StateExpired || r.state == messaging.StateRefused {
+func (r deadlineRequest) notifyPeer(ctx context.Context, tx *sql.Tx, d DeadlineDelivery) (string, bool, error) {
+	if r.ended || slices.Contains([]string{messaging.StateExpired, messaging.StateRefused}, r.state) {
 		return "", true, nil
 	}
 	to, err := groupList(r.to)
@@ -165,16 +166,42 @@ func (r deadlineRequest) notifyPeer(ctx context.Context, tx *sql.Tx, cursor int6
 		return "", false, err
 	}
 	m := messaging.Message{ID: uuid.NewString(), Text: r.reminder(), From: r.sender, To: to, ReplyTo: messaging.ReplyRef{ID: r.id, Author: messaging.ReplyBySender}}
-	row, err := queueIn(ctx, tx, outgoing{key: messageKey{r.contact, messaging.DirOut, m.ID}, m: m, localID: r.id, now: d.Now, sealer: d.Sealer})
+	_, err = queueIn(ctx, tx, outgoing{key: messageKey{r.contact, messaging.DirOut, m.ID}, m: m, localID: r.id, now: d.Now, sealer: d.Sealer})
 	switch {
 	case err == nil:
-		_, err = tx.ExecContext(ctx, `UPDATE paired_request_deadlines SET reminder_cursor=? WHERE cursor=?`, row.Cursor, cursor)
-		return r.contact, true, err
-	case errors.Is(err, messaging.ErrOutboxFull), errors.Is(err, ErrPaused), errors.Is(err, ErrSpaceHeld):
+		return r.contact, true, nil
+	case deadlineQueueError(err, messaging.ErrOutboxFull, ErrPaused, ErrSpaceHeld):
 		return "", false, nil
-	case errors.Is(err, messaging.ErrNotShared), errors.Is(err, ErrUnpairedByThem), errors.Is(err, ErrUnpaired):
+	case deadlineQueueError(err, messaging.ErrNotShared, ErrUnpairedByThem, ErrUnpaired):
 		return "", true, nil
 	default:
 		return "", false, err
 	}
+}
+
+var ErrRequestDeadlineRange = errors.New("expected_by must be in the next 30 days on a new request")
+
+func keepRequestDeadline(ctx context.Context, tx *sql.Tx, row messaging.Row, local protocol.Message) error {
+	if local.ExpectedBy == nil {
+		return nil
+	}
+	if !local.ExpectedBy.After(*local.TS) || local.ExpectedBy.After(local.TS.Add(messaging.TombstoneAge)) {
+		return ErrRequestDeadlineRange
+	}
+	due := msgStamp(*local.ExpectedBy)
+	_, err := tx.ExecContext(ctx, `INSERT INTO paired_request_deadlines(cursor, expected_by, next_check) VALUES (?, ?, ?)`, row.Cursor, due, due)
+	return err
+}
+
+func (s *Store) NextRequestDeadline(ctx context.Context) (*time.Time, error) {
+	var next string
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MIN(next_check),'') FROM paired_request_deadlines WHERE local_done=0 OR remote_done=0`).Scan(&next)
+	if err != nil {
+		return nil, err
+	}
+	return optionalMessageTime(next)
+}
+
+func deadlineQueueError(err error, causes ...error) bool {
+	return slices.ContainsFunc(causes, func(cause error) bool { return errors.Is(err, cause) })
 }

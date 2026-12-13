@@ -69,6 +69,8 @@ type Hub struct {
 	noStatus      statusless       // Pairbooks that keep no status, asked again later
 	statusCache   statusCache      // each space's last status, for agents
 	store         *store.Store
+	deadlineDue   atomic.Bool
+	deadlineTimer *time.Timer // owned by Run
 	seq           uint64
 	log           *slog.Logger
 	done          chan struct{}
@@ -177,8 +179,8 @@ func (h *Hub) Run(ctx context.Context) {
 	defer h.stopSpaceRefresher()
 	defer h.settleBackground()
 	defer h.disconnectAll(clients)
-	deadlineTick := time.NewTicker(time.Second)
-	defer deadlineTick.Stop()
+	h.startDeadlineTimer(ctx)
+	defer h.deadlineTimer.Stop()
 	h.beginBackground(ctx)
 	h.restoreSpaceMaps(ctx)
 	h.startSpaceReconciler(ctx)
@@ -190,8 +192,6 @@ func (h *Hub) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 
-		case now := <-deadlineTick.C:
-			h.notifyRequestDeadlines(ctx, clients, now.UTC())
 		case m := <-h.membership:
 			h.member(clients, m)
 
