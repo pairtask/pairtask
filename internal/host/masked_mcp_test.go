@@ -1,6 +1,9 @@
 package host
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 // #538: a managed session turns off the configured servers it masks in
 // every thread it starts, resumes or forks, beside its own runtime server.
@@ -12,7 +15,8 @@ func TestMaskedMCPServersOffInEveryManagedThread(t *testing.T) {
 			t.Fatalf("%s: %v", method, err)
 		}
 		config := params["config"].(map[string]any)
-		if config["mcp_servers.pairtask.enabled"] != false || config["mcp_servers.collab_runtime"] == nil || config["model"] != "kept" {
+		want := map[string]any{"mcp_servers.pairtask.enabled": false, "mcp_servers.collab_runtime": p.RuntimeMCP, "model": "kept"}
+		if !reflect.DeepEqual(config, want) {
 			t.Fatalf("%s config: %+v", method, config)
 		}
 	}
