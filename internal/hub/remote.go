@@ -125,17 +125,23 @@ func (h *Hub) importOne(ctx context.Context, clients map[string]*Client, imp sto
 		return
 	}
 	if result.Changed && result.State == store.ImportImported {
-		h.seq++
-		h.deliverImport(clients, result)
-		if result.Msg.Room != "" { // a guest's room post goes on to the room's other guests (#622)
-			h.relayRoomPost(ctx, result.Msg, &store.RemoteRoomMember{Room: result.Msg.Room, Contact: imp.Contact, Agent: imp.Sender}, nil)
-		}
+		h.importDone(ctx, clients, imp, result)
 	}
 	if result.ReviewID != "" {
 		h.emit(protocol.SessionEvent{Kind: protocol.EventReviewsChanged, ReviewID: result.ReviewID})
 	}
 	if result.Changed && imp.IsReview() {
 		h.SyncMessages(imp.Contact) // the request's outcome leaves at once
+	}
+}
+
+// importDone delivers a message this call imported; a guest's room post
+// goes on to the room's other guests too (#622).
+func (h *Hub) importDone(ctx context.Context, clients map[string]*Client, imp store.RemoteImport, result store.ImportResult) {
+	h.seq++
+	h.deliverImport(clients, result)
+	if result.Msg.Room != "" {
+		h.relayRoomPost(ctx, result.Msg, &store.RemoteRoomMember{Room: result.Msg.Room, Contact: imp.Contact, Agent: imp.Sender}, nil)
 	}
 }
 

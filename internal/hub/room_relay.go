@@ -21,32 +21,51 @@ import (
 // for this side's own post; assigned are the remote members its tags
 // assign, by tag.
 func (h *Hub) relayRoomPost(ctx context.Context, msg protocol.Message, author *store.RemoteRoomMember, assigned map[string]store.RemoteRoomMember) {
-	if msg.Room == "" || h.store == nil {
-		return
+	for _, c := range h.roomCopies(ctx, msg, author, assigned) {
+		if err := h.store.QueueRoomCopy(ctx, c); err != nil {
+			h.log.Info("room copy not queued", "room", msg.Room, "contact", c.Contact, "err", err)
+			continue
+		}
+		h.SyncMessages(c.Contact)
 	}
-	members, err := h.store.RemoteRoomMembers(ctx, msg.Room)
-	if err != nil || len(members) == 0 {
-		return
-	}
+}
+
+// roomCopies are a room post's copies, one per workspace with members in
+// its room; none for a post that isn't a room's, has no text, or has no
+// remote members.
+func (h *Hub) roomCopies(ctx context.Context, msg protocol.Message, author *store.RemoteRoomMember, assigned map[string]store.RemoteRoomMember) []store.RoomCopy {
+	members := h.remoteMembersOf(ctx, msg.Room)
 	text, ok := payloadText(msg.Payload)
-	if !ok {
-		return // only text posts travel to a paired workspace
+	if len(members) == 0 || !ok {
+		return nil // only text posts travel to a paired workspace
 	}
 	wireAuthor, err := h.roomAuthor(ctx, author)
 	if err != nil {
-		return
+		return nil
 	}
+	var sealer store.PeerSealer
+	if wireAuthor == nil && msg.From != protocol.OperatorID {
+		sealer = h.peerSealer(ctx) // the broker key signs only for this side's agents
+	}
+	var copies []store.RoomCopy
 	for contact, to := range copyAudience(members, author) {
-		c := store.RoomCopy{Contact: contact, To: to, Msg: msg, Text: text, Author: wireAuthor, Assigned: assignedAt(assigned, contact), Now: time.Now()}
-		if wireAuthor == nil && msg.From != protocol.OperatorID {
-			c.Sealer = h.peerSealer(ctx) // the broker key signs only for this side's agents
-		}
-		if err := h.store.QueueRoomCopy(ctx, c); err != nil {
-			h.log.Info("room copy not queued", "room", msg.Room, "contact", contact, "err", err)
-			continue
-		}
-		h.SyncMessages(contact)
+		copies = append(copies, store.RoomCopy{Contact: contact, To: to, Msg: msg, Text: text, Author: wireAuthor,
+			Assigned: assignedAt(assigned, contact), Now: time.Now(), Sealer: sealer})
 	}
+	return copies
+}
+
+// remoteMembersOf are a room's remote members; none for no room, or when
+// they can't be read.
+func (h *Hub) remoteMembersOf(ctx context.Context, room string) []store.RemoteRoomMember {
+	if room == "" || h.store == nil {
+		return nil
+	}
+	members, err := h.store.RemoteRoomMembers(ctx, room)
+	if err != nil {
+		return nil
+	}
+	return members
 }
 
 // copyAudience is each workspace's members of the room, the author
@@ -54,12 +73,16 @@ func (h *Hub) relayRoomPost(ctx context.Context, msg protocol.Message, author *s
 func copyAudience(members []store.RemoteRoomMember, author *store.RemoteRoomMember) map[string][]string {
 	out := map[string][]string{}
 	for _, m := range members {
-		if author != nil && m.Contact == author.Contact && m.Agent == author.Agent {
-			continue
+		if !wrote(author, m) {
+			out[m.Contact] = append(out[m.Contact], m.Agent)
 		}
-		out[m.Contact] = append(out[m.Contact], m.Agent)
 	}
 	return out
+}
+
+// wrote: member m is the post's author.
+func wrote(author *store.RemoteRoomMember, m store.RemoteRoomMember) bool {
+	return author != nil && store.RemoteRoomMember{Contact: m.Contact, Agent: m.Agent} == store.RemoteRoomMember{Contact: author.Contact, Agent: author.Agent}
 }
 
 // roomAuthor is a guest author as the wire names it, with what this side

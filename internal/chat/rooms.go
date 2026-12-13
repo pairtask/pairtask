@@ -74,7 +74,8 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	for _, id := range fields[2:] {
-		cmds = append(cmds, m.request(kindRoom, roomMemberRequest(op, fields[1], strings.TrimPrefix(id, "@"))))
+		req := protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: fields[1], AgentID: strings.TrimPrefix(id, "@")}
+		cmds = append(cmds, m.request(kindRoom, qualifiedMember(req)))
 	}
 	m.status = fmt.Sprintf("%s %d in #%s…", op, len(fields)-2, fields[1])
 	return tea.Batch(cmds...)
@@ -165,11 +166,11 @@ func roomVerbArg(fields []string) error {
 	return protocol.ValidateRoomID(fields[1])
 }
 
-// roomMemberRequest adds or removes one member; agent@workspace, split at
-// the last @, names a paired workspace's agent (#622), which the broker
-// resolves by name or key.
-func roomMemberRequest(op, room, id string) protocol.Message {
-	req := protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: room, AgentID: id}
+// qualifiedMember reads a member request's agent@workspace, split at the
+// last @, as a paired workspace's agent (#622), which the broker resolves
+// by name or key.
+func qualifiedMember(req protocol.Message) protocol.Message {
+	id := req.AgentID
 	if i := strings.LastIndex(id, "@"); i > 0 && i < len(id)-1 {
 		req.AgentID, req.Workspace = id[:i], id[i+1:]
 	}

@@ -112,11 +112,15 @@ func sameRoom(ctx context.Context, tx *sql.Tx, key messageKey, m messaging.Messa
 	if err := withRooms(ctx, tx, rows); err != nil {
 		return err
 	}
-	held := rows[0].Message
-	if held.Room != m.Room || authorOf(held) != authorOf(m) || !slices.Equal(held.Assigned, m.Assigned) {
+	if !sameRoomFields(rows[0].Message, m) {
 		return fmt.Errorf("%w: the same message with another room", messaging.ErrConflict)
 	}
 	return nil
+}
+
+// sameRoomFields: both name the same room, author and assignees.
+func sameRoomFields(a, b messaging.Message) bool {
+	return a.Room == b.Room && authorOf(a) == authorOf(b) && slices.Equal(a.Assigned, b.Assigned)
 }
 
 // pruneRooms drops the rooms of messages no longer kept.
@@ -152,8 +156,7 @@ func roomPostRefuses(ctx context.Context, tx *sql.Tx, contact string, m messagin
 		return true, nil
 	}
 	var n int
-	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_remote_members r
-JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = '' AND c.peer_state != 'unpaired'
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_remote_members r `+currentMemberJoin+`
 WHERE r.room_id = ? AND r.contact = ? AND r.agent_id = ?`, m.Room, contact, m.From).Scan(&n)
 	return n == 0, err
 }
@@ -168,6 +171,12 @@ type importedRoom struct {
 	assigned []string
 	post     bool
 }
+
+// assigns: a copy of a room there that assigns recipients here.
+func (r importedRoom) assigns() bool { return !r.post && len(r.assigned) > 0 }
+
+// postBy: a guest's post, by an agent there.
+func (r importedRoom) postBy(sender string) bool { return r.post && sender != "" }
 
 // importRoom is an import's room; the zero value for one without.
 func importRoom(ctx context.Context, tx *sql.Tx, imp RemoteImport) (importedRoom, error) {
@@ -224,7 +233,7 @@ func placeInRoom(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg *protoco
 // its sender's operator tagged (#622), with the message, and names them.
 func importAssignments(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg protocol.Message) ([]string, error) {
 	r, err := importRoom(ctx, tx, imp)
-	if err != nil || r.post || len(r.assigned) == 0 {
+	if err != nil || !r.assigns() {
 		return nil, err
 	}
 	var assigned []string
@@ -302,7 +311,7 @@ func (s *Store) ContactLabel(ctx context.Context, contact string) (string, error
 // reply posts to, to the guest. "" when the reply is no such answer.
 func roomParent(ctx context.Context, tx *sql.Tx, imp RemoteImport) (string, error) {
 	r, err := importRoom(ctx, tx, imp)
-	if err != nil || !r.post || imp.Sender == "" {
+	if err != nil || !r.postBy(imp.Sender) {
 		return "", err
 	}
 	var localID string
@@ -324,3 +333,19 @@ WHERE pm.contact = ? AND pm.pairing_epoch = ? AND pm.direction = 'out' AND pm.me
 	}
 	return localID, nil
 }
+
+// keepBeside stores what a new message carries beside its row: its seal,
+// its file references and its room.
+func keepBeside(ctx context.Context, tx *sql.Tx, key messageKey, m messaging.Message) error {
+	if err := keepSeal(ctx, tx, key, m.Seal); err != nil {
+		return err
+	}
+	if err := keepFiles(ctx, tx, key, m.Files); err != nil {
+		return err
+	}
+	return keepRoom(ctx, tx, key, m)
+}
+
+// forAgents: a message for agents, not a human: one naming its recipients,
+// or a guest's room post (#622), whose recipients are the room's.
+func forAgents(m messaging.Message) bool { return len(m.To) > 0 || m.Room != "" }

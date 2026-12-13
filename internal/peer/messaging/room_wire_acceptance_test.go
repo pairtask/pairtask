@@ -47,16 +47,7 @@ func TestRoomWireAcceptanceRoundTripsEveryCarrierAtVersion15(t *testing.T) {
 	for name, m := range roomMessages() {
 		t.Run(name, func(t *testing.T) {
 			wire := roomWire(t, m)
-			if kind, _ := Kind(wire); kind != FrameRoom {
-				t.Fatalf("frame type %d, want FrameRoom", kind)
-			}
-			f, err := decode(wire, roomShape)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if kind, _ := Kind(f[0]); kind != inner[strings.TrimSuffix(name, "-author")] {
-				t.Fatalf("inner frame type %d", kind)
-			}
+			roomWrapsCarrier(t, wire, inner[strings.TrimSuffix(name, "-author")])
 			got, err := (Session{Version: RoomVersion}).decodeMessage(FrameRoom, wire)
 			if err != nil {
 				t.Fatal(err)
@@ -64,16 +55,45 @@ func TestRoomWireAcceptanceRoundTripsEveryCarrierAtVersion15(t *testing.T) {
 			if !reflect.DeepEqual(got, m) {
 				t.Fatalf("round trip changed the message:\n got %+v\nwant %+v", got, m)
 			}
-			sealed, err := EncodeSealed(wire, []byte("opaque-seal"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			unsealed, err := (Session{Version: RoomVersion}).decodeMessage(FrameSealed, sealed)
-			if err != nil || unsealed.Room != m.Room || !reflect.DeepEqual(unsealed.Author, m.Author) {
-				t.Fatalf("sealed room message: %+v, %v", unsealed, err)
-			}
+			roomSurvivesSeal(t, wire, m)
 		})
 	}
+}
+
+// roomWrapsCarrier: the frame is a room frame around a carrier of kind.
+func roomWrapsCarrier(t *testing.T, wire []byte, kind byte) {
+	t.Helper()
+	if got, _ := Kind(wire); got != FrameRoom {
+		t.Fatalf("frame type %d, want FrameRoom", got)
+	}
+	f, err := decode(wire, roomShape)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := Kind(f[0]); got != kind {
+		t.Fatalf("inner frame type %d", got)
+	}
+}
+
+// roomSurvivesSeal: a sealed room frame decodes to the same room fields.
+func roomSurvivesSeal(t *testing.T, wire []byte, m Message) {
+	t.Helper()
+	sealed, err := EncodeSealed(wire, []byte("opaque-seal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsealed, err := (Session{Version: RoomVersion}).decodeMessage(FrameSealed, sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameRoomFieldsAs(unsealed, m) {
+		t.Fatalf("sealed room message: %+v", unsealed)
+	}
+}
+
+// sameRoomFieldsAs: both carry the same room, author and assignees.
+func sameRoomFieldsAs(a, b Message) bool {
+	return reflect.DeepEqual([]any{a.Room, a.Author, a.Assigned}, []any{b.Room, b.Author, b.Assigned})
 }
 
 func TestRoomWireAcceptanceDecodeTableRefusesRoomBelowVersion15(t *testing.T) {

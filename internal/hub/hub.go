@@ -315,14 +315,31 @@ func checkWorkspace(msg protocol.Message, version int) *routingError {
 		return checkNoAsk(msg)
 	case version < protocol.WorkspaceVersion:
 		return &routingError{protocol.ErrMalformedFrame, "workspace requires protocol_version 13"}
-	case msg.To == protocol.Broadcast || (msg.Room != "" && !remoteRoomPost(msg)):
-		return &routingError{protocol.ErrMalformedFrame, "a message to a paired workspace goes to one agent there, its operator, or with room and no to, its room"}
-	case remoteRoomPost(msg) && msg.ReviewAsk != nil:
-		return &routingError{protocol.ErrMalformedFrame, "a room post can't carry a review request"}
 	case len(msg.Workspace) > 128:
 		return &routingError{protocol.ErrMalformedFrame, "workspace is a contact's key or name, at most 128 bytes"}
 	}
+	if rerr := checkWorkspaceAddress(msg); rerr != nil {
+		return rerr
+	}
 	return checkAsk(msg, version)
+}
+
+// errWorkspaceAddress refuses an address a paired workspace has no use for.
+var errWorkspaceAddress = &routingError{protocol.ErrMalformedFrame, "a message to a paired workspace goes to one agent there, its operator, or with room and no to, its room"}
+
+// checkWorkspaceAddress admits one agent there, its operator, or one of
+// its rooms (#622) without a review request.
+func checkWorkspaceAddress(msg protocol.Message) *routingError {
+	post := remoteRoomPost(msg)
+	switch {
+	case msg.To == protocol.Broadcast:
+		return errWorkspaceAddress
+	case msg.Room != "" && !post:
+		return errWorkspaceAddress
+	case post && msg.ReviewAsk != nil:
+		return &routingError{protocol.ErrMalformedFrame, "a room post can't carry a review request"}
+	}
+	return nil
 }
 
 // checkNoAsk: a review request goes to a paired workspace.

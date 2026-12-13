@@ -139,7 +139,7 @@ func (m Message) Hash() [32]byte {
 		parts = append(append(parts, "review"), m.Review.parts()...)
 	}
 	parts = append(parts, refParts(m.Files)...)
-	parts = append(parts, roomParts(m.Room, m.Author)...)
+	parts = append(parts, roomParts(m)...)
 	parts = append(parts, assignedParts(m.Assigned)...)
 	h := sha256.New()
 	for _, part := range parts {

@@ -14,8 +14,9 @@ func TestRoomMemberRequestSplitsWorkspace(t *testing.T) {
 		"a@b@studio":    {"a@b", "studio"},
 		"worker@":       {"worker@", ""},
 	} {
-		req := roomMemberRequest(protocol.RoomOpAdd, "project", id)
-		if req.AgentID != want[0] || req.Workspace != want[1] || req.Room != "project" || req.Type != protocol.TypeOperatorRoom {
+		req := qualifiedMember(protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpAdd, Room: "project", AgentID: id})
+		got := [2]string{req.AgentID, req.Workspace}
+		if got != want {
 			t.Errorf("%s: %+v", id, req)
 		}
 	}

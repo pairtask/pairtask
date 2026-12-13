@@ -89,7 +89,7 @@ func (l PeerLink) Recipients() []string {
 	if digest := messaging.RefsDigest(l.Files); digest != "" {
 		recipients = append(recipients, FilesRecipientPrefix+digest)
 	}
-	if digest := messaging.RoomDigest(l.Room, l.Author, l.Assigned); digest != "" {
+	if digest := messaging.RoomDigest(messaging.Message{To: l.To, Room: l.Room, Author: l.Author, Assigned: l.Assigned}); digest != "" {
 		recipients = append(recipients, RoomRecipientPrefix+digest)
 	}
 	slices.Sort(recipients)

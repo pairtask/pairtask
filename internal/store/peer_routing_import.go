@@ -75,7 +75,7 @@ const pendingImport = `EXISTS (SELECT 1 FROM remote_imports ri WHERE ri.contact 
 // stageImport stages an inbound message for agents with its row, under
 // the contact's current pairing, read in the same transaction (#276).
 func stageImport(ctx context.Context, tx *sql.Tx, r newRow) error {
-	if len(r.m.To) == 0 && r.m.Room == "" {
+	if !forAgents(r.m) {
 		return nil
 	}
 	if len(r.m.To) == 0 {
@@ -425,10 +425,7 @@ func importedMessage(ctx context.Context, tx *sql.Tx, imp RemoteImport, at impor
 	if len(imp.Recipients) > 1 {
 		msg.To, msg.Group = protocol.Broadcast, slices.Clone(imp.Recipients)
 	}
-	if err := placeInRoom(ctx, tx, imp, &msg); err != nil {
-		return protocol.Message{}, nil, err
-	}
-	if msg.Seal, err = sealText(ctx, tx, imp); err != nil {
+	if err := finishImported(ctx, tx, imp, &msg); err != nil {
 		return protocol.Message{}, nil, err
 	}
 	recipients := make([]protocol.Recipient, 0, len(imp.Recipients))
@@ -436,6 +433,17 @@ func importedMessage(ctx context.Context, tx *sql.Tx, imp RemoteImport, at impor
 		recipients = append(recipients, protocol.Recipient{AgentID: agent, SessionID: importSession(imp, agent)})
 	}
 	return msg, recipients, nil
+}
+
+// finishImported places an imported message in its room, if any, and
+// gives it its sender's seal.
+func finishImported(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg *protocol.Message) error {
+	if err := placeInRoom(ctx, tx, imp, msg); err != nil {
+		return err
+	}
+	seal, err := sealText(ctx, tx, imp)
+	msg.Seal = seal
+	return err
 }
 
 func contactLabel(ctx context.Context, tx *sql.Tx, contact string) (string, error) {
@@ -686,13 +694,22 @@ WHERE ri.local_id = ?`, r.Parent))
 	if err := refuseRetired(ctx, tx, parent.source()); err != nil {
 		return RemoteImport{}, err
 	}
-	if !slices.Contains(parent.Recipients, r.Msg.From) || (r.Msg.To != "" && r.Msg.To != parent.RemoteSender()) {
+	if !parent.answerableBy(r.Msg) {
 		return RemoteImport{}, messaging.ErrNotRecipient
 	}
 	if parent.Kind == importOutcome && !parent.requestOutcome() {
 		return RemoteImport{}, ErrOutcomeNotice // a refusal this side wrote: nothing there to answer
 	}
 	return parent, nil
+}
+
+// answerableBy: the reply's sender is among the import's recipients, and
+// the reply goes to its sender, or names none and goes where it came from.
+func (imp RemoteImport) answerableBy(reply protocol.Message) bool {
+	if !slices.Contains(imp.Recipients, reply.From) {
+		return false
+	}
+	return reply.To == "" || reply.To == imp.RemoteSender()
 }
 
 // requestOutcome: the import is the notice of an outcome of a review request
