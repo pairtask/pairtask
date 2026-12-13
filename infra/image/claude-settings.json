@@ -17,6 +17,7 @@
       "mcp__pairtask__status",
       "mcp__pairtask__wait",
       "mcp__pairtask__wait_reply",
+      "mcp__pairtask__request_status",
       "mcp__pairtask__workspaces"
     ]
   }
