@@ -36,40 +36,55 @@ class FakeTerminal:
     def serve(self):
         pending = b""
         while not self.stop.is_set():
-            if not select.select([self.master], [], [], 0.05)[0]:
-                continue
-            try:
-                chunk = os.read(self.master, 1024)
-            except OSError:
+            chunk = self.read()
+            if chunk is None:
                 return
             self.seen += chunk
-            pending += chunk
-            while True:
-                match = SEQUENCE.search(pending)
-                if not match:
-                    break
-                pending = pending[match.end():]
-                self.apply(match)
+            pending = self.consume(pending + chunk)
+
+    def read(self):
+        """The next bytes written to the terminal: b"" for none yet, None
+        once it is closed."""
+        if not select.select([self.master], [], [], 0.05)[0]:
+            return b""
+        try:
+            return os.read(self.master, 1024)
+        except OSError:
+            return None
+
+    def consume(self, pending):
+        """Apply every whole sequence in pending; return what is left."""
+        match = SEQUENCE.search(pending)
+        while match:
+            self.apply(match)
+            pending = pending[match.end():]
+            match = SEQUENCE.search(pending)
+        return pending
 
     def apply(self, match):
-        kind = match.group(1)
+        kind = match.group(1)[:1]
         if kind == b"c":
-            if self.answers:
-                os.write(self.master, b"\x1b[?62;c")
-        elif not self.protocol:
-            return
-        elif kind == b"?u":
-            if self.answers:
-                os.write(self.master, b"\x1b[?%du" % self.stack[-1])
-        elif kind.startswith(b">"):
-            self.stack.append(int(match.group(2)))
-        elif kind.startswith(b"<"):
-            for _ in range(int(match.group(3) or 1)):
-                if len(self.stack) > 1:
-                    self.stack.pop()
-        else:
-            self.sets.append(int(match.group(4)))
-            self.stack[-1] = int(match.group(4))
+            self.answer(b"\x1b[?62;c")
+        elif self.protocol:
+            {b"?": self.report, b">": self.push, b"<": self.pop, b"=": self.set}[kind](match)
+
+    def answer(self, reply):
+        if self.answers:
+            os.write(self.master, reply)
+
+    def report(self, _match):
+        self.answer(b"\x1b[?%du" % self.stack[-1])
+
+    def push(self, match):
+        self.stack.append(int(match.group(2)))
+
+    def pop(self, match):
+        count = int(match.group(3) or 1)
+        del self.stack[max(1, len(self.stack) - count):]
+
+    def set(self, match):
+        self.sets.append(int(match.group(4)))
+        self.stack[-1] = int(match.group(4))
 
     def close(self):
         self.stop.set()
