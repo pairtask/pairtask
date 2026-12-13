@@ -209,6 +209,9 @@ func queueIn(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error)
 	if err := sameFiles(ctx, tx, o.key, o.m.Files); err != nil {
 		return messaging.Row{}, err
 	}
+	if err := sameRoom(ctx, tx, o.key, o.m); err != nil {
+		return messaging.Row{}, err
+	}
 	if err := keepSeal(ctx, tx, o.key, o.m.Seal); err != nil {
 		return row, err
 	}
@@ -245,6 +248,7 @@ var newChecks = []func(context.Context, *sql.Tx, outgoing) error{
 	},
 	func(ctx context.Context, tx *sql.Tx, o outgoing) error { return o.senderMaySpeak(ctx, tx) },
 	refsCarried,
+	roomsCarried,
 	outboxRoom,
 }
 
@@ -277,6 +281,9 @@ func queueNew(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error
 		return messaging.Row{}, err
 	}
 	if err := keepFiles(ctx, tx, o.key, m.Files); err != nil {
+		return messaging.Row{}, err
+	}
+	if err := keepRoom(ctx, tx, o.key, m); err != nil {
 		return messaging.Row{}, err
 	}
 	if err := recordedAsk(ctx, tx, o); err != nil {

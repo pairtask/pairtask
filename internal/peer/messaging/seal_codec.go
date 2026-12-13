@@ -51,6 +51,7 @@ func DecodeSealed(frame []byte) (inner, seal []byte, err error) {
 // each with its own decoder.
 var sealable = map[byte]func([]byte) (Message, error){
 	FrameMessage: DecodeMessage, FrameRouted: DecodeRouted, FrameReviewAsk: DecodeReviewAsk, FrameRefs: DecodeRefs,
+	FrameRoom: DecodeRoom,
 }
 
 // wellFormedMessage: frame is a message frame that its own decoder reads.
@@ -106,8 +107,8 @@ func (s Session) decodeSealed(frame []byte) (Message, error) {
 // PairingVersion without a seal store, SealVersion with one, ClaimVersion
 // when it also keeps claim notices, RefsVersion when it keeps file
 // references too, PresenceVersion when it keeps presence, NameVersion
-// when it keeps machine names, and IdentityVersion when it also exchanges
-// identity.
+// when it keeps machine names, RoomVersion when it keeps rooms, and
+// IdentityVersion when it also exchanges identity.
 func sealVersionFor(st Store) byte {
 	if _, ok := st.(SealStore); !ok {
 		return PairingVersion
@@ -124,10 +125,13 @@ func sealVersionFor(st Store) byte {
 	if _, ok := st.(NameStore); !ok {
 		return PresenceVersion
 	}
+	if !keepsRooms(st) {
+		return NameVersion
+	}
 	if is, ok := st.(IdentityStore); ok && is.ExchangesIdentity() {
 		return IdentityVersion
 	}
-	return NameVersion
+	return RoomVersion
 }
 
 // sealSessionStore is a session's view of a store that keeps seals: its

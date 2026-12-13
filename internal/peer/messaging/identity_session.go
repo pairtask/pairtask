@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// Identity statements (#392, #421 slice 1), version 14 (13 until presence
-// took it; no release ever offered it): before any
+// Identity statements (#392, #421 slice 1), version 16 (moved up as presence,
+// names and rooms took 13, 14 and 15; no release ever offered it): before any
 // message of a session, each side sends the signed identity statements it
 // owes the other (records, revocations, successions, handovers, notices),
 // each answered with what the receiver did with it. Running first means a
@@ -19,7 +19,7 @@ import (
 
 const (
 	// IdentityVersion is the first version that carries identity statements.
-	IdentityVersion byte = 15
+	IdentityVersion byte = 16
 	// FrameIdentity is one signed identity statement, as marshalled.
 	FrameIdentity byte = 34
 	// FrameIdentityStored answers it: the statement's digest and what the

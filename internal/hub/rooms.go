@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/store"
 )
@@ -252,12 +253,47 @@ var roomOps = map[string]roomOp{
 		return err
 	}},
 	protocol.RoomOpAdd: {memberArgs, func(h *Hub, ctx context.Context, msg protocol.Message) error {
+		if msg.ContactKey != "" {
+			return remoteRoomRefusal(h.store.JoinRemoteRoom(ctx, remoteMember(msg)))
+		}
 		return h.store.JoinRooms(ctx, store.RoomMember{Room: msg.Room, Agent: msg.AgentID})
 	}},
 	protocol.RoomOpRemove: {memberArgs, func(h *Hub, ctx context.Context, msg protocol.Message) error {
+		if msg.ContactKey != "" {
+			return h.store.LeaveRemoteRoom(ctx, remoteMember(msg))
+		}
 		return h.store.LeaveRoom(ctx, store.RoomMember{Room: msg.Room, Agent: msg.AgentID})
 	}},
 	protocol.RoomOpDelete: {roomOnly, deleteRoom},
+}
+
+// remoteMember is the paired workspace's agent operator_room names with
+// contact_key (#622): its own record, never a local agent by name.
+func remoteMember(msg protocol.Message) store.RemoteRoomMember {
+	return store.RemoteRoomMember{Room: msg.Room, Contact: msg.ContactKey, Agent: msg.AgentID}
+}
+
+// remoteRoomRefusals are why a paired workspace's agent can't join, as the
+// operator is told.
+var remoteRoomRefusals = []struct {
+	err  error
+	text string
+}{
+	{store.ErrNotSharedHere, "that workspace doesn't share this agent with you"},
+	{store.ErrRoomPeerTooOld, "that workspace runs an older Pairtask without rooms; it needs to upgrade first"},
+	{store.ErrPaused, "that workspace is paused; resume it first"},
+	{store.ErrUnpaired, "that workspace is unpaired"},
+	{messaging.ErrUnknownContact, "no paired workspace with that key"},
+}
+
+// remoteRoomRefusal is err as the operator hears it.
+func remoteRoomRefusal(err error) error {
+	for _, r := range remoteRoomRefusals {
+		if errors.Is(err, r.err) {
+			return &routingError{protocol.ErrRoomRemote, r.text}
+		}
+	}
+	return err
 }
 
 // deleteRoom refuses an unknown room, so a typo is reported rather than

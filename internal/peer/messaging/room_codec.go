@@ -1,0 +1,211 @@
+package messaging
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Rooms (#622), version 15: a message may name the sender's local room it
+// belongs to and, when the room's owner relays a guest's post to the
+// room's other members, the guest who wrote it. The frame wraps the one
+// the message would otherwise go as, and only a message with a room ever
+// uses it, so every other message travels and hashes as before at every
+// version.
+
+const (
+	// RoomVersion is the first version that carries rooms.
+	RoomVersion byte = 15
+	// FrameRoom is a plain, routed or file-referencing message frame, its
+	// room and the author it relays, if any.
+	FrameRoom byte = 39
+	// RoomAuthorLabelBytes bounds an author's label.
+	RoomAuthorLabelBytes = 64
+)
+
+const roomContactScheme = "sha256:"
+
+// roomID is a room's name as internal/protocol admits one
+// (protocol.ValidateRoomID); copied, as that package imports this one.
+var roomID = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+
+// RoomAuthor is the guest whose room post the room's owner relays: the
+// guest workspace's identity key, the name it goes by there and the agent
+// that wrote the post.
+type RoomAuthor struct {
+	Contact string `json:"contact"`
+	Label   string `json:"label,omitempty"`
+	Agent   string `json:"agent"`
+}
+
+// Valid reports an author a message may carry: a "sha256:" identity key,
+// a label of at most RoomAuthorLabelBytes UTF-8 without control
+// characters (empty allowed), and an agent ID.
+func (a RoomAuthor) Valid() bool {
+	return validRoomContact(a.Contact) && validAuthorLabel(a.Label) && ValidAgent(a.Agent)
+}
+
+// ValidRoom reports a room a message may name: 1 to 64 of a-z, 0-9 and -.
+func ValidRoom(room string) bool { return roomID.MatchString(room) && room != reservedSquare }
+
+// reservedSquare is the public conversation's name, never a room
+// (protocol.RoomSquare).
+const reservedSquare = "square"
+
+// validRoomContact: "sha256:" and 64 lower-case hex digits, the identity
+// key form every contact has.
+func validRoomContact(key string) bool {
+	digest, ok := strings.CutPrefix(key, roomContactScheme)
+	return ok && validDigest(digest)
+}
+
+// validAuthorLabel: up to RoomAuthorLabelBytes of UTF-8 without control
+// characters.
+func validAuthorLabel(label string) bool {
+	if len(label) > RoomAuthorLabelBytes {
+		return false
+	}
+	return utf8.ValidString(label) && !strings.ContainsFunc(label, unicode.IsControl)
+}
+
+// roomCarriable: a valid room and, if any, a valid author.
+func roomCarriable(room string, author *RoomAuthor) bool {
+	return ValidRoom(room) && (author == nil || author.Valid())
+}
+
+// hasRoom: a message with room fields, valid or not.
+func hasRoom(m Message) bool { return m.Room != "" || m.Author != nil }
+
+// roomParts is what Hash covers of a message's room and author, in order;
+// none for a message without either, which hashes as it always did.
+func roomParts(room string, author *RoomAuthor) []string {
+	var parts []string
+	if room != "" {
+		parts = append(parts, "room", room)
+	}
+	if author != nil {
+		parts = append(parts, "author", author.Contact, author.Label, author.Agent)
+	}
+	return parts
+}
+
+var roomShape = shape{FrameRoom, 3}
+
+// roomCarriers are the frames a room may wrap, each with its decoder: a
+// message to the operator or to agents, with or without file references,
+// never a review request.
+var roomCarriers = map[byte]func([]byte) (Message, error){
+	FrameMessage: DecodeMessage, FrameRouted: DecodeRouted, FrameRefs: DecodeRefs,
+}
+
+// EncodeRoom is a message with a room: the frame it would go as without
+// its room and author, the room, then the author as its contact, label
+// and agent, each with its length (an empty field for none).
+func EncodeRoom(m Message) ([]byte, error) {
+	if m.Review != nil || !roomCarriable(m.Room, m.Author) {
+		return nil, fmt.Errorf("%w: room", ErrProtocol)
+	}
+	bare := m
+	bare.Room, bare.Author = "", nil
+	inner, err := encoderOf(bare)(bare)
+	if err != nil {
+		return nil, err
+	}
+	return encode(FrameRoom, inner, []byte(m.Room), authorField(m.Author))
+}
+
+// authorField is an author as a frame carries it: nothing for none, else
+// its three fields, each with a big-endian uint16 length.
+func authorField(a *RoomAuthor) []byte {
+	if a == nil {
+		return nil
+	}
+	var field []byte
+	for _, part := range []string{a.Contact, a.Label, a.Agent} {
+		field = binary.BigEndian.AppendUint16(field, uint16(len(part)))
+		field = append(field, part...)
+	}
+	return field
+}
+
+// DecodeRoom reads a message with a room; a frame outside the bounds is a
+// protocol error.
+func DecodeRoom(frame []byte) (Message, error) {
+	f, err := decode(frame, roomShape)
+	if err != nil {
+		return Message{}, err
+	}
+	kind, err := Kind(f[0])
+	if err != nil {
+		return Message{}, err
+	}
+	carrier, ok := roomCarriers[kind]
+	if !ok {
+		return Message{}, fmt.Errorf("%w: room on frame type %d", ErrProtocol, kind)
+	}
+	m, err := carrier(f[0])
+	if err != nil {
+		return Message{}, err
+	}
+	if m.Author, err = decodeAuthor(f[2]); err != nil {
+		return Message{}, err
+	}
+	if m.Room = string(f[1]); !roomCarriable(m.Room, m.Author) {
+		return Message{}, fmt.Errorf("%w: room", ErrProtocol)
+	}
+	return m, nil
+}
+
+// decodeAuthor reads the author field: empty for none, else exactly three
+// fields and nothing after.
+func decodeAuthor(b []byte) (*RoomAuthor, error) {
+	if len(b) == 0 {
+		return nil, nil
+	}
+	fields := make([]string, 0, 3)
+	rest := b
+	for range 3 {
+		field, more, err := nextField(rest)
+		if err != nil {
+			return nil, err
+		}
+		fields, rest = append(fields, string(field)), more
+	}
+	if len(rest) != 0 {
+		return nil, fmt.Errorf("%w: room author trailing bytes", ErrProtocol)
+	}
+	a := &RoomAuthor{Contact: fields[0], Label: fields[1], Agent: fields[2]}
+	if !a.Valid() {
+		return nil, fmt.Errorf("%w: room author", ErrProtocol)
+	}
+	return a, nil
+}
+
+// RoomStore is a store that keeps a message's room and author: Queue and
+// Accept keep them, Page and Offer return them, and Offer never offers a
+// message with a room to a session whose version carries none. A name
+// store that is one speaks RoomVersion.
+type RoomStore interface {
+	// KeepsRooms is true for a store that does all of the above.
+	KeepsRooms() bool
+}
+
+// keepsRooms: the store keeps rooms.
+func keepsRooms(st Store) bool {
+	r, ok := st.(RoomStore)
+	return ok && r.KeepsRooms()
+}
+
+// carriesRoom refuses to send m when it has a room or author this
+// session's version doesn't carry. The store never offers one there; this
+// is the last check that none travels without them.
+func (s Session) carriesRoom(_ context.Context, m Message) error {
+	if hasRoom(m) && s.Version < RoomVersion {
+		return fmt.Errorf("%w: room at version %d", ErrProtocol, s.Version)
+	}
+	return nil
+}

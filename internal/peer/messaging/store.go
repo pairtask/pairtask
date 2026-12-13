@@ -24,6 +24,12 @@ type Outgoing struct {
 	Seal []byte
 	// Files, sent only at RefsVersion: the files the sender names (#419).
 	Files []FileRef `json:"files,omitempty"`
+	// Room, sent only at RoomVersion: the sender's local room this
+	// message belongs to (#622).
+	Room string `json:"room,omitempty"`
+	// Author, sent only at RoomVersion: the guest whose room post the
+	// room owner relays (#622); nil for the sender's own post.
+	Author *RoomAuthor `json:"author,omitempty"`
 }
 
 // Limit is how many messages, and how many bytes of their text, one call

@@ -30,6 +30,7 @@ const (
 
 	ErrRoomDenied     = "room_denied"     // posting to a room the agent isn't in
 	ErrInvalidRoom    = "invalid_room"    // malformed, reserved or unknown room
+	ErrRoomRemote     = "room_remote"     // a paired workspace's agent can't join: not shared, not paired, or too old
 	ErrInvalidMention = "invalid_mention" // a mention outside the room or group, or too many
 )
 
@@ -56,7 +57,24 @@ type RoomInfo struct {
 	Members          []string `json:"members"`
 	MembersTotal     int      `json:"members_total"`
 	MembersTruncated bool     `json:"members_truncated"`
+	// RemoteMembers are paired workspaces' agents the operator added
+	// (#622), apart from Members: never matched to a local agent by name.
+	RemoteMembers []RoomRemoteMember `json:"remote_members,omitempty"`
 }
+
+// RoomRemoteMember is a paired workspace's agent in a local room (#622):
+// its agent ID as given, the workspace's key and what this side calls it.
+type RoomRemoteMember struct {
+	Agent     string `json:"agent"`
+	Contact   string `json:"contact"`
+	Workspace string `json:"workspace,omitempty"`
+}
+
+// CapabilityRemoteRooms: the broker takes operator_room add and remove with
+// contact_key for a paired workspace's agent, lists remote_members, and
+// takes an agent send with room and workspace as a post to that
+// workspace's room (#622).
+const CapabilityRemoteRooms = "remote_rooms"
 
 var roomID = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 
