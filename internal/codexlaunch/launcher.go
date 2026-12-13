@@ -7,10 +7,12 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"os"
 	"os/signal"
+	"regexp"
 	"syscall"
 
 	"github.com/pairtask/pairtask/internal/bridge"
@@ -42,6 +44,8 @@ func Main(args, relay []string) int {
 	statusSocket := flag.String("budget-status-socket", "", "publish read-only named-budget status at this absolute Unix socket path")
 	var rooms protocol.RoomFlags
 	flag.Var(&rooms, "room", "join this room on registration (repeatable)")
+	var masked maskedServers
+	flag.Var(&masked, "mask-mcp", "turn off this configured MCP server in each managed thread, such as a manual adapter for the same inbox (repeatable)")
 	restricted := flag.Bool("restricted-operator", false, "experimental text-only stdio ingress; requires --budget; blocks configuration, resume and terminal mode")
 	if err := flag.Parse(args); err != nil {
 		return 2
@@ -72,7 +76,7 @@ func Main(args, relay []string) int {
 		return 1
 	}
 	defer closeStatus()
-	launcher := codexLauncher{client: cfg, binary: *binary, budget: cap, restricted: *restricted}
+	launcher := codexLauncher{client: cfg, binary: *binary, budget: cap, restricted: *restricted, masked: masked}
 	err = launcher.runMode(ctx, *mcpSocket, *terminal, flag.Args())
 	if err != nil {
 		closeStatus()
@@ -146,6 +150,8 @@ type codexLauncher struct {
 	budget     *budget.Budget
 	restricted bool
 	appStderr  io.Writer // nil preserves stderr for non-terminal integrations.
+	// masked are configured MCP servers each thread turns off (#538).
+	masked []string
 }
 
 func (l codexLauncher) budgetResult(err error) error {
@@ -170,7 +176,7 @@ func (l codexLauncher) runOperator(ctx context.Context, operator operatorIO) (re
 		return err
 	}
 	defer client.Close()
-	cmd := appServerCommand(ctx, l.binary, "app-server", "--listen", "stdio://")
+	cmd := appServerCommand(ctx, l.binary, l.appServerArgs()...)
 	cmd.Stderr = os.Stderr
 	if l.appStderr != nil {
 		cmd.Stderr = l.appStderr
@@ -201,6 +207,7 @@ func (l codexLauncher) runOperator(ctx context.Context, operator operatorIO) (re
 	p := host.NewProxy(host.NewWire(input), host.NewWire(operator.output))
 	p.Budget = l.budget
 	p.RestrictedOperator = l.restricted
+	p.MaskedMCP = l.masked
 	p.OnThread = recordThread(l.client.AgentID, resume.Store{Dir: resumeStateDir()})
 	p.Listener = bridge.NewListener(ctx, client, p)
 	defer func() {
@@ -262,4 +269,32 @@ func serve(ctx context.Context, p *host.Proxy, operatorIn, output io.ReadCloser)
 // agent's own access.
 func reviewForges() forge.Registry {
 	return forge.Registry{"github": github.New(github.Production())}
+}
+
+// maskedServers are the --mask-mcp names: plain MCP server names, never
+// the launcher's own collab_runtime.
+type maskedServers []string
+
+func (m *maskedServers) String() string { return "" }
+
+// Set adds one server name.
+func (m *maskedServers) Set(name string) error {
+	if !mcpServerName.MatchString(name) || name == "collab_runtime" {
+		return fmt.Errorf("--mask-mcp %q: a configured MCP server's name, letters, digits, - and _", name)
+	}
+	*m = append(*m, name)
+	return nil
+}
+
+var mcpServerName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// appServerArgs start the App Server on stdio, with each masked server
+// turned off for the whole process too, should it start servers before
+// any thread (#538).
+func (l codexLauncher) appServerArgs() []string {
+	var args []string
+	for _, name := range l.masked {
+		args = append(args, "-c", "mcp_servers."+name+".enabled=false")
+	}
+	return append(args, "app-server", "--listen", "stdio://")
 }

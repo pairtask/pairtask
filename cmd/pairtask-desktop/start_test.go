@@ -3,6 +3,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -141,4 +144,130 @@ func TestStartCodexWithoutTheAgentSaysItWontWake(t *testing.T) {
 	if path != "/test/codex" || !strings.Contains(notice.String(), "without live wake") {
 		t.Fatalf("fallback: %s, notice %q", path, notice.String())
 	}
+}
+
+// #538: a Codex that Desktop's Connect gave Pairtask's own server starts
+// managed with that server off for this session, on resume too; its saved
+// file is left exactly as it was.
+func TestStartCodexMasksDesktopsServerWithoutEditingConfig(t *testing.T) {
+	saved := "model = \"o4\"\n\n[mcp_servers.pairtask]\ncommand = \"/Applications/Pairtask.app/pairtask-desktop\"\nargs = [\"mcp\", \"--agent-id\", \"codex\"]\n"
+	config := codexConfigFile(t, saved)
+	for _, native := range [][]string{{}, {"resume", "--last"}} {
+		launcher, codexArgs := splitLaunch(t, managedStart(t, config, native))
+		if !slices.Contains(launcher, "--mask-mcp") || launcher[slices.Index(launcher, "--mask-mcp")+1] != serverName {
+			t.Fatalf("masking: %q", launcher)
+		}
+		if !slices.Equal(codexArgs, native) {
+			t.Fatalf("native args: %q", codexArgs)
+		}
+	}
+	if data, _ := os.ReadFile(config); string(data) != saved {
+		t.Fatalf("saved config changed:\n%s", data)
+	}
+}
+
+// #538: a Codex without Pairtask's server masks nothing.
+func TestStartCodexMasksNothingWithoutDesktopsServer(t *testing.T) {
+	launcher, _ := splitLaunch(t, managedStart(t, codexConfigFile(t, "model = \"o4\"\n"), nil))
+	if slices.Contains(launcher, "--mask-mcp") {
+		t.Fatalf("masked without a server: %q", launcher)
+	}
+}
+
+// codexConfigFile is a saved Codex configuration with this content.
+func codexConfigFile(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// managedStart is the launch line of start codex with the agent running.
+func managedStart(t *testing.T, config string, native []string) []string {
+	t.Helper()
+	var argv []string
+	rt := startRuntime{
+		pairtask: "/p/pairtask-desktop", lookPath: func(string) (string, error) { return "/test/codex", nil },
+		exec:        func(_ string, a, _ []string) error { argv = a; return nil },
+		agentSocket: "/data/agent.sock", isSocket: func(string) bool { return true }, codexConfig: config,
+	}
+	if err := runStart(append([]string{"codex"}, native...), rt); err != nil {
+		t.Fatal(err)
+	}
+	return argv
+}
+
+// splitLaunch is a launch line's launcher part and Codex's own arguments.
+func splitLaunch(t *testing.T, argv []string) ([]string, []string) {
+	t.Helper()
+	split := slices.Index(argv, "--")
+	if split < 0 {
+		t.Fatalf("no end of launcher options: %q", argv)
+	}
+	return argv[:split], argv[split+1:]
+}
+
+// #538: only a socket something answers on counts as a running agent; one
+// a stopped agent left behind doesn't.
+func TestAgentSocketMustAnswer(t *testing.T) {
+	dir := socketDir(t)
+	live := liveSocket(t, filepath.Join(dir, "live.sock"))
+	stale := staleSocket(t, filepath.Join(dir, "stale.sock"))
+	if !unixSocketAt(live) {
+		t.Fatal("a live socket reads as stopped")
+	}
+	if unixSocketAt(stale) {
+		t.Fatal("a stale socket reads as running")
+	}
+	if unixSocketAt(filepath.Join(dir, "missing.sock")) {
+		t.Fatal("a missing socket reads as running")
+	}
+}
+
+// socketDir is a short directory for sockets, within Unix path limits.
+func socketDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+// liveSocket accepts and closes connections at path until the test ends.
+func liveSocket(t *testing.T, path string) string {
+	t.Helper()
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	return path
+}
+
+// staleSocket is a socket file whose listener is gone.
+func staleSocket(t *testing.T, path string) string {
+	t.Helper()
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	ln.Close()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("stale socket file missing: %v", err)
+	}
+	return path
 }

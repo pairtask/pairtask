@@ -21,12 +21,16 @@ import (
 // to one started, resumed, or forked thread. All approval requests and responses stay on the
 // operator connection; peer messages only become external tool output.
 type Proxy struct {
-	Upstream           *Wire
-	Operator           *Wire
-	Calls              *Calls
-	Tools              *ToolSession
-	Listener           *bridge.Listener
-	RuntimeMCP         map[string]any
+	Upstream   *Wire
+	Operator   *Wire
+	Calls      *Calls
+	Tools      *ToolSession
+	Listener   *bridge.Listener
+	RuntimeMCP map[string]any
+	// MaskedMCP are configured MCP servers this session turns off in each
+	// thread it starts, resumes or forks, such as a manual Pairtask adapter
+	// for the same inbox (#538); the saved configuration stays as it is.
+	MaskedMCP          []string
 	Budget             *budget.Budget
 	RestrictedOperator bool
 	// OnThread, if set, learns the owned thread once its lifecycle request
