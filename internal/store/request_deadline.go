@@ -96,10 +96,10 @@ func readDeadline(ctx context.Context, tx *sql.Tx, cursor int64, now time.Time) 
 	var r deadlineRequest
 	err := tx.QueryRowContext(ctx, `SELECT p.from_agent,p.contact,p.local_id,d.expected_by,p.state,p.to_agents,
  p.pairing_epoch <> c.pairing_epoch OR c.unpaired_at<>'' OR c.peer_state='unpaired',
- EXISTS(SELECT 1 FROM message_metadata m WHERE m.in_reply_to<>'' AND m.in_reply_to=p.local_id AND m.origin='remote' AND m.remote_contact=p.contact AND COALESCE(m.remote_epoch,1)=p.pairing_epoch AND m.remote_reply_author=2),
+ EXISTS(SELECT 1 FROM message_metadata m WHERE m.in_reply_to<>'' AND m.in_reply_to=p.local_id AND m.origin='remote' AND m.remote_contact=p.contact AND COALESCE(m.remote_epoch,1)=p.pairing_epoch AND m.remote_reply_author=2 AND COALESCE(m.remote_sender,'') != ?),
  d.local_done,d.remote_done
  FROM paired_request_deadlines d JOIN peer_messages p ON p.cursor=d.cursor JOIN peer_contacts c ON c.identity_key=p.contact
- WHERE d.cursor=? AND d.next_check<=? AND (d.local_done=0 OR d.remote_done=0)`, cursor, msgStamp(now)).Scan(&r.sender, &r.contact, &r.id, &r.due, &r.state, &r.to, &r.ended, &r.answered, &r.localDone, &r.remoteDone)
+ WHERE d.cursor=? AND d.next_check<=? AND (d.local_done=0 OR d.remote_done=0)`, protocol.SystemSenderID, cursor, msgStamp(now)).Scan(&r.sender, &r.contact, &r.id, &r.due, &r.state, &r.to, &r.ended, &r.answered, &r.localDone, &r.remoteDone)
 	return r, err
 }
 

@@ -138,3 +138,18 @@ func TestNewRequestDeadlineMustFallWithinRetention(t *testing.T) {
 	}
 	operatorEqual(t, "nothing scheduled", f.sender.f.count("paired_request_deadlines"), 0)
 }
+
+func TestThreadedSystemNoticeDoesNotAnswerPairedRequest(t *testing.T) {
+	f := pairedClaimSetup(t)
+	msg := roomMessage("status-notice", "asker")
+	msg["workspace"], msg["in_reply_to"] = f.receiver.key, f.localID
+	operatorEqual(t, "reply accepted", roomSend(f.worker, msg).text("stage"), "accepted")
+	imported := f.asker.read()
+	// A room delivery notice is threaded under the original request by the
+	// importer. Its reserved sender distinguishes it from the agent's answer.
+	_, err := f.sender.f.db.Exec("UPDATE message_metadata SET remote_sender=? WHERE message_id=?", protocol.SystemSenderID, imported.MessageID)
+	operatorNoError(t, err)
+	status, err := f.sender.f.st.PairedRequestStatus(context.Background(), "asker", "claim-subject")
+	operatorNoError(t, err)
+	operatorEqual(t, "system notice is not an answer", status.ReplyID, "")
+}
