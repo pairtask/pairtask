@@ -169,14 +169,14 @@ func (m *Model) roomNames() []string {
 }
 
 func (m *Model) sortedMembers(room string) []string {
-	members := slices.Clone(m.roomMembers(room))
+	members := slices.Clone(m.roomInfo(room).Members)
 	slices.Sort(members)
 	return members
 }
 
 // memberOf reports, for use with DeleteFunc, whether an ID is in the room.
 func (m *Model) memberOf(room string) func(string) bool {
-	members := m.roomMembers(room)
+	members := m.roomInfo(room).Members
 	return func(id string) bool { return slices.Contains(members, id) }
 }
 

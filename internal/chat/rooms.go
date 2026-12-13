@@ -3,7 +3,6 @@ package chat
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -54,7 +53,7 @@ func (m *Model) roomsCommand(arg argument) tea.Cmd {
 // openRoom selects a room's tab, asking the broker to create it first when
 // it isn't known yet.
 func (m *Model) openRoom(room string) tea.Cmd {
-	if m.roomKnown(room) {
+	if m.roomInfo(room).ID != "" {
 		m.refreshDirectory()
 		m.selectView(roomKey(room))
 		return nil
@@ -74,7 +73,8 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	for _, id := range fields[2:] {
-		cmds = append(cmds, m.request(kindRoom, protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: fields[1], AgentID: strings.TrimPrefix(id, "@")}))
+		req := protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: fields[1], AgentID: strings.TrimPrefix(id, "@")}
+		cmds = append(cmds, m.request(kindRoom, qualifiedMember(req)))
 	}
 	m.status = fmt.Sprintf("%s %d in #%s…", op, len(fields)-2, fields[1])
 	return tea.Batch(cmds...)
@@ -95,18 +95,25 @@ func (m *Model) roomResult(req pendingRequest, resp protocol.Message) tea.Cmd {
 	return nil
 }
 
-func (m *Model) roomKnown(room string) bool {
-	return slices.ContainsFunc(m.rooms, func(r protocol.RoomInfo) bool { return r.ID == room })
+// memberCount is how many a room's post reaches: its members here and,
+// named apart, its remote members (#622).
+func memberCount(r protocol.RoomInfo) string {
+	local := fmt.Sprintf("%d members", len(r.Members))
+	if remote := len(r.RemoteMembers); remote > 0 {
+		return local + fmt.Sprintf(", %d remote", remote)
+	}
+	return local
 }
 
-// roomMembers is a room's members from the latest snapshot.
-func (m *Model) roomMembers(room string) []string {
+// roomInfo is a room as the latest snapshot has it; the zero value for
+// one it lacks.
+func (m *Model) roomInfo(id string) protocol.RoomInfo {
 	for _, r := range m.rooms {
-		if r.ID == room {
-			return r.Members
+		if r.ID == id {
+			return r
 		}
 	}
-	return nil
+	return protocol.RoomInfo{}
 }
 
 // roomRows are the /room panel: every room and its members.
@@ -119,16 +126,19 @@ func (m *Model) roomRows() []string {
 		members := "no members"
 		if len(r.Members) > 0 {
 			members = safe(strings.Join(r.Members, ", "))
+		} else if len(r.RemoteMembers) > 0 {
+			members = "no members here"
 		}
 		if r.MembersTruncated {
 			members += fmt.Sprintf(" (+%d more)", r.MembersTotal-len(r.Members))
 		}
+		members += remoteMemberText(r.RemoteMembers)
 		rows = append(rows, fmt.Sprintf("  #%s  %s", safe(r.ID), members))
 	}
 	if m.roomsCut {
 		rows = append(rows, "  (room list is partial: more rooms exist than shown)")
 	}
-	return append(rows, mutedStyle.Render("  /room NAME opens a room · /room add NAME @a @b · /room remove NAME @a"))
+	return append(rows, mutedStyle.Render("  /room NAME opens a room · /room add NAME @a @b@workspace · /room remove NAME @a"))
 }
 
 // roomArg checks /room: nothing, a room name, or add/remove with a room and
@@ -162,4 +172,28 @@ func roomVerbArg(fields []string) error {
 		return fmt.Errorf("usage: /room %s ROOM @agent …", verb)
 	}
 	return protocol.ValidateRoomID(fields[1])
+}
+
+// qualifiedMember reads a member request's agent@workspace, split at the
+// last @, as a paired workspace's agent (#622), which the broker resolves
+// by name or key.
+func qualifiedMember(req protocol.Message) protocol.Message {
+	id := req.AgentID
+	if i := strings.LastIndex(id, "@"); i > 0 && i < len(id)-1 {
+		req.AgentID, req.Workspace = id[:i], id[i+1:]
+	}
+	return req
+}
+
+// remoteMemberText is a room's paired workspaces' agents, marked remote
+// (#622): "" for none.
+func remoteMemberText(members []protocol.RoomRemoteMember) string {
+	if len(members) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(members))
+	for _, m := range members {
+		names = append(names, m.Agent+"@"+m.Workspace)
+	}
+	return "  · remote: " + safe(strings.Join(names, ", "))
 }

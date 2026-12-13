@@ -18,6 +18,9 @@ func checkDeadline(msg protocol.Message, version int) *routingError {
 	if !msg.Durable || msg.Workspace == "" {
 		return &routingError{protocol.ErrMalformedFrame, "expected_by requires a durable paired request"}
 	}
+	if remoteWithoutTo(msg) {
+		return &routingError{protocol.ErrMalformedFrame, "expected_by goes with a request to one agent or the operator there, not a room post or an answer without to"}
+	}
 	return nil
 }
 

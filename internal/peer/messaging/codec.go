@@ -25,7 +25,7 @@ const (
 	// MaxVersion is the newest version a default store speaks.
 	// IdentityVersion is newer, offered only by a store that exchanges
 	// identity (off until the chat can show identity verdicts itself).
-	MaxVersion byte = 14 // NameVersion
+	MaxVersion byte = 15 // RoomVersion
 )
 
 // LiveVersion is the first version whose sessions can stay open;
@@ -94,6 +94,16 @@ type Message struct {
 	// Files, version 12: the files the sender names (#419), in its order;
 	// covered by Hash whenever there are any.
 	Files []FileRef `json:"files,omitempty"`
+	// Room, version 15: the sender's local room this message belongs to
+	// (#622); empty for none. Covered by Hash whenever set.
+	Room string `json:"room,omitempty"`
+	// Author, version 15: the guest whose room post the room owner relays
+	// (#622); nil for the sender's own post. Covered by Hash whenever set.
+	Author *RoomAuthor `json:"author,omitempty"`
+	// Assigned, version 15: the recipients a room post assigns its reply
+	// to, as the room owner's operator tagged them (#622); sorted, each in
+	// To, at most MaxRoomAssigned.
+	Assigned []string `json:"assigned,omitempty"`
 }
 
 // ReplyRef names the message a reply answers: its ID in the namespace of
@@ -129,6 +139,8 @@ func (m Message) Hash() [32]byte {
 		parts = append(append(parts, "review"), m.Review.parts()...)
 	}
 	parts = append(parts, refParts(m.Files)...)
+	parts = append(parts, roomParts(m)...)
+	parts = append(parts, assignedParts(m.Assigned)...)
 	h := sha256.New()
 	for _, part := range parts {
 		var size [8]byte
@@ -177,7 +189,7 @@ type wireFrame []byte
 func (f wireFrame) sized() bool { return len(f) >= 2 && len(f) <= MaxFrameBytes }
 
 func (f wireFrame) known() bool {
-	return f[0] == frameVersion && f[1] >= FrameHello && f[1] <= FrameName
+	return f[0] == frameVersion && f[1] >= FrameHello && f[1] <= FrameRoom
 }
 
 // shape is a frame type and its exact number of fields.

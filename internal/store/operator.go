@@ -117,16 +117,37 @@ type OperatorMessage struct {
 	// Assignees are the tagged agents its reply is assigned to (#278),
 	// stored with it or not at all.
 	Assignees []string
+	// RemoteAssignees are the room's remote members its tags assign
+	// (#622), whose copies say so.
+	RemoteAssignees []RemoteRoomMember
 }
 
 // PersistOperatorMessage commits the message, its frozen scope and the audit
 // result atomically, so a routed operator message is never left unaudited.
 func (s *Store) PersistOperatorMessage(ctx context.Context, m OperatorMessage) error {
+	_, err := s.PersistOperatorSend(ctx, m)
+	return err
+}
+
+// PersistOperatorSend is PersistOperatorMessage, naming the room's remote
+// members whose copies are past their bound (#622) as AGENT@WORKSPACE;
+// they are recorded with the excluded.
+func (s *Store) PersistOperatorSend(ctx context.Context, m OperatorMessage) (missed []string, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback()
+	if missed, err = stageRoomCopies(ctx, tx, roomPost{msg: m.Msg, assigned: m.RemoteAssignees}); err != nil {
+		return nil, err
+	}
+	m.Excluded = append(m.Excluded, missed...)
+	return missed, persistOperator(ctx, tx, m)
+}
+
+// persistOperator stores the message, its request, its assignments and its
+// audit, then commits.
+func persistOperator(ctx context.Context, tx *sql.Tx, m OperatorMessage) error {
 	if err := persistMessage(ctx, tx, routedMessage{msg: m.Msg, recipients: m.Recipients}); err != nil {
 		return err
 	}

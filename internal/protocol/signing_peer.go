@@ -39,7 +39,16 @@ type PeerLink struct {
 	// Files are the files the message names (#419): a seal binds exactly
 	// these, in this order, or none.
 	Files []FileRef
+	// Room and Author are the room the message is a post or copy of, and
+	// who wrote a relayed post (#622): a seal binds both, or neither.
+	Room     string
+	Author   *messaging.RoomAuthor
+	Assigned []string
 }
+
+// RoomRecipientPrefix starts the entry that names a message's room and
+// author among its seal's recipients: the prefix, then 128 hex digits.
+const RoomRecipientPrefix = "room-sha512:"
 
 // Address names the receiving workspace in a header.
 func (l PeerLink) Address() string { return "workspace:" + l.Receiver }
@@ -73,12 +82,15 @@ func SealNamesFiles(recipients []string, files []FileRef) bool {
 // long, so no recipient list can stand for a file list or the reverse.
 func (l PeerLink) Recipients() []string {
 	recipients := []string{l.Address()}
-	if len(l.To) == 0 {
+	if len(l.To) == 0 && l.Room == "" {
 		recipients = append(recipients, OperatorID)
 	}
 	recipients = append(recipients, l.To...)
 	if digest := messaging.RefsDigest(l.Files); digest != "" {
 		recipients = append(recipients, FilesRecipientPrefix+digest)
+	}
+	if digest := messaging.RoomDigest(messaging.Message{To: l.To, Room: l.Room, Author: l.Author, Assigned: l.Assigned}); digest != "" {
+		recipients = append(recipients, RoomRecipientPrefix+digest)
 	}
 	slices.Sort(recipients)
 	return slices.Compact(recipients)

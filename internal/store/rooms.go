@@ -77,6 +77,9 @@ func (s *Store) DeleteRoom(ctx context.Context, room string) (bool, error) {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM room_members WHERE room_id = ?`, room); err != nil {
 		return false, err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM room_remote_members WHERE room_id = ?`, room); err != nil {
+		return false, err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM rooms WHERE id = ?`, room)
 	if err != nil {
 		return false, err
@@ -129,5 +132,9 @@ func (s *Store) roomInfo(ctx context.Context, id string) (protocol.RoomInfo, err
 	}
 	members, err := s.column(ctx, `SELECT agent_id FROM room_members WHERE room_id = ? ORDER BY agent_id LIMIT ?`, id, protocol.ListedRoomMembers)
 	room.Members, room.MembersTruncated = members, room.MembersTotal > len(members)
+	if err != nil {
+		return room, err
+	}
+	room.RemoteMembers, err = s.remoteMemberInfo(ctx, id)
 	return room, err
 }

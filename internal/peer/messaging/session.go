@@ -376,6 +376,9 @@ func (s Session) sendMessage(ctx context.Context, m Message) (bool, error) {
 	if err := s.carriesRefs(ctx, m); err != nil {
 		return false, err
 	}
+	if err := s.carriesRoom(ctx, m); err != nil {
+		return false, err
+	}
 	inner, err := encoderOf(m)(m)
 	if err != nil {
 		return false, err
@@ -390,11 +393,13 @@ func (s Session) sendMessage(ctx context.Context, m Message) (bool, error) {
 	return s.recordAnswer(ctx, m.ID, frame)
 }
 
-// encoderOf is the frame a message goes as: one with file references, a
-// review request, a message routed to agents, or a message to the
-// operator.
+// encoderOf is the frame a message goes as: one with a room (around the
+// frame it would go as without), one with file references, a review
+// request, a message routed to agents, or a message to the operator.
 func encoderOf(m Message) func(Message) ([]byte, error) {
 	switch {
+	case hasRoom(m):
+		return EncodeRoom
 	case len(m.Files) > 0:
 		return EncodeRefs
 	case m.Review != nil:
@@ -481,6 +486,7 @@ var frameDecoders = map[byte]struct {
 	FrameRouted:    {RoutingVersion, DecodeRouted},
 	FrameReviewAsk: {ReviewVersion, DecodeReviewAsk},
 	FrameRefs:      {RefsVersion, DecodeRefs},
+	FrameRoom:      {RoomVersion, DecodeRoom},
 }
 
 // answerMessage stores, then answers; a store failure ends the session

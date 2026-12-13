@@ -206,10 +206,7 @@ func insertAccepted(ctx context.Context, tx *sql.Tx, r newRow) (messaging.Answer
 	if err := admissionStage("after-message"); err != nil {
 		return messaging.Answer{}, false, err
 	}
-	if err := keepSeal(ctx, tx, r.key, r.m.Seal); err != nil {
-		return messaging.Answer{}, false, err
-	}
-	if err := keepFiles(ctx, tx, r.key, r.m.Files); err != nil {
+	if err := keepBeside(ctx, tx, r.key, r.m); err != nil {
 		return messaging.Answer{}, false, err
 	}
 	if err := stageImport(ctx, tx, r); err != nil {
@@ -239,6 +236,7 @@ var inboundChecks = []inboundCheck{
 		ok, err := recipientsGranted(ctx, tx, contact, m)
 		return !ok, err
 	}},
+	{messaging.ReasonNotMember, roomPostRefuses},
 	{messaging.ReasonConflict, func(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
 		return importedBefore(ctx, tx, contact, m)
 	}},
@@ -252,7 +250,7 @@ var inboundChecks = []inboundCheck{
 		return !messaging.ValidText(m.Text), nil
 	}},
 	{messaging.ReasonInboxFull, func(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
-		if len(m.To) > 0 {
+		if forAgents(m) {
 			return importBacklogFull(ctx, tx, contact, len(m.Text))
 		}
 		return peerInboxFull(ctx, tx, contact, len(m.Text))
