@@ -78,9 +78,11 @@ jobs:
   routine-checks:
     needs: [classify]
     if: needs.classify.outputs.docs_only != 'true'
-    # Trusted runs use the homelab runners; pull requests from forks stay on
-    # GitHub-hosted runners so outside code never runs on the homelab.
-    runs-on: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork) && fromJSON('["self-hosted","linux","homelab"]') || 'ubuntu-24.04' }}
+    # Routing only: pushes, dispatches and same-repository pull requests use the
+    # homelab runners; any other pull request (forks, or a deleted head repo)
+    # stays GitHub-hosted. A pull request can edit this file, so runner access
+    # itself is enforced by the org runner group and fork-approval settings.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","linux","homelab"]') || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -135,9 +137,11 @@ jobs:
       fail-fast: false
       matrix:
         package: [internal/store, internal/server]
-    # Trusted runs use the homelab runners; pull requests from forks stay on
-    # GitHub-hosted runners so outside code never runs on the homelab.
-    runs-on: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork) && fromJSON('["self-hosted","linux","homelab"]') || 'ubuntu-24.04' }}
+    # Routing only: pushes, dispatches and same-repository pull requests use the
+    # homelab runners; any other pull request (forks, or a deleted head repo)
+    # stays GitHub-hosted. A pull request can edit this file, so runner access
+    # itself is enforced by the org runner group and fork-approval settings.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","linux","homelab"]') || 'ubuntu-24.04' }}
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
