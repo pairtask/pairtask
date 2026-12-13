@@ -1,10 +1,10 @@
 package messaging
 
 import (
-	"encoding/hex"
-	"crypto/sha512"
 	"context"
+	"crypto/sha512"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
