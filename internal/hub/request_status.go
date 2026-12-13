@@ -15,21 +15,29 @@ func (h *Hub) pairedRequestStatus(ctx context.Context, in Inbound) protocol.Mess
 	if err != nil {
 		return statusError(m.RequestID, protocol.ErrInternal, "paired request status unavailable")
 	}
-	if v != nil && v.Link == "" && v.Delivery == "queued" {
-		sync := h.MessageSyncStatus(v.Workspace)
-		switch {
-		case sync.Live:
-			v.Link = "connected"
-		case !sync.FailingSince.IsZero():
-			v.Link = "failing"
-			v.FailingSince = optionalTime(sync.FailingSince)
-		default:
-			v.Link = "unconfirmed"
-		}
-	}
+	h.setQueuedRequestLink(v)
 	return protocol.Message{Type: protocol.TypeRequestStatusResult, RequestID: m.RequestID, RequestStatus: v}
 }
 
 func validRequestStatusID(id string) bool {
 	return len(id) > 0 && len(id) <= 128
+}
+
+func (h *Hub) setQueuedRequestLink(v *protocol.PairedRequestStatus) {
+	if v == nil {
+		return
+	}
+	if v.Link != "" || v.Delivery != "queued" {
+		return
+	}
+	sync := h.MessageSyncStatus(v.Workspace)
+	switch {
+	case sync.Live:
+		v.Link = "connected"
+	case !sync.FailingSince.IsZero():
+		v.Link = "failing"
+		v.FailingSince = optionalTime(sync.FailingSince)
+	default:
+		v.Link = "unconfirmed"
+	}
 }
