@@ -1,0 +1,31 @@
+package hub
+
+import (
+	"context"
+
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+func (h *Hub) pairedRequestStatus(ctx context.Context, in Inbound) protocol.Message {
+	m := in.Msg
+	if in.From.ProtocolVersion < protocol.RequestStatusVersion || m.RequestID == "" || len(m.RequestID) > 128 || m.MessageID == "" || len(m.MessageID) > 128 {
+		return statusError(m.RequestID, protocol.ErrMalformedFrame, "request_status needs protocol version 34 and a request_id and message_id of 1–128 bytes")
+	}
+	v, err := h.store.PairedRequestStatus(ctx, in.From.ID, m.MessageID)
+	if err != nil {
+		return statusError(m.RequestID, protocol.ErrInternal, "paired request status unavailable")
+	}
+	if v != nil && v.Link == "" && v.Delivery == "queued" {
+		sync := h.MessageSyncStatus(v.Workspace)
+		switch {
+		case sync.Live:
+			v.Link = "connected"
+		case !sync.FailingSince.IsZero():
+			v.Link = "failing"
+			v.FailingSince = optionalTime(sync.FailingSince)
+		default:
+			v.Link = "unconfirmed"
+		}
+	}
+	return protocol.Message{Type: protocol.TypeRequestStatusResult, RequestID: m.RequestID, RequestStatus: v}
+}
