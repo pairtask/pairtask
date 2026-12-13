@@ -54,6 +54,9 @@ func (h *Hub) background(ctx context.Context, clients map[string]*Client) {
 	if h.importDue.Swap(false) {
 		h.drainImports(ctx, clients)
 	}
+	if h.copiesDue.Swap(false) {
+		h.drainRoomCopies(ctx)
+	}
 	if h.consent.check.Swap(false) {
 		h.noteConsent(ctx)
 	}
@@ -126,14 +129,27 @@ func (h *Hub) importOne(ctx context.Context, clients map[string]*Client, imp sto
 		return
 	}
 	if result.Changed && result.State == store.ImportImported {
-		h.seq++
-		h.deliverImport(clients, result)
+		h.importDone(ctx, clients, imp, result)
 	}
 	if result.ReviewID != "" {
 		h.emit(protocol.SessionEvent{Kind: protocol.EventReviewsChanged, ReviewID: result.ReviewID})
 	}
 	if result.Changed && imp.IsReview() {
 		h.SyncMessages(imp.Contact) // the request's outcome leaves at once
+	}
+}
+
+// importDone delivers a message this call imported; a guest's room post
+// goes on to the room's other guests too (#622).
+func (h *Hub) importDone(ctx context.Context, clients map[string]*Client, imp store.RemoteImport, result store.ImportResult) {
+	h.seq++
+	h.deliverImport(clients, result)
+	if result.Msg.Room == "" {
+		return
+	}
+	h.drainRoomCopies(ctx)        // a guest's room post goes on to the room's other guests
+	if len(result.Excluded) > 0 { // its author's notice left with the drain, or waits staged
+		h.log.Info("guest room post missed members", "room", result.Msg.Room, "message_id", result.Msg.MessageID, "missed", result.Excluded)
 	}
 }
 
@@ -156,7 +172,7 @@ var retriedImports = []error{store.ErrInboxFull, store.ErrLocalIDsTaken, review.
 func (h *Hub) deliverImport(clients map[string]*Client, result store.ImportResult) {
 	for _, r := range result.Recipients {
 		if c := sessionOwner(clients, r); c != nil {
-			msg := result.Msg
+			msg := recipientFrame(result.Msg, r.AgentID, result.Assigned)
 			msg.ReviewOutcome = protocol.OutcomeFor(msg.ReviewOutcome, c.ProtocolVersion)
 			h.enqueue(clients, c, msg)
 		}

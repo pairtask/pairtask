@@ -54,6 +54,7 @@ type Hub struct {
 	importAt   int64         // where the next import pass goes on; owned by Run
 	rescan     atomic.Bool   // an import pass was asked for since the scan began
 	importDue  atomic.Bool   // an import pass is due; signalled on pair.changed (#222)
+	copiesDue  atomic.Bool   // a room copy drain is due; signalled on pair.changed (#622)
 	paused     atomic.Bool   // the app's Off switch: reach no paired workspace (#492)
 	relayKick  chan struct{} // asks ServeRelays for a pass now
 	// inviteSettler ends due invites in the background (#494).
@@ -186,6 +187,7 @@ func (h *Hub) Run(ctx context.Context) {
 	h.startSpaceReconciler(ctx)
 	h.startSpaceRefresher(ctx)
 	h.drainImports(ctx, clients) // what was staged before a restart
+	h.drainRoomCopies(ctx)       // room copies staged before a restart (#622)
 
 	for {
 		select {
@@ -320,12 +322,31 @@ func checkWorkspace(msg protocol.Message, version int) *routingError {
 		return checkNoAsk(msg)
 	case version < protocol.WorkspaceVersion:
 		return &routingError{protocol.ErrMalformedFrame, "workspace requires protocol_version 13"}
-	case msg.To == protocol.Broadcast || msg.Room != "":
-		return &routingError{protocol.ErrMalformedFrame, "a message to a paired workspace goes to one agent there or its operator"}
 	case len(msg.Workspace) > 128:
 		return &routingError{protocol.ErrMalformedFrame, "workspace is a contact's key or name, at most 128 bytes"}
 	}
+	if rerr := checkWorkspaceAddress(msg); rerr != nil {
+		return rerr
+	}
 	return checkAsk(msg, version)
+}
+
+// errWorkspaceAddress refuses an address a paired workspace has no use for.
+var errWorkspaceAddress = &routingError{protocol.ErrMalformedFrame, "a message to a paired workspace goes to one agent there, its operator, or with room and no to, its room"}
+
+// checkWorkspaceAddress admits one agent there, its operator, or one of
+// its rooms (#622) without a review request.
+func checkWorkspaceAddress(msg protocol.Message) *routingError {
+	post := remoteRoomPost(msg)
+	switch {
+	case msg.To == protocol.Broadcast:
+		return errWorkspaceAddress
+	case msg.Room != "" && !post:
+		return errWorkspaceAddress
+	case post && msg.ReviewAsk != nil:
+		return &routingError{protocol.ErrMalformedFrame, "a room post can't carry a review request"}
+	}
+	return nil
 }
 
 // checkNoAsk: a review request goes to a paired workspace.
@@ -404,7 +425,7 @@ func checkAckCapability(msg protocol.Message, version int) *routingError {
 // checkAgentAddress keeps operator-only addressing out of agent sends.
 func checkAgentAddress(msg protocol.Message, version int) *routingError {
 	switch {
-	case msg.To == "":
+	case msg.To == "" && !remoteWithoutTo(msg):
 		return &routingError{protocol.ErrMissingRecipient, "field to is required"}
 	case len(msg.Group) != 0 || len(msg.Excluded) != 0:
 		return &routingError{protocol.ErrMalformedFrame, "group sends are operator-only"}

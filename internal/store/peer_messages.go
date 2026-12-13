@@ -196,6 +196,9 @@ type outgoing struct {
 	supersedes string
 	// sealer seals a new message that carries no seal of its own (#115).
 	sealer PeerSealer
+	// waits: a room copy (#622), which a paused contact keeps queued for
+	// after it resumes instead of refusing; nothing leaves while paused.
+	waits bool
 }
 
 // queueIn is Queue inside its transaction: the existing row for a replay,
@@ -207,6 +210,9 @@ func queueIn(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error)
 		return row, err
 	}
 	if err := sameFiles(ctx, tx, o.key, o.m.Files); err != nil {
+		return messaging.Row{}, err
+	}
+	if err := sameRoom(ctx, tx, row, o.m); err != nil {
 		return messaging.Row{}, err
 	}
 	if err := keepSeal(ctx, tx, o.key, o.m.Seal); err != nil {
@@ -239,12 +245,18 @@ func queueRow(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error
 // there, a contact that can carry its file references, and room in the
 // outbox.
 var newChecks = []func(context.Context, *sql.Tx, outgoing) error{
-	func(ctx context.Context, tx *sql.Tx, o outgoing) error { return requireActive(ctx, tx, o.key.contact) },
+	func(ctx context.Context, tx *sql.Tx, o outgoing) error {
+		if err := requireActive(ctx, tx, o.key.contact); !o.waits || !errors.Is(err, ErrPaused) {
+			return err
+		}
+		return nil
+	},
 	func(ctx context.Context, tx *sql.Tx, o outgoing) error {
 		return refuseUnpairedByThem(ctx, tx, o.key.contact)
 	},
 	func(ctx context.Context, tx *sql.Tx, o outgoing) error { return o.senderMaySpeak(ctx, tx) },
 	refsCarried,
+	roomsCarried,
 	outboxRoom,
 }
 
@@ -273,10 +285,7 @@ func queueNew(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error
 	if err := insertMessage(ctx, tx, newRow{key: o.key, m: m, now: o.now, localID: o.localID}); err != nil {
 		return messaging.Row{}, err
 	}
-	if err := keepSeal(ctx, tx, o.key, m.Seal); err != nil {
-		return messaging.Row{}, err
-	}
-	if err := keepFiles(ctx, tx, o.key, m.Files); err != nil {
+	if err := keepBeside(ctx, tx, o.key, m); err != nil {
 		return messaging.Row{}, err
 	}
 	if err := recordedAsk(ctx, tx, o); err != nil {
@@ -416,7 +425,7 @@ type newRow struct {
 // state is a new row's: inbound for this side's agents is routed, never a
 // human's to read.
 func (r newRow) state() string {
-	if r.key.direction == messaging.DirIn && len(r.m.To) > 0 {
+	if r.key.direction == messaging.DirIn && forAgents(r.m) {
 		return messaging.StateRouted
 	}
 	return initialState[r.key.direction]

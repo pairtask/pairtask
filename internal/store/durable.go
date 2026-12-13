@@ -292,8 +292,8 @@ func (shows replayable) withAssignments(ctx context.Context, tx *sql.Tx, message
 		return nil
 	}
 	for i := range messages {
-		if messages[i].Origin != protocol.OriginOperator {
-			continue
+		if messages[i].Origin != protocol.OriginOperator && messages[i].Origin != protocol.OriginRemote {
+			continue // an import's assignment is a room copy's (#622)
 		}
 		view, err := agentAssignment(ctx, tx, messages[i].MessageID, agent)
 		if err != nil {

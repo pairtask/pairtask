@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/store"
 )
@@ -52,6 +53,9 @@ func (h *Hub) scopeAgentSend(ctx context.Context, in *Inbound) *routingError {
 	if rerr := h.assignedReplyAudience(ctx, in.Msg); rerr != nil {
 		return rerr
 	}
+	if remoteRoomPost(in.Msg) {
+		return nil // a post to a paired workspace's room: its name there (#622)
+	}
 	if in.Msg.To != protocol.Broadcast {
 		in.Msg.Room = ""
 		return nil
@@ -61,9 +65,22 @@ func (h *Hub) scopeAgentSend(ctx context.Context, in *Inbound) *routingError {
 	return rerr
 }
 
+// remoteWithoutTo: a message to a paired workspace that needs no
+// recipient (#622): a post to one of its rooms, or a reply, which goes
+// where its parent came from.
+func remoteWithoutTo(msg protocol.Message) bool {
+	return msg.Workspace != "" && msg.To == "" && (msg.Room != "" || msg.InReplyTo != "")
+}
+
+// remoteRoomPost: an agent's post to a room of the paired workspace it
+// names (#622): a workspace and a room, and no recipient.
+func remoteRoomPost(msg protocol.Message) bool {
+	return msg.Workspace != "" && msg.Room != "" && msg.To == ""
+}
+
 // admitRoomPost refuses a new post to a room the sender isn't in.
 func (h *Hub) admitRoomPost(ctx context.Context, in Inbound) *routingError {
-	if in.Msg.Room == "" {
+	if in.Msg.Room == "" || in.Msg.Workspace != "" {
 		return nil
 	}
 	rooms, err := h.store.AgentRooms(ctx, in.From.ID)
@@ -252,12 +269,74 @@ var roomOps = map[string]roomOp{
 		return err
 	}},
 	protocol.RoomOpAdd: {memberArgs, func(h *Hub, ctx context.Context, msg protocol.Message) error {
+		member, remote, err := h.remoteMember(ctx, msg)
+		switch {
+		case err != nil:
+			return err
+		case remote:
+			return remoteRoomRefusal(h.store.JoinRemoteRoom(ctx, member))
+		}
 		return h.store.JoinRooms(ctx, store.RoomMember{Room: msg.Room, Agent: msg.AgentID})
 	}},
 	protocol.RoomOpRemove: {memberArgs, func(h *Hub, ctx context.Context, msg protocol.Message) error {
+		member, remote, err := h.remoteMember(ctx, msg)
+		switch {
+		case err != nil:
+			return err
+		case remote:
+			return h.store.LeaveRemoteRoom(ctx, member)
+		}
 		return h.store.LeaveRoom(ctx, store.RoomMember{Room: msg.Room, Agent: msg.AgentID})
 	}},
 	protocol.RoomOpDelete: {roomOnly, deleteRoom},
+}
+
+// remoteMember is the paired workspace's agent operator_room names with
+// contact_key, or with workspace by its key or name (#622): its own
+// record, never a local agent by name. remote is false for a local agent.
+func (h *Hub) remoteMember(ctx context.Context, msg protocol.Message) (store.RemoteRoomMember, bool, error) {
+	member := store.RemoteRoomMember{Room: msg.Room, Contact: msg.ContactKey, Agent: msg.AgentID}
+	if member.Contact != "" || msg.Workspace == "" {
+		return member, member.Contact != "", nil
+	}
+	contact, err := h.store.ResolveWorkspace(ctx, msg.Workspace)
+	if err != nil {
+		return member, true, &routingError{protocol.ErrRoomRemote, workspaceRefusal(msg.Workspace, err)}
+	}
+	member.Contact = contact
+	return member, true, nil
+}
+
+// workspaceRefusal says why a workspace named for a room member resolves
+// to no contact.
+func workspaceRefusal(name string, err error) string {
+	if errors.Is(err, store.ErrAmbiguousWorkspace) {
+		return "more than one paired workspace is called " + name + "; name it by its key"
+	}
+	return "no paired workspace called " + name + "; for a local agent whose ID contains @, use --local"
+}
+
+// remoteRoomRefusals are why a paired workspace's agent can't join, as the
+// operator is told.
+var remoteRoomRefusals = []struct {
+	err  error
+	text string
+}{
+	{store.ErrNotSharedHere, "that workspace doesn't share this agent with you"},
+	{store.ErrRoomPeerTooOld, "that workspace runs an older Pairtask without rooms; it needs to upgrade first"},
+	{store.ErrPaused, "that workspace is paused; resume it first"},
+	{store.ErrUnpaired, "that workspace is unpaired"},
+	{messaging.ErrUnknownContact, "no paired workspace with that key"},
+}
+
+// remoteRoomRefusal is err as the operator hears it.
+func remoteRoomRefusal(err error) error {
+	for _, r := range remoteRoomRefusals {
+		if errors.Is(err, r.err) {
+			return &routingError{protocol.ErrRoomRemote, r.text}
+		}
+	}
+	return err
 }
 
 // deleteRoom refuses an unknown room, so a typo is reported rather than

@@ -31,9 +31,9 @@ func assignees(send operatorSend) []string {
 // checkAssigned refuses the send's tags that can't be assigned, naming
 // every one: outside its room, not connected, or too old to read it.
 func (h *Hub) checkAssigned(ctx context.Context, clients map[string]*Client, recipients []protocol.Recipient, send operatorSend) *routingError {
-	tagged := assignees(send)
-	if len(tagged) == 0 {
-		return nil
+	tagged, _, rerr := h.splitAssignees(ctx, send)
+	if rerr != nil || len(tagged) == 0 {
+		return rerr
 	}
 	var members []string
 	if send.msg.Room != "" {
@@ -43,6 +43,53 @@ func (h *Hub) checkAssigned(ctx context.Context, clients map[string]*Client, rec
 		}
 	}
 	return checkAssignees(assigneeSeat{clients, recipients, send.msg.Room, members}, tagged)
+}
+
+// splitAssignees are the send's assignees here, and those its tags name
+// as AGENT@WORKSPACE among its room's remote members (#622), by tag. A tag
+// naming a paired workspace's agent that isn't in the room is refused.
+func (h *Hub) splitAssignees(ctx context.Context, send operatorSend) ([]string, []store.RemoteRoomMember, *routingError) {
+	tagged := assignees(send)
+	if send.msg.Room == "" {
+		return tagged, nil, nil
+	}
+	var local []string
+	var remote []store.RemoteRoomMember
+	for _, tag := range tagged {
+		member, qualified, rerr := h.qualifiedTag(ctx, send.msg.Room, tag)
+		switch {
+		case rerr != nil:
+			return nil, nil, rerr
+		case qualified:
+			remote = append(remote, member)
+		default:
+			local = append(local, tag)
+		}
+	}
+	return local, remote, nil
+}
+
+// qualifiedTag is the remote room member a tag names as AGENT@WORKSPACE,
+// the workspace by key or name; qualified is false for a tag whose part
+// after its last @ names no paired workspace: a local agent's ID.
+func (h *Hub) qualifiedTag(ctx context.Context, room, tag string) (store.RemoteRoomMember, bool, *routingError) {
+	i := strings.LastIndex(tag, "@")
+	if i <= 0 {
+		return store.RemoteRoomMember{}, false, nil
+	}
+	contact, err := h.store.ResolveWorkspace(ctx, tag[i+1:])
+	if err != nil {
+		return store.RemoteRoomMember{}, false, nil
+	}
+	member := store.RemoteRoomMember{Room: room, Contact: contact, Agent: tag[:i]}
+	in, err := h.store.IsRemoteRoomMember(ctx, member)
+	if err != nil {
+		return member, false, &routingError{protocol.ErrInternal, "rooms unavailable"}
+	}
+	if !in {
+		return member, false, &routingError{protocol.ErrInvalidMention, "@" + tag + " isn't in #" + room}
+	}
+	return member, true, nil
 }
 
 // assigneeSeat is what decides whether a tagged agent can be assigned: the
@@ -108,6 +155,9 @@ func checkNoAssignment(msg protocol.Message) *routingError {
 func (h *Hub) assignedReplyAudience(ctx context.Context, msg protocol.Message) *routingError {
 	if msg.InReplyTo == "" || h.inSharedConversation(ctx, msg.InReplyTo) {
 		return nil // a shared conversation's reply goes back to it (#278)
+	}
+	if _, imported, err := h.store.RemoteParent(ctx, msg.InReplyTo); err == nil && imported {
+		return nil // a paired workspace's room copy is answered there, in its room (#622)
 	}
 	assigned, room, err := h.store.AssignedAudience(ctx, msg.InReplyTo)
 	if err != nil {

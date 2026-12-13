@@ -86,6 +86,12 @@ type Remote struct {
 	Sender      string `json:"sender,omitempty"`
 	ReplyID     string `json:"reply_id,omitempty"`
 	ReplyAuthor byte   `json:"reply_author,omitempty"` // 1: by the sender's side, 2: by this side
+	// Room is the sending workspace's room this message is a copy of
+	// (#622): a name there, shown only, never a room here.
+	Room string `json:"room,omitempty"`
+	// Author is who wrote a room post that workspace relays on: an agent
+	// of a third workspace, as "agent@label". Empty for the sender's own.
+	Author string `json:"author,omitempty"`
 }
 
 // Broadcast is the reserved recipient for messages to all connected agents.
