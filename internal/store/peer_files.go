@@ -135,7 +135,10 @@ func withKept(ctx context.Context, q rowQuerier, rows []messaging.Row) error {
 	if err := withSeals(ctx, q, rows); err != nil {
 		return err
 	}
-	return withFiles(ctx, q, rows)
+	if err := withFiles(ctx, q, rows); err != nil {
+		return err
+	}
+	return withRooms(ctx, q, rows)
 }
 
 // refsCarried refuses a new message with references for a contact whose

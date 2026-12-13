@@ -212,6 +212,9 @@ func insertAccepted(ctx context.Context, tx *sql.Tx, r newRow) (messaging.Answer
 	if err := keepFiles(ctx, tx, r.key, r.m.Files); err != nil {
 		return messaging.Answer{}, false, err
 	}
+	if err := keepRoom(ctx, tx, r.key, r.m); err != nil {
+		return messaging.Answer{}, false, err
+	}
 	if err := stageImport(ctx, tx, r); err != nil {
 		return messaging.Answer{}, false, err
 	}
