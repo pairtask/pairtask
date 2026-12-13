@@ -35,11 +35,13 @@ func (s *Store) PersistPublicBroadcast(ctx context.Context, msg protocol.Message
 	if err != nil {
 		return BroadcastAudience{}, err
 	}
-	route := routedMessage{msg: msg, senderSession: msg.SessionID, recipients: audience.Recipients, excluded: audience.Excluded}
-	if err := persistMessage(ctx, tx, route); err != nil {
+	missed, err := stageRoomCopies(ctx, tx, roomPost{msg: msg}) // #622
+	if err != nil {
 		return BroadcastAudience{}, err
 	}
-	if err := stageRoomCopies(ctx, tx, roomPost{msg: msg}); err != nil { // #622
+	audience.Excluded = append(audience.Excluded, missed...)
+	route := routedMessage{msg: msg, senderSession: msg.SessionID, recipients: audience.Recipients, excluded: audience.Excluded}
+	if err := persistMessage(ctx, tx, route); err != nil {
 		return BroadcastAudience{}, err
 	}
 	return audience, tx.Commit()

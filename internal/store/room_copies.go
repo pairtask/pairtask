@@ -52,33 +52,94 @@ type roomPost struct {
 	assigned []RemoteRoomMember
 }
 
+// Staged copies are bounded per workspace and in all, so a paused or
+// stalled workspace can't grow them without end. A copy past a bound is
+// never staged; the post's sender learns which members it missed.
+const (
+	stagedPerContact      = 256
+	stagedBytesPerContact = 1 << 20
+	stagedTotal           = 4096
+	stagedBytesTotal      = 16 << 20
+)
+
 // stageRoomCopies stages the post's copies for its room's remote members,
 // in the post's transaction: one per workspace, to its members there, the
-// author left out. A post without text or remote members stages none.
-func stageRoomCopies(ctx context.Context, tx *sql.Tx, p roomPost) error {
+// author left out. This side's agent's post goes only to workspaces it is
+// shared with, as checked now; the drain checks again. A post without
+// text or remote members stages none. missed are the members, as
+// AGENT@WORKSPACE, of workspaces whose staged copies are at their bound.
+func stageRoomCopies(ctx context.Context, tx *sql.Tx, p roomPost) (missed []string, err error) {
 	text, ok := postText(p.msg)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	members, err := currentRemoteMembersIn(ctx, tx, p.msg.Room, -1)
 	if err != nil || len(members) == 0 {
-		return err
+		return nil, err
 	}
 	author, err := wireAuthor(ctx, tx, p.author)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for contact, to := range copyAudience(members, p.author) {
 		c := stagedCopy{contact: contact, id: p.msg.MessageID, room: p.msg.Room, from: copySender(p), text: text,
 			to: to, assigned: assignedAt(p.assigned, contact), author: author}
-		if c.reply, err = copyReply(ctx, tx, contact, p.msg.InReplyTo); err != nil {
-			return err
+		staged, err := c.stageChecked(ctx, tx, p.msg)
+		if err != nil {
+			return nil, err
 		}
-		if err := c.stage(ctx, tx, timeOf(p.msg)); err != nil {
-			return err
+		if !staged {
+			missed = append(missed, qualified(to, members, contact)...)
 		}
 	}
-	return nil
+	return missed, nil
+}
+
+// stageChecked stages the copy when its sender may speak to the workspace
+// and the bounds have room: staged is false for a copy past a bound. A
+// sender not shared there stages nothing and misses nothing: it never
+// speaks there.
+func (c stagedCopy) stageChecked(ctx context.Context, tx *sql.Tx, post protocol.Message) (staged bool, err error) {
+	switch err := senderShared(ctx, tx, c.contact, c.from); {
+	case errors.Is(err, messaging.ErrNotShared):
+		return true, nil
+	case err != nil:
+		return false, err
+	}
+	if full, err := stagedFull(ctx, tx, c.contact, len(c.text)); full || err != nil {
+		return false, err
+	}
+	if c.reply, err = copyReply(ctx, tx, c.contact, post.InReplyTo); err != nil {
+		return false, err
+	}
+	return true, c.stage(ctx, tx, timeOf(post))
+}
+
+// stagedFull: one more copy of size bytes would pass the workspace's bound
+// or the bound in all.
+func stagedFull(ctx context.Context, tx *sql.Tx, contact string, size int) (bool, error) {
+	var here, hereBytes, all, allBytes int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0) FROM room_copies_pending WHERE contact = ?`, contact).Scan(&here, &hereBytes)
+	if err != nil {
+		return false, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0) FROM room_copies_pending`).Scan(&all, &allBytes)
+	if err != nil {
+		return false, err
+	}
+	return here >= stagedPerContact || hereBytes+size > stagedBytesPerContact || all >= stagedTotal || allBytes+size > stagedBytesTotal, nil
+}
+
+// qualified are a workspace's agents among to, as AGENT@WORKSPACE, by what
+// this side calls the workspace.
+func qualified(to []string, members []protocol.RoomRemoteMember, contact string) []string {
+	var out []string
+	for _, m := range members {
+		if m.Contact == contact && slices.Contains(to, m.Agent) {
+			out = append(out, m.Agent+"@"+m.Workspace)
+		}
+	}
+	return out
 }
 
 // postText is a room post's text; false for none.
@@ -216,33 +277,58 @@ type RoomCopyDrain struct {
 	Dropped []RoomCopyDrop
 }
 
-// DrainRoomCopies moves staged copies into their outboxes, oldest first.
+// drainBatch bounds the copies one drain takes from one workspace, so a
+// stalled workspace never holds up the others and a drain stays small.
+const drainBatch = 32
+
+// DrainRoomCopies moves staged copies into their outboxes, each
+// workspace's oldest first, at most drainBatch per workspace a call.
 // sealer signs a copy of this side's agent's own post; nil leaves copies
 // unsigned, as operator and relayed posts always are.
 func (s *Store) DrainRoomCopies(ctx context.Context, sealer PeerSealer, now time.Time) (RoomCopyDrain, error) {
-	staged, err := s.stagedCopies(ctx)
+	contacts, err := queryStrings(ctx, s.db, `SELECT DISTINCT contact FROM room_copies_pending ORDER BY contact`)
 	if err != nil {
 		return RoomCopyDrain{}, err
 	}
-	var out RoomCopyDrain
-	full := map[string]bool{}
-	for _, c := range staged {
-		if full[c.contact] {
-			continue // that outbox is full: its later copies wait behind it
-		}
-		err := s.drainCopy(ctx, c, sealer, now)
-		switch {
-		case err == nil:
-			out.Queued = appendOnce(out.Queued, c.contact)
-		case errors.Is(err, messaging.ErrOutboxFull):
-			full[c.contact] = true
-		case definiteRefusal(err):
-			out.Dropped = append(out.Dropped, RoomCopyDrop{c.contact, c.id, err})
-		default:
-			return out, err
+	d := drainer{s: s, sealer: sealer, now: now}
+	for _, contact := range contacts {
+		if err := d.drainContact(ctx, contact); err != nil {
+			return d.out, err
 		}
 	}
-	return out, nil
+	return d.out, nil
+}
+
+// drainer is one drain: the store, how it signs and dates the copies it
+// queues, and what it did so far.
+type drainer struct {
+	s      *Store
+	sealer PeerSealer
+	now    time.Time
+	out    RoomCopyDrain
+}
+
+// drainContact drains one workspace's next batch, stopping at a full
+// outbox.
+func (d *drainer) drainContact(ctx context.Context, contact string) error {
+	staged, err := d.s.stagedCopies(ctx, contact)
+	if err != nil {
+		return err
+	}
+	for _, c := range staged {
+		err := d.drainCopy(ctx, c)
+		switch {
+		case err == nil:
+			d.out.Queued = appendOnce(d.out.Queued, c.contact)
+		case errors.Is(err, messaging.ErrOutboxFull):
+			return nil // its later copies wait behind this one
+		case definiteRefusal(err):
+			d.out.Dropped = append(d.out.Dropped, RoomCopyDrop{c.contact, c.id, err})
+		default:
+			return err
+		}
+	}
+	return nil
 }
 
 // appendOnce appends s unless list has it.
@@ -264,10 +350,12 @@ func definiteRefusal(err error) bool {
 	return slices.ContainsFunc(definiteRefusals, func(d error) bool { return errors.Is(err, d) })
 }
 
-// stagedCopies are the staged copies, oldest first.
-func (s *Store) stagedCopies(ctx context.Context) ([]stagedCopy, error) {
+// stagedCopies are a workspace's next drainBatch staged copies, oldest
+// first.
+func (s *Store) stagedCopies(ctx context.Context, contact string) ([]stagedCopy, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT contact, pairing_epoch, message_id, room, from_agent, text, to_agents, assigned,
-    author_contact, author_label, author_agent, reply_id, reply_author FROM room_copies_pending ORDER BY staged_at, rowid`)
+    author_contact, author_label, author_agent, reply_id, reply_author FROM room_copies_pending WHERE contact = ?
+ORDER BY staged_at, rowid LIMIT ?`, contact, drainBatch)
 	if err != nil {
 		return nil, err
 	}
@@ -297,13 +385,13 @@ func splitList(s string) []string {
 
 // drainCopy queues one staged copy and unstages it, in one transaction; a
 // definite refusal unstages it too. Any other error leaves it staged.
-func (s *Store) drainCopy(ctx context.Context, c stagedCopy, sealer PeerSealer, now time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+func (d *drainer) drainCopy(ctx context.Context, c stagedCopy) error {
+	tx, err := d.s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	refusal := queueCopy(ctx, tx, c, sealer, now)
+	refusal := d.queueCopy(ctx, tx, c)
 	if refusal != nil && !definiteRefusal(refusal) {
 		return refusal
 	}
@@ -318,7 +406,7 @@ func (s *Store) drainCopy(ctx context.Context, c stagedCopy, sealer PeerSealer, 
 
 // queueCopy queues the copy under the pairing it was staged under. A
 // paused contact keeps it queued for after it resumes.
-func queueCopy(ctx context.Context, tx *sql.Tx, c stagedCopy, sealer PeerSealer, now time.Time) error {
+func (d *drainer) queueCopy(ctx context.Context, tx *sql.Tx, c stagedCopy) error {
 	epoch, err := copyEpoch(ctx, tx, c.contact)
 	if err != nil {
 		return err
@@ -330,9 +418,9 @@ func queueCopy(ctx context.Context, tx *sql.Tx, c stagedCopy, sealer PeerSealer,
 	if !validOutgoing(m) {
 		return messaging.ErrInvalid
 	}
-	o := outgoing{key: messageKey{c.contact, messaging.DirOut, m.ID}, m: m, now: now, localID: m.ID, waits: true}
+	o := outgoing{key: messageKey{c.contact, messaging.DirOut, m.ID}, m: m, now: d.now, localID: m.ID, waits: true}
 	if m.From != "" && m.Author == nil {
-		o.sealer = sealer // the broker key signs only for this side's agents
+		o.sealer = d.sealer // the broker key signs only for this side's agents
 	}
 	_, err = queueIn(ctx, tx, o)
 	return err
@@ -347,10 +435,11 @@ func copyEpoch(ctx context.Context, tx *sql.Tx, contact string) (int64, error) {
 }
 
 // stageGuestPost stages a guest's room post, imported here as a post to
-// its room, for the room's other remote members.
-func stageGuestPost(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg protocol.Message) error {
+// its room, for the room's other remote members. Members it misses for a
+// bound are logged by the drain's caller only: its author is elsewhere.
+func stageGuestPost(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg protocol.Message) ([]string, error) {
 	if msg.Room == "" {
-		return nil
+		return nil, nil
 	}
 	author := &RemoteRoomMember{Room: msg.Room, Contact: imp.Contact, Agent: imp.Sender}
 	return stageRoomCopies(ctx, tx, roomPost{msg: msg, author: author})
