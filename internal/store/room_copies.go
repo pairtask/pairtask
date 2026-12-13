@@ -256,6 +256,12 @@ VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 
 	return err
 }
 
+// signed: the copy goes as this side's agent's own, which the broker key
+// signs; operator, relayed and pairtask notices go unsigned.
+func (c stagedCopy) signed() bool {
+	return c.from != "" && c.from != messaging.SystemSender && c.author.Agent == ""
+}
+
 // message is the copy as it is queued.
 func (c stagedCopy) message() messaging.Message {
 	m := messaging.Message{ID: c.id, Text: c.text, From: c.from, To: c.to, Room: c.room, Assigned: c.assigned, ReplyTo: c.reply}
@@ -420,8 +426,9 @@ func (d *drainer) queueCopy(ctx context.Context, tx *sql.Tx, c stagedCopy) error
 	if !validOutgoing(m) {
 		return messaging.ErrInvalid
 	}
-	o := outgoing{key: messageKey{c.contact, messaging.DirOut, m.ID}, m: m, now: d.now, localID: m.ID, waits: true}
-	if m.From != "" && m.Author == nil {
+	o := outgoing{key: messageKey{c.contact, messaging.DirOut, m.ID}, m: m, now: d.now, localID: m.ID, waits: true,
+		system: m.From == messaging.SystemSender}
+	if c.signed() {
 		o.sealer = d.sealer // the broker key signs only for this side's agents
 	}
 	_, err = queueIn(ctx, tx, o)
@@ -468,24 +475,21 @@ func importRoute(ctx context.Context, tx *sql.Tx, imp RemoteImport, route routed
 	return route, tellGuestMissed(ctx, tx, imp, route)
 }
 
-// tellGuestMissed sends the guest who wrote a room post a notice from this
-// side's pairtask, under its post, naming the members it missed. A full
-// outbox leaves it untold; the post stands either way.
+// tellGuestMissed stages, for the guest who wrote a room post, a notice
+// from this side's pairtask under its post naming the members it missed.
+// It waits with the room copies, so a backed-up return link delays it
+// without losing it, within the same bounds; past them the miss stays on
+// the post here only.
 func tellGuestMissed(ctx context.Context, tx *sql.Tx, imp RemoteImport, route routedMessage) error {
 	if len(route.excluded) == 0 || imp.Sender == "" {
 		return nil
 	}
-	m := messaging.Message{ID: missedID(imp), From: messaging.SystemSender, To: []string{imp.Sender},
-		Text:    missedText(route.msg.Room, route.excluded),
-		ReplyTo: messaging.ReplyRef{ID: imp.RemoteID, Author: messaging.ReplyByReceiver}}
-	if !validOutgoing(m) {
-		return nil
+	c := stagedCopy{contact: imp.Contact, id: missedID(imp), from: messaging.SystemSender, to: []string{imp.Sender},
+		text: missedText(route.msg.Room, route.excluded), reply: messaging.ReplyRef{ID: imp.RemoteID, Author: messaging.ReplyByReceiver}}
+	if full, err := stagedFull(ctx, tx, c.contact, len(c.text)); full || err != nil {
+		return err
 	}
-	_, err := queueRow(ctx, tx, outgoing{key: messageKey{imp.Contact, messaging.DirOut, m.ID}, m: m, now: time.Now(), system: true})
-	if errors.Is(err, messaging.ErrOutboxFull) {
-		return nil
-	}
-	return err
+	return c.stage(ctx, tx, timeOf(route.msg))
 }
 
 // missedID is the notice's ID: fixed length whatever the post's ID, and
