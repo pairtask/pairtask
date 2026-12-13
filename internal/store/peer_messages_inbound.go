@@ -242,6 +242,7 @@ var inboundChecks = []inboundCheck{
 		ok, err := recipientsGranted(ctx, tx, contact, m)
 		return !ok, err
 	}},
+	{messaging.ReasonNotMember, roomPostRefuses},
 	{messaging.ReasonConflict, func(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
 		return importedBefore(ctx, tx, contact, m)
 	}},
@@ -255,7 +256,7 @@ var inboundChecks = []inboundCheck{
 		return !messaging.ValidText(m.Text), nil
 	}},
 	{messaging.ReasonInboxFull, func(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
-		if len(m.To) > 0 {
+		if len(m.To) > 0 || m.Room != "" {
 			return importBacklogFull(ctx, tx, contact, len(m.Text))
 		}
 		return peerInboxFull(ctx, tx, contact, len(m.Text))

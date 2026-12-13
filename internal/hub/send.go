@@ -34,6 +34,7 @@ func (h *Hub) sendAsAgent(ctx context.Context, clients map[string]*Client, in In
 		h.enqueue(clients, in.From, protocol.Message{Type: protocol.TypeAck, MessageID: out.MessageID, Stage: protocol.StageAccepted, Seq: out.Seq, Recipients: h.advised(ctx, clients, out, publicRecipients(recipients)), Excluded: audience.Excluded, Durable: out.Durable})
 	}
 	h.deliver(clients, in.From, out, recipients)
+	h.relayRoomPost(ctx, out, nil) // #622
 	return nil
 }
 

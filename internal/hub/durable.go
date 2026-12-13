@@ -90,7 +90,7 @@ func validateDurability(in Inbound) *routingError {
 	if !in.Msg.AckRequested {
 		return &routingError{protocol.ErrMalformedFrame, "durable delivery requires ack_requested"}
 	}
-	if in.Msg.To != protocol.Broadcast && in.Msg.To != protocol.OperatorID {
+	if in.Msg.To != protocol.Broadcast && in.Msg.To != protocol.OperatorID && !remoteRoomPost(in.Msg) {
 		if err := protocol.ValidateAgentID(in.Msg.To); err != nil {
 			return &routingError{protocol.ErrMalformedFrame, err.Error()}
 		}

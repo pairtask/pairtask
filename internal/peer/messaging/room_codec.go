@@ -1,6 +1,8 @@
 package messaging
 
 import (
+	"encoding/hex"
+	"crypto/sha512"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -208,4 +210,23 @@ func (s Session) carriesRoom(_ context.Context, m Message) error {
 		return fmt.Errorf("%w: room at version %d", ErrProtocol, s.Version)
 	}
 	return nil
+}
+
+// roomDomain separates what RoomDigest hashes from any other use of
+// SHA-512: the name, then a zero byte.
+const roomDomain = "pairtask-room-v1\x00"
+
+// RoomDigest names a message's room and author: the SHA-512 of roomDomain,
+// the room with its length and the author field as a frame carries them,
+// in hex; "" for a message without a room, or one no frame carries. A
+// seal binds it (#622), as RefsDigest binds files.
+func RoomDigest(room string, author *RoomAuthor) string {
+	if room == "" || !roomCarriable(room, author) {
+		return ""
+	}
+	b := []byte(roomDomain)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(room)))
+	b = append(b, room...)
+	sum := sha512.Sum512(append(b, authorField(author)...))
+	return hex.EncodeToString(sum[:])
 }

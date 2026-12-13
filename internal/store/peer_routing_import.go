@@ -74,8 +74,15 @@ const pendingImport = `EXISTS (SELECT 1 FROM remote_imports ri WHERE ri.contact 
 // stageImport stages an inbound message for agents with its row, under
 // the contact's current pairing, read in the same transaction (#276).
 func stageImport(ctx context.Context, tx *sql.Tx, r newRow) error {
-	if len(r.m.To) == 0 {
+	if len(r.m.To) == 0 && r.m.Room == "" {
 		return nil
+	}
+	if len(r.m.To) == 0 {
+		members, err := roomPostAudience(ctx, tx, r.m.Room) // a guest's room post (#622)
+		if err != nil {
+			return err
+		}
+		r.m.To = members
 	}
 	src, err := currentPairing(ctx, tx, r.key.contact)
 	if err != nil {
@@ -348,7 +355,7 @@ func importIn(ctx context.Context, tx *sql.Tx, imp RemoteImport, at importSlot) 
 // else the durable message it becomes.
 func importPlain(ctx context.Context, tx *sql.Tx, imp RemoteImport, at importSlot) (ImportResult, error) {
 	ts := at.ts
-	shared, err := allGranted(ctx, tx, imp.Contact, imp.Recipients)
+	shared, err := importShared(ctx, tx, imp)
 	if err != nil {
 		return ImportResult{}, err
 	}
@@ -413,12 +420,15 @@ func importedMessage(ctx context.Context, tx *sql.Tx, imp RemoteImport, at impor
 	if len(imp.Recipients) > 1 {
 		msg.To, msg.Group = protocol.Broadcast, slices.Clone(imp.Recipients)
 	}
+	if err := placeInRoom(ctx, tx, imp, &msg); err != nil {
+		return protocol.Message{}, nil, err
+	}
 	if msg.Seal, err = sealText(ctx, tx, imp); err != nil {
 		return protocol.Message{}, nil, err
 	}
 	recipients := make([]protocol.Recipient, 0, len(imp.Recipients))
 	for _, agent := range imp.Recipients {
-		recipients = append(recipients, protocol.Recipient{AgentID: agent, SessionID: imp.Sessions[agent]})
+		recipients = append(recipients, protocol.Recipient{AgentID: agent, SessionID: importSession(imp, agent)})
 	}
 	return msg, recipients, nil
 }
@@ -639,7 +649,14 @@ func replyOutgoing(ctx context.Context, tx *sql.Tx, r RemoteReply) (outgoing, er
 		return outgoing{}, err
 	}
 	reply := messaging.Message{ID: r.Msg.MessageID, Text: r.Text, From: r.Msg.From, ReplyTo: parent.answeredBy(), Files: r.Msg.Files}
-	if parent.Sender != "" {
+	room, _, post, err := importRoom(ctx, tx, parent)
+	if err != nil {
+		return outgoing{}, err
+	}
+	switch {
+	case room != "" && !post:
+		reply.Room = room // a reply to a copy of a room there goes back to that room (#622)
+	case parent.Sender != "":
 		reply.To = []string{parent.Sender}
 	}
 	if !validOutgoing(reply) {
