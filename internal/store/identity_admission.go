@@ -63,7 +63,7 @@ func sealFrame(contact, own string, m messaging.Message) (protocol.PeerLink, sig
 	if m.From == "" {
 		kind, id = signing.SenderOperator, protocol.OperatorID
 	}
-	link := protocol.PeerLink{Contact: contact, Receiver: own, To: m.To, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Room: m.Room, Author: m.Author}
+	link := protocol.PeerLink{Contact: contact, Receiver: own, To: m.To, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Room: m.Room, Author: m.Author, Assigned: m.Assigned}
 	return link, signing.Frame{MessageID: m.ID, SenderKind: kind, SenderID: id, Text: m.Text, Addresses: []string{link.Address()}}
 }
 

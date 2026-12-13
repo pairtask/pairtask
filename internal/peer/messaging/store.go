@@ -30,6 +30,9 @@ type Outgoing struct {
 	// Author, sent only at RoomVersion: the guest whose room post the
 	// room owner relays (#622); nil for the sender's own post.
 	Author *RoomAuthor `json:"author,omitempty"`
+	// Assigned, sent only at RoomVersion: the recipients the room post
+	// assigns its reply to (#622).
+	Assigned []string `json:"assigned,omitempty"`
 }
 
 // Limit is how many messages, and how many bytes of their text, one call

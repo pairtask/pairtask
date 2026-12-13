@@ -66,7 +66,7 @@ func (b *brokerKey) stale(workspace string, now time.Time) bool {
 
 // seal signs m as this workspace's agent m.From sent it to contact.
 func (b *brokerKey) seal(contact string, m messaging.Message) []byte {
-	link := protocol.PeerLink{Receiver: contact, To: m.To, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Room: m.Room, Author: m.Author}
+	link := protocol.PeerLink{Receiver: contact, To: m.To, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Room: m.Room, Author: m.Author, Assigned: m.Assigned}
 	h := signing.Header{MessageID: m.ID, SenderKind: signing.SenderAgent, SenderID: m.From, Workspace: b.cert.Workspace,
 		Recipients: link.Recipients(), InReplyTo: link.ReplyRef(), CreatedAt: m.CreatedAt, TextHash: signing.TextHash(m.Text)}
 	return signing.Sign(b.key, []signing.Cert{b.cert}, b.root, h).Marshal()

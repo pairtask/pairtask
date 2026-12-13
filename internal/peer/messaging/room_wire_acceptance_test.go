@@ -22,8 +22,10 @@ func roomMessages() map[string]Message {
 		ReplyTo: ReplyRef{ID: "parent", Author: ReplyByReceiver}, Room: "design-review"}
 	files := routed
 	files.ID, files.Files = "room-files", []FileRef{{Path: "designs/rooms.md", Size: 12, SHA256: strings.Repeat("c", 64)}}
-	cases := map[string]Message{"plain": plain, "routed": routed, "routed-files": files}
-	for name, m := range map[string]Message{"plain": plain, "routed": routed, "routed-files": files} {
+	assigned := routed
+	assigned.ID, assigned.To, assigned.Assigned = "room-assigned", []string{"claude-2", "codex-1"}, []string{"codex-1"}
+	cases := map[string]Message{"plain": plain, "routed": routed, "routed-files": files, "routed-assigned": assigned}
+	for name, m := range map[string]Message{"plain": plain, "routed": routed, "routed-files": files, "routed-assigned": assigned} {
 		m.ID += "-relayed"
 		m.Author = roomGuest()
 		cases[name+"-author"] = m
@@ -41,7 +43,7 @@ func roomWire(t *testing.T, m Message) []byte {
 }
 
 func TestRoomWireAcceptanceRoundTripsEveryCarrierAtVersion15(t *testing.T) {
-	inner := map[string]byte{"plain": FrameMessage, "routed": FrameRouted, "routed-files": FrameRefs}
+	inner := map[string]byte{"plain": FrameMessage, "routed": FrameRouted, "routed-files": FrameRefs, "routed-assigned": FrameRouted}
 	for name, m := range roomMessages() {
 		t.Run(name, func(t *testing.T) {
 			wire := roomWire(t, m)
@@ -124,7 +126,7 @@ func TestRoomWireAcceptanceNoRoomKeepsLegacyBytesAndHash(t *testing.T) {
 	}
 	for name, m := range roomMessages() {
 		bare := m
-		bare.Room, bare.Author = "", nil
+		bare.Room, bare.Author, bare.Assigned = "", nil, nil
 		inner, err := encoderOf(bare)(bare)
 		if err != nil {
 			t.Fatal(err)
@@ -146,6 +148,7 @@ func TestRoomWireAcceptanceRoomAndAuthorBindHash(t *testing.T) {
 		"label":             func(m *Message) { m.Author.Label = "elsewhere" },
 		"empty label":       func(m *Message) { m.Author.Label = "" },
 		"agent":             func(m *Message) { m.Author.Agent = "codex-2" },
+		"assigned":          func(m *Message) { m.Assigned = []string{"codex-1"} },
 	}
 	for name, change := range variants {
 		t.Run(name, func(t *testing.T) {
@@ -174,6 +177,14 @@ func roomInvalidCases() map[string]Message {
 	authorOnly := ok
 	authorOnly.Room = ""
 	cases["author without room"] = authorOnly
+	for name, assigned := range map[string][]string{"outside to": {"claude-9"}, "unsorted": {"codex-1", "claude-1"}, "repeated": {"codex-1", "codex-1"}} {
+		m := ok
+		m.To, m.Assigned = []string{"claude-1", "codex-1"}, assigned
+		cases["assigned "+name] = m
+	}
+	assignedOnly := ok
+	assignedOnly.Room, assignedOnly.Author, assignedOnly.Assigned = "", nil, []string{"codex-1"}
+	cases["assigned without room"] = assignedOnly
 	review := Message{ID: "review", N: 1, CreatedAt: roomAt, Text: "review", To: []string{"codex-1"}, Room: "design-review",
 		Review: &ReviewAsk{Forge: "github", Repository: "pairtask/pairtask", Change: "622", Scope: "full"}}
 	cases["review request"] = review
@@ -213,7 +224,7 @@ func TestRoomWireAcceptanceRejectsInvalidRoomFields(t *testing.T) {
 // roomFrame builds a room frame by hand, bypassing EncodeRoom's checks.
 func roomFrame(t *testing.T, inner []byte, room string, author []byte) []byte {
 	t.Helper()
-	frame, err := encode(FrameRoom, inner, []byte(room), author)
+	frame, err := encode(FrameRoom, inner, []byte(room), author, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +249,15 @@ func TestRoomWireAcceptanceDecodeRejectsOutOfBoundsFrames(t *testing.T) {
 		"author trailing":  roomFrame(t, inner, "design-review", append(append([]byte(nil), good...), 0)),
 		"author truncated": roomFrame(t, inner, "design-review", good[:len(good)-1]),
 		"author invalid":   roomFrame(t, inner, "design-review", authorField(&bad)),
-		"missing field":    func() []byte { f, _ := encode(FrameRoom, inner, []byte("design-review")); return f }(),
+		"missing field":    func() []byte { f, _ := encode(FrameRoom, inner, []byte("design-review"), good); return f }(),
+		"assigned outside": func() []byte {
+			f, _ := encode(FrameRoom, inner, []byte("design-review"), nil, assignedField([]string{"codex-1"}))
+			return f
+		}(),
+		"assigned cut": func() []byte {
+			f, _ := encode(FrameRoom, inner, []byte("design-review"), nil, []byte{0, 5, 'a'})
+			return f
+		}(),
 	}
 	for name, frame := range frames {
 		t.Run(name, func(t *testing.T) {

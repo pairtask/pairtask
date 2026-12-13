@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
@@ -17,8 +18,9 @@ import (
 
 // relayRoomPost sends msg, persisted already as a post to its room, on to
 // the room's remote members. author is the guest member who wrote it, nil
-// for this side's own post.
-func (h *Hub) relayRoomPost(ctx context.Context, msg protocol.Message, author *store.RemoteRoomMember) {
+// for this side's own post; assigned are the remote members its tags
+// assign, by tag.
+func (h *Hub) relayRoomPost(ctx context.Context, msg protocol.Message, author *store.RemoteRoomMember, assigned map[string]store.RemoteRoomMember) {
 	if msg.Room == "" || h.store == nil {
 		return
 	}
@@ -35,7 +37,7 @@ func (h *Hub) relayRoomPost(ctx context.Context, msg protocol.Message, author *s
 		return
 	}
 	for contact, to := range copyAudience(members, author) {
-		c := store.RoomCopy{Contact: contact, To: to, Msg: msg, Text: text, Author: wireAuthor, Now: time.Now()}
+		c := store.RoomCopy{Contact: contact, To: to, Msg: msg, Text: text, Author: wireAuthor, Assigned: assignedAt(assigned, contact), Now: time.Now()}
 		if wireAuthor == nil && msg.From != protocol.OperatorID {
 			c.Sealer = h.peerSealer(ctx) // the broker key signs only for this side's agents
 		}
@@ -71,4 +73,16 @@ func (h *Hub) roomAuthor(ctx context.Context, author *store.RemoteRoomMember) (*
 		return nil, err
 	}
 	return &messaging.RoomAuthor{Contact: author.Contact, Label: label, Agent: author.Agent}, nil
+}
+
+// assignedAt are the assigned members of one workspace, sorted.
+func assignedAt(assigned map[string]store.RemoteRoomMember, contact string) []string {
+	var agents []string
+	for _, m := range assigned {
+		if m.Contact == contact {
+			agents = append(agents, m.Agent)
+		}
+	}
+	slices.Sort(agents)
+	return slices.Compact(agents)
 }
