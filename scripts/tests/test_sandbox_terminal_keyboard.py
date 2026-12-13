@@ -8,6 +8,7 @@ import pty
 import re
 import select
 import sys
+import termios
 import threading
 import time
 import unittest
@@ -136,13 +137,14 @@ class KeyboardRestoreTests(unittest.TestCase):
         self.assertEqual(term.stack[-1], 1)
         self.assertEqual(term.sets, [1])
 
-    def test_child_that_cleaned_up_is_left_alone(self):
+    def test_child_that_cleaned_up_keeps_the_mode_it_found(self):
         for flags in (0, 5):
             term = FakeTerminal(flags=flags)
             self.addCleanup(term.close)
             self.session(term, b"\x1b[>3u\x1b[<u")
-            self.assertEqual(term.sets, [])
+            self.assertEqual(term.sets, [flags])  # set to what it already is
             self.assertEqual(term.stack, [flags])
+            self.assertEqual(term.seen.count(b"\x1b[?u"), 1, "the terminal is asked once, before the session")
 
     def test_terminal_without_the_protocol_gets_no_keyboard_sequence_and_no_wait(self):
         term = FakeTerminal(protocol=False)
@@ -157,7 +159,8 @@ class KeyboardRestoreTests(unittest.TestCase):
         self.addCleanup(term.close)
         _, took = self.session(term, b"\x1b[>3u")
         self.assertEqual(term.sets, [])
-        self.assertEqual(term.seen.count(b"\x1b[?u"), 1)  # none asked before: none asked after
+        self.assertEqual(term.seen.count(b"\x1b[?u"), 1)
+        self.assertNotIn(b"\x1b[=", term.seen)
         self.assertLess(took, 0.2 + terminal.KEYBOARD_WAIT + 0.5)
 
     def test_one_shot_command_asks_nothing(self):
@@ -176,17 +179,30 @@ class KeyboardRestoreTests(unittest.TestCase):
             stdout.close()
             self.assertEqual(out.read(), b"")
 
-    def test_stray_key_reports_are_discarded_before_the_prompt(self):
+    def test_typeahead_is_kept_and_the_terminal_is_not_asked(self):
         term = FakeTerminal(flags=0)
         self.addCleanup(term.close)
-        with os.fdopen(os.dup(term.slave), "r") as stdin, os.fdopen(os.dup(term.slave), "w") as stdout:
-            def spawn(_argv):
-                child = Child(term.slave, b"\x1b[>3u")
-                os.write(term.master, b"2;1:3u7;1:3u")  # key reports typed into the dead session
-                return child
-            terminal.run_session(["fake"], streams=(stdin, stdout), popen=spawn)
-            time.sleep(0.2)
-            self.assertFalse(select.select([term.slave], [], [], 0.1)[0], "stray key reports reach the shell")
+        os.write(term.master, b"echo ready\n")  # typed before the session starts
+        time.sleep(0.1)
+        self.assertTrue(select.select([term.slave], [], [], 0.5)[0])
+        self.session(term, b"\x1b[>3u")
+        self.assertNotIn(b"\x1b[?u", term.seen)
+        self.assertEqual(term.sets, [], "a terminal that wasn't asked is never written to")
+        self.assertTrue(select.select([term.slave], [], [], 0.5)[0], "typeahead was discarded")
+        self.assertEqual(os.read(term.slave, 64), b"echo ready\n")
+
+    def test_reads_return_with_an_inherited_minimum_above_one(self):
+        term = FakeTerminal(flags=7)
+        self.addCleanup(term.close)
+        attrs = termios.tcgetattr(term.slave)
+        attrs[3] &= ~termios.ICANON
+        attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 64, 0
+        termios.tcsetattr(term.slave, termios.TCSANOW, attrs)
+        with os.fdopen(os.dup(term.slave), "w") as stdout:
+            started = time.monotonic()
+            self.assertEqual(terminal.keyboard_flags(term.slave, stdout), 7)
+            self.assertLess(time.monotonic() - started, terminal.KEYBOARD_WAIT)
+        self.assertEqual(termios.tcgetattr(term.slave)[6][termios.VMIN], 64, "the inherited settings come back")
 
 
 if __name__ == "__main__":
