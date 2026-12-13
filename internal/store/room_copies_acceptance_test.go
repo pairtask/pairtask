@@ -173,3 +173,27 @@ func TestRoomCopiesFollowGrantsDuringBacklog(t *testing.T) {
 	pairEqual(t, f.staged(t, contact), 0)
 	pairEqual(t, f.count(t, `SELECT COUNT(*) FROM peer_messages WHERE message_id IN ('before-consent', 'after-consent')`), 0)
 }
+
+// #622: a guest's missed-members notice past a full return link waits
+// staged, leaves once the link has room, and leaves once.
+func TestRoomCopiesGuestNoticeSurvivesFullReturnLink(t *testing.T) {
+	f := newRoomCopyFixture(t, 1)
+	contact := f.contacts[0]
+	f.pause(t, contact)
+	for i := range 64 {
+		f.postAs(t, "filler", fmt.Sprintf("fill-%02d", i))
+	}
+	pairOK(t, store.TellGuestMissed(f.db, store.GuestNotice{Contact: contact, Sender: "worker", RemoteID: strings.Repeat("g", 128), Room: copyRoom,
+		Excluded: []string{"stalled"}}))
+	f.drain(t)
+	pairEqual(t, f.staged(t, contact), 1)
+	notices := func() int {
+		return f.count(t, `SELECT COUNT(*) FROM peer_messages WHERE contact = ? AND message_id LIKE 'missed-%'`, contact)
+	}
+	pairEqual(t, notices(), 0)
+	f.deliver(t, contact)
+	f.drain(t)
+	f.drain(t)
+	pairEqual(t, f.staged(t, contact), 0)
+	pairEqual(t, notices(), 1)
+}
