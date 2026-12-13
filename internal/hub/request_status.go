@@ -8,7 +8,7 @@ import (
 
 func (h *Hub) pairedRequestStatus(ctx context.Context, in Inbound) protocol.Message {
 	m := in.Msg
-	if in.From.ProtocolVersion < protocol.RequestStatusVersion || m.RequestID == "" || len(m.RequestID) > 128 || m.MessageID == "" || len(m.MessageID) > 128 {
+	if in.From.ProtocolVersion < protocol.RequestStatusVersion || !validRequestStatusID(m.RequestID) || !validRequestStatusID(m.MessageID) {
 		return statusError(m.RequestID, protocol.ErrMalformedFrame, "request_status needs protocol version 34 and a request_id and message_id of 1–128 bytes")
 	}
 	v, err := h.store.PairedRequestStatus(ctx, in.From.ID, m.MessageID)
@@ -28,4 +28,8 @@ func (h *Hub) pairedRequestStatus(ctx context.Context, in Inbound) protocol.Mess
 		}
 	}
 	return protocol.Message{Type: protocol.TypeRequestStatusResult, RequestID: m.RequestID, RequestStatus: v}
+}
+
+func validRequestStatusID(id string) bool {
+	return len(id) > 0 && len(id) <= 128
 }
