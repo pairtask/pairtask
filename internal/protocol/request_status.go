@@ -9,7 +9,7 @@ const (
 )
 
 // PairedRequestStatus describes the caller's own outbound message. Delivery
-// is the peer broker's receipt. ReplyID names a reply correlated on import.
+// is the peer broker's receipt. ReplyID names the first reply correlated on import.
 type PairedRequestStatus struct {
 	MessageID    string     `json:"message_id"`
 	Workspace    string     `json:"workspace"`

@@ -29,7 +29,8 @@ SELECT pm.local_id, pm.contact, pm.state, pm.created_at, COALESCE(pm.delivered_a
       AND reply.remote_reply_author=2
     ORDER BY reply.seq LIMIT 1),'')
 FROM peer_messages pm JOIN peer_contacts pc ON pc.identity_key=pm.contact
-WHERE pm.local_id=? AND pm.from_agent=? AND pm.direction='out'`, id, agent).
+WHERE pm.local_id=? AND pm.from_agent=? AND pm.direction='out'
+ORDER BY pm.created_at DESC, pm.rowid DESC LIMIT 1`, id, agent).
 		Scan(&v.MessageID, &v.Workspace, &v.Delivery, &queued, &delivered, &v.Refusal, &v.Link, &v.ReplyID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
