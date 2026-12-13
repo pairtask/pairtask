@@ -60,30 +60,39 @@ func runStart(args []string, rt startRuntime) error {
 	if rt.pairtask == "" {
 		return errors.New("start: cannot locate the pairtask-desktop executable")
 	}
-	options, err := startMCPOptions(agent, rt.pairtask)
-	if err != nil {
-		return err
-	}
-	native := args[1:]
-	if first(native) == "--" {
-		native = native[1:]
-	}
+	native := nativeArgs(args[1:])
 	if agent == "codex" {
 		if managed, ok := rt.managedCodex(binary, native); ok {
 			return rt.exec(rt.pairtask, managed, rt.env)
 		}
 	}
-	argv := []string{binary}
-	// Keep any native end-of-options marker. Putting the MCP flags after the
-	// user's options also keeps Claude's variadic flags away from the prompt.
+	options, err := startMCPOptions(agent, rt.pairtask)
+	if err != nil {
+		return err
+	}
+	return rt.exec(binary, withOptions(binary, native, options), rt.env)
+}
+
+// nativeArgs are the CLI's own arguments, without a leading "--".
+func nativeArgs(args []string) []string {
+	if first(args) == "--" {
+		return args[1:]
+	}
+	return args
+}
+
+// withOptions is the launch line: the CLI's own options, the MCP options,
+// then any native end-of-options marker and what follows it. Putting the
+// MCP flags after the user's options also keeps Claude's variadic flags
+// away from the prompt.
+func withOptions(binary string, native, options []string) []string {
 	split := slices.Index(native, "--")
 	if split < 0 {
 		split = len(native)
 	}
-	argv = append(argv, native[:split]...)
+	argv := append([]string{binary}, native[:split]...)
 	argv = append(argv, options...)
-	argv = append(argv, native[split:]...)
-	return rt.exec(binary, argv, rt.env)
+	return append(argv, native[split:]...)
 }
 
 func startMCPOptions(agent, pairtask string) ([]string, error) {
@@ -106,7 +115,7 @@ func startMCPOptions(agent, pairtask string) ([]string, error) {
 // instead of waiting for the person. ok is false while no agent runs; the
 // session then starts as before, with notifications only.
 func (rt startRuntime) managedCodex(binary string, native []string) ([]string, bool) {
-	if rt.agentSocket == "" || rt.isSocket == nil || !rt.isSocket(rt.agentSocket) {
+	if !rt.agentRunning() {
 		if rt.notice != nil {
 			fmt.Fprintln(rt.notice, "pairtask: the Pairtask agent isn't running, so Codex starts without live wake; open Pairtask and start again for messages to wake it")
 		}
@@ -114,4 +123,12 @@ func (rt startRuntime) managedCodex(binary string, native []string) ([]string, b
 	}
 	argv := []string{rt.pairtask, "codex", "--terminal", agentFlag, "codex", "--socket", rt.agentSocket, "--codex", binary, "--"}
 	return append(argv, native...), true
+}
+
+// agentRunning: the agent's socket for this machine's agents is listening.
+func (rt startRuntime) agentRunning() bool {
+	if rt.agentSocket == "" || rt.isSocket == nil {
+		return false
+	}
+	return rt.isSocket(rt.agentSocket)
 }
