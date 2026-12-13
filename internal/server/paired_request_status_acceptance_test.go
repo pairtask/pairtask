@@ -3,8 +3,9 @@
 package server
 
 import (
-	"github.com/pairtask/pairtask/internal/protocol"
 	"testing"
+
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 func TestPairedRequestStatusTracksOwnRequestAcrossReplyAndReconnect(t *testing.T) {
@@ -24,9 +25,12 @@ func TestPairedRequestStatusTracksOwnRequestAcrossReplyAndReconnect(t *testing.T
 		t.Fatalf("another sender saw status: %+v", r)
 	}
 	before := check(f.asker)
-	if before == nil || before.Workspace != f.sender.key || before.ReplyID != "" || before.MessageID != id {
-		t.Fatalf("before reply: %+v", before)
+	if before == nil {
+		t.Fatal("original sender has no request status")
 	}
+	operatorEqual(t, "paired workspace", before.Workspace, f.sender.key)
+	operatorEqual(t, "unanswered request", before.ReplyID, "")
+	operatorEqual(t, "original message", before.MessageID, id)
 	f.worker.write(protocol.Message{Type: protocol.TypeMsg, To: "asker", InReplyTo: f.localID, MessageID: "answer", Durable: true, AckRequested: true, Payload: []byte(`{"text":"done"}`)})
 	operatorEqual(t, "reply accepted", f.worker.read().Stage, protocol.StageAccepted)
 	answer := f.asker.read()
@@ -34,7 +38,10 @@ func TestPairedRequestStatusTracksOwnRequestAcrossReplyAndReconnect(t *testing.T
 	roomDisconnect(f.sender.f.operatorFixture, f.asker, "asker")
 	again, _ := roomPeer(f.sender.f.operatorFixture, "asker", protocol.Version)
 	after := check(again)
-	if after == nil || after.ReplyID != answer.MessageID || after.DeliveredAt == nil || after.Delivery != "delivered" {
-		t.Fatalf("after reconnect: %+v", after)
+	if after == nil {
+		t.Fatal("request status missing after reconnect")
 	}
+	operatorEqual(t, "first correlated reply", after.ReplyID, answer.MessageID)
+	operatorEqual(t, "delivery timestamp present", after.DeliveredAt != nil, true)
+	operatorEqual(t, "delivery state", after.Delivery, "delivered")
 }
