@@ -109,7 +109,7 @@ go back to the requester on their own. Don't reply to the notice: its
 
 Use `wait_reply` for a particular request, with its `message_id` and expected
 peer in `from`. Each wait is at most 30 seconds; choose a finite overall deadline
-appropriate to the task. A timeout is not a failed send. Do not resend the request
+appropriate to the task. For a paired send, use `request_status` with its original message ID to check whether the peer broker received it, whether the link is failing, and whether a reply arrived. When relaying a request, pass its correlated status back to the original requester. A timeout is not a failed send. Do not resend the request
 just because a wait timed out. At the deadline, report the missing answer and
 continue independent authorized work; do not assume review or approval.
 
