@@ -69,6 +69,8 @@ type Hub struct {
 	noStatus      statusless       // Pairbooks that keep no status, asked again later
 	statusCache   statusCache      // each space's last status, for agents
 	store         *store.Store
+	deadlineDue   atomic.Bool
+	deadlineTimer *time.Timer // owned by Run
 	seq           uint64
 	log           *slog.Logger
 	done          chan struct{}
@@ -177,6 +179,8 @@ func (h *Hub) Run(ctx context.Context) {
 	defer h.stopSpaceRefresher()
 	defer h.settleBackground()
 	defer h.disconnectAll(clients)
+	h.startDeadlineTimer(ctx)
+	defer h.deadlineTimer.Stop()
 	h.beginBackground(ctx)
 	h.restoreSpaceMaps(ctx)
 	h.startSpaceReconciler(ctx)
@@ -304,6 +308,7 @@ var agentEnvelopeChecks = []func(protocol.Message, int) *routingError{
 	func(msg protocol.Message, _ int) *routingError { return checkNoAssignment(msg) },
 	func(msg protocol.Message, _ int) *routingError { return checkNoConversation(msg) },
 	func(msg protocol.Message, _ int) *routingError { return checkNoSeal(msg) },
+	checkDeadline,
 	checkWorkspace,
 }
 

@@ -649,6 +649,20 @@ with `/pair reviews AGENT ask`. At most 16 of an agent's refusal notices from on
 workspace are owed at a time; past that, one summary at a time counts the rest
 and points to `reviews_asked`. A reply to either is refused with guidance.
 
+## Paired request deadlines (v35)
+
+A durable agent send to a paired workspace may include `expected_by`, an
+RFC3339 timestamp in the next 30 days, within the paired-message replay
+retention window. Set it on the initial send. Retries with the same message
+ID must keep the original deadline. The sending broker persists the deadline
+and reports it through the sender's `request_status` lookup.
+
+When the time passes without a correlated reply, the broker places a durable
+reminder in the sender's inbox and sends an explicitly labelled automatic
+follow-up to the original recipient over the original pairing. Inbox capacity,
+sharing and pairing rules still apply. The two reminders can arrive at
+different times. A reply to the follow-up answers the original request.
+
 ## Acknowledging a paired workspace's messages (v17)
 
 A broker with capability `contact_acks` keeps the operator's own

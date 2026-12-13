@@ -614,8 +614,19 @@ func queueFromAgent(ctx context.Context, tx *sql.Tx, a agentMessage) (RemoteRepl
 		return RemoteReplyResult{}, err
 	}
 	if found {
-		return repeatedReply(ctx, tx, held, a.out)
+		return a.replay(ctx, tx, held)
 	}
+	return a.queueNew(ctx, tx)
+}
+
+func (a agentMessage) replay(ctx context.Context, tx *sql.Tx, held storedRow) (RemoteReplyResult, error) {
+	if err := checkRepeatedDeadline(ctx, tx, held.Cursor, a.local.ExpectedBy); err != nil {
+		return RemoteReplyResult{}, err
+	}
+	return repeatedReply(ctx, tx, held, a.out)
+}
+
+func (a agentMessage) queueNew(ctx context.Context, tx *sql.Tx) (RemoteReplyResult, error) {
 	advice, err := askAdvice(ctx, tx, a.out.key.contact, a.out.m)
 	if err != nil {
 		return RemoteReplyResult{}, err
@@ -627,6 +638,9 @@ func queueFromAgent(ctx context.Context, tx *sql.Tx, a agentMessage) (RemoteRepl
 	}
 	row, err := queueIn(ctx, tx, a.out)
 	if err != nil {
+		return RemoteReplyResult{}, err
+	}
+	if err := keepRequestDeadline(ctx, tx, row, local); err != nil {
 		return RemoteReplyResult{}, err
 	}
 	return RemoteReplyResult{Row: row, Seq: local.Seq, Advisories: advice}, tx.Commit()
