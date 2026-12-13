@@ -220,8 +220,11 @@ func (h *Hub) commitOperator(ctx context.Context, clients map[string]*Client, se
 	if rerr != nil {
 		return protocol.Message{}, rerr
 	}
+	assigned, remoteAssigned, rerr := h.splitAssignees(ctx, send)
+	if rerr != nil {
+		return protocol.Message{}, rerr
+	}
 	h.seq++
-	assigned := assignees(send)
 	err := h.store.PersistOperatorMessage(ctx, store.OperatorMessage{Msg: out, Scope: send.scope, Recipients: recipients, Excluded: excluded,
 		AuditID: send.auditID, Assignees: assigned})
 	if err != nil {
@@ -233,9 +236,9 @@ func (h *Hub) commitOperator(ctx context.Context, clients map[string]*Client, se
 			h.enqueue(clients, c, recipientFrame(out, r.AgentID, assigned)) // An undelivered durable frame stays pending for replay.
 		}
 	}
-	h.relayRoomPost(ctx, out, nil)              // #622
-	h.classifyLater(ctx, out, recipients, send) // shadow only; never waits (#339)
-	h.answerDecision(ctx, out)                  // a reply to a decision's anchor answers it (#352)
+	h.relayRoomPost(ctx, out, nil, remoteAssigned) // #622
+	h.classifyLater(ctx, out, recipients, send)    // shadow only; never waits (#339)
+	h.answerDecision(ctx, out)                     // a reply to a decision's anchor answers it (#352)
 	return protocol.Message{Type: protocol.TypeAck, MessageID: out.MessageID, Stage: protocol.StageAccepted, Seq: out.Seq,
 		Durable: true, Recipients: h.advised(ctx, clients, out, recipients), Excluded: excluded}, nil
 }

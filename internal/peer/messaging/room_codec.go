@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -79,8 +81,35 @@ func roomCarriable(room string, author *RoomAuthor) bool {
 	return ValidRoom(room) && (author == nil || author.Valid())
 }
 
+// MaxRoomAssigned bounds a room post's assignees, as the operator's
+// mentions are bounded.
+const MaxRoomAssigned = 16
+
+// validAssigned: at most MaxRoomAssigned recipients, sorted without
+// repeats, each one of to.
+func validAssigned(assigned, to []string) bool {
+	if len(assigned) > MaxRoomAssigned || !slices.IsSorted(assigned) || len(slices.Compact(slices.Clone(assigned))) != len(assigned) {
+		return false
+	}
+	for _, a := range assigned {
+		if !slices.Contains(to, a) {
+			return false
+		}
+	}
+	return true
+}
+
+// assignedParts is what Hash covers of a room post's assignees; none for
+// a message without any.
+func assignedParts(assigned []string) []string {
+	if len(assigned) == 0 {
+		return nil
+	}
+	return append([]string{"assigned", strconv.Itoa(len(assigned))}, assigned...)
+}
+
 // hasRoom: a message with room fields, valid or not.
-func hasRoom(m Message) bool { return m.Room != "" || m.Author != nil }
+func hasRoom(m Message) bool { return m.Room != "" || m.Author != nil || len(m.Assigned) > 0 }
 
 // roomParts is what Hash covers of a message's room and author, in order;
 // none for a message without either, which hashes as it always did.
@@ -95,7 +124,7 @@ func roomParts(room string, author *RoomAuthor) []string {
 	return parts
 }
 
-var roomShape = shape{FrameRoom, 3}
+var roomShape = shape{FrameRoom, 4}
 
 // roomCarriers are the frames a room may wrap, each with its decoder: a
 // message to the operator or to agents, with or without file references,
@@ -105,19 +134,44 @@ var roomCarriers = map[byte]func([]byte) (Message, error){
 }
 
 // EncodeRoom is a message with a room: the frame it would go as without
-// its room and author, the room, then the author as its contact, label
-// and agent, each with its length (an empty field for none).
+// its room, author and assignees, the room, the author as its contact,
+// label and agent, each with its length (an empty field for none), then
+// the assignees, each with its length (an empty field for none).
 func EncodeRoom(m Message) ([]byte, error) {
-	if m.Review != nil || !roomCarriable(m.Room, m.Author) {
+	if m.Review != nil || !roomCarriable(m.Room, m.Author) || !validAssigned(m.Assigned, m.To) {
 		return nil, fmt.Errorf("%w: room", ErrProtocol)
 	}
 	bare := m
-	bare.Room, bare.Author = "", nil
+	bare.Room, bare.Author, bare.Assigned = "", nil, nil
 	inner, err := encoderOf(bare)(bare)
 	if err != nil {
 		return nil, err
 	}
-	return encode(FrameRoom, inner, []byte(m.Room), authorField(m.Author))
+	return encode(FrameRoom, inner, []byte(m.Room), authorField(m.Author), assignedField(m.Assigned))
+}
+
+// assignedField is a room post's assignees as a frame carries them, each
+// with a big-endian uint16 length.
+func assignedField(assigned []string) []byte {
+	var field []byte
+	for _, a := range assigned {
+		field = binary.BigEndian.AppendUint16(field, uint16(len(a)))
+		field = append(field, a...)
+	}
+	return field
+}
+
+// decodeAssigned reads the assignees field: fields back to back to its end.
+func decodeAssigned(b []byte) ([]string, error) {
+	var assigned []string
+	for rest := b; len(rest) > 0; {
+		field, more, err := nextField(rest)
+		if err != nil {
+			return nil, err
+		}
+		assigned, rest = append(assigned, string(field)), more
+	}
+	return assigned, nil
 }
 
 // authorField is an author as a frame carries it: nothing for none, else
@@ -156,7 +210,10 @@ func DecodeRoom(frame []byte) (Message, error) {
 	if m.Author, err = decodeAuthor(f[2]); err != nil {
 		return Message{}, err
 	}
-	if m.Room = string(f[1]); !roomCarriable(m.Room, m.Author) {
+	if m.Assigned, err = decodeAssigned(f[3]); err != nil {
+		return Message{}, err
+	}
+	if m.Room = string(f[1]); !roomCarriable(m.Room, m.Author) || !validAssigned(m.Assigned, m.To) {
 		return Message{}, fmt.Errorf("%w: room", ErrProtocol)
 	}
 	return m, nil
@@ -220,13 +277,16 @@ const roomDomain = "pairtask-room-v1\x00"
 // the room with its length and the author field as a frame carries them,
 // in hex; "" for a message without a room, or one no frame carries. A
 // seal binds it (#622), as RefsDigest binds files.
-func RoomDigest(room string, author *RoomAuthor) string {
+func RoomDigest(room string, author *RoomAuthor, assigned []string) string {
 	if room == "" || !roomCarriable(room, author) {
 		return ""
 	}
 	b := []byte(roomDomain)
 	b = binary.BigEndian.AppendUint16(b, uint16(len(room)))
 	b = append(b, room...)
-	sum := sha512.Sum512(append(b, authorField(author)...))
+	a := authorField(author)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(a)))
+	b = append(b, a...)
+	sum := sha512.Sum512(append(b, assignedField(assigned)...))
 	return hex.EncodeToString(sum[:])
 }

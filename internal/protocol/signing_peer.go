@@ -41,8 +41,9 @@ type PeerLink struct {
 	Files []FileRef
 	// Room and Author are the room the message is a post or copy of, and
 	// who wrote a relayed post (#622): a seal binds both, or neither.
-	Room   string
-	Author *messaging.RoomAuthor
+	Room     string
+	Author   *messaging.RoomAuthor
+	Assigned []string
 }
 
 // RoomRecipientPrefix starts the entry that names a message's room and
@@ -88,7 +89,7 @@ func (l PeerLink) Recipients() []string {
 	if digest := messaging.RefsDigest(l.Files); digest != "" {
 		recipients = append(recipients, FilesRecipientPrefix+digest)
 	}
-	if digest := messaging.RoomDigest(l.Room, l.Author); digest != "" {
+	if digest := messaging.RoomDigest(l.Room, l.Author, l.Assigned); digest != "" {
 		recipients = append(recipients, RoomRecipientPrefix+digest)
 	}
 	slices.Sort(recipients)

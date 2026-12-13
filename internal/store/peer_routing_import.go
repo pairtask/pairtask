@@ -63,6 +63,7 @@ type ImportResult struct {
 	Msg        protocol.Message     // the durable message as stored, when imported by this call
 	Recipients []protocol.Recipient // its inbox rows, for live delivery
 	ReviewID   string               // the review a request became, when it did
+	Assigned   []string             // the recipients a room copy assigns its reply to (#622)
 }
 
 // pendingImport is an inbound row whose message isn't imported yet: its
@@ -383,13 +384,17 @@ func persistImport(ctx context.Context, tx *sql.Tx, imp RemoteImport, at importS
 	if err := persistMessage(ctx, tx, routedMessage{msg: msg, recipients: recipients}); err != nil {
 		return ImportResult{}, err
 	}
+	assigned, err := importAssignments(ctx, tx, imp, msg)
+	if err != nil {
+		return ImportResult{}, err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE message_metadata SET remote_contact = ?, remote_sender = ?, remote_reply_id = ?, remote_reply_author = ?,
     remote_epoch = ? WHERE message_id = ?`, imp.Contact, imp.Sender, nullString(imp.ReplyTo.ID), int(imp.ReplyTo.Author), src.epoch, msg.MessageID); err != nil {
 		return ImportResult{}, err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE remote_imports SET state = 'imported', local_id = ?, settled_at = ?
 WHERE contact = ? AND pairing_epoch = ? AND remote_id = ?`, imp.LocalID, msgStamp(ts), src.contact, src.epoch, imp.RemoteID)
-	return ImportResult{State: ImportImported, Changed: true, Msg: msg, Recipients: recipients}, err
+	return ImportResult{State: ImportImported, Changed: true, Msg: msg, Recipients: recipients, Assigned: assigned}, err
 }
 
 // importedMessage is the durable message an import becomes: from the remote
@@ -452,6 +457,9 @@ func localParent(ctx context.Context, tx *sql.Tx, imp RemoteImport) (string, err
 	case messaging.ReplyBySender:
 		return senderParent(ctx, tx, imp)
 	case messaging.ReplyByReceiver:
+		if parent, err := roomParent(ctx, tx, imp); parent != "" || err != nil {
+			return parent, err
+		}
 		return answeredLocal(ctx, tx, imp)
 	}
 	return "", nil
@@ -649,13 +657,13 @@ func replyOutgoing(ctx context.Context, tx *sql.Tx, r RemoteReply) (outgoing, er
 		return outgoing{}, err
 	}
 	reply := messaging.Message{ID: r.Msg.MessageID, Text: r.Text, From: r.Msg.From, ReplyTo: parent.answeredBy(), Files: r.Msg.Files}
-	room, _, post, err := importRoom(ctx, tx, parent)
+	pr, err := importRoom(ctx, tx, parent)
 	if err != nil {
 		return outgoing{}, err
 	}
 	switch {
-	case room != "" && !post:
-		reply.Room = room // a reply to a copy of a room there goes back to that room (#622)
+	case pr.room != "" && !pr.post:
+		reply.Room = pr.room // a reply to a copy of a room there goes back to that room (#622)
 	case parent.Sender != "":
 		reply.To = []string{parent.Sender}
 	}
@@ -678,7 +686,7 @@ WHERE ri.local_id = ?`, r.Parent))
 	if err := refuseRetired(ctx, tx, parent.source()); err != nil {
 		return RemoteImport{}, err
 	}
-	if !slices.Contains(parent.Recipients, r.Msg.From) || r.Msg.To != parent.RemoteSender() {
+	if !slices.Contains(parent.Recipients, r.Msg.From) || (r.Msg.To != "" && r.Msg.To != parent.RemoteSender()) {
 		return RemoteImport{}, messaging.ErrNotRecipient
 	}
 	if parent.Kind == importOutcome && !parent.requestOutcome() {

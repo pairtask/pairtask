@@ -128,7 +128,7 @@ func (h *Hub) importOne(ctx context.Context, clients map[string]*Client, imp sto
 		h.seq++
 		h.deliverImport(clients, result)
 		if result.Msg.Room != "" { // a guest's room post goes on to the room's other guests (#622)
-			h.relayRoomPost(ctx, result.Msg, &store.RemoteRoomMember{Room: result.Msg.Room, Contact: imp.Contact, Agent: imp.Sender})
+			h.relayRoomPost(ctx, result.Msg, &store.RemoteRoomMember{Room: result.Msg.Room, Contact: imp.Contact, Agent: imp.Sender}, nil)
 		}
 	}
 	if result.ReviewID != "" {
@@ -158,7 +158,7 @@ var retriedImports = []error{store.ErrInboxFull, store.ErrLocalIDsTaken, review.
 func (h *Hub) deliverImport(clients map[string]*Client, result store.ImportResult) {
 	for _, r := range result.Recipients {
 		if c := sessionOwner(clients, r); c != nil {
-			msg := result.Msg
+			msg := recipientFrame(result.Msg, r.AgentID, result.Assigned)
 			msg.ReviewOutcome = protocol.OutcomeFor(msg.ReviewOutcome, c.ProtocolVersion)
 			h.enqueue(clients, c, msg)
 		}

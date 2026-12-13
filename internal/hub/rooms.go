@@ -65,6 +65,13 @@ func (h *Hub) scopeAgentSend(ctx context.Context, in *Inbound) *routingError {
 	return rerr
 }
 
+// remoteWithoutTo: a message to a paired workspace that needs no
+// recipient (#622): a post to one of its rooms, or a reply, which goes
+// where its parent came from.
+func remoteWithoutTo(msg protocol.Message) bool {
+	return msg.Workspace != "" && msg.To == "" && (msg.Room != "" || msg.InReplyTo != "")
+}
+
 // remoteRoomPost: an agent's post to a room of the paired workspace it
 // names (#622): a workspace and a room, and no recipient.
 func remoteRoomPost(msg protocol.Message) bool {
@@ -262,14 +269,22 @@ var roomOps = map[string]roomOp{
 		return err
 	}},
 	protocol.RoomOpAdd: {memberArgs, func(h *Hub, ctx context.Context, msg protocol.Message) error {
-		if msg.ContactKey != "" {
-			return remoteRoomRefusal(h.store.JoinRemoteRoom(ctx, remoteMember(msg)))
+		member, remote, err := h.remoteMember(ctx, msg)
+		switch {
+		case err != nil:
+			return err
+		case remote:
+			return remoteRoomRefusal(h.store.JoinRemoteRoom(ctx, member))
 		}
 		return h.store.JoinRooms(ctx, store.RoomMember{Room: msg.Room, Agent: msg.AgentID})
 	}},
 	protocol.RoomOpRemove: {memberArgs, func(h *Hub, ctx context.Context, msg protocol.Message) error {
-		if msg.ContactKey != "" {
-			return h.store.LeaveRemoteRoom(ctx, remoteMember(msg))
+		member, remote, err := h.remoteMember(ctx, msg)
+		switch {
+		case err != nil:
+			return err
+		case remote:
+			return h.store.LeaveRemoteRoom(ctx, member)
 		}
 		return h.store.LeaveRoom(ctx, store.RoomMember{Room: msg.Room, Agent: msg.AgentID})
 	}},
@@ -277,9 +292,28 @@ var roomOps = map[string]roomOp{
 }
 
 // remoteMember is the paired workspace's agent operator_room names with
-// contact_key (#622): its own record, never a local agent by name.
-func remoteMember(msg protocol.Message) store.RemoteRoomMember {
-	return store.RemoteRoomMember{Room: msg.Room, Contact: msg.ContactKey, Agent: msg.AgentID}
+// contact_key, or with workspace by its key or name (#622): its own
+// record, never a local agent by name. remote is false for a local agent.
+func (h *Hub) remoteMember(ctx context.Context, msg protocol.Message) (store.RemoteRoomMember, bool, error) {
+	member := store.RemoteRoomMember{Room: msg.Room, Contact: msg.ContactKey, Agent: msg.AgentID}
+	if member.Contact != "" || msg.Workspace == "" {
+		return member, member.Contact != "", nil
+	}
+	contact, err := h.store.ResolveWorkspace(ctx, msg.Workspace)
+	if err != nil {
+		return member, true, &routingError{protocol.ErrRoomRemote, workspaceRefusal(msg.Workspace, err)}
+	}
+	member.Contact = contact
+	return member, true, nil
+}
+
+// workspaceRefusal says why a workspace named for a room member resolves
+// to no contact.
+func workspaceRefusal(name string, err error) string {
+	if errors.Is(err, store.ErrAmbiguousWorkspace) {
+		return "more than one paired workspace is called " + name + "; name it by its key"
+	}
+	return "no paired workspace called " + name + "; for a local agent whose ID contains @, use --local"
 }
 
 // remoteRoomRefusals are why a paired workspace's agent can't join, as the

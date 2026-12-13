@@ -196,6 +196,8 @@ type ContactMessageView struct {
 	// Author who wrote a post its sender relayed on; data, as stated.
 	Room   string                `json:"room,omitempty"`
 	Author *messaging.RoomAuthor `json:"author,omitempty"`
+	// Assigned are the recipients the room post assigns its reply to.
+	Assigned []string `json:"assigned,omitempty"`
 	// A review request (#235): what it asks, and for one the contact sent
 	// here, where it is: awaiting this side's operator, pending dispatch,
 	// imported as ReviewID, or withheld with ReviewReason.

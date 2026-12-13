@@ -401,7 +401,7 @@ func checkAckCapability(msg protocol.Message, version int) *routingError {
 // checkAgentAddress keeps operator-only addressing out of agent sends.
 func checkAgentAddress(msg protocol.Message, version int) *routingError {
 	switch {
-	case msg.To == "" && !remoteRoomPost(msg):
+	case msg.To == "" && !remoteWithoutTo(msg):
 		return &routingError{protocol.ErrMissingRecipient, "field to is required"}
 	case len(msg.Group) != 0 || len(msg.Excluded) != 0:
 		return &routingError{protocol.ErrMalformedFrame, "group sends are operator-only"}

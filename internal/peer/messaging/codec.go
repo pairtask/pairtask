@@ -100,6 +100,10 @@ type Message struct {
 	// Author, version 15: the guest whose room post the room owner relays
 	// (#622); nil for the sender's own post. Covered by Hash whenever set.
 	Author *RoomAuthor `json:"author,omitempty"`
+	// Assigned, version 15: the recipients a room post assigns its reply
+	// to, as the room owner's operator tagged them (#622); sorted, each in
+	// To, at most MaxRoomAssigned.
+	Assigned []string `json:"assigned,omitempty"`
 }
 
 // ReplyRef names the message a reply answers: its ID in the namespace of
@@ -136,6 +140,7 @@ func (m Message) Hash() [32]byte {
 	}
 	parts = append(parts, refParts(m.Files)...)
 	parts = append(parts, roomParts(m.Room, m.Author)...)
+	parts = append(parts, assignedParts(m.Assigned)...)
 	h := sha256.New()
 	for _, part := range parts {
 		var size [8]byte
