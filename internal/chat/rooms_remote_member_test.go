@@ -20,3 +20,13 @@ func TestRoomMemberRequestSplitsWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoteMemberTextMarksRemote(t *testing.T) {
+	if got := remoteMemberText(nil); got != "" {
+		t.Fatalf("no remote members: %q", got)
+	}
+	got := remoteMemberText([]protocol.RoomRemoteMember{{Agent: "worker", Workspace: "studio"}, {Agent: "x", Workspace: "home"}})
+	if got != "  · remote: worker@studio, x@home" {
+		t.Fatalf("remote members: %q", got)
+	}
+}

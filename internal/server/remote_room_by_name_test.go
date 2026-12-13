@@ -4,6 +4,7 @@ package server
 
 import (
 	"testing"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -38,4 +39,37 @@ func TestRemoteRoomMemberByWorkspaceName(t *testing.T) {
 	if n := host.f.count("room_remote_members"); n != 0 {
 		t.Fatalf("remote members %d after remove", n)
 	}
+}
+
+// #622: while this side's operator has the link paused, a room copy waits
+// in the outbox instead of being dropped, and leaves after resume.
+func TestRemoteRoomCopyWaitsWhilePaused(t *testing.T) {
+	sides := newInstantPair(t).sides()
+	host, guest := sides[0], sides[1]
+	const room = "engineering"
+	guest.f.peer("worker", protocol.Version)
+	before := host.f.h.MessageSyncStatus(host.key).LastSuccess
+	guest.shareRemoteAgents(t, "worker")
+	directoryWaitRound(t, host, before)
+	roomPeer(host.f.operatorFixture, "local", protocol.Version, room)
+	remoteRoomMember(t, host, "add", room, "worker")
+	pauseServerContact(t, host.f, host.key, true)
+	msg := roomOperatorMessage("while-paused", room)
+	posted := roomOperator(host.f.operatorFixture, msg)
+	operatorEqual(t, "post accepted: "+sessionJSON(posted), posted.text("stage"), "accepted")
+	copyState := func() string {
+		var state string
+		if err := host.f.db.QueryRow(`SELECT state FROM peer_messages WHERE direction = 'out' AND message_id = 'while-paused'`).Scan(&state); err != nil {
+			return "missing: " + err.Error()
+		}
+		return state
+	}
+	operatorEqual(t, "copy while paused", copyState(), "queued")
+	pauseServerContact(t, host.f, host.key, false)
+	host.f.h.SyncMessages(host.key)
+	deadline := time.Now().Add(10 * time.Second)
+	for copyState() != "delivered" && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	operatorEqual(t, "copy after resume", copyState(), "delivered")
 }

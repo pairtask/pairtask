@@ -153,7 +153,7 @@ func roomPostRefuses(ctx context.Context, tx *sql.Tx, contact string, m messagin
 	}
 	var n int
 	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_remote_members r
-JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = ''
+JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = '' AND c.peer_state != 'unpaired'
 WHERE r.room_id = ? AND r.contact = ? AND r.agent_id = ?`, m.Room, contact, m.From).Scan(&n)
 	return n == 0, err
 }
@@ -280,7 +280,7 @@ func (s *Store) QueueRoomCopy(ctx context.Context, c RoomCopy) error {
 		return err
 	}
 	defer tx.Rollback()
-	o := outgoing{key: messageKey{c.Contact, messaging.DirOut, m.ID}, m: m, now: c.Now, localID: m.ID, sealer: c.Sealer}
+	o := outgoing{key: messageKey{c.Contact, messaging.DirOut, m.ID}, m: m, now: c.Now, localID: m.ID, sealer: c.Sealer, waits: true}
 	if _, err := queueIn(ctx, tx, o); err != nil {
 		return err
 	}

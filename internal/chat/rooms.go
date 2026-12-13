@@ -123,6 +123,7 @@ func (m *Model) roomRows() []string {
 		if r.MembersTruncated {
 			members += fmt.Sprintf(" (+%d more)", r.MembersTotal-len(r.Members))
 		}
+		members += remoteMemberText(r.RemoteMembers)
 		rows = append(rows, fmt.Sprintf("  #%s  %s", safe(r.ID), members))
 	}
 	if m.roomsCut {
@@ -173,4 +174,17 @@ func roomMemberRequest(op, room, id string) protocol.Message {
 		req.AgentID, req.Workspace = id[:i], id[i+1:]
 	}
 	return req
+}
+
+// remoteMemberText is a room's paired workspaces' agents, marked remote
+// (#622): "" for none.
+func remoteMemberText(members []protocol.RoomRemoteMember) string {
+	if len(members) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(members))
+	for _, m := range members {
+		names = append(names, m.Agent+"@"+m.Workspace)
+	}
+	return "  · remote: " + safe(strings.Join(names, ", "))
 }
