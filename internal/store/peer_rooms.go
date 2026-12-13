@@ -316,3 +316,23 @@ func keepBeside(ctx context.Context, tx *sql.Tx, key messageKey, m messaging.Mes
 // forAgents: a message for agents, not a human: one naming its recipients,
 // or a guest's room post (#622), whose recipients are the room's.
 func forAgents(m messaging.Message) bool { return len(m.To) > 0 || m.Room != "" }
+
+// finishImported places an imported message in its room, if any, and
+// gives it its sender's seal.
+func finishImported(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg *protocol.Message) error {
+	if err := placeInRoom(ctx, tx, imp, msg); err != nil {
+		return err
+	}
+	seal, err := sealText(ctx, tx, imp)
+	msg.Seal = seal
+	return err
+}
+
+// answerableBy: the reply's sender is among the import's recipients, and
+// the reply goes to its sender, or names none and goes where it came from.
+func (imp RemoteImport) answerableBy(reply protocol.Message) bool {
+	if !slices.Contains(imp.Recipients, reply.From) {
+		return false
+	}
+	return reply.To == "" || reply.To == imp.RemoteSender()
+}
