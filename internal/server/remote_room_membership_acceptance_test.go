@@ -32,7 +32,7 @@ func TestRemoteRoomMembershipAcceptanceOnlyNewMessagesWhileMember(t *testing.T) 
 		operatorEqual(t, "local member receives "+id, local.frame().text("message_id"), id)
 	}
 	send("before-entry")
-	remoteRoomMember(t, host, "add", room, agent)
+	host.remoteRoomMember("add", room, agent)
 	send("first-member-message")
 
 	readText := func(want string) {
@@ -47,14 +47,15 @@ func TestRemoteRoomMembershipAcceptanceOnlyNewMessagesWhileMember(t *testing.T) 
 		operatorEqual(t, "first eligible room message", payload.Text, want)
 	}
 	readText("first-member-message")
-	remoteRoomMember(t, host, "remove", room, agent)
+	host.remoteRoomMember("remove", room, agent)
 	send("during-absence")
-	remoteRoomMember(t, host, "add", room, agent)
+	host.remoteRoomMember("add", room, agent)
 	send("after-rejoin")
 	readText("after-rejoin")
 }
 
-func remoteRoomMember(t *testing.T, host instantSide, op, room, agent string) {
+func (host instantSide) remoteRoomMember(op, room, agent string) {
+	t := host.f.t
 	t.Helper()
 	resp := roomOperator(host.f.operatorFixture, map[string]any{
 		"type": "operator_room", "room_op": op, "room": room,
@@ -74,7 +75,7 @@ func TestRemoteRoomMembershipAcceptanceGuestPostReachesLocalAndOtherGuest(t *tes
 	directoryWaitRound(t, host, before)
 	local, _ := roomPeer(host.f.operatorFixture, "local", protocol.Version, room)
 	for _, id := range []string{"first", "second"} {
-		remoteRoomMember(t, host, "add", room, id)
+		host.remoteRoomMember("add", room, id)
 	}
 	first.send(map[string]any{
 		"type": "msg", "message_id": "guest-post", "workspace": guest.key,
@@ -86,9 +87,11 @@ func TestRemoteRoomMembershipAcceptanceGuestPostReachesLocalAndOtherGuest(t *tes
 	operatorEqual(t, "local room", got.Room, room)
 	operatorEqual(t, "scope is the room", got.To, protocol.Broadcast)
 	operatorEqual(t, "guest remains remote", got.Origin, protocol.OriginRemote)
-	if got.Remote == nil || got.Remote.Contact != host.key || got.Remote.Sender != "first" {
+	if got.Remote == nil {
 		t.Fatalf("guest post lacks its original workspace and sender: %+v", got.Remote)
 	}
+	operatorEqual(t, "original workspace", got.Remote.Contact, host.key)
+	operatorEqual(t, "original guest", got.Remote.Sender, "first")
 	relayed := second.read()
 	operatorEqual(t, "relayed guest origin", relayed.Origin, protocol.OriginRemote)
 	var payload struct{ Text string }
