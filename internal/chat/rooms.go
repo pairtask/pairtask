@@ -74,7 +74,7 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	for _, id := range fields[2:] {
-		cmds = append(cmds, m.request(kindRoom, protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: fields[1], AgentID: strings.TrimPrefix(id, "@")}))
+		cmds = append(cmds, m.request(kindRoom, roomMemberRequest(op, fields[1], strings.TrimPrefix(id, "@"))))
 	}
 	m.status = fmt.Sprintf("%s %d in #%s…", op, len(fields)-2, fields[1])
 	return tea.Batch(cmds...)
@@ -128,7 +128,7 @@ func (m *Model) roomRows() []string {
 	if m.roomsCut {
 		rows = append(rows, "  (room list is partial: more rooms exist than shown)")
 	}
-	return append(rows, mutedStyle.Render("  /room NAME opens a room · /room add NAME @a @b · /room remove NAME @a"))
+	return append(rows, mutedStyle.Render("  /room NAME opens a room · /room add NAME @a @b@workspace · /room remove NAME @a"))
 }
 
 // roomArg checks /room: nothing, a room name, or add/remove with a room and
@@ -162,4 +162,15 @@ func roomVerbArg(fields []string) error {
 		return fmt.Errorf("usage: /room %s ROOM @agent …", verb)
 	}
 	return protocol.ValidateRoomID(fields[1])
+}
+
+// roomMemberRequest adds or removes one member; agent@workspace, split at
+// the last @, names a paired workspace's agent (#622), which the broker
+// resolves by name or key.
+func roomMemberRequest(op, room, id string) protocol.Message {
+	req := protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: room, AgentID: id}
+	if i := strings.LastIndex(id, "@"); i > 0 && i < len(id)-1 {
+		req.AgentID, req.Workspace = id[:i], id[i+1:]
+	}
+	return req
 }
