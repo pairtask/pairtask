@@ -4,6 +4,7 @@ import "time"
 
 const (
 	RequestStatusVersion    = 34
+	RequestDeadlineVersion  = 35
 	TypeRequestStatusGet    = "request_status_get"
 	TypeRequestStatusResult = "request_status_result"
 )
@@ -14,6 +15,7 @@ type PairedRequestStatus struct {
 	MessageID    string     `json:"message_id"`
 	Workspace    string     `json:"workspace"`
 	Delivery     string     `json:"delivery"`
+	ExpectedBy   *time.Time `json:"expected_by,omitempty"`
 	QueuedAt     time.Time  `json:"queued_at"`
 	DeliveredAt  *time.Time `json:"delivered_at,omitempty"`
 	ReplyID      string     `json:"reply_id,omitempty"`
