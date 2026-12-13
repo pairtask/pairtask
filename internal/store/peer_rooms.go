@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 // A message's room with a contact (#622): the local room a relayed room
@@ -123,4 +124,134 @@ func pruneRooms(ctx context.Context, tx *sql.Tx, contact string) error {
 // pruneRoomsStep is pruneRooms as a collection step.
 func pruneRoomsStep(ctx context.Context, tx *sql.Tx, contact string, _ time.Time) error {
 	return pruneRooms(ctx, tx, contact)
+}
+
+// roomPostAudience is who a guest's post to room gets here (#622): the
+// room's local members and the operator, as a "*" to that room does.
+func roomPostAudience(ctx context.Context, tx *sql.Tx, room string) ([]string, error) {
+	members, err := queryStrings(ctx, tx, `SELECT agent_id FROM room_members WHERE room_id = ? ORDER BY agent_id`, room)
+	if err != nil {
+		return nil, err
+	}
+	return append(members, protocol.OperatorID), nil
+}
+
+// roomPostRefuses refuses a room post (a room, no recipients) whose
+// sender isn't a current member of that room here.
+func roomPostRefuses(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
+	if m.Room == "" || len(m.To) > 0 {
+		return false, nil
+	}
+	if m.From == "" {
+		return true, nil
+	}
+	var n int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_remote_members r
+JOIN peer_contacts c ON c.identity_key = r.contact AND c.pairing_epoch = r.pairing_epoch AND c.unpaired_at = ''
+WHERE r.room_id = ? AND r.contact = ? AND r.agent_id = ?`, m.Room, contact, m.From).Scan(&n)
+	return n == 0, err
+}
+
+// importRoom is an import's room and whether it is a guest's post to a
+// room here (no recipients on the wire), rather than a copy of a room
+// there sent to agents here.
+func importRoom(ctx context.Context, tx *sql.Tx, imp RemoteImport) (room string, author messaging.RoomAuthor, post bool, err error) {
+	var to sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT r.room, r.author_contact, r.author_label, r.author_agent, m.to_agents FROM peer_message_rooms r
+JOIN peer_messages m ON m.contact = r.contact AND COALESCE(NULLIF(m.pairing_epoch, 0), 1) = r.pairing_epoch AND m.direction = r.direction AND m.message_id = r.message_id
+WHERE r.contact = ? AND r.pairing_epoch = ? AND r.direction = 'in' AND r.message_id = ?`, imp.Contact, imp.source().epoch, imp.RemoteID).
+		Scan(&room, &author.Contact, &author.Label, &author.Agent, &to)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", author, false, nil
+	}
+	return room, author, !to.Valid || to.String == "", err
+}
+
+// importShared: a guest's room post needs only its membership, checked as
+// it arrived and again here; anything else needs its recipients shared.
+func importShared(ctx context.Context, tx *sql.Tx, imp RemoteImport) (bool, error) {
+	room, _, post, err := importRoom(ctx, tx, imp)
+	if err != nil {
+		return false, err
+	}
+	if post {
+		refused, err := roomPostRefuses(ctx, tx, imp.Contact, messaging.Message{Room: room, From: imp.Sender})
+		return !refused, err
+	}
+	return allGranted(ctx, tx, imp.Contact, imp.Recipients)
+}
+
+// placeInRoom puts a guest's room post into its room here, as a "*" to it;
+// a copy of a room there names that room and its author, shown only.
+func placeInRoom(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg *protocol.Message) error {
+	room, author, post, err := importRoom(ctx, tx, imp)
+	if err != nil || room == "" {
+		return err
+	}
+	if post {
+		msg.To, msg.Room, msg.Group = protocol.Broadcast, room, nil
+		return nil
+	}
+	msg.Remote.Room = room
+	if author.Agent != "" {
+		msg.Remote.Author = author.Agent + "@" + author.Label
+	}
+	return nil
+}
+
+// importSession is the session an import reaches agent under: the
+// operator's inbox for the operator, else the session staged for it.
+func importSession(imp RemoteImport, agent string) string {
+	if agent == protocol.OperatorID {
+		return OperatorInboxSession
+	}
+	return imp.Sessions[agent]
+}
+
+// RoomCopy is one room post as the room owner sends it to a paired
+// workspace's members of that room (#622).
+type RoomCopy struct {
+	Contact string
+	To      []string // the workspace's members of the room, the author excluded
+	Msg     protocol.Message
+	Text    string
+	// Author is the guest who wrote a post relayed on; nil for this side's
+	// own post, sent as from its sender.
+	Author *messaging.RoomAuthor
+	Now    time.Time
+	Sealer PeerSealer
+}
+
+// QueueRoomCopy queues a room post's copy for one workspace. This side's
+// own post goes as from its sender, who must be shared there like any
+// sender; a relayed guest post goes from this side's operator, naming its
+// author. Its local message is kept already: this queues only the copy.
+func (s *Store) QueueRoomCopy(ctx context.Context, c RoomCopy) error {
+	m := messaging.Message{ID: c.Msg.MessageID, Text: c.Text, To: c.To, Room: c.Msg.Room, Author: c.Author}
+	if c.Author == nil && c.Msg.From != protocol.OperatorID {
+		m.From = c.Msg.From
+	}
+	if !validOutgoing(m) {
+		return fmt.Errorf("%w: room copy", messaging.ErrInvalid)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	o := outgoing{key: messageKey{c.Contact, messaging.DirOut, m.ID}, m: m, now: c.Now, localID: m.ID, sealer: c.Sealer}
+	if _, err := queueIn(ctx, tx, o); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ContactLabel is the name a contact gave itself, "" when unknown.
+func (s *Store) ContactLabel(ctx context.Context, contact string) (string, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	return contactLabel(ctx, tx, contact)
 }

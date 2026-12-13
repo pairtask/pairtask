@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pairtask/pairtask/internal/peer"
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 )
 
 // Contact messages (#210): the operator writes to the operator of a paired
@@ -191,6 +192,10 @@ type ContactMessageView struct {
 	// sender stated it, never opened or checked here.
 	Files        []FileRef     `json:"files,omitempty"`
 	Verification *Verification `json:"verification,omitempty"`
+	// Room is the room the message is a post or copy of (#622), and
+	// Author who wrote a post its sender relayed on; data, as stated.
+	Room   string                `json:"room,omitempty"`
+	Author *messaging.RoomAuthor `json:"author,omitempty"`
 	// A review request (#235): what it asks, and for one the contact sent
 	// here, where it is: awaiting this side's operator, pending dispatch,
 	// imported as ReviewID, or withheld with ReviewReason.

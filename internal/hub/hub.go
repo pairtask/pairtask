@@ -315,8 +315,10 @@ func checkWorkspace(msg protocol.Message, version int) *routingError {
 		return checkNoAsk(msg)
 	case version < protocol.WorkspaceVersion:
 		return &routingError{protocol.ErrMalformedFrame, "workspace requires protocol_version 13"}
-	case msg.To == protocol.Broadcast || msg.Room != "":
-		return &routingError{protocol.ErrMalformedFrame, "a message to a paired workspace goes to one agent there or its operator"}
+	case msg.To == protocol.Broadcast || (msg.Room != "" && !remoteRoomPost(msg)):
+		return &routingError{protocol.ErrMalformedFrame, "a message to a paired workspace goes to one agent there, its operator, or with room and no to, its room"}
+	case remoteRoomPost(msg) && msg.ReviewAsk != nil:
+		return &routingError{protocol.ErrMalformedFrame, "a room post can't carry a review request"}
 	case len(msg.Workspace) > 128:
 		return &routingError{protocol.ErrMalformedFrame, "workspace is a contact's key or name, at most 128 bytes"}
 	}
@@ -399,7 +401,7 @@ func checkAckCapability(msg protocol.Message, version int) *routingError {
 // checkAgentAddress keeps operator-only addressing out of agent sends.
 func checkAgentAddress(msg protocol.Message, version int) *routingError {
 	switch {
-	case msg.To == "":
+	case msg.To == "" && !remoteRoomPost(msg):
 		return &routingError{protocol.ErrMissingRecipient, "field to is required"}
 	case len(msg.Group) != 0 || len(msg.Excluded) != 0:
 		return &routingError{protocol.ErrMalformedFrame, "group sends are operator-only"}

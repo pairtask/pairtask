@@ -58,6 +58,7 @@ const (
 	ReasonInboxFull = "inbox_full"
 	ReasonBusy      = "busy"
 	ReasonNotShared = "not_shared" // a recipient agent isn't shared with the sender
+	ReasonNotMember = "not_member" // a room post from an agent that isn't a member of that room here (#622)
 	// ReasonPeerUpgrade marks, on this side only, a queued message to or
 	// from agents held back while the peer speaks a version before routing.
 	ReasonPeerUpgrade = "peer_upgrade"

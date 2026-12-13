@@ -121,7 +121,10 @@ type WorkspaceSend struct {
 // else is a conflict.
 func (s *Store) QueueWorkspaceSend(ctx context.Context, w WorkspaceSend) (RemoteReplyResult, error) {
 	m := messaging.Message{ID: w.Msg.MessageID, Text: w.Text, From: w.Msg.From, Review: w.Review, Files: w.Msg.Files}
-	if w.Msg.To != protocol.OperatorID {
+	switch {
+	case w.Msg.Room != "" && w.Msg.To == "":
+		m.Room = w.Msg.Room // a post to that workspace's room (#622)
+	case w.Msg.To != protocol.OperatorID:
 		m.To = []string{w.Msg.To}
 	}
 	if !validOutgoing(m) {
@@ -133,5 +136,7 @@ func (s *Store) QueueWorkspaceSend(ctx context.Context, w WorkspaceSend) (Remote
 	}
 	defer tx.Rollback()
 	o := outgoing{key: messageKey{w.Contact, messaging.DirOut, m.ID}, m: m, now: w.Now, localID: m.ID, supersedes: w.Supersedes, sealer: w.Sealer}
-	return queueFromAgent(ctx, tx, agentMessage{local: w.Msg, session: w.SenderSession, out: o})
+	local := w.Msg
+	local.Room = "" // that workspace's room is no room here
+	return queueFromAgent(ctx, tx, agentMessage{local: local, session: w.SenderSession, out: o})
 }

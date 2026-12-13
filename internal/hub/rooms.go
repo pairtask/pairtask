@@ -53,6 +53,9 @@ func (h *Hub) scopeAgentSend(ctx context.Context, in *Inbound) *routingError {
 	if rerr := h.assignedReplyAudience(ctx, in.Msg); rerr != nil {
 		return rerr
 	}
+	if remoteRoomPost(in.Msg) {
+		return nil // a post to a paired workspace's room: its name there (#622)
+	}
 	if in.Msg.To != protocol.Broadcast {
 		in.Msg.Room = ""
 		return nil
@@ -62,9 +65,15 @@ func (h *Hub) scopeAgentSend(ctx context.Context, in *Inbound) *routingError {
 	return rerr
 }
 
+// remoteRoomPost: an agent's post to a room of the paired workspace it
+// names (#622): a workspace and a room, and no recipient.
+func remoteRoomPost(msg protocol.Message) bool {
+	return msg.Workspace != "" && msg.Room != "" && msg.To == ""
+}
+
 // admitRoomPost refuses a new post to a room the sender isn't in.
 func (h *Hub) admitRoomPost(ctx context.Context, in Inbound) *routingError {
-	if in.Msg.Room == "" {
+	if in.Msg.Room == "" || in.Msg.Workspace != "" {
 		return nil
 	}
 	rooms, err := h.store.AgentRooms(ctx, in.From.ID)
