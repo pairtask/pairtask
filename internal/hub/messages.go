@@ -170,8 +170,9 @@ func (h *Hub) beginMessages(contact string) (end func(moved bool), ok bool) {
 		w.mu.Unlock()
 		if moved {
 			h.MessagesChanged(contact)
-			h.importsDue() // it may have staged messages for agents
-			h.consentDue() // or held one for the operator (#293)
+			h.importsDue()    // it may have staged messages for agents
+			h.roomCopiesDue() // and freed outbox room for staged room copies (#622)
+			h.consentDue()    // or held one for the operator (#293)
 		}
 		h.checkHolds() // a refusal moves nothing, yet may start a hold (#511)
 	}, true

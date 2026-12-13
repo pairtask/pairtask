@@ -53,6 +53,9 @@ func (h *Hub) background(ctx context.Context, clients map[string]*Client) {
 	if h.importDue.Swap(false) {
 		h.drainImports(ctx, clients)
 	}
+	if h.copiesDue.Swap(false) {
+		h.drainRoomCopies(ctx)
+	}
 	if h.consent.check.Swap(false) {
 		h.noteConsent(ctx)
 	}
@@ -141,7 +144,7 @@ func (h *Hub) importDone(ctx context.Context, clients map[string]*Client, imp st
 	h.seq++
 	h.deliverImport(clients, result)
 	if result.Msg.Room != "" {
-		h.relayRoomPost(ctx, result.Msg, &store.RemoteRoomMember{Room: result.Msg.Room, Contact: imp.Contact, Agent: imp.Sender}, nil)
+		h.drainRoomCopies(ctx) // a guest's room post goes on to the room's other guests
 	}
 }
 

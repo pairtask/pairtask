@@ -388,6 +388,9 @@ func persistImport(ctx context.Context, tx *sql.Tx, imp RemoteImport, at importS
 	if err != nil {
 		return ImportResult{}, err
 	}
+	if err := stageGuestPost(ctx, tx, imp, msg); err != nil {
+		return ImportResult{}, err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE message_metadata SET remote_contact = ?, remote_sender = ?, remote_reply_id = ?, remote_reply_author = ?,
     remote_epoch = ? WHERE message_id = ?`, imp.Contact, imp.Sender, nullString(imp.ReplyTo.ID), int(imp.ReplyTo.Author), src.epoch, msg.MessageID); err != nil {
 		return ImportResult{}, err

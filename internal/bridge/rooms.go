@@ -86,8 +86,11 @@ func (c *Client) checkRoom(request SendRequest) error {
 	if protocol.RoomScope(request.Room) == "" {
 		return nil
 	}
+	if request.remoteWithoutTo() {
+		return nil // a paired workspace's room: that workspace checks it (#622)
+	}
 	if request.To != protocol.Broadcast {
-		return errors.New("room applies to \"*\" only")
+		return errors.New("room applies to \"*\", or with workspace and no to, to that workspace's room")
 	}
 	if c.protocolVersion < protocol.RoomVersion {
 		return errRoomsUnsupported

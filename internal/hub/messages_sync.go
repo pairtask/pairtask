@@ -53,6 +53,7 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 		case <-tick:
 			h.syncDue(ctx, &pool, false)
 			h.noticePass(ctx, &pool)
+			h.roomCopiesDue() // a full outbox may have room now (#622)
 			collected = h.collectMessages(ctx, collected)
 		}
 	}

@@ -155,7 +155,12 @@ func (s *Store) remoteMemberInfo(ctx context.Context, room string) ([]protocol.R
 // currentRemoteMembers are the room's current remote members, with what
 // this side calls each workspace, sorted; at most limit, -1 for all.
 func (s *Store) currentRemoteMembers(ctx context.Context, room string, limit int) ([]protocol.RoomRemoteMember, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.agent_id, r.contact, COALESCE(NULLIF(c.local_name, ''), c.name) FROM room_remote_members r `+currentMemberJoin+`
+	return currentRemoteMembersIn(ctx, s.db, room, limit)
+}
+
+// currentRemoteMembersIn is currentRemoteMembers inside q.
+func currentRemoteMembersIn(ctx context.Context, q rowsQuerier, room string, limit int) ([]protocol.RoomRemoteMember, error) {
+	rows, err := q.QueryContext(ctx, `SELECT r.agent_id, r.contact, COALESCE(NULLIF(c.local_name, ''), c.name) FROM room_remote_members r `+currentMemberJoin+`
 WHERE r.room_id = ? ORDER BY r.contact, r.agent_id LIMIT ?`, room, limit)
 	if err != nil {
 		return nil, err

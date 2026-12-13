@@ -105,10 +105,11 @@ func roomsCarried(ctx context.Context, tx *sql.Tx, o outgoing) error {
 	return nil
 }
 
-// sameRoom: the message kept under key has exactly this room and author;
-// anything else is the same ID with other content.
-func sameRoom(ctx context.Context, tx *sql.Tx, key messageKey, m messaging.Message) error {
-	rows := []messaging.Row{{Contact: key.contact, Direction: key.direction, Message: messaging.Message{ID: key.id}}}
+// sameRoom: the message kept as held, in held's own pairing, has exactly
+// this room, author and assignees; anything else is the same ID with other
+// content.
+func sameRoom(ctx context.Context, tx *sql.Tx, held messaging.Row, m messaging.Message) error {
+	rows := []messaging.Row{{Contact: held.Contact, Direction: held.Direction, PairingEpoch: held.PairingEpoch, Message: messaging.Message{ID: held.ID}}}
 	if err := withRooms(ctx, tx, rows); err != nil {
 		return err
 	}
@@ -174,9 +175,6 @@ type importedRoom struct {
 
 // assigns: a copy of a room there that assigns recipients here.
 func (r importedRoom) assigns() bool { return !r.post && len(r.assigned) > 0 }
-
-// postBy: a guest's post, by an agent there.
-func (r importedRoom) postBy(sender string) bool { return r.post && sender != "" }
 
 // importRoom is an import's room; the zero value for one without.
 func importRoom(ctx context.Context, tx *sql.Tx, imp RemoteImport) (importedRoom, error) {
@@ -254,84 +252,53 @@ func importSession(imp RemoteImport, agent string) string {
 	return imp.Sessions[agent]
 }
 
-// RoomCopy is one room post as the room owner sends it to a paired
-// workspace's members of that room (#622).
-type RoomCopy struct {
-	Contact string
-	To      []string // the workspace's members of the room, the author excluded
-	Msg     protocol.Message
-	Text    string
-	// Author is the guest who wrote a post relayed on; nil for this side's
-	// own post, sent as from its sender.
-	Author *messaging.RoomAuthor
-	// Assigned are the members there the post assigns its reply to.
-	Assigned []string
-	Now      time.Time
-	Sealer   PeerSealer
-}
-
-// QueueRoomCopy queues a room post's copy for one workspace. This side's
-// own post goes as from its sender, who must be shared there like any
-// sender; a relayed guest post goes from this side's operator, naming its
-// author. Its local message is kept already: this queues only the copy.
-func (s *Store) QueueRoomCopy(ctx context.Context, c RoomCopy) error {
-	to := slices.Clone(c.To)
-	slices.Sort(to)
-	m := messaging.Message{ID: c.Msg.MessageID, Text: c.Text, To: to, Room: c.Msg.Room, Author: c.Author, Assigned: c.Assigned}
-	if c.Author == nil && c.Msg.From != protocol.OperatorID {
-		m.From = c.Msg.From
-	}
-	if !validOutgoing(m) {
-		return fmt.Errorf("%w: room copy", messaging.ErrInvalid)
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	o := outgoing{key: messageKey{c.Contact, messaging.DirOut, m.ID}, m: m, now: c.Now, localID: m.ID, sealer: c.Sealer, waits: true}
-	if _, err := queueIn(ctx, tx, o); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// ContactLabel is the name a contact gave itself, "" when unknown.
-func (s *Store) ContactLabel(ctx context.Context, contact string) (string, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return "", err
-	}
-	defer tx.Rollback()
-	return contactLabel(ctx, tx, contact)
-}
-
-// roomParent is the room post a guest's reply answers (#622): a copy this
-// side sent the guest's workspace in the same pairing, in the room the
-// reply posts to, to the guest. "" when the reply is no such answer.
+// roomParent is the message of this side's a room message answers
+// (#622), "" when it is no such answer: on the room owner's side, a guest's
+// reply to a copy this side sent the guest; on a guest's side, a copy
+// answering a post this side made to that room. Both are in the reply's
+// pairing and room.
 func roomParent(ctx context.Context, tx *sql.Tx, imp RemoteImport) (string, error) {
 	r, err := importRoom(ctx, tx, imp)
-	if err != nil || !r.postBy(imp.Sender) {
+	if err != nil || r.room == "" {
 		return "", err
 	}
-	var localID string
+	parent, found, err := sentInRoom(ctx, tx, imp, r.room)
+	if err != nil || !found {
+		return "", err
+	}
+	if r.post && !parent.sentTo(imp.Sender) {
+		return "", nil // a guest answers only what this side sent it
+	}
+	return parent.localID, nil
+}
+
+// roomSent is a message this side sent a contact in a room.
+type roomSent struct {
+	localID string
+	to      []string
+}
+
+// sentTo: it went to agent, an agent there.
+func (p roomSent) sentTo(agent string) bool { return agent != "" && slices.Contains(p.to, agent) }
+
+// sentInRoom is the message the import's reply reference names, sent to
+// its contact in its pairing, in room.
+func sentInRoom(ctx context.Context, tx *sql.Tx, imp RemoteImport, room string) (roomSent, bool, error) {
+	var p roomSent
 	var to sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT pm.local_id, pm.to_agents FROM peer_messages pm
+	err := tx.QueryRowContext(ctx, `SELECT pm.local_id, pm.to_agents FROM peer_messages pm
 JOIN peer_message_rooms pr ON pr.contact = pm.contact AND pr.pairing_epoch = COALESCE(NULLIF(pm.pairing_epoch, 0), 1)
     AND pr.direction = pm.direction AND pr.message_id = pm.message_id
 WHERE pm.contact = ? AND pm.pairing_epoch = ? AND pm.direction = 'out' AND pm.message_id = ? AND pr.room = ?
-    AND pm.local_id IS NOT NULL`, imp.Contact, imp.source().epoch, imp.ReplyTo.ID, r.room).Scan(&localID, &to)
+    AND pm.local_id IS NOT NULL`, imp.Contact, imp.source().epoch, imp.ReplyTo.ID, room).Scan(&p.localID, &to)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return p, false, nil
 	}
 	if err != nil {
-		return "", err
+		return p, false, err
 	}
-	addressed, err := groupList(to)
-	if err != nil || !slices.Contains(addressed, imp.Sender) {
-		return "", err
-	}
-	return localID, nil
+	p.to, err = groupList(to)
+	return p, err == nil, err
 }
 
 // keepBeside stores what a new message carries beside its row: its seal,

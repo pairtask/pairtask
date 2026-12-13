@@ -212,7 +212,7 @@ func queueIn(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error)
 	if err := sameFiles(ctx, tx, o.key, o.m.Files); err != nil {
 		return messaging.Row{}, err
 	}
-	if err := sameRoom(ctx, tx, o.key, o.m); err != nil {
+	if err := sameRoom(ctx, tx, row, o.m); err != nil {
 		return messaging.Row{}, err
 	}
 	if err := keepSeal(ctx, tx, o.key, o.m.Seal); err != nil {
