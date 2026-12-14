@@ -44,11 +44,14 @@ func parseChat(args []string, stderr io.Writer) (chatFlags, error) {
 	if err := fs.Parse(args); err != nil {
 		return f, err
 	}
-	if fs.NArg() != 0 || f.timeout <= 0 || f.timeout > 30*time.Second {
+	if fs.NArg() != 0 || !f.timeoutOK() {
 		return f, errors.New(chatUsage)
 	}
 	return f, nil
 }
+
+// timeoutOK: greater than zero and at most 30 s.
+func (f chatFlags) timeoutOK() bool { return f.timeout > 0 && f.timeout <= 30*time.Second }
 
 // chatLaunch is the chat against the node in dir: its operator socket,
 // and the person keys the node itself keeps.
