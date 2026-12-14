@@ -53,7 +53,7 @@ var personKeyChanges = map[string]personKeyChange{
 		"your messages from this machine can set and steer tasks here; approvals, permissions and trust stay here"},
 	pairTasks + " off": {protocol.ContactOpDenyTasks,
 		"tasks aren't on for this workspace",
-		"tasks off: your messages from this machine show as you and set nothing here"},
+		"tasks off: your messages from this machine set nothing here"},
 	pairTasksTrust: {protocol.ContactOpAllowPairbookTasks,
 		"no key of this workspace awaits trust: the space doesn't say this machine is yours, or its key is accepted already (/pair tasks on)",
 		"key trusted and tasks on: your messages from this machine can set and steer tasks here; approvals, permissions and trust stay here"},
@@ -84,7 +84,7 @@ func (m *Model) personKeyCommand(fields pairWords) tea.Cmd {
 		m.status = "open the workspace's ⇄ tab, then /pair " + word
 		return nil
 	case !ok:
-		m.status = "usage: /pair tasks on|off [KEY]"
+		m.status = "usage: /pair tasks on|off [KEY] | /pair tasks trust KEY"
 		return nil
 	}
 	keys := m.contacts.thread(key.contact).personKeys

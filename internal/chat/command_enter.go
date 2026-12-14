@@ -37,7 +37,21 @@ func (m *Model) runIfComplete() tea.Cmd {
 		}
 		return nil
 	}
+	if note := secondEnter(c, arg); note != "" {
+		m.status = note // the pick only filled the line; the next Enter is the decision
+		return nil
+	}
 	return m.runCommandLine()
+}
+
+// secondEnter: a line a pick just completed that must not run on the same
+// Enter, because running it trusts what was picked (#636); the note says
+// what the next Enter does. "" for any other line.
+func secondEnter(c command, arg argument) string {
+	if c.name != "pair" || !strings.HasPrefix(string(arg), pairTasksTrust+" ") {
+		return ""
+	}
+	return "check the whole key against your own, then press Enter to trust it and allow tasks"
 }
 
 // incomplete: the line still lacks a word, or a choice its command needs.
