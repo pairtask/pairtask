@@ -320,6 +320,26 @@ func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.Spac
 	for _, a := range w.Agents {
 		items = append(items, spaceHostAgent(at, a))
 	}
+	return append(items, m.sharedAgentItems(at, w.Workspace, items)...)
+}
+
+// sharedAgentItems are the agents a paired machine shares with this one
+// that listed doesn't hold yet. A machine lists agents in a space only when
+// its operator advertises them there; the ones it shares over its pairing
+// can be written to all the same, so they are shown under it too. None for
+// a machine that isn't paired: its conversation isn't its own.
+func (m *Model) sharedAgentItems(at agentAt, contact string, listed []navItem) []navItem {
+	t := m.contacts.threads[contact]
+	if t == nil || !at.key.isContact() {
+		return nil
+	}
+	at.machine = "" // the conversation is that machine's own
+	var items []navItem
+	for _, a := range t.directory {
+		if !slices.ContainsFunc(listed, func(it navItem) bool { return it.kind == navAgent && it.agent == a }) {
+			items = append(items, agentItem(at, a))
+		}
+	}
 	return items
 }
 
@@ -349,7 +369,9 @@ func navReachLabel(problem string) string {
 func (m *Model) managedHost(c protocol.PairingContactView) []navItem {
 	key := contactKey(c.IdentityKey)
 	tone, right := m.contactTone(key, c)
-	return []navItem{{kind: navHost, group: navSpaces, depth: 2, key: key, glyph: toneGlyph(tone), tone: tone, name: safe(navMachineName(c)), right: right}}
+	host := []navItem{{kind: navHost, group: navSpaces, depth: 2, key: key, glyph: toneGlyph(tone), tone: tone, name: safe(navMachineName(c)), right: right}}
+	at := agentAt{group: navSpaces, key: key, tone: tone, depth: 4}
+	return append(host, m.sharedAgentItems(at, c.IdentityKey, nil)...)
 }
 
 // managedSpace is the space that made a contact's pairing, when one did
