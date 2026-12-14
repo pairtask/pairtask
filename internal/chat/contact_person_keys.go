@@ -27,28 +27,31 @@ const (
 )
 
 // personKeyChange is one of the words and what it sends: its operation,
-// the keys it can apply to, and what to say when none can.
+// and what to say when no key can take it, and once it is done. Which
+// keys can take it is the protocol's rule (PersonKey.Permits), the one
+// the broker applies.
 type personKeyChange struct {
-	op      string
-	applies func(protocol.PersonKey) bool
-	none    string
-	done    string
+	op   string
+	none string
+	done string
 }
 
+func (c personKeyChange) applies(k protocol.PersonKey) bool { return k.Permits(c.op) }
+
 var personKeyChanges = map[string]personKeyChange{
-	pairMine: {protocol.ContactOpMarkSelf, func(k protocol.PersonKey) bool { return k.Accepted && !k.Self },
+	pairMine: {protocol.ContactOpMarkSelf,
 		"no accepted key of this workspace to mark as yours: /pair accept-key first",
 		"marked as yours: your signed messages from this machine show as you"},
-	pairNotMine: {protocol.ContactOpClearSelf, func(k protocol.PersonKey) bool { return k.Self },
+	pairNotMine: {protocol.ContactOpClearSelf,
 		"no key of this workspace is marked as yours",
 		"no longer marked as yours; it can't set tasks here"},
-	pairRemoveKey: {protocol.ContactOpRemovePerson, func(k protocol.PersonKey) bool { return k.Accepted },
+	pairRemoveKey: {protocol.ContactOpRemovePerson,
 		"no accepted key of this workspace to remove",
 		"acceptance removed: its messages show as signed with a key not accepted here"},
-	pairTasks + " on": {protocol.ContactOpAllowTasks, func(k protocol.PersonKey) bool { return k.Self && !k.Tasks },
+	pairTasks + " on": {protocol.ContactOpAllowTasks,
 		"tasks can be turned on only for a key marked as yours (/pair mine), and only once",
 		"your messages from this machine can set and steer tasks here; approvals, permissions and trust stay here"},
-	pairTasks + " off": {protocol.ContactOpDenyTasks, func(k protocol.PersonKey) bool { return k.Tasks },
+	pairTasks + " off": {protocol.ContactOpDenyTasks,
 		"tasks aren't on for this workspace",
 		"tasks off: your messages from this machine show as you and set nothing here"},
 }
