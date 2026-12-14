@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -18,7 +19,13 @@ func (c *Client) verified(msg protocol.Message) protocol.Message {
 	if msg.Type != protocol.TypeMsg || c.protocolVersion < protocol.SealVersion {
 		return msg
 	}
-	msg.Verification = c.ownOperator(msg, verifyFrame(msg, c.roots, c.agentID, time.Now()))
+	roots := c.roots
+	if msg.RemoteOperator() && len(msg.SigningRoots) == 1 {
+		roots = msg.SigningRoots
+	}
+	msg.Verification = c.ownOperator(msg, verifyFrame(msg, roots, c.agentID, time.Now()))
+	c.recognize(&msg)
+	msg.SigningRoots = nil
 	return msg
 }
 
@@ -120,4 +127,49 @@ func remoteID(msg protocol.Message) string {
 		return ""
 	}
 	return msg.Remote.MessageID
+}
+
+// recognize only decorates a locally verified operator signature. The
+// signature's issuer is the person key, not the device that signed it.
+func (c *Client) recognize(m *protocol.Message) {
+	v := m.Verification
+	if !verifiedPerson(v) || !directOperator(m, v.Signer.Workspace) {
+		return
+	}
+	root := m.SigningRoots[0]
+	if root.SelfSince == "" || c.ownWorkspace == "" {
+		return
+	}
+	seal, ok := personSeal(m.Seal, root)
+	if !ok {
+		return
+	}
+	if !c.signedAddress(m.Remote, seal.Header) {
+		return
+	}
+	v.Signer.SamePerson = &signing.SamePerson{By: "accepted", Since: root.SelfSince}
+	// A message sent before opt-in cannot become a task by arriving late.
+	since, err := time.Parse(time.RFC3339Nano, root.TasksSince)
+	v.OperatorDelegate = err == nil && seal.Header.CreatedAt.After(since)
+}
+
+func personSeal(text string, root protocol.SigningRoot) (signing.Seal, bool) {
+	seal, err := protocol.DecodeSeal(text)
+	if err != nil || len(seal.Chain) != 1 {
+		return signing.Seal{}, false
+	}
+	return seal, seal.Chain[0].Issuer == root.KeyID
+}
+
+func verifiedPerson(v *protocol.Verification) bool {
+	return v.State == signing.Verified && v.Signer != nil && v.Signer.Kind == signing.SenderOperator && v.Signer.Basis == signing.BasisPerson
+}
+
+func directOperator(m *protocol.Message, workspace string) bool {
+	return m.RemoteOperator() && m.Remote.Author == "" && m.Remote.Contact == workspace && len(m.SigningRoots) == 1
+}
+
+func (c *Client) signedAddress(remote *protocol.Remote, h signing.Header) bool {
+	link := protocol.PeerLink{Contact: remote.Contact, Receiver: c.ownWorkspace, ReplyID: remote.ReplyID, ReplyAuthor: remote.ReplyAuthor}
+	return slices.Contains(h.Recipients, link.Address()) && slices.Contains(h.Recipients, c.agentID) && h.InReplyTo == link.ReplyRef()
 }

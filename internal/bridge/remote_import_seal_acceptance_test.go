@@ -103,7 +103,7 @@ func (f importedSealCase) importMessage(t *testing.T, message messaging.Message)
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("pending import: %+v err=%v", pending, err)
 	}
-	imported, err := f.db.ImportRemote(ctx, pending[0], 1, f.now)
+	imported, err := f.db.ImportRemote(ctx, pending[0], uint64(message.N), f.now)
 	if err != nil || imported.State != store.ImportImported {
 		t.Fatalf("import: %+v err=%v", imported, err)
 	}
