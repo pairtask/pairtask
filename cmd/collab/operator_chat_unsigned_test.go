@@ -5,19 +5,36 @@ import (
 	"testing"
 )
 
+// countingResolver fails to resolve a key location and counts the tries.
+type countingResolver struct{ calls int }
+
+func (r *countingResolver) resolve() (string, error) {
+	r.calls++
+	return "", errors.New("no home for keys")
+}
+
 // --unsigned is the way out when keys can't be used: it must not resolve,
 // adopt or otherwise touch any key location.
 func TestUnsignedChatResolvesNoKeys(t *testing.T) {
-	resolved := 0
-	failing := func() (string, error) {
-		resolved++
-		return "", errors.New("no home for keys")
+	var r countingResolver
+	dir, err := chatKeysDir(chatConfig{unsigned: true}, r.resolve)
+	if err != nil {
+		t.Fatalf("unsigned failed: %v", err)
 	}
-	dir, err := chatKeysDir(chatConfig{unsigned: true}, failing)
-	if err != nil || dir != "" || resolved != 0 {
-		t.Fatalf("unsigned: dir %q, err %v, resolved %d times", dir, err, resolved)
+	if dir != "" {
+		t.Fatalf("unsigned named a keys directory: %q", dir)
 	}
-	if _, err := chatKeysDir(chatConfig{}, failing); err == nil || resolved != 1 {
-		t.Fatalf("signed: err %v, resolved %d times", err, resolved)
+	if r.calls != 0 {
+		t.Fatalf("unsigned resolved a key location %d times", r.calls)
+	}
+}
+
+func TestSignedChatResolvesItsKeysOnce(t *testing.T) {
+	var r countingResolver
+	if _, err := chatKeysDir(chatConfig{}, r.resolve); err == nil {
+		t.Fatal("a failing key location didn't stop a signed start")
+	}
+	if r.calls != 1 {
+		t.Fatalf("resolved %d times", r.calls)
 	}
 }
