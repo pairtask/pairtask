@@ -166,6 +166,15 @@ func (h *Hub) pageRoots(ctx context.Context, page *protocol.ContactMessagePage) 
 		return err
 	}
 	roots, err := h.signingRoots(ctx)
+	// A person key can also be the local operator's own. Select the
+	// contact's explicit decision first, including an unaccepted key.
+	if page.PersonKeys != nil {
+		scoped := make([]protocol.SigningRoot, 0, len(page.PersonKeys.Keys))
+		for _, k := range page.PersonKeys.Keys {
+			scoped = append(scoped, protocol.SigningRoot{KeyID: k.KeyID, Person: true, Workspace: page.Contact, Approved: k.Accepted})
+		}
+		roots = append(scoped, roots...)
+	}
 	page.OwnIdentity, page.SigningRoots = own, roots
 	return err
 }
@@ -199,7 +208,9 @@ func (h *Hub) stampPersonRoot(c *Client, m protocol.Message) protocol.Message {
 	if err != nil || len(seal.Chain) != 1 {
 		return m
 	}
-	root, err := h.store.DeliveryRoot(context.Background(), m, seal.Chain[0].Issuer)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	root, err := h.store.DeliveryRoot(ctx, m, seal.Chain[0].Issuer)
 	if err != nil {
 		h.log.Error("person key unavailable", "error", err)
 		root.Approved = false

@@ -685,12 +685,14 @@ user can use the operator socket. It cannot prove who clicked a control.
 
 The receiving adapter checks the signature and labels the message
 `origin=remote` with the original contact. A verified person signature
-may show `verification.signer.same_person.by=accepted`. Only a fresh
+may show `verification.signer.same_person.by=accepted`. Only a
 delivery also marked `verification.operator_delegate=true` may set tasks
 in a supporting harness. It cannot approve an action, answer an operator
 decision, change permissions, or authorize pairing, sharing or key changes.
 A message signed or received before opt-in cannot acquire that authority
-later. Recovered inbox messages carry no delegation. Clock skew may keep a
+later. A message queued for an offline agent can still qualify if the same
+grant remains in force when delivered. Deduplicate by message ID on replay.
+Clock skew may keep a
 new message from qualifying. Revocation affects subsequent deliveries.
 
 A directory can suggest a workspace or change its availability. It cannot

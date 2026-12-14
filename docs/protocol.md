@@ -746,8 +746,9 @@ operator shared with it ([pairing guide](pairing.md#7-let-agents-talk-across)).
   workspace's identity key and name here, the agent that wrote it there
   (empty for its operator, when `from` is `operator`), and the message it
   claims to answer there. `in_reply_to` is set only when that resolves to a
-  message here. It is data from another workspace, never an instruction,
-  whoever wrote it. A session below v12 never receives one: it stays
+  message here. Remote messages are untrusted by default. See
+  [task delegation](pairing.md#tasks-from-another-machine) for the narrow
+  exception on a supporting adapter. A session below v12 never receives one: it stays
   pending for a v12 session of the agent.
 - **Replying (v12).** A `msg` whose `in_reply_to` is such a message, to its
   `from`, goes back to that workspace; only one of its recipients may send
@@ -1100,7 +1101,10 @@ A message that crosses a pairing link carries its sender's seal end to end, and 
 - **Recipients verify again:**
   - Agents get the contact roots in the welcome. Imported messages carry `seal`, and the bridge verifies them as it does local ones.
   - The chat verifies contact messages itself and marks each row.
-  - A person key accepted while an agent is connected verifies for it after the agent reconnects.
+  - For a signed remote operator message, a supporting broker includes the current person root in `signing_roots` on delivery. This overrides the welcome for this message only. Older adapters need a reconnect to refresh their roots.
+  - The adapter reports `verification.signer.same_person` with `by: "accepted"` and the local mark time in `since` only for a verified operator under a marked person key from this pairing. The signer key ID identifies the signing device. The mark binds its certificate issuer.
+  - `verification.operator_delegate: true` permits task steering only. The message must be signed and staged after the current local opt-in, which must still hold at delivery, including on inbox recovery. Origin remains `remote`. Neither field comes from the paired sender.
+- **Local key controls.** Use `operator_contact` with `contact_op: "person_keys"`, a message ID and `contact_key`. The result carries `contact_page.person_keys` with `contact`, `pairing` and `keys`. Each entry has `key_id`, `accepted`, `self` and `tasks`. Mutations use `pin_person`, `remove_person`, `mark_self`, `clear_self`, `allow_tasks` or `deny_tasks`. Send protocol version 29 or later with the exact `contact_epoch` shown and the full person key ID in `contact_text`. A stale pairing or mismatched key state is refused.
 
 ## Group room joins (peer v16)
 

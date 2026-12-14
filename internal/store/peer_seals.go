@@ -38,6 +38,11 @@ CREATE TABLE IF NOT EXISTS peer_seal_policy (
     require INTEGER NOT NULL,
     set_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS shared_person_pins (
+    workspace TEXT NOT NULL,
+    key_id TEXT NOT NULL,
+    PRIMARY KEY (workspace,key_id)
+);
 CREATE TABLE IF NOT EXISTS local_person_marks (
  contact TEXT NOT NULL, key_id TEXT NOT NULL, pairing_epoch INTEGER NOT NULL, marked_at TEXT NOT NULL,
  tasks_since TEXT NOT NULL DEFAULT '',
@@ -212,7 +217,7 @@ func ownIdentity(ctx context.Context, q rowQuerier) (string, bool, error) {
 // contactRoots are the keys a contact's seals verify against here: its
 // workspace key, and the person keys pinned for it.
 func contactRoots(ctx context.Context, tx *sql.Tx, contact string) (signing.Roots, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT key_id, person, workspace, approved FROM signing_roots WHERE workspace = ?`, contact)
+	rows, err := tx.QueryContext(ctx, `SELECT key_id, person, workspace, approved FROM `+contactPins+` WHERE workspace = ?`, contact)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +245,7 @@ func notePersonKey(ctx context.Context, tx *sql.Tx, contact, keyID string) error
 // operator hasn't accepted here, oldest first.
 func (p *PeerMessages) PendingPersonKeys(ctx context.Context, contact string) ([]string, error) {
 	return queryStrings(ctx, p.db, `SELECT key_id FROM peer_person_keys k WHERE contact = ?1
-		AND NOT EXISTS (SELECT 1 FROM signing_roots r WHERE r.key_id = k.key_id AND r.workspace = ?1 AND r.approved)
+		AND NOT EXISTS (SELECT 1 FROM `+contactPins+` r WHERE r.key_id = k.key_id AND r.workspace = ?1 AND r.approved)
 		ORDER BY first_seen, key_id`, contact)
 }
 
@@ -250,14 +255,22 @@ var ErrNoSuchPersonKey = errors.New("store: no pending person key for that conta
 // AcceptPersonKey is the operator's acceptance of a contact's person key:
 // one the contact signed with here, pinned for that contact alone.
 func (s *Store) AcceptPersonKey(ctx context.Context, contact, keyID string, at time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	var seen int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM peer_person_keys WHERE contact = ? AND key_id = ?`, contact, keyID).Scan(&seen); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM peer_person_keys WHERE contact = ? AND key_id = ?`, contact, keyID).Scan(&seen); err != nil {
 		return err
 	}
 	if seen == 0 {
 		return ErrNoSuchPersonKey
 	}
-	return s.PinSigningRoot(ctx, protocol.SigningRoot{KeyID: keyID, Person: true, Workspace: contact, Approved: true}, at)
+	if err := pinContactPerson(ctx, tx, contact, keyID, at); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // sealReplay is a replayed message's key and the seal it came with.
