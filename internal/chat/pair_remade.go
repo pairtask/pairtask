@@ -53,4 +53,3 @@ func (m *Model) remadeCardRows(c protocol.PairingContactView) []renderLine {
 	}
 	return m.contactDetailRows(note, warnStyle)
 }
-
