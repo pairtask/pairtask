@@ -1,0 +1,128 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"slices"
+	"time"
+
+	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/pairbook"
+)
+
+// Roster grants are distinct from manual marks. A membership interruption
+// ends the grant, even if a later roster binds both machines again.
+const rosterTasksSchema = `
+CREATE TABLE IF NOT EXISTS roster_tasks (
+ contact TEXT NOT NULL, pairing_epoch INTEGER NOT NULL, key_id TEXT NOT NULL,
+ space TEXT NOT NULL, person TEXT NOT NULL, own TEXT NOT NULL,
+ expires INTEGER NOT NULL, since TEXT NOT NULL,
+ PRIMARY KEY(contact,key_id)
+);
+`
+
+type rosterLink struct {
+	space, person, own string
+	expires            int64
+}
+
+// Read the signed map, its pin and rollback mark in the same snapshot
+// as the decision. An expired or suspended map never identifies a person.
+func rosterFor(ctx context.Context, tx *sql.Tx, contact, requiredSpace string) (rosterLink, error) {
+	own, known, err := ownIdentity(ctx, tx)
+	if err != nil || !known {
+		return rosterLink{}, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT p.space,p.owner,m.map,m.version,m.digest
+ FROM space_pins p JOIN space_maps m USING(space)
+ LEFT JOIN space_map_suspensions s USING(space) WHERE s.space IS NULL AND (?1='' OR p.space=?1) ORDER BY p.space`, requiredSpace)
+	if err != nil {
+		return rosterLink{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		v, err := verifiedRoster(rows)
+		if err != nil {
+			return rosterLink{}, err
+		}
+		p, ok := v.BoundTo(own)
+		if ok && slices.Contains(p.Workspaces, contact) {
+			return rosterLink{v.Space, p.Selector(), own, v.ExpiresAt}, nil
+		}
+	}
+	return rosterLink{}, rows.Err()
+}
+
+func verifiedRoster(rows *sql.Rows) (pairbook.VerifiedMap, error) {
+	var space, owner, version string
+	var body, digest []byte
+	if err := rows.Scan(&space, &owner, &body, &version, &digest); err != nil {
+		return pairbook.VerifiedMap{}, err
+	}
+	m, mark, ok, err := decodeSpaceMap(body, version, digest)
+	if err != nil || !ok {
+		return pairbook.VerifiedMap{}, nil
+	}
+	v, err := m.Verify(space, owner, mark, time.Now())
+	if err != nil {
+		return pairbook.VerifiedMap{}, nil
+	}
+	return v, nil
+}
+
+func (l rosterLink) enable(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
+	now := time.Now()
+	if l.space == "" || now.UnixMilli() >= l.expires {
+		return ErrPersonKeyChanged
+	}
+	if err := forgetRosterTasks(ctx, tx, m); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO roster_tasks(contact,pairing_epoch,key_id,space,person,own,expires,since)
+ VALUES (?,?,?,?,?,?,?,?)`, m.ContactKey, m.ContactEpoch, m.ContactText, l.space, l.person, l.own, l.expires, msgStamp(now))
+	return err
+}
+
+func forgetRosterTasks(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM roster_tasks WHERE contact=? AND key_id=?", m.ContactKey, m.ContactText)
+	return err
+}
+
+// Refresh only uninterrupted grants. Compare the stable person selector
+// and both workspace keys, never names or addresses.
+func renewRosterTasks(ctx context.Context, tx *sql.Tx, v pairbook.VerifiedMap, now time.Time) error {
+	own, _, err := ownIdentity(ctx, tx)
+	if err != nil {
+		return err
+	}
+	me, _ := v.BoundTo(own)
+	machines, err := json.Marshal(me.Workspaces)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM roster_tasks WHERE space=? AND
+ (own<>? OR person<>? OR NOT EXISTS (SELECT 1 FROM json_each(?) WHERE value=contact))`,
+		v.Space, own, me.Selector(), string(machines))
+	if err != nil {
+		return err
+	}
+	// A lapse pauses the switch. Reset the lower time bound so no
+	// message signed or staged during the gap acquires authority on replay.
+	_, err = tx.ExecContext(ctx, `UPDATE roster_tasks SET expires=?,
+ since=CASE WHEN expires<=? THEN ? ELSE since END WHERE space=?`, v.ExpiresAt, now.UnixMilli(), msgStamp(now), v.Space)
+	return err
+}
+
+func rosterOptIn(op string) bool {
+	return op == protocol.ContactOpAllowTasks || op == protocol.ContactOpAllowPairbookTasks
+}
+
+func (l rosterLink) trustAndEnable(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
+	if m.ContactOp == protocol.ContactOpAllowPairbookTasks {
+		if err := pinContactPerson(ctx, tx, personPin{m.ContactKey, m.ContactText}, time.Now()); err != nil {
+			return err
+		}
+	}
+	return l.enable(ctx, tx, m)
+}

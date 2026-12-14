@@ -129,15 +129,15 @@ func remoteID(msg protocol.Message) string {
 	return msg.Remote.MessageID
 }
 
-// recognize only decorates a locally verified operator signature. The
+// recognize labels a valid operator signature without upgrading its trust. The
 // signature's issuer is the person key, not the device that signed it.
 func (c *Client) recognize(m *protocol.Message) {
 	v := m.Verification
-	if !verifiedPerson(v) || !directOperator(m, v.Signer.Workspace) {
+	if !signedPerson(v) || !directOperator(m, v.Signer.Workspace) {
 		return
 	}
 	root := m.SigningRoots[0]
-	if root.SelfSince == "" || c.ownWorkspace == "" {
+	if c.ownWorkspace == "" {
 		return
 	}
 	seal, ok := personSeal(m.Seal, root)
@@ -147,10 +147,20 @@ func (c *Client) recognize(m *protocol.Message) {
 	if !c.signedAddress(m.Remote, seal.Header) {
 		return
 	}
+	recognizeSigner(v, root, seal.Header.CreatedAt)
+}
+
+func recognizeSigner(v *protocol.Verification, root protocol.SigningRoot, signed time.Time) {
+	if root.PairbookSelf {
+		v.Signer.SamePerson = &signing.SamePerson{By: "pairbook"}
+	}
+	if v.State != signing.Verified || root.SelfSince == "" {
+		return
+	}
 	v.Signer.SamePerson = &signing.SamePerson{By: "accepted", Since: root.SelfSince}
 	// A message sent before opt-in cannot become a task by arriving late.
 	since, err := time.Parse(time.RFC3339Nano, root.TasksSince)
-	v.OperatorDelegate = err == nil && seal.Header.CreatedAt.After(since)
+	v.OperatorDelegate = err == nil && signed.After(since)
 }
 
 func personSeal(text string, root protocol.SigningRoot) (signing.Seal, bool) {
@@ -161,8 +171,11 @@ func personSeal(text string, root protocol.SigningRoot) (signing.Seal, bool) {
 	return seal, seal.Chain[0].Issuer == root.KeyID
 }
 
-func verifiedPerson(v *protocol.Verification) bool {
-	return v.State == signing.Verified && v.Signer != nil && v.Signer.Kind == signing.SenderOperator && v.Signer.Basis == signing.BasisPerson
+func signedPerson(v *protocol.Verification) bool {
+	if v.State != signing.Verified && v.State != signing.Unverified {
+		return false
+	}
+	return v.Signer != nil && v.Signer.Kind == signing.SenderOperator && v.Signer.Basis == signing.BasisPerson
 }
 
 func directOperator(m *protocol.Message, workspace string) bool {
