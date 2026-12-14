@@ -22,52 +22,17 @@ func expectJoinReason(t *testing.T, f workspaceStoreFixture, n m.RoomJoin, want 
 	}
 }
 
-func TestJoinStoreAcceptanceOutcomeScope(t *testing.T) {
-	ctx := context.Background()
+func TestLegacyGroupAskIsSettledWithoutAdmission(t *testing.T) {
 	f := workspaceStore(t)
+	ctx := context.Background()
 	n := joinStoreRequest(1)
-	a := store.RoomJoinAsk{Contact: f.key, Space: n.Space, Group: n.Group, Claim: n.Claim, Room: n.Room, Agents: n.Agents}
-	pairOK(t, f.db.AskRoomJoin(ctx, a, messageAt))
+	f.db.SetRosterCheck(func(string, string, string) store.Roster { return store.RosterMember })
+	pairOK(t, f.db.LinkGroupRoom(ctx, store.GroupRoomLink{Space: n.Space, Group: n.Group, Claim: n.Claim, Room: n.Room, Name: "devs"}, messageAt))
+	pairOK(t, f.db.PeerMessages().SetPeerDirectory(ctx, f.key, n.Agents, messageAt))
+	expectJoinReason(t, f, n, m.RoomJoinNotHost)
 	f = consentStoreReopen(t, f)
-	n.Side, n.State = m.RoomJoinHost, m.RoomJoinAccepted
-	bad := n
-	bad.Room = "elsewhere"
-	expectJoinReason(t, f, bad, m.RoomJoinUnknownRequest)
-	bad = n
-	bad.Agents = []string{"other"}
-	expectJoinReason(t, f, bad, m.RoomJoinUnknownRequest)
-	expectJoinReason(t, f, n, "")
-	expectJoinReason(t, f, n, "")
-	pairOK(t, f.db.AskRoomJoin(ctx, a, messageAt))
-	expectJoinReason(t, f, n, m.RoomJoinUnknownRequest)
-	views, err := f.db.RoomJoinsAsked(ctx)
+	expectJoinReason(t, f, n, m.RoomJoinNotHost)
+	members, err := f.db.RemoteRoomMembers(ctx, n.Room)
 	pairOK(t, err)
-	if len(views) != 1 {
-		t.Fatalf("expected one request: %+v", views)
-	}
-	if views[0].Outcome.State != "" || views[0].Request.Seq != 2 {
-		t.Fatalf("new request %+v", views)
-	}
-}
-
-func TestJoinStoreAcceptancePendingBound(t *testing.T) {
-	ctx := context.Background()
-	f := workspaceStore(t)
-	for i := 1; i <= 17; i++ {
-		n := joinStoreRequest(i)
-		l := store.GroupRoomLink{Space: n.Space, Group: n.Group, Claim: n.Claim, Room: n.Room}
-		pairOK(t, f.db.LinkGroupRoom(ctx, l, messageAt))
-		if i == 1 {
-			n.State = m.RoomJoinWithdrawn
-			n.Agents = nil
-		}
-		expectJoinReason(t, f, n, "")
-	}
-	n := joinStoreRequest(1)
-	n.Seq, n.RequestSeq = 2, 2
-	expectJoinReason(t, f, n, m.RoomJoinFull)
-	n = joinStoreRequest(2)
-	expectJoinReason(t, f, n, "")
-	n.Seq, n.RequestSeq = 2, 2
-	expectJoinReason(t, f, n, "")
+	pairEqual(t, len(members), 0)
 }

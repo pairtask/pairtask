@@ -93,10 +93,6 @@ var spaceSpecs = []spaceSpec{
 	{"groups", "", "in a space tab: your groups, each one's room and the requests to join it", noArgs, "groups"},
 	{"host", "GROUP ROOM", "in a space tab: host a room here for a group; adds nobody", anyArg, "offer"},
 	{"unhost", "GROUP", "in a space tab: stop being listed as a group's host; the room stays", oneWord("GROUP"), "unoffer"},
-	{"ask", "GROUP AGENT...", "in a space tab: ask the group's host to add your agents to its room", anyArg, "ask"},
-	{"withdraw", "GROUP", "in a space tab: take your request to join a group's room back", oneWord("GROUP"), "withdraw"},
-	{"admit", "GROUP WORKSPACE AGENT...", "in a space tab, as host: add the named agents a workspace asked to join with", anyArg, "admit"},
-	{"decline", "GROUP WORKSPACE", "in a space tab, as host: decline a workspace's request", anyArg, "decline"},
 	{"leave", "[SPACE NAME]", "in a space tab: say what leaving takes; with the space's name, leave", anyArg, ""},
 }
 
@@ -312,7 +308,7 @@ func (d SpaceActionDone) shown() bool {
 	switch d.Request.Verb {
 	case "invite", "requests":
 		return true
-	case "groups", "host", "unhost", "ask", "withdraw", "admit", "decline":
+	case "groups", "host", "unhost":
 		return true // each answers with the groups as they stand, several lines (#628)
 	case "leave":
 		return !d.Request.Confirm

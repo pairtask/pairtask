@@ -28,3 +28,15 @@ func TestRoomsReplaceGroupVerbsInDiscovery(t *testing.T) {
 		}
 	}
 }
+
+func TestRoomsNoLongerAcceptRequestCommands(t *testing.T) {
+	for _, line := range []string{"ask design @alpha", "withdraw design", "admit design home @alpha", "decline design home"} {
+		verb := strings.Fields(line)[0]
+		if c, _ := lookupCommand(argument(verb)); c.run != nil {
+			t.Errorf("/%s still active", verb)
+		}
+		if roomsArg(argument(line)) == nil {
+			t.Errorf("/rooms %s still active", line)
+		}
+	}
+}
