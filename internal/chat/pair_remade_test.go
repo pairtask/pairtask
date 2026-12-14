@@ -18,9 +18,10 @@ func TestAFirstPairingShowsOnlyWhenItWasPaired(t *testing.T) {
 	}
 }
 
-// A remade pairing shows both dates, says nothing is shared now, lists
-// what was shared before and gives the command that shares it again.
-func TestARemadePairingSaysWhenAndHowToShareAgain(t *testing.T) {
+// A remade pairing shows both dates and states which agents were shared
+// before and aren't now. It names the ordinary command and recommends
+// nothing.
+func TestARemadePairingSaysWhenAndWhatIsNoLongerShared(t *testing.T) {
 	made := time.Date(2026, 12, 14, 8, 10, 0, 0, time.UTC)
 	c := protocol.PairingContactView{EstablishedAt: time.Date(2026, 12, 10, 12, 7, 0, 0, time.UTC), MadeAt: &made,
 		SharedBefore: []string{"builder", "tester"}}
@@ -29,10 +30,25 @@ func TestARemadePairingSaysWhenAndHowToShareAgain(t *testing.T) {
 		t.Fatalf("dates: %q", since)
 	}
 	note := remadeNote(c)
-	for _, want := range []string{"made again " + when(made), "nothing you shared before is shared now", "you shared builder, tester", "/pair share builder tester"} {
+	for _, want := range []string{"made again " + when(made), "shared before it, not shared now: builder, tester", "/pair share AGENT", "if you still want to"} {
 		if !strings.Contains(note, want) {
 			t.Errorf("%q lacks %q", note, want)
 		}
+	}
+	for _, not := range []string{"/pair share builder", "nothing", "share them again"} {
+		if strings.Contains(note, not) {
+			t.Errorf("%q reads as a recommendation or overstates: %q", note, not)
+		}
+	}
+}
+
+// After some were shared again, the note names only the rest and never
+// says nothing is shared.
+func TestAPartlySharedRemadePairingNamesOnlyTheRest(t *testing.T) {
+	made := time.Date(2026, 12, 14, 8, 10, 0, 0, time.UTC)
+	note := remadeNote(protocol.PairingContactView{MadeAt: &made, SharedBefore: []string{"tester"}})
+	if !strings.Contains(note, "not shared now: tester") || strings.Contains(note, "builder") || strings.Contains(note, "nothing") {
+		t.Fatalf("partly shared: %q", note)
 	}
 }
 
