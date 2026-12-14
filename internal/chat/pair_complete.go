@@ -18,7 +18,7 @@ var pairVerbs = []string{"open", "find", "status", "cancel", "accept", "reject",
 
 // contactPairVerbs are offered too in a contact's tab, where they act.
 var contactPairVerbs = []string{pairShare, pairUnshare, pairReviews, pairApprove, pairDecline, pairName, pairAddress, pairCheck, pairPause, pairResume, pairUnpair,
-	pairBlock, pairAcceptKey, pairRequireSeals}
+	pairBlock, pairAcceptKey, pairMine, pairNotMine, pairTasks, pairRemoveKey, pairRequireSeals}
 
 // pairVerbsHere are the /pair words that act in the open tab.
 func (m *Model) pairVerbsHere() []string {
@@ -53,6 +53,10 @@ var pairUsages = map[string]string{
 	"allow":          "allow NAME|KEY: lift a block; a shared team space may connect it again",
 	pairAcceptKey:    "accept-key [KEY]: in a ⇄ tab, approve that operator's person key after comparing its full fingerprint with them; KEY is needed when several await; Tab lists them",
 	pairRequireSeals: "require-seals on|off: in a ⇄ tab, refuse that workspace's unsigned messages, or take them again marked unsigned",
+	pairMine:         "mine [KEY]: in a ⇄ tab, mark that machine's accepted person key as yours: its signed messages show as you",
+	pairNotMine:      "not-mine [KEY]: take that mark back; tasks go with it",
+	pairTasks:        "tasks on|off [KEY]: on a key marked as yours, let its messages set and steer tasks here; approvals, permissions and trust stay here",
+	pairRemoveKey:    "remove-key [KEY]: take back acceptance of that machine's person key, and the mark with it",
 	"consent":        "consent [ID | contact:NAME | on NAME | off NAME | reset NAME AGENT OPERATION]: what paired workspaces wait for you to decide",
 }
 
@@ -115,6 +119,10 @@ var pairWordChoices = map[string]func(*Model, argLine) []string{
 	protocol.PairingOpSettle: (*Model).operationChoices,
 	pairConsent:              (*Model).consentCompletions,
 	pairAcceptKey:            (*Model).pendingPersonKeyChoices,
+	pairMine:                 (*Model).personKeyChoices,
+	pairNotMine:              (*Model).personKeyChoices,
+	pairTasks:                (*Model).personKeyChoices,
+	pairRemoveKey:            (*Model).personKeyChoices,
 	pairRequireSeals:         (*Model).sealsChoices,
 }
 
