@@ -244,6 +244,7 @@ type retireStep struct{ label, query string }
 var retireSteps = []retireStep{
 	{"", `DELETE FROM shared_person_pins WHERE workspace=?1`},
 	{"", `DELETE FROM local_person_marks WHERE contact=?1`},
+	{"", `DELETE FROM roster_tasks WHERE contact=?1`},
 	{"", `UPDATE signing_roots SET approved=0 WHERE person=1 AND workspace=?1 AND key_id IN (SELECT key_id FROM peer_person_keys WHERE contact=?1)`},
 	{"", `DELETE FROM peer_person_keys WHERE contact=?1`},
 	{"", `UPDATE claim_notices_out SET pending=0, dropped='unpaired'

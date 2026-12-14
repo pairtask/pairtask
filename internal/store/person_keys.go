@@ -27,17 +27,24 @@ func (s *Store) PersonKeys(ctx context.Context, m protocol.Message, auditID int6
 	if err != nil {
 		return view, err
 	}
-	if err := applyKeyRequest(ctx, tx, m, keyIntent{view.Pairing, auditID}); err != nil {
+	link, err := rosterFor(ctx, tx, m.ContactKey, "")
+	if err != nil {
 		return view, err
 	}
-	view.Keys, err = readKeys(ctx, tx, view)
+	if err := applyKeyRequest(ctx, tx, m, keyIntent{view.Pairing, auditID, link}); err != nil {
+		return view, err
+	}
+	view.Keys, err = readKeys(ctx, tx, view, link.space != "")
 	if err != nil {
 		return view, err
 	}
 	return view, tx.Commit()
 }
 
-type keyIntent struct{ pairing, auditID int64 }
+type keyIntent struct {
+	pairing, auditID int64
+	link             rosterLink
+}
 
 // The list operation is read-only. A change must match the pairing the
 // operator saw and commit its audit outcome with the key decision.
@@ -48,7 +55,7 @@ func applyKeyRequest(ctx context.Context, tx *sql.Tx, m protocol.Message, intent
 	if m.ContactEpoch != intent.pairing {
 		return ErrPersonKeyChanged
 	}
-	if err := changeKey(ctx, tx, m); err != nil {
+	if err := changeKey(ctx, tx, m, intent.link); err != nil {
 		return err
 	}
 	return finishAudit(ctx, tx, intent.auditID, AuditOutcome{Result: AuditAccepted, Detail: m.ContactText})
@@ -61,14 +68,16 @@ const contactPins = `(SELECT key_id,person,workspace,approved FROM signing_roots
  JOIN signing_roots r ON r.key_id=p.key_id AND r.person=1)`
 
 const personKeyRows = `SELECT k.key_id, COALESCE(r.approved,0), COALESCE(r.approved,0) AND m.key_id IS NOT NULL,
- COALESCE(r.approved,0) AND COALESCE(m.tasks_since,'')!=''
+ COALESCE(r.approved,0) AND COALESCE(NULLIF(m.tasks_since,''),g.since,'')!='',
+ COALESCE(r.approved,0) AND COALESCE(g.expires<=?3,0)
  FROM peer_person_keys k
  LEFT JOIN ` + contactPins + ` r ON r.key_id=k.key_id AND r.person=1 AND r.workspace=k.contact
  LEFT JOIN local_person_marks m ON m.contact=k.contact AND m.key_id=k.key_id AND m.pairing_epoch=?2
+ LEFT JOIN roster_tasks g ON g.contact=k.contact AND g.key_id=k.key_id AND g.pairing_epoch=?2
  WHERE k.contact=?1`
 
-func readKeys(ctx context.Context, tx *sql.Tx, v protocol.PersonKeys) ([]protocol.PersonKey, error) {
-	rows, err := tx.QueryContext(ctx, personKeyRows+" ORDER BY k.first_seen,k.key_id", v.Contact, v.Pairing)
+func readKeys(ctx context.Context, tx *sql.Tx, v protocol.PersonKeys, roster bool) ([]protocol.PersonKey, error) {
+	rows, err := tx.QueryContext(ctx, personKeyRows+" ORDER BY k.first_seen,k.key_id", v.Contact, v.Pairing, time.Now().UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -76,25 +85,30 @@ func readKeys(ctx context.Context, tx *sql.Tx, v protocol.PersonKeys) ([]protoco
 	keys := []protocol.PersonKey{}
 	for rows.Next() {
 		var k protocol.PersonKey
-		if err := rows.Scan(&k.KeyID, &k.Accepted, &k.Self, &k.Tasks); err != nil {
+		if err := rows.Scan(&k.KeyID, &k.Accepted, &k.Self, &k.Tasks, &k.TasksPaused); err != nil {
 			return nil, err
 		}
+		k.PairbookSelf = roster
 		keys = append(keys, k)
 	}
 	return keys, rows.Err()
 }
 
-func changeKey(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
+func changeKey(ctx context.Context, tx *sql.Tx, m protocol.Message, link rosterLink) error {
 	var k protocol.PersonKey
-	err := tx.QueryRowContext(ctx, personKeyRows+" AND k.key_id=?3", m.ContactKey, m.ContactEpoch, m.ContactText).Scan(&k.KeyID, &k.Accepted, &k.Self, &k.Tasks)
+	err := tx.QueryRowContext(ctx, personKeyRows+" AND k.key_id=?4", m.ContactKey, m.ContactEpoch, time.Now().UnixMilli(), m.ContactText).Scan(&k.KeyID, &k.Accepted, &k.Self, &k.Tasks, &k.TasksPaused)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNoSuchPersonKey
 	}
 	if err != nil {
 		return err
 	}
+	k.PairbookSelf = link.space != ""
 	if !k.Permits(m.ContactOp) {
 		return ErrPersonKeyChanged
+	}
+	if !k.Self && rosterOptIn(m.ContactOp) {
+		return link.trustAndEnable(ctx, tx, m)
 	}
 	return applyPersonKey(ctx, tx, m)
 }
@@ -109,6 +123,9 @@ func applyPersonKey(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
 	case protocol.ContactOpAllowTasks:
 		return taskSetting(ctx, tx, m, msgStamp(time.Now()))
 	case protocol.ContactOpDenyTasks:
+		if err := forgetRosterTasks(ctx, tx, m); err != nil {
+			return err
+		}
 		return taskSetting(ctx, tx, m, "")
 	case protocol.ContactOpRemovePerson, protocol.ContactOpClearSelf:
 		return clearPersonMark(ctx, tx, m)
@@ -118,6 +135,9 @@ func applyPersonKey(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
 }
 
 func clearPersonMark(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
+	if err := forgetRosterTasks(ctx, tx, m); err != nil {
+		return err
+	}
 	if m.ContactOp == protocol.ContactOpRemovePerson {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM shared_person_pins WHERE workspace=? AND key_id=?`, m.ContactKey, m.ContactText); err != nil {
 			return err
@@ -140,26 +160,56 @@ func taskSetting(ctx context.Context, tx *sql.Tx, m protocol.Message, since stri
 // can be stale by the time the agent receives a message.
 func (s *Store) DeliveryRoot(ctx context.Context, msg protocol.Message, key string) (protocol.SigningRoot, error) {
 	r := protocol.SigningRoot{KeyID: key, Person: true, Workspace: msg.Remote.Contact}
-	var since, tasks string
-	err := s.db.QueryRowContext(ctx, `SELECT r.approved,COALESCE(m.marked_at,''),
- CASE WHEN c.paused_at='' AND c.space_held_since='' AND i.staged_at>m.tasks_since THEN m.tasks_since ELSE '' END
- FROM remote_imports i JOIN peer_contacts c ON i.contact=c.identity_key AND i.pairing_epoch=c.pairing_epoch
- JOIN `+contactPins+` r ON r.workspace=i.contact AND r.person=1 AND r.key_id=?4
- LEFT JOIN local_person_marks m ON m.contact=i.contact AND m.pairing_epoch=i.pairing_epoch AND m.key_id=r.key_id
- WHERE i.contact=?1 AND i.local_id=?2 AND i.remote_id=?3 AND c.unpaired_at='' AND `+pairingConfirmed,
-		r.Workspace, msg.MessageID, msg.Remote.MessageID, key).Scan(&r.Approved, &since, &tasks)
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, nil
-	}
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return r, err
 	}
-	if r.Approved && msg.Remote.Author == "" {
-		r.SelfSince = since
-		r.TasksSince = tasks
+	defer tx.Rollback()
+	var d deliveryGrant
+	err = tx.QueryRowContext(ctx, deliveryDecision, r.Workspace, msg.MessageID, msg.Remote.MessageID, key, time.Now().UnixMilli()).Scan(&r.Approved, &d.since, &d.tasks, &d.roster, &d.link.space, &d.link.person, &d.link.own, &d.link.expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, nil
 	}
-	return r, err
+	if err != nil || msg.Remote.Author != "" {
+		return r, err
+	}
+	link, err := rosterFor(ctx, tx, r.Workspace, d.link.space)
+	if err != nil {
+		return r, err
+	}
+	return d.decision(r, link), nil
 }
+
+type deliveryGrant struct {
+	since, tasks, roster string
+	link                 rosterLink
+}
+
+// Authority follows only the exact space and person used for opt-in.
+// Another common space can never stand in for the one that lost its grant.
+func (d deliveryGrant) decision(r protocol.SigningRoot, current rosterLink) protocol.SigningRoot {
+	r.PairbookSelf = current.space != ""
+	if !r.Approved {
+		return r
+	}
+	r.SelfSince, r.TasksSince = d.since, d.tasks
+	if d.roster != "" && d.link == current {
+		r.SelfSince, r.TasksSince = d.roster, d.roster
+	}
+	return r
+}
+
+// Require both the original import and the live pairing. A task has to be
+// staged after opt-in. The adapter separately checks the signed timestamp.
+const deliveryDecision = `SELECT COALESCE(r.approved,0),COALESCE(m.marked_at,''),
+ CASE WHEN c.paused_at='' AND c.space_held_since='' AND i.staged_at>m.tasks_since THEN m.tasks_since ELSE '' END,
+ CASE WHEN c.paused_at='' AND c.space_held_since='' AND i.staged_at>g.since THEN g.since ELSE '' END,
+ COALESCE(g.space,''),COALESCE(g.person,''),COALESCE(g.own,''),COALESCE(g.expires,0)
+ FROM remote_imports i JOIN peer_contacts c ON i.contact=c.identity_key AND i.pairing_epoch=c.pairing_epoch
+ LEFT JOIN ` + contactPins + ` r ON r.workspace=i.contact AND r.person=1 AND r.key_id=?4
+ LEFT JOIN local_person_marks m ON m.contact=i.contact AND m.pairing_epoch=i.pairing_epoch AND m.key_id=r.key_id
+ LEFT JOIN roster_tasks g ON g.contact=i.contact AND g.pairing_epoch=i.pairing_epoch AND g.key_id=r.key_id AND g.expires>?5
+ WHERE i.contact=?1 AND i.local_id=?2 AND i.remote_id=?3 AND c.unpaired_at='' AND ` + pairingConfirmed
 
 type personPin struct{ contact, key string }
 

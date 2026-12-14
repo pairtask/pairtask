@@ -45,7 +45,7 @@ type Signer struct {
 	KeyID      string      `json:"key_id"`
 }
 
-// SamePerson identifies an explicit local decision. It grants no authority.
+// SamePerson records a local decision or a signed roster match. Neither grants authority alone.
 type SamePerson struct {
 	By    string `json:"by"`
 	Since string `json:"since"`
