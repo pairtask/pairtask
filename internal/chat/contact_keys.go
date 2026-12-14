@@ -107,6 +107,10 @@ func (m *Model) contactRequireSealsResult(req pendingRequest, resp protocol.Mess
 // and says when its unsigned messages are refused: the signing alert
 // says that for a workspace on a version without signatures.
 func pendingKeyLines(t *contactThread, signing string) []string {
+	return append(pendingLines(t, signing), personKeyLines(t)...)
+}
+
+func pendingLines(t *contactThread, signing string) []string {
 	switch {
 	case t == nil:
 		return nil

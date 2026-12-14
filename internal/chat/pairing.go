@@ -47,6 +47,7 @@ var pairVerbArgs = map[string][]int{
 	protocol.PairingOpCancel: {1, 2}, protocol.PairingOpAccept: {2}, protocol.PairingOpReject: {2},
 	protocol.PairingOpRedeem: {3, 4}, protocol.PairingOpSettle: {1, 2}, pairAddress: {2},
 	pairPause: {1}, pairResume: {1}, pairCheck: {1}, pairConsent: {1, 2, 3, 4, 5}, pairAcceptKey: {1, 2}, pairRequireSeals: {2},
+	pairMine: {1, 2}, pairNotMine: {1, 2}, pairRemoveKey: {1, 2}, pairTasks: {2, 3},
 }
 
 // anyArity are the verbs that check their own words: unpair and block take
@@ -140,6 +141,10 @@ var pairCommands = map[string]func(*Model, pairWords) tea.Cmd{
 	pairAllow:                (*Model).allowCommand,
 	pairAcceptKey:            (*Model).acceptKeyCommand,
 	pairRequireSeals:         (*Model).requireSealsCommand,
+	pairMine:                 (*Model).personKeyCommand,
+	pairNotMine:              (*Model).personKeyCommand,
+	pairRemoveKey:            (*Model).personKeyCommand,
+	pairTasks:                (*Model).personKeyCommand,
 }
 
 // pairHandler is the command for a /pair line with one: a repair, or its
