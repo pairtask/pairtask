@@ -106,6 +106,7 @@ func (h *Hub) stamped(c *Client, msg protocol.Message) protocol.Message {
 	if msg.Type != protocol.TypeMsg {
 		return msg
 	}
+	msg = h.stampPersonRoot(c, msg)
 	msg.Attention, msg.Urgent = "", false
 	if !enforces(c) {
 		return msg

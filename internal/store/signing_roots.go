@@ -12,7 +12,7 @@ import (
 // Signing roots (#115): the keys this workspace verifies seals against.
 // The operator's person keys are pinned when the operator registers one
 // over the authenticated operator socket, which is the operator's approval.
-// Keys are only ever added: an older key keeps its messages verifiable.
+// A key retains its binding even when the operator withdraws approval.
 
 const signingRootsSchema = `
 CREATE TABLE IF NOT EXISTS signing_roots (
@@ -47,7 +47,10 @@ var ErrRootConflict = errors.New("store: signing key pinned with another binding
 // PinSigningRoot pins root, or updates whether a pinned one is approved; a
 // key pinned with another binding is refused, never rebound.
 func (s *Store) PinSigningRoot(ctx context.Context, root protocol.SigningRoot, at time.Time) error {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO signing_roots (key_id, person, workspace, approved, created_at) VALUES (?, ?, ?, ?, ?)
+	return pinRoot(ctx, s.db, root, at)
+}
+func pinRoot(ctx context.Context, db execer, root protocol.SigningRoot, at time.Time) error {
+	res, err := db.ExecContext(ctx, `INSERT INTO signing_roots (key_id, person, workspace, approved, created_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(key_id) DO UPDATE SET approved = excluded.approved
 		WHERE signing_roots.person = excluded.person AND signing_roots.workspace = excluded.workspace`,
 		root.KeyID, root.Person, root.Workspace, root.Approved, stamp(at))

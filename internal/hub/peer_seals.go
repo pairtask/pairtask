@@ -166,6 +166,68 @@ func (h *Hub) pageRoots(ctx context.Context, page *protocol.ContactMessagePage) 
 		return err
 	}
 	roots, err := h.signingRoots(ctx)
+	// A person key can also be the local operator's own. Select the
+	// contact's explicit decision first, including an unaccepted key.
+	if page.PersonKeys != nil {
+		scoped := make([]protocol.SigningRoot, 0, len(page.PersonKeys.Keys))
+		for _, k := range page.PersonKeys.Keys {
+			scoped = append(scoped, protocol.SigningRoot{KeyID: k.KeyID, Person: true, Workspace: page.Contact, Approved: k.Accepted})
+		}
+		roots = append(scoped, roots...)
+	}
 	page.OwnIdentity, page.SigningRoots = own, roots
 	return err
+}
+
+func (h *Hub) pagePersonKeys(ctx context.Context, m protocol.Message) *protocol.PersonKeys {
+	if m.ProtocolVersion < protocol.SealVersion {
+		return nil
+	}
+	keys, err := h.store.PersonKeys(ctx, protocol.Message{ContactOp: protocol.ContactOpPersonKeys, ContactKey: m.ContactKey}, 0)
+	if err != nil {
+		return nil
+	}
+	return &keys
+}
+
+func (h *Hub) changePersonKey(ctx context.Context, req operatorRequest, auditID int64) (protocol.Message, error) {
+	m := req.msg
+	if err := protocol.ValidatePersonKey(m); err != nil {
+		return protocol.Message{}, &routingError{protocol.ErrMalformedFrame, err.Error()}
+	}
+	view, err := h.store.PersonKeys(ctx, m, auditID)
+	switch {
+	case errors.Is(err, store.ErrPersonKeyChanged), errors.Is(err, store.ErrNoSuchPersonKey), errors.Is(err, store.ErrRootConflict):
+		return protocol.Message{}, &routingError{protocol.ErrContactRefused, err.Error()}
+	case err != nil:
+		return protocol.Message{}, err
+	}
+	if auditID != 0 {
+		h.MessagesChanged(m.ContactKey)
+	}
+	return protocol.Message{Type: protocol.TypeOperatorContactResult, MessageID: m.MessageID, ContactOp: m.ContactOp, ContactKey: m.ContactKey, ContactPage: &protocol.ContactMessagePage{Contact: m.ContactKey, PersonKeys: &view}}, nil
+}
+
+// stampPersonRoot runs on both live and recovered deliveries. The remote
+// sender supplies neither a root decision nor an identity mark.
+func (h *Hub) stampPersonRoot(c *Client, m protocol.Message) protocol.Message {
+	m.SigningRoots = nil
+	if c.ProtocolVersion < protocol.SealVersion || !m.RemoteOperator() {
+		return m
+	}
+	seal, err := protocol.DecodeSeal(m.Seal)
+	if err != nil || len(seal.Chain) != 1 {
+		return m
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	root, err := h.store.DeliveryRoot(ctx, m, seal.Chain[0].Issuer)
+	if err != nil {
+		h.log.Error("person key unavailable", "error", err)
+		root.Approved = false
+		root.SelfSince = ""
+		root.TasksSince = ""
+	}
+	m.SigningRoots = []protocol.SigningRoot{root}
+	return m
 }

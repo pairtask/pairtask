@@ -26,8 +26,6 @@ import (
 // session connected to the node can do it. The socket is open to any
 // process of the same user, as the chat's is; this proves no click.
 
-const groupsUsage = "usage: pairtask-desktop groups [--dir DIR] [--timeout 30s] < request.json"
-
 // maxGroupsRequest bounds the request read from standard input.
 const maxGroupsRequest = 64 << 10
 
@@ -83,24 +81,29 @@ func (r groupsRequest) spaceRequest() (protocol.SpaceRequest, error) {
 // readGroupsRequest reads the whole input as exactly one JSON object, at
 // most maxGroupsRequest bytes, with no unknown field and nothing after it.
 func readGroupsRequest(in io.Reader) (groupsRequest, error) {
+	return readDesktopRequest[groupsRequest](in)
+}
+
+func readDesktopRequest[T any](in io.Reader) (T, error) {
+	var zero T
 	data, err := io.ReadAll(io.LimitReader(in, maxGroupsRequest+1))
 	if err != nil {
-		return groupsRequest{}, fmt.Errorf("the request couldn't be read: %w", err)
+		return zero, fmt.Errorf("the request couldn't be read: %w", err)
 	}
 	if len(data) > maxGroupsRequest {
-		return groupsRequest{}, errors.New("the request is too long")
+		return zero, errors.New("the request is too long")
 	}
-	var r *groupsRequest
+	var r *T
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&r); err != nil {
-		return groupsRequest{}, fmt.Errorf("the request isn't valid: %w", err)
+		return zero, fmt.Errorf("the request isn't valid: %w", err)
 	}
 	if r == nil {
-		return groupsRequest{}, errors.New("the request is empty")
+		return zero, errors.New("the request is empty")
 	}
 	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
-		return groupsRequest{}, errors.New("one request at a time, with nothing after it")
+		return zero, errors.New("one request at a time, with nothing after it")
 	}
 	return *r, nil
 }
@@ -111,8 +114,14 @@ type groupsFlags struct {
 }
 
 func parseGroups(args []string, stderr io.Writer) (groupsFlags, error) {
+	return desktopCommand("groups").parse(args, stderr)
+}
+
+type desktopCommand string
+
+func (command desktopCommand) parse(args []string, stderr io.Writer) (groupsFlags, error) {
 	var f groupsFlags
-	fs := flag.NewFlagSet("pairtask-desktop groups", flag.ContinueOnError)
+	fs := flag.NewFlagSet("pairtask-desktop "+string(command), flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&f.dir, "dir", "", "private data directory (default: the user config directory's pairtask-desktop)")
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Second, "how long to wait for the answer, greater than zero and at most 2m")
@@ -120,7 +129,7 @@ func parseGroups(args []string, stderr io.Writer) (groupsFlags, error) {
 		return f, err
 	}
 	if fs.NArg() != 0 || !f.timeoutOK() {
-		return f, errors.New(groupsUsage)
+		return f, fmt.Errorf("usage: pairtask-desktop %s [--dir DIR] [--timeout 30s] < request.json", command)
 	}
 	return f, nil
 }

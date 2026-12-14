@@ -1,0 +1,79 @@
+package protocol
+
+import (
+	"errors"
+
+	"github.com/pairtask/pairtask/internal/peer"
+)
+
+const (
+	ContactOpPersonKeys   = "person_keys"
+	ContactOpPinPerson    = "pin_person"
+	ContactOpRemovePerson = "remove_person"
+	ContactOpMarkSelf     = "mark_self"
+	ContactOpClearSelf    = "clear_self"
+	ContactOpAllowTasks   = "allow_tasks"
+	ContactOpDenyTasks    = "deny_tasks"
+)
+
+// PersonKeys is the receiving operator's view of one pairing.
+type PersonKeys struct {
+	Contact string      `json:"contact"`
+	Pairing int64       `json:"pairing"`
+	Keys    []PersonKey `json:"keys"`
+}
+
+type PersonKey struct {
+	Tasks    bool   `json:"tasks"`
+	KeyID    string `json:"key_id"`
+	Accepted bool   `json:"accepted"`
+	Self     bool   `json:"self"`
+}
+
+// RemoteOperator identifies the transport sender only. The recipient
+// still has to verify the signer and reject relayed authors.
+func (m Message) RemoteOperator() bool {
+	return m.Origin == OriginRemote && m.Remote != nil && m.Remote.Sender == "" && m.From == OperatorID
+}
+
+func ValidatePersonKey(msg Message) error {
+	if peer.ValidIdentityKey(msg.ContactKey) != nil {
+		return errors.New("a full workspace fingerprint is required")
+	}
+	switch msg.ContactOp {
+	case ContactOpPersonKeys:
+		if msg.ContactEpoch != 0 || msg.ContactText != "" {
+			return errors.New("list takes only a contact")
+		}
+	case ContactOpPinPerson, ContactOpRemovePerson, ContactOpMarkSelf, ContactOpClearSelf, ContactOpAllowTasks, ContactOpDenyTasks:
+		if msg.ContactEpoch <= 0 || peer.ValidIdentityKey(msg.ContactText) != nil {
+			return errors.New("a current pairing and a full person key fingerprint are required")
+		}
+	default:
+		return errors.New("unknown person key operation")
+	}
+	return nil
+}
+
+func (k PersonKey) canDelegate() bool { return k.Accepted && k.Self && !k.Tasks }
+
+// Permits checks the expected state before applying a change. Clients
+// may use it to offer only the actions available on a displayed key.
+func (k PersonKey) Permits(op string) bool {
+	switch op {
+	case ContactOpPinPerson:
+		return !k.Accepted
+	case ContactOpRemovePerson:
+		return k.Accepted
+	case ContactOpMarkSelf:
+		return k.Accepted && !k.Self
+	case ContactOpClearSelf:
+		return k.Self
+	case ContactOpAllowTasks:
+		return k.canDelegate()
+	case ContactOpDenyTasks:
+		return k.Tasks
+	default:
+		return false
+	}
+}
