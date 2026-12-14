@@ -258,3 +258,14 @@ func (e *encoder) lineages(ls []Lineage) *encoder {
 	}
 	return e
 }
+
+// InGroup: the map binds workspace to a person who is in the group named
+// group. False for a workspace the map doesn't bind and for a name that
+// is no group.
+func (v VerifiedMap) InGroup(group, workspace string) bool {
+	b, ok := v.workspaces[workspace]
+	return ok && v.groups[group][b.lineage]
+}
+
+// HasGroup: the map has a group named group.
+func (v VerifiedMap) HasGroup(group string) bool { return v.groups[group] != nil }

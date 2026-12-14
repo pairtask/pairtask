@@ -48,6 +48,8 @@ type Result struct {
 	// Claim notices (#419): those this side sent and had answered, and the
 	// peer's this side kept or dropped for good.
 	ClaimNoticesSent, ClaimNoticesStored, ClaimNoticesDropped int
+	// Join notices for group rooms, at RoomJoinVersion.
+	RoomJoinsSent, RoomJoinsStored, RoomJoinsDropped int
 	// Identity statements (#392) this side sent and had answered, and the
 	// peer's this side judged.
 	IdentitySent, IdentityReceived int
@@ -74,6 +76,7 @@ func (r Result) counted() int {
 	messages := r.Sent + r.Received + r.Refused + r.RefusalsRecorded
 	receipts := r.ReadsSent + r.ReadsStored
 	claims := r.ClaimNoticesSent + r.ClaimNoticesStored + r.ClaimNoticesDropped
+	claims += r.RoomJoinsSent + r.RoomJoinsStored + r.RoomJoinsDropped
 	return messages + receipts + r.OutcomesSent + r.OutcomesStored + r.consentCounted() + claims + r.IdentitySent + r.IdentityReceived
 }
 
@@ -269,6 +272,7 @@ func (s Session) phasePairs() [][2]phase {
 	_, outcomes := s.outcomes()
 	_, consent := s.consent()
 	_, claims := s.claims()
+	_, joins := s.roomJoins()
 	var pairs [][2]phase
 	for _, o := range []optionalPhase{
 		{identity, [][2]phase{{s.sendIdentity, s.receiveIdentity}}},
@@ -279,6 +283,7 @@ func (s Session) phasePairs() [][2]phase {
 		{outcomes, [][2]phase{{s.sendOutcomes, s.receiveOutcomes}}},
 		{consent, [][2]phase{{s.sendConsentOutcomes, s.receiveConsentOutcomes}}},
 		{claims, [][2]phase{{s.sendClaimNotices, s.receiveClaimNotices}}},
+		{joins, [][2]phase{{s.sendRoomJoins, s.receiveRoomJoins}}},
 	} {
 		if o.on {
 			pairs = append(pairs, o.pairs...)

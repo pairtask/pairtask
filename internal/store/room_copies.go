@@ -75,7 +75,7 @@ func stageRoomCopies(ctx context.Context, tx *sql.Tx, p roomPost) (missed []stri
 	if !ok {
 		return nil, nil
 	}
-	members, err := currentRemoteMembersIn(ctx, tx, p.msg.Room, -1)
+	members, err := roomAudience(ctx, tx, p.msg.Room)
 	if err != nil || len(members) == 0 {
 		return nil, err
 	}
@@ -95,6 +95,39 @@ func stageRoomCopies(ctx context.Context, tx *sql.Tx, p roomPost) (missed []stri
 		}
 	}
 	return missed, nil
+}
+
+// roomAudience is the room's remote members a post goes to now: its
+// current members whose workspace still shares them here.
+func roomAudience(ctx context.Context, q rowsQuerier, room string) ([]protocol.RoomRemoteMember, error) {
+	members, err := currentRemoteMembersIn(ctx, q, room, -1)
+	if err != nil {
+		return nil, err
+	}
+	return stillShared(ctx, q, members)
+}
+
+// stillShared keeps the members their workspace shares here now, by the
+// directory it last sent. A member whose agent was unshared stays a
+// member, and gets nothing, and no copy naming it leaves this workspace,
+// until its workspace shares it again.
+func stillShared(ctx context.Context, q rowsQuerier, members []protocol.RoomRemoteMember) ([]protocol.RoomRemoteMember, error) {
+	directories := map[string][]string{}
+	var out []protocol.RoomRemoteMember
+	for _, m := range members {
+		agents, read := directories[m.Contact]
+		if !read {
+			var err error
+			if agents, err = storedDirectory(ctx, q, m.Contact); err != nil {
+				return nil, err
+			}
+			directories[m.Contact] = agents
+		}
+		if slices.Contains(agents, m.Agent) {
+			out = append(out, m)
+		}
+	}
+	return out, nil
 }
 
 // stageChecked stages the copy when its sender may speak to the workspace
@@ -421,6 +454,18 @@ func (d *drainer) queueCopy(ctx context.Context, tx *sql.Tx, c stagedCopy) error
 	}
 	if epoch != c.epoch {
 		return errCopyStale
+	}
+	// The audience is checked again here: a copy can wait staged while its
+	// workspace stops sharing an agent.
+	shared, err := storedDirectory(ctx, tx, c.contact)
+	if err != nil {
+		return err
+	}
+	keep := func(agents []string) []string {
+		return slices.DeleteFunc(slices.Clone(agents), func(a string) bool { return !slices.Contains(shared, a) })
+	}
+	if c.to, c.assigned = keep(c.to), keep(c.assigned); len(c.to) == 0 {
+		return messaging.ErrNotShared
 	}
 	m := c.message()
 	if !validOutgoing(m) {

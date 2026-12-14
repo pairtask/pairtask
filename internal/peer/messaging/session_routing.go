@@ -193,11 +193,7 @@ func wrapSealed(st Store, sealed sealSessionStore) Store {
 	if !ok {
 		return pss // identity rides only over names
 	}
-	nss := nameSessionStore{pss, ns}
-	if is, ok := st.(IdentityStore); ok {
-		return identitySessionStore{nss, is}
-	}
-	return nss
+	return wrapNamed(st, nameSessionStore{pss, ns}) // joins and identity ride only over names
 }
 
 type routingSessionStore struct {

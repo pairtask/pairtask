@@ -37,6 +37,7 @@ func newRoomCopyFixture(t *testing.T, contacts int) *roomCopyFixture {
 	pairOK(t, err)
 	for n := 1; n <= contacts; n++ {
 		key := messageContact(t, f.db, n)
+		pairOK(t, f.db.PeerMessages().SetPeerDirectory(context.Background(), key, []string{"worker"}, messageAt))
 		_, err := f.db.PeerMessages().Share(context.Background(), key, []string{"sender", "filler"}, messageAt)
 		pairOK(t, err)
 		_, err = raw.Exec(`INSERT INTO room_remote_members (room_id, contact, agent_id, pairing_epoch, joined_at)
