@@ -94,12 +94,25 @@ func chosenPersonKey(keys *protocol.PersonKeys, change personKeyChange, args []s
 	if keys == nil {
 		return "", "this workspace's person keys aren't read yet; try again in a moment"
 	}
+	return pickKey(eligibleKeys(keys, change), change.none, args)
+}
+
+// eligibleKeys are the keys change applies to, whole.
+func eligibleKeys(keys *protocol.PersonKeys, change personKeyChange) []string {
+	if keys == nil {
+		return nil
+	}
 	var fits []string
 	for _, k := range keys.Keys {
 		if change.applies(k) {
 			fits = append(fits, k.KeyID)
 		}
 	}
+	return fits
+}
+
+// pickKey is the one named, which must fit, or the only one that fits.
+func pickKey(fits []string, none string, args []string) (string, string) {
 	switch {
 	case len(args) > 1:
 		return "", "name one key"
@@ -110,7 +123,7 @@ func chosenPersonKey(keys *protocol.PersonKeys, change personKeyChange, args []s
 	case len(fits) == 1:
 		return fits[0], ""
 	case len(fits) == 0:
-		return "", change.none
+		return "", none
 	}
 	return "", "several keys could take that: name one (Tab lists them)"
 }
@@ -118,15 +131,26 @@ func chosenPersonKey(keys *protocol.PersonKeys, change personKeyChange, args []s
 // contactPersonKeyResult takes the keys the change answered with.
 func (m *Model) contactPersonKeyResult(req pendingRequest, resp protocol.Message) tea.Cmd {
 	contact := req.ids[0]
-	if resp.ContactPage == nil || resp.ContactPage.PersonKeys == nil || resp.ContactPage.Contact != contact {
+	keys := keysAnswered(resp, contact)
+	if keys == nil {
 		m.status = "refused: " + refusalReason(resp)
 		return m.refreshContact(contact, 0) // what changed meanwhile is read again
 	}
-	m.contacts.thread(contact).personKeys = resp.ContactPage.PersonKeys
+	m.contacts.thread(contact).personKeys = keys
 	if len(req.ids) > 1 {
 		m.status = req.ids[1]
 	}
 	return m.refreshContact(contact, 0)
+}
+
+// keysAnswered are the keys a change's answer carries for contact, or nil
+// for a refusal.
+func keysAnswered(resp protocol.Message, contact string) *protocol.PersonKeys {
+	page := resp.ContactPage
+	if page == nil || page.Contact != contact {
+		return nil
+	}
+	return page.PersonKeys
 }
 
 // personKeyChoices are the keys the word on the line can apply to, whole.
@@ -134,25 +158,15 @@ func (m *Model) personKeyChoices(l argLine) []string {
 	if !m.conv.selected.isContact() || len(l.words) == 0 {
 		return nil
 	}
-	word, args := personKeyWord(pairWords(l.words))
 	if l.words[0] == pairTasks && len(l.words) == 1 {
 		return withPrefix([]string{"on", "off"}, l.current)
 	}
+	word, args := personKeyWord(pairWords(l.words))
 	change, ok := personKeyChanges[word]
 	if !ok || len(args) > 0 {
 		return nil
 	}
-	keys := m.contacts.thread(m.conv.selected.contact).personKeys
-	if keys == nil {
-		return nil
-	}
-	var out []string
-	for _, k := range keys.Keys {
-		if change.applies(k) {
-			out = append(out, k.KeyID)
-		}
-	}
-	return withPrefix(out, l.current)
+	return withPrefix(eligibleKeys(m.contacts.thread(m.conv.selected.contact).personKeys, change), l.current)
 }
 
 // personKeyLines say, on the contact's card, which of its keys you
@@ -186,13 +200,24 @@ func personKeyLine(k protocol.PersonKey) string {
 // ownVerdict is a verified row's line when its signer is a key marked as
 // yours: "" otherwise.
 func ownVerdict(t *contactThread, r signing.Result) string {
-	if t == nil || t.personKeys == nil || r.State != signing.Verified || r.Signer == nil || r.Signer.Basis != signing.BasisPerson {
+	if !personSigned(r) || !t.marksAsYours(r.Signer.KeyID) {
 		return ""
 	}
-	for _, k := range t.personKeys.Keys {
-		if k.Self && k.KeyID == r.Signer.KeyID {
-			return "· you, via this machine"
-		}
+	return "· you, via this machine"
+}
+
+// personSigned: r verified a signature by an operator's person key.
+func personSigned(r signing.Result) bool {
+	if r.State != signing.Verified || r.Signer == nil {
+		return false
 	}
-	return ""
+	return r.Signer.Basis == signing.BasisPerson
+}
+
+// marksAsYours: this side marked key, of the thread's contact, as yours.
+func (t *contactThread) marksAsYours(key string) bool {
+	if t == nil || t.personKeys == nil {
+		return false
+	}
+	return slices.ContainsFunc(t.personKeys.Keys, func(k protocol.PersonKey) bool { return k.Self && k.KeyID == key })
 }

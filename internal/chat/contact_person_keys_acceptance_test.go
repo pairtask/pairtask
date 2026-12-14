@@ -36,9 +36,7 @@ func TestPairMineMarksTheAcceptedKeyAsListed(t *testing.T) {
 	}
 	v2Command(h, "/pair mine")
 	req := h.take(protocol.TypeOperatorContact)
-	if req.ContactOp != protocol.ContactOpMarkSelf || req.ContactKey != contact || req.ContactEpoch != 7 || req.ContactText != mineKey {
-		t.Fatalf("mine sent %+v", req)
-	}
+	checkKeyChange(t, req, protocol.ContactOpMarkSelf, contact)
 	h.reply(req, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpMarkSelf,
 		ContactPage: &protocol.ContactMessagePage{Contact: contact, PersonKeys: &protocol.PersonKeys{Contact: contact, Pairing: 7,
 			Keys: []protocol.PersonKey{{KeyID: mineKey, Accepted: true, Self: true}}}}})
@@ -67,9 +65,7 @@ func TestPairTasksOnNamesTheKeyMarkedAsYours(t *testing.T) {
 	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true, Self: true})
 	v2Command(h, "/pair tasks on")
 	req := h.take(protocol.TypeOperatorContact)
-	if req.ContactOp != protocol.ContactOpAllowTasks || req.ContactKey != contact || req.ContactEpoch != 7 || req.ContactText != mineKey {
-		t.Fatalf("tasks on sent %+v", req)
-	}
+	checkKeyChange(t, req, protocol.ContactOpAllowTasks, contact)
 }
 
 // A refused change says why and reads the keys again.
@@ -84,5 +80,17 @@ func TestARefusedPersonKeyChangeSaysWhyAndRereads(t *testing.T) {
 	}
 	if !strings.Contains(h.m.State().Status, "refused") {
 		t.Fatalf("status: %q", h.m.State().Status)
+	}
+}
+
+// checkKeyChange: req is op on mineKey of contact, under pairing 7.
+func checkKeyChange(t *testing.T, req protocol.Message, op, contact string) {
+	t.Helper()
+	got := []any{req.ContactOp, req.ContactKey, req.ContactEpoch, req.ContactText}
+	want := []any{op, contact, int64(7), mineKey}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("sent %v, want %v", got, want)
+		}
 	}
 }
