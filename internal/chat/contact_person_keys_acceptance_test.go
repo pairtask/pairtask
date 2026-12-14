@@ -37,10 +37,16 @@ func TestPairMineMarksTheAcceptedKeyAsListed(t *testing.T) {
 	v2Command(h, "/pair mine")
 	req := h.take(protocol.TypeOperatorContact)
 	checkKeyChange(t, req, protocol.ContactOpMarkSelf, contact)
+	marked := &protocol.PersonKeys{Contact: contact, Pairing: 7, Keys: []protocol.PersonKey{{KeyID: mineKey, Accepted: true, Self: true}}}
 	h.reply(req, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpMarkSelf,
-		ContactPage: &protocol.ContactMessagePage{Contact: contact, PersonKeys: &protocol.PersonKeys{Contact: contact, Pairing: 7,
-			Keys: []protocol.PersonKey{{KeyID: mineKey, Accepted: true, Self: true}}}}})
-	assertApprovalRefresh(t, h, contact)
+		ContactPage: &protocol.ContactMessagePage{Contact: contact, PersonKeys: marked}})
+	refresh := h.take(protocol.TypeOperatorContact)
+	if refresh.ContactOp != protocol.ContactOpList || refresh.ContactKey != contact {
+		t.Fatalf("no reread after the change: %+v", refresh)
+	}
+	h.reply(refresh, protocol.Message{Type: protocol.TypeOperatorContactResult,
+		ContactPage: &protocol.ContactMessagePage{Contact: contact, PersonKeys: marked}})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
 	if !strings.Contains(screenOf(h), "is yours") {
 		t.Fatalf("card doesn't say the key is yours:\n%s", screenOf(h))
 	}

@@ -34,8 +34,8 @@ func (m *Model) signedRow(v protocol.ContactMessageView) string {
 		return ""
 	}
 	r := verifyContactRow(v, t.signing)
-	if own := ownVerdict(t, r); own != "" {
-		return own
+	if m.ownRow(t, v, r) {
+		return "· you, via " + safe(m.machineLabel(v.Contact))
 	}
 	return verdictLine(r)
 }
