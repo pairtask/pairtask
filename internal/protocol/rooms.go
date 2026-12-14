@@ -27,6 +27,10 @@ const (
 	RoomOpAdd    = "add"
 	RoomOpRemove = "remove"
 	RoomOpDelete = "delete" // operator only: the room and its memberships go; messages keep their room (#164)
+	// RoomOpLeaveHosted, operator only: one of this workspace's agents
+	// leaves a room the paired workspace named by contact_key or workspace
+	// hosts (#643). Rooms here are untouched.
+	RoomOpLeaveHosted = "leave_hosted"
 
 	ErrRoomDenied     = "room_denied"     // posting to a room the agent isn't in
 	ErrInvalidRoom    = "invalid_room"    // malformed, reserved or unknown room

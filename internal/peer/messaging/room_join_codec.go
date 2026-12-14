@@ -16,7 +16,8 @@ import (
 // The asking workspace is never on the wire: it is the authenticated
 // contact of the session. Notices travel in a phase of their own, after
 // claims: each side sends those it owes, each answered before the next.
-// Identity moved to version 17 with it, as it moved for rooms.
+// Identity moved to version 17 with it, as it moved for rooms, and to 18
+// with room leaves (#643).
 
 // RoomJoinVersion is the first version that carries group room joins.
 const RoomJoinVersion byte = 16
