@@ -63,6 +63,7 @@ func TestOperatorDoorIsPrivateAndServesTheChatSession(t *testing.T) {
 	defer n.Close()
 	path := desktop.OperatorSocketPath(dir)
 	eventually(t, "the operator door opens", func() bool { _, err := os.Stat(path); return err == nil })
+	tr := chatSession(t, dir)
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +71,6 @@ func TestOperatorDoorIsPrivateAndServesTheChatSession(t *testing.T) {
 	if info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0o600 {
 		t.Fatalf("door mode %v, want a 0600 socket", info.Mode())
 	}
-	tr := chatSession(t, dir)
 	// The chat takes its first snapshot, as it does on opening; events
 	// follow from there.
 	if _, err := tr.Request(protocol.Message{Type: protocol.TypeOperatorSnapshot}); err != nil {
