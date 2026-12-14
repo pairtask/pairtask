@@ -19,23 +19,26 @@ type wording struct {
 	want, not []string
 }
 
-func (w wording) check(t *testing.T, about, got string) {
+// line is a line of output under test.
+type line string
+
+func (w wording) check(t *testing.T, got line) {
 	t.Helper()
-	if missing := lacking(got, w.want); len(missing) > 0 {
-		t.Errorf("%s: %q lacks %q", about, got, missing)
+	if missing := got.lacking(w.want); len(missing) > 0 {
+		t.Errorf("%q lacks %q", got, missing)
 	}
-	if found := holding(got, w.not); len(found) > 0 {
-		t.Errorf("%s: %q has %q", about, got, found)
+	if found := got.holding(w.not); len(found) > 0 {
+		t.Errorf("%q has %q", got, found)
 	}
 }
 
-// lacking is the phrases text doesn't hold; holding those it does.
-func lacking(text string, phrases []string) []string {
-	return slices.DeleteFunc(slices.Clone(phrases), func(p string) bool { return strings.Contains(text, p) })
+// lacking is the phrases the line doesn't hold; holding those it does.
+func (l line) lacking(phrases []string) []string {
+	return slices.DeleteFunc(slices.Clone(phrases), func(p string) bool { return strings.Contains(string(l), p) })
 }
 
-func holding(text string, phrases []string) []string {
-	return slices.DeleteFunc(slices.Clone(phrases), func(p string) bool { return !strings.Contains(text, p) })
+func (l line) holding(phrases []string) []string {
+	return slices.DeleteFunc(slices.Clone(phrases), func(p string) bool { return !strings.Contains(string(l), p) })
 }
 
 func says(want ...string) wording { return wording{want: want} }
@@ -67,7 +70,7 @@ func TestGroupLinesSayWhatEachStepDoes(t *testing.T) {
 		"drift": {protocol.SpaceGroupRoom{Name: "design", Drift: "The space no longer lists this workspace as the host of #studio."},
 			says("no longer lists").never("host design ROOM")},
 	} {
-		c.w.check(t, about, groupLine(c.g))
+		t.Run(about, func(t *testing.T) { c.w.check(t, line(groupLine(c.g))) })
 	}
 }
 
@@ -87,7 +90,7 @@ func TestGroupAskLines(t *testing.T) {
 			says("The host admitted @b on your request", "can have changed since").never("@a", "withdraw", "Joined")},
 		"declined": {protocol.SpaceGroupAsk{Agents: []string{"a"}, State: "asked", Outcome: "declined"}, says("declined").never("admitted")},
 	} {
-		c.w.check(t, about, groupLine(asking(c.a)))
+		t.Run(about, func(t *testing.T) { c.w.check(t, line(groupLine(asking(c.a)))) })
 	}
 }
 
@@ -108,7 +111,7 @@ func TestGroupRequestLines(t *testing.T) {
 		"not a member": {gone, says("no longer in this group", "decline design abcdef012345").never("admit design")},
 		"answered":     {answered, says("you admitted @a on its request").never("To admit", "still in")},
 	} {
-		c.w.check(t, about, requestLine(g, c.r))
+		t.Run(about, func(t *testing.T) { c.w.check(t, line(requestLine(g, c.r))) })
 	}
 }
 
@@ -139,7 +142,7 @@ func TestGroupMembersLines(t *testing.T) {
 		"left the group": {hostedWith(protocol.SpaceGroupMembers{Agents: both, Roster: protocol.GroupRosterNotMember}),
 			says("no longer in this group", "Check whether Ben's Mac should still have access", "room remove studio AGENT@abcdef012345")},
 	} {
-		c.w.check(t, about, groupLine(c.g))
+		t.Run(about, func(t *testing.T) { c.w.check(t, line(groupLine(c.g))) })
 	}
 }
 
@@ -182,5 +185,5 @@ func TestOpenRequestSkipsWhatIsNotOpen(t *testing.T) {
 
 func TestGroupListSaysAChangeStandsWhenUnread(t *testing.T) {
 	got := groupList{Unread: "the directory didn't answer", did: "Withdrew your request for design."}.String()
-	says("Withdrew your request", "the change stands").check(t, "unread", got)
+	says("Withdrew your request", "the change stands").check(t, line(got))
 }
