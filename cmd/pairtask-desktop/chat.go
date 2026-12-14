@@ -10,11 +10,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/chat"
 	"github.com/pairtask/pairtask/internal/chatcmd"
 	"github.com/pairtask/pairtask/internal/desktop"
+	"github.com/pairtask/pairtask/internal/groupcmd"
 )
 
 // The terminal chat on this Mac (#629): the same conversations, history
@@ -59,7 +62,25 @@ func chatLaunch(f chatFlags, dir string) chatcmd.Launch {
 	return chatcmd.Launch{Name: "pairtask chat", Socket: desktop.OperatorSocketPath(dir), Timeout: f.timeout,
 		KeysDir: filepath.Join(dir, desktop.PersonDir), Unsigned: f.unsigned,
 		UnsignedHint: "; pass --unsigned to send without your signature",
-		NoKeysHint:   ": this Mac has no person key yet (joining a team space creates one)"}
+		NoKeysHint:   ": this Mac has no person key yet (joining a team space creates one)",
+		SpaceAction:  groupAction(desktop.OperatorSocketPath(dir))}
+}
+
+// groupAction runs a space tab's group room commands (#628) through the
+// node's operator socket, with the same parser and wording as `pairtask
+// space`. The space's other commands sign with keys the sandbox CLI
+// manages, and aren't offered here yet.
+func groupAction(socket string) chat.SpaceAction {
+	return func(ctx context.Context, req chat.SpaceActionRequest) (chat.SpaceActionResult, error) {
+		if !groupcmd.Is(req.Verb) {
+			return chat.SpaceActionResult{}, errors.New("/" + req.Verb + " isn't available in this chat yet; the group commands are: /" + strings.Join(groupcmd.Verbs(), ", /"))
+		}
+		list, err := groupcmd.Run(ctx, req.Verb, groupcmd.Session{Call: spaceCaller(socket), Space: req.Space, Words: req.Words})
+		if err != nil {
+			return chat.SpaceActionResult{}, err
+		}
+		return chat.SpaceActionResult{Text: list.String()}, nil
+	}
 }
 
 // nodeAnswers: something accepts connections on the node's operator
