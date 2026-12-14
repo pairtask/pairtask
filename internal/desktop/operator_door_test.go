@@ -156,3 +156,75 @@ func TestOperatorDoorReopensForTheNextOwner(t *testing.T) {
 		return err == nil
 	})
 }
+
+// unacknowledged is how many messages wait for the person, as the app's
+// own calls to the node see it.
+func unacknowledged(t *testing.T, n *desktop.Node) int {
+	t.Helper()
+	resp := n.Call(context.Background(), protocol.Message{Type: protocol.TypeOperatorInboxStatus})
+	if resp.Inbox == nil {
+		t.Fatalf("no inbox status: %+v", resp)
+	}
+	return resp.Inbox.Unacknowledged
+}
+
+// The app and the terminal chat are one inbox: what the chat acknowledges
+// is read in the app, while both are in use.
+func TestTerminalChatAndAppShareReadState(t *testing.T) {
+	dir := shortDir(t)
+	n := ownerOf(t, dir)
+	defer n.Close()
+	eventually(t, "the operator door opens", func() bool { _, err := os.Stat(desktop.OperatorSocketPath(dir)); return err == nil })
+	agent := macAgent(t, dir, "claude-code")
+	id := send(t, agent, bridge.SendRequest{To: "operator", Text: "read me in either place"})
+	eventually(t, "the app sees the message waiting", func() bool { return unacknowledged(t, n) == 1 })
+	tr := chatSession(t, dir)
+	// As the chat does: confirm it took the message, then acknowledge it.
+	for _, req := range []protocol.Message{{Type: protocol.TypeOperatorReceived, MessageIDs: []string{id}}, {Type: protocol.TypeOperatorAck, MessageID: id}} {
+		if _, err := tr.Request(req); err != nil {
+			t.Fatal(err)
+		}
+		if answer := nextEvent(t, tr, protocol.TypeAck); answer.Code != "" {
+			t.Fatalf("%s refused: %s %s", req.Type, answer.Code, answer.Detail)
+		}
+	}
+	eventually(t, "the app sees what the chat acknowledged", func() bool { return unacknowledged(t, n) == 0 })
+}
+
+// What was said before the node restarted is in the chat's history after,
+// once.
+func TestTerminalChatHistorySurvivesARestartOnce(t *testing.T) {
+	dir := shortDir(t)
+	start := func() *desktop.Node {
+		n := ownerOf(t, dir)
+		eventually(t, "the operator door opens", func() bool { _, err := os.Stat(desktop.OperatorSocketPath(dir)); return err == nil })
+		return n
+	}
+	copies := func(id string) int {
+		tr := chatSession(t, dir)
+		defer tr.Close()
+		if _, err := tr.Request(protocol.Message{Type: protocol.TypeOperatorHistory, PageRequest: &protocol.PageRequest{Limit: 20}}); err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		for _, entry := range nextEvent(t, tr, protocol.TypeOperatorHistory).History.Entries {
+			if entry.Message.MessageID == id {
+				found++
+			}
+		}
+		return found
+	}
+	first := start()
+	id := send(t, macAgent(t, dir, "claude-code"), bridge.SendRequest{To: "operator", Text: "before the restart"})
+	if got := copies(id); got != 1 {
+		t.Fatalf("%d copies before the restart", got)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	second := start()
+	defer second.Close()
+	if got := copies(id); got != 1 {
+		t.Fatalf("%d copies after the restart", got)
+	}
+}
