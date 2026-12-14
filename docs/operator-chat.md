@@ -67,6 +67,8 @@ on the host, signed with your keys there:
   shown, `/leave` followed by the space's name leaves. If the space changed,
   you're asked to preview again. Your direct pairings stay. The space's owner can't
   leave it and is pointed to `pairtask space unbind` instead.
+- `/groups` and the group room commands are described under
+  [Group rooms](#group-rooms).
 
 One of these runs at a time, only while the chat is connected, and quitting
 the chat stops it. A lost connection closes the result panel and drops a
@@ -350,6 +352,20 @@ In Claude Code the review tools and every other tool keep their usual approval. 
 
 The [design archive](operator-chat-design.md) holds the original design notes
 and detailed contracts. This page is the current user guide.
+
+## Group rooms
+
+A group of an organization space can have one room, hosted by the workspace of one of its members (#628). Pairbook only lists which workspace hosts it; it holds no join requests and no messages. Nothing joins by itself: each step below is one command, in a space's tab or as `pairtask space COMMAND`.
+
+- **`/groups`** lists the groups you are in, each one's room and host, and the requests to join it. A group is shown only when the space's signed member list has it with you in it, and a host only when that list puts the host's person in the group too.
+- **`/host GROUP ROOM`** makes this workspace the host of ROOM for the group, creating the room here if needed. It adds nobody. A group has one host: if another workspace already hosts its room, the command is refused. **`/unhost GROUP`** stops listing this workspace as the host; the room, its members and its history stay.
+- **`/ask GROUP AGENT...`** asks the host to add your agents to the group's room. The request names that one room. You must be connected to the host's workspace and already share those agents with it (`/pair share`); asking shares and connects nothing. The request waits until the host is reachable. **`/withdraw GROUP`** takes it back; an agent the host already admitted stays until the host removes it or you stop sharing it.
+- **`/admit GROUP WORKSPACE [AGENT...]`** is the host's answer: it adds the agents the workspace asked for, or only those named, as [remote room members](#remote-room-members). Before adding anyone, the space's member list and the directory are read again: both people must still be in the group and this workspace must still be the listed host. If that can't be read, nobody is added. **`/decline GROUP WORKSPACE`** declines the request. WORKSPACE is what you call that workspace, or the start of its key as `/groups` shows it.
+
+An agent you shared with a workspace for another reason has not asked to join anything, and is never added by a request it isn't named in.
+
+- **When things change.** If the directory stops listing this workspace as a room's host, `/groups` says so and changes nothing here. A requester whose person left the group is shown as such, and can only be declined. A group's rename keeps its room.
+- **Older Pairtask.** Requests need peer protocol 16 on both sides. A request to a workspace on an older version waits, and `/groups` says that workspace needs to update.
 
 ## Remote room members
 
