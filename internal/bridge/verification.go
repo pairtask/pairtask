@@ -154,5 +154,5 @@ func (c *Client) recognize(m *protocol.Message) {
 	v.Signer.SamePerson = &signing.SamePerson{By: "accepted", Since: root.SelfSince}
 	// A message sent before opt-in cannot become a task by arriving late.
 	since, err := time.Parse(time.RFC3339Nano, root.TasksSince)
-	v.OperatorDelegate = !m.Replayed && err == nil && seal.Header.CreatedAt.After(since)
+	v.OperatorDelegate = err == nil && seal.Header.CreatedAt.After(since)
 }

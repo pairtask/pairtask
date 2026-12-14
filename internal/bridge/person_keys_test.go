@@ -85,13 +85,18 @@ func TestPersonKeysLiveAndReplay(t *testing.T) {
 		t.Fatalf("fresh task %+v, root %+v", got.Verification, task.SigningRoots)
 	}
 	task.Replayed = true
-	if stamp().Verification.OperatorDelegate {
-		t.Fatal("replay delegated")
+	if !stamp().Verification.OperatorDelegate {
+		t.Fatal("offline task lost its live grant")
 	}
 	task.Replayed = false
 	change(protocol.ContactOpDenyTasks)
 	if stamp().Verification.OperatorDelegate {
 		t.Fatal("revocation missed")
+	}
+	change(protocol.ContactOpAllowTasks)
+	task.Replayed = true
+	if stamp().Verification.OperatorDelegate {
+		t.Fatal("old task acquired a later grant")
 	}
 	change(protocol.ContactOpClearSelf)
 	check(replay, signing.Verified, false)
