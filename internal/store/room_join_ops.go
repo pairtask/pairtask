@@ -3,9 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
-	"slices"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
@@ -110,146 +107,6 @@ func predatesRoomJoins(version int) bool {
 	return version > 0 && version < int(messaging.RoomJoinVersion)
 }
 
-// AskRoomJoin asks the host to admit a's agents, in place of any earlier
-// request for the same claim. It is sent at the next session and admits
-// nobody by itself.
-func (s *Store) AskRoomJoin(ctx context.Context, a RoomJoinAsk, at time.Time) error {
-	n := a.notice()
-	n.State, n.At = messaging.RoomJoinAsked, at.UTC()
-	n.Agents = slices.Compact(slices.Sorted(slices.Values(a.Agents)))
-	return s.joinTx(ctx, a.Contact, n, func(tx *sql.Tx, row joinRow, held messaging.RoomJoin, _ bool) error {
-		if err := carriesRoomJoins(ctx, tx, a.Contact); err != nil {
-			return err
-		}
-		row.n.Seq = held.Seq + 1
-		row.n.RequestSeq = row.n.Seq
-		return row.keep(ctx, tx)
-	})
-}
-
-// WithdrawRoomJoin takes back the request held for a's claim. It never
-// removes a membership the host already granted: that is the host's to
-// end, or this side's by no longer sharing the agent.
-func (s *Store) WithdrawRoomJoin(ctx context.Context, a RoomJoinAsk, at time.Time) error {
-	n := a.notice()
-	n.State, n.At = messaging.RoomJoinWithdrawn, at.UTC()
-	return s.joinTx(ctx, a.Contact, n, func(tx *sql.Tx, row joinRow, held messaging.RoomJoin, found bool) error {
-		if !found || held.State != messaging.RoomJoinAsked {
-			return ErrNoRoomJoin
-		}
-		row.n.Room = held.Room
-		row.n.Seq = held.Seq + 1
-		row.n.RequestSeq = row.n.Seq
-		return row.keep(ctx, tx)
-	})
-}
-
-// RoomJoinDecision is the host operator's answer to one request exactly
-// as it was shown: from Contact in the pairing Epoch, for the room hosted
-// under Claim, numbered RequestSeq. State is accepted, with the Agents to
-// add (none means all it names), or declined.
-type RoomJoinDecision struct {
-	Contact, Space, Group, Claim, State string
-	Epoch                               int64
-	RequestSeq                          uint64
-	Agents                              []string
-}
-
-// ErrRoomJoinDecided: the request was answered already.
-var ErrRoomJoinDecided = errors.New("that request was answered already")
-
-// ErrNotRequested: an agent to add isn't one the request names.
-var ErrNotRequested = errors.New("that agent isn't in the request")
-
-// DecideRoomJoin answers the request d names, all in one transaction: the
-// request is still the one shown (same pairing, claim, number, and asked),
-// it has no answer yet, this workspace still hosts that room, and, to
-// accept, every agent chosen is in the request and can join the room now.
-// Then the agents join and the outcome is queued for the member; on any
-// refusal nothing changes.
-func (s *Store) DecideRoomJoin(ctx context.Context, d RoomJoinDecision, at time.Time) error {
-	n := messaging.RoomJoin{Side: messaging.RoomJoinHost, Space: d.Space, Group: d.Group, Claim: d.Claim, State: d.State,
-		RequestSeq: d.RequestSeq, At: at.UTC()}
-	return s.joinTx(ctx, d.Contact, n, func(tx *sql.Tx, row joinRow, held messaging.RoomJoin, answered bool) error {
-		var added []string
-		asked, err := d.shown(ctx, tx, row.k)
-		if err != nil {
-			return err
-		}
-		if answered && held.RequestSeq == d.RequestSeq {
-			return ErrRoomJoinDecided
-		}
-		if d.State == messaging.RoomJoinAccepted {
-			if added, err = d.admit(ctx, tx, asked); err != nil {
-				return err
-			}
-		}
-		row.n.Room, row.n.Agents, row.n.Seq = asked.Room, added, held.Seq+1
-		return row.keep(ctx, tx)
-	})
-}
-
-// shown is the member's request d answers, if it still stands as shown
-// and this workspace still hosts its room.
-func (d RoomJoinDecision) shown(ctx context.Context, tx *sql.Tx, k pairingKey) (messaging.RoomJoin, error) {
-	theirs := joinRow{k, joinIn, messaging.RoomJoin{Side: messaging.RoomJoinMember, Space: d.Space, Group: d.Group, Claim: d.Claim}}
-	asked, found, err := theirs.held(ctx, tx)
-	switch {
-	case err != nil:
-		return asked, err
-	case !found:
-		return asked, ErrNoRoomJoin
-	case !d.names(k, asked):
-		return asked, ErrRoomJoinChanged
-	}
-	var hosted bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM group_room_links WHERE space = ? AND grp = ? AND claim = ? AND room = ?)`,
-		d.Space, d.Group, d.Claim, asked.Room).Scan(&hosted)
-	if err == nil && !hosted {
-		err = ErrRoomJoinChanged
-	}
-	return asked, err
-}
-
-// names: asked, held in the pairing k, is the request d answers: the
-// same pairing, still asked, under d's number.
-func (d RoomJoinDecision) names(k pairingKey, asked messaging.RoomJoin) bool {
-	if k.epoch != d.Epoch {
-		return false
-	}
-	return asked.Seq == d.RequestSeq && asked.State == messaging.RoomJoinAsked
-}
-
-// chosen is the agents d adds: all of the request's when it names none,
-// else its own, each of which the request must name.
-func (d RoomJoinDecision) chosen(asked messaging.RoomJoin) ([]string, error) {
-	agents := slices.Compact(slices.Sorted(slices.Values(d.Agents)))
-	if len(agents) == 0 {
-		return asked.Agents, nil
-	}
-	for _, a := range agents {
-		if !slices.Contains(asked.Agents, a) {
-			return nil, fmt.Errorf("%w: @%s", ErrNotRequested, a)
-		}
-	}
-	return agents, nil
-}
-
-// admit adds d's agents to the request's room. Every one is checked
-// against the request first.
-func (d RoomJoinDecision) admit(ctx context.Context, tx *sql.Tx, asked messaging.RoomJoin) ([]string, error) {
-	agents, err := d.chosen(asked)
-	if err != nil {
-		return nil, err
-	}
-	for _, a := range agents {
-		if err := joinRemoteRoom(ctx, tx, RemoteRoomMember{Room: asked.Room, Contact: d.Contact, Agent: a}); err != nil {
-			return nil, fmt.Errorf("@%s: %w", a, err)
-		}
-	}
-	return agents, nil
-}
-
 // RenameGroupRoomLink records the group's current name on its link.
 func (s *Store) RenameGroupRoomLink(ctx context.Context, l GroupRoomLink) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE group_room_links SET name = ? WHERE space = ? AND grp = ? AND claim = ?`, l.Name, l.Space, l.Group, l.Claim)
@@ -257,36 +114,6 @@ func (s *Store) RenameGroupRoomLink(ctx context.Context, l GroupRoomLink) error 
 }
 
 // openFor: q is a request still asked for that group of that space.
-func openFor(q messaging.RoomJoin, space, group string) bool {
-	return q.Space == space && q.Group == group && q.State == messaging.RoomJoinAsked
-}
-
-// WithdrawRoomJoins takes back every request this workspace still has
-// asked for a group of a space, whichever claim each was made under, and
-// returns the hosts to tell.
-func (s *Store) WithdrawRoomJoins(ctx context.Context, space, group string, at time.Time) ([]string, error) {
-	asked, err := s.RoomJoinsAsked(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var hosts []string
-	for _, a := range asked {
-		q := a.Request
-		if !openFor(q, space, group) {
-			continue
-		}
-		ask := RoomJoinAsk{Contact: a.Contact, Space: q.Space, Group: q.Group, Claim: q.Claim, Room: q.Room}
-		if err := s.WithdrawRoomJoin(ctx, ask, at); err != nil {
-			return hosts, err
-		}
-		hosts = append(hosts, a.Contact)
-	}
-	if len(hosts) == 0 {
-		return nil, ErrNoRoomJoin
-	}
-	return hosts, nil
-}
-
 // RoomJoinView is one request with the host's outcome for it, as either
 // side holds them at the contact's current pairing.
 type RoomJoinView struct {

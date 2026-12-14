@@ -21,8 +21,8 @@ import (
 
 // Group rooms for the app (#628): one request in, one answer out, as
 // JSON, through the running node's operator socket. The app calls this
-// for what the operator does with a group's room: host it, ask to join
-// it, admit or decline a request. None of it is an MCP tool, so no agent
+// to list a space's groups and to host or stop hosting a group's room;
+// asking to join and admitting were retired (#643). None of it is an MCP tool, so no agent
 // session connected to the node can do it. The socket is open to any
 // process of the same user, as the chat's is; this proves no click.
 
@@ -49,12 +49,9 @@ type groupsRequest struct {
 // groupsOps are the only operations this command sends, by the name the
 // app gives each.
 var groupsOps = map[string]string{
-	"list":     protocol.SpaceOpMapGroupRooms,
-	"host":     protocol.SpaceOpMapGroupClaim,
-	"unhost":   protocol.SpaceOpMapGroupRelease,
-	"ask":      protocol.SpaceOpMapGroupAsk,
-	"withdraw": protocol.SpaceOpMapGroupWithdraw,
-	"decide":   protocol.SpaceOpMapGroupDecide,
+	"list":   protocol.SpaceOpMapGroupRooms,
+	"host":   protocol.SpaceOpMapGroupClaim,
+	"unhost": protocol.SpaceOpMapGroupRelease,
 }
 
 // groupsAnswer is what the app gets back: the groups as they stand, or

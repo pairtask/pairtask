@@ -109,19 +109,12 @@ func TestGroupRoomTwoOperators(t *testing.T) {
 	}
 	_, err = b.store.PeerMessages().Share(ctx, room.Host, agents, now)
 	messageWorkerOK(t, err)
-	ask := protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupAsk, Space: hubSpaceID, Group: link.ID, Agents: agents}
-	ask.Contact, ask.Claim, ask.Room = room.Host, room.Claim, room.Name
-	stale := ask
-	stale.Claim = link.ID
-	if err := runMapOp(t, b, stale, nil); err == nil {
-		t.Fatal("asked on a replaced claim")
-	}
-	messageWorkerOK(t, runMapOp(t, b, ask, nil))
 	groupRound(t, h, b)
-
 	expectGroupMembers(t, h, room.Name)
 	groupPost(t, h, room.Name, 1)
-	approveBeta(t, f, b, link)
+	if refusal := h.changeRooms(ctx, protocol.Message{RoomOp: protocol.RoomOpAdd, Room: room.Name, ContactKey: contact, AgentID: "beta"}); refusal != nil {
+		t.Fatal(refusal)
+	}
 	expectGroupMembers(t, h, room.Name, "beta")
 	groupPost(t, h, room.Name, 2)
 	groupDrain(t, h, 1)
@@ -161,31 +154,6 @@ func groupPost(t *testing.T, h *Hub, room string, seq uint64) {
 	messageWorkerOK(t, e)
 	msg := protocol.Message{Type: protocol.TypeMsg, MessageID: id, Seq: seq, TS: &at, Origin: protocol.OriginOperator, From: "operator", To: "*", Room: room, Payload: []byte(fmt.Sprintf(`{"text":"post-%d"}`, seq))}
 	messageWorkerOK(t, h.store.PersistOperatorMessage(ctx, store.OperatorMessage{Msg: msg, Scope: store.OperatorScope{Kind: store.ScopeAll}, AuditID: audit}))
-}
-
-func approveBeta(t *testing.T, f retryFixture, b *Hub, link space.GroupLink) {
-	t.Helper()
-	ctx, h := context.Background(), f.h
-	result, e := h.groupRoomsResult(ctx, ctx, f.pin)
-	messageWorkerOK(t, e)
-	if len(result.GroupRooms) != 1 || len(result.GroupRooms[0].Requests) != 1 {
-		t.Fatalf("requests %+v", result.GroupRooms)
-	}
-	q := result.GroupRooms[0].Requests[0]
-	approve := protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupDecide, Space: hubSpaceID, Group: link.ID, Contact: q.Contact, Claim: q.Claim, Pairing: q.Pairing, RequestSeq: q.RequestSeq, Decision: protocol.GroupDecisionAccept, Agents: []string{"beta"}}
-	messageWorkerOK(t, runMapOp(t, h, approve, nil))
-
-	groupRound(t, h, b)
-	result, e = b.groupRoomsResult(ctx, ctx, f.pin)
-	messageWorkerOK(t, e)
-	got := result.GroupRooms[0].Ask
-	if got == nil || got.Outcome != "accepted" {
-		t.Fatalf("outcome %+v", got)
-	}
-	if !slices.Equal(got.Added, []string{"beta"}) {
-		t.Fatalf("outcome %+v", got)
-	}
-
 }
 
 func groupDrain(t *testing.T, h *Hub, want int) {

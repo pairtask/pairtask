@@ -59,7 +59,7 @@ Pairtask app and run it again.
 - Your messages are signed with the person key the node already holds. With
   no key yet, they go unsigned and the chat says so. `--unsigned` sends
   without a signature on purpose.
-- In a team space's tab, the [group room](operator-chat.md#group-rooms) words of `/rooms` work: `groups`, `offer`, `unoffer`, `ask`, `withdraw`, `admit` and `decline`. The deprecated `/groups`, `/host` and the rest still run. The space's other commands (`/share`, `/invite`, `/requests`, `/approve`, `/leave`) are not offered here yet.
+- In a team space's tab, the [group room](operator-chat.md#group-rooms) words of `/rooms` work: `groups`, `offer` and `unoffer`. The deprecated `/groups`, `/host` and `/unhost` still run. The space's other commands (`/share`, `/invite`, `/requests`, `/approve`, `/leave`) are not offered here yet.
 
 ### Group rooms for the app
 

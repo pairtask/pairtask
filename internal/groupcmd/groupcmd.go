@@ -34,13 +34,9 @@ type Session struct {
 
 // verbs are the commands by name.
 var verbs = map[string]func(context.Context, Session) (List, error){
-	"groups":   groups,
-	"host":     host,
-	"unhost":   unhost,
-	"ask":      ask,
-	"withdraw": withdraw,
-	"admit":    admit,
-	"decline":  decline,
+	"groups": groups,
+	"host":   host,
+	"unhost": unhost,
 }
 
 // roomsWords are the chat's /rooms words that replaced the commands

@@ -86,13 +86,12 @@ func listed(protocol.Message) protocol.Message {
 // with the fields as given, and the answer comes back as JSON.
 func TestGroupsSendsTheNamedSpaceOpAndAnswersJSON(t *testing.T) {
 	s := newOperatorStub(t, listed)
-	answer, err := s.groups(t, `{"op":"decide","space":"s1","group":"`+testGroup+`","contact":"sha256:aa","claim":"c1","pairing":3,"request_seq":7,"decision":"accept","agents":["beta"]}`)
+	answer, err := s.groups(t, `{"op":"host","space":"s1","group":"`+testGroup+`","room":"studio"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sent := (<-s.seen).SpaceRequest
-	want := protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupDecide, Space: "s1", Group: testGroup, Contact: "sha256:aa", Claim: "c1",
-		Pairing: 3, RequestSeq: 7, Decision: "accept", Agents: []string{"beta"}}
+	want := protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupClaim, Space: "s1", Group: testGroup, Room: "studio"}
 	if got, _ := json.Marshal(sent); string(got) != string(mustJSON(t, want)) {
 		t.Fatalf("sent %s", got)
 	}
@@ -118,7 +117,7 @@ func TestGroupsOpsAreOnlyGroupOps(t *testing.T) {
 			t.Errorf("%s sends %s", name, op)
 		}
 	}
-	if len(groupsOps) != 6 {
+	if len(groupsOps) != 3 { // list, host and unhost: asking and admitting were retired (#643)
 		t.Errorf("%d ops", len(groupsOps))
 	}
 }
@@ -152,7 +151,7 @@ func TestGroupsPassesOnARefusal(t *testing.T) {
 	s := newOperatorStub(t, func(protocol.Message) protocol.Message {
 		return protocol.Message{Type: protocol.TypeError, Code: protocol.ErrSpace, Detail: "that request changed; look at it again"}
 	})
-	answer, err := s.groups(t, `{"op":"withdraw","space":"s1","group":"`+testGroup+`"}`)
+	answer, err := s.groups(t, `{"op":"unhost","space":"s1","group":"`+testGroup+`"}`)
 	if err == nil || answer.Error != "that request changed; look at it again" {
 		t.Fatalf("answer %+v, error %v", answer, err)
 	}
