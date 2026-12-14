@@ -59,8 +59,11 @@ func (m *Model) remadeCardRows(c protocol.PairingContactView) []renderLine {
 // before is gone too (#636): acceptance, "this is me" and tasks all start
 // over with a new pairing. "" otherwise.
 func remadeKeysLine(c protocol.PairingContactView, t *contactThread) string {
-	if c.MadeAt == nil || t == nil || len(t.pendingKeys) == 0 {
+	if c.MadeAt == nil || !t.awaitsKey() {
 		return ""
 	}
 	return "this connection was made again: its person key needs accepting again, and \"this is me\" and tasks setting again if you had them (/pair accept-key, /pair mine, /pair tasks on)"
 }
+
+// awaitsKey: the contact signed with a person key not accepted here.
+func (t *contactThread) awaitsKey() bool { return t != nil && len(t.pendingKeys) > 0 }
