@@ -499,6 +499,29 @@ func (h *Hub) groupRoom(ctx context.Context, view groupView, l space.GroupLink, 
 		return out
 	}
 	out.Requests = h.groupRequestViews(ctx, state.held, link)
+	out.Members = h.groupMembers(ctx, link)
+	return out
+}
+
+// groupMembers is who of other workspaces is in the hosted room now, by
+// workspace. It reads the room, not the requests: an agent added by hand,
+// or left in after a later request or withdrawal, is listed all the same.
+// A room that can't be read lists nobody.
+func (h *Hub) groupMembers(ctx context.Context, link store.GroupRoomLink) []protocol.SpaceGroupMembers {
+	members, err := h.store.RemoteRoomMembers(ctx, link.Room)
+	if err != nil {
+		return nil
+	}
+	var out []protocol.SpaceGroupMembers
+	for _, m := range members { // sorted by contact, then agent
+		if n := len(out); n > 0 && out[n-1].Contact == m.Contact {
+			out[n-1].Agents = append(out[n-1].Agents, m.Agent)
+			continue
+		}
+		name, _ := h.contactShown(ctx, m.Contact)
+		out = append(out, protocol.SpaceGroupMembers{Contact: m.Contact, Name: name, Agents: []string{m.Agent},
+			Roster: rosterText(h.rosterOf(link.Space, link.Name, m.Contact))})
+	}
 	return out
 }
 

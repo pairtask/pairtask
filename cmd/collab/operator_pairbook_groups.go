@@ -69,6 +69,9 @@ func groupLine(g protocol.SpaceGroupRoom) string {
 	default:
 		b.WriteString(g.Name + ": #" + g.Room + ", hosted by " + hostName(g) + askLine(g) + withdrawHint(g))
 	}
+	for _, m := range g.Members {
+		b.WriteString("\n  " + membersLine(g, m))
+	}
 	for _, r := range g.Requests {
 		b.WriteString("\n  " + requestLine(g, r))
 	}
@@ -99,12 +102,14 @@ func askLine(g protocol.SpaceGroupRoom) string {
 		return ". Connect to that workspace before asking to join."
 	case a == nil:
 		return ". To ask to join: ask " + g.Name + " AGENT..."
+	// An outcome is the host's answer to that request when it gave it. The
+	// host can remove an agent later without saying so here.
 	case a.Outcome == "accepted":
-		return ". Joined with " + string(atAgents(a.Added)) + "."
+		return ". The host admitted " + string(atAgents(a.Added)) + " on your request. It can have changed since; the room's own tab shows whether its posts still reach you."
 	case a.Outcome == "declined":
 		return ". The host declined your request for " + string(atAgents(a.Agents)) + "."
 	case a.Outcome == "ended":
-		return ". The host ended your membership."
+		return ". The host ended what it granted on your request."
 	case a.State == "withdrawn":
 		return ". You withdrew your request."
 	case a.Reason != "":
@@ -153,6 +158,22 @@ func atAgents(agents []string) agentText {
 // words is the agents as a command takes them, space separated.
 func (a agentText) words() string { return strings.ReplaceAll(string(a), ", ", " ") }
 
+// membersLine is one workspace's agents in the hosted room now. A
+// workspace whose person left the group is pointed out for the host to
+// check; nothing is removed for them.
+func membersLine(g protocol.SpaceGroupRoom, m protocol.SpaceGroupMembers) string {
+	who := m.Name
+	if who == "" {
+		who = shortWorkspace(m.Contact)
+	}
+	line := "In the room now from " + who + ": " + string(atAgents(m.Agents)) + "."
+	if m.Roster != protocol.GroupRosterNotMember {
+		return line
+	}
+	return line + " Its person is no longer in this group, by the space's member list. Check whether " + who +
+		" should still have access; to remove an agent: pairtask operator room remove " + g.Room + " AGENT@" + shortWorkspace(m.Contact)
+}
+
 // requestLine is one request held as host, and how to answer it.
 func requestLine(g protocol.SpaceGroupRoom, r protocol.SpaceGroupRequest) string {
 	who := r.Name
@@ -160,11 +181,9 @@ func requestLine(g protocol.SpaceGroupRoom, r protocol.SpaceGroupRequest) string
 		who = shortWorkspace(r.Contact)
 	}
 	switch {
-	case r.Outcome == "accepted" && r.Roster == protocol.GroupRosterNotMember:
-		return who + ": admitted with " + string(atAgents(r.Added)) + ", but its person is no longer in this group, by the space's member list. " +
-			"They are still in #" + g.Room + ": nothing is removed for you. To remove one: pairtask operator room remove " + g.Room + " AGENT@" + shortWorkspace(r.Contact)
 	case r.Outcome == "accepted":
-		return who + ": admitted with " + string(atAgents(r.Added)) + "."
+		// What was decided then. Who is in the room now is the members line.
+		return who + ": you admitted " + string(atAgents(r.Added)) + " on its request."
 	case r.Outcome != "":
 		return who + ": " + r.Outcome + "."
 	case r.State == "withdrawn":

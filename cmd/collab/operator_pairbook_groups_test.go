@@ -31,8 +31,8 @@ func TestGroupLinesSayWhatEachStepDoes(t *testing.T) {
 		{"unsent", ask(protocol.SpaceGroupAsk{Agents: []string{"a"}, State: "asked", Waiting: true}), []string{"hasn't reached the host yet"}, []string{"Joined"}},
 		{"old host", ask(protocol.SpaceGroupAsk{Agents: []string{"a"}, State: "asked", Waiting: true, NeedsUpdate: true}), []string{"needs to update first"}, nil},
 		{"dropped", ask(protocol.SpaceGroupAsk{Agents: []string{"a"}, State: "asked", Reason: "not_member"}), []string{"not taken", "member list"}, nil},
-		{"accepted", ask(protocol.SpaceGroupAsk{Agents: []string{"a", "b"}, State: "asked", Outcome: "accepted", Added: []string{"b"}}), []string{"Joined with @b."}, []string{"@a", "withdraw"}},
-		{"declined", ask(protocol.SpaceGroupAsk{Agents: []string{"a"}, State: "asked", Outcome: "declined"}), []string{"declined"}, []string{"Joined"}},
+		{"accepted", ask(protocol.SpaceGroupAsk{Agents: []string{"a", "b"}, State: "asked", Outcome: "accepted", Added: []string{"b"}}), []string{"The host admitted @b on your request", "can have changed since"}, []string{"@a", "withdraw", "Joined"}},
+		{"declined", ask(protocol.SpaceGroupAsk{Agents: []string{"a"}, State: "asked", Outcome: "declined"}), []string{"declined"}, []string{"admitted"}},
 		{"drift", protocol.SpaceGroupRoom{Name: "design", Drift: "The space no longer lists this workspace as the host of #studio."}, []string{"no longer lists"}, []string{"host design ROOM"}},
 	} {
 		got := groupLine(c.g)
@@ -62,15 +62,30 @@ func TestGroupRequestLines(t *testing.T) {
 		t.Errorf("not a member: %q", got)
 	}
 	r.Roster, r.Outcome, r.Added = protocol.GroupRosterMember, "accepted", []string{"a"}
-	if got := requestLine(g, r); !strings.Contains(got, "admitted with @a") || strings.Contains(got, "To admit") {
+	// An answered request is worded as what was decided, never as who is
+	// in the room now.
+	if got := requestLine(g, r); !strings.Contains(got, "you admitted @a on its request") || strings.Contains(got, "To admit") || strings.Contains(got, "still in") {
 		t.Errorf("accepted: %q", got)
 	}
-	// An admitted workspace whose person left the group is said so, with
-	// how to remove it; it is never worded as removed.
-	r.Roster = protocol.GroupRosterNotMember
-	if got := requestLine(g, r); !strings.Contains(got, "no longer in this group") || !strings.Contains(got, "still in #studio") ||
-		!strings.Contains(got, "room remove studio AGENT@abcdef012345") {
-		t.Errorf("admitted, then removed from the group: %q", got)
+}
+
+// Who is in a hosted room now is listed from the room itself, whatever
+// the requests say; a workspace whose person left the group is pointed
+// out to check, and nothing is worded as removed or as still delivered.
+func TestGroupMembersLines(t *testing.T) {
+	g := protocol.SpaceGroupRoom{Name: "design", Room: "studio", Hosted: true,
+		Members:  []protocol.SpaceGroupMembers{{Contact: testHostKey, Name: "Ben's Mac", Agents: []string{"a", "b"}, Roster: protocol.GroupRosterMember}},
+		Requests: []protocol.SpaceGroupRequest{{Contact: testHostKey, Name: "Ben's Mac", State: "withdrawn", RequestSeq: 2}}}
+	got := groupLine(g)
+	if !strings.Contains(got, "In the room now from Ben's Mac: @a, @b.") || !strings.Contains(got, "withdrew its request") || strings.Contains(got, "Check whether") {
+		t.Errorf("members beside a withdrawn request: %q", got)
+	}
+	g.Members[0].Roster = protocol.GroupRosterNotMember
+	got = groupLine(g)
+	for _, want := range []string{"no longer in this group", "Check whether Ben's Mac should still have access", "room remove studio AGENT@abcdef012345"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q lacks %q", got, want)
+		}
 	}
 }
 
