@@ -53,3 +53,14 @@ func (m *Model) remadeCardRows(c protocol.PairingContactView) []renderLine {
 	}
 	return m.contactDetailRows(note, warnStyle)
 }
+
+// remadeKeysLine says, for a pairing made again whose person key awaits
+// acceptance, that what was decided about the key under the pairing
+// before is gone too (#636): acceptance, "this is me" and tasks all start
+// over with a new pairing. "" otherwise.
+func remadeKeysLine(c protocol.PairingContactView, t *contactThread) string {
+	if c.MadeAt == nil || t == nil || len(t.pendingKeys) == 0 {
+		return ""
+	}
+	return "this connection was made again: its person key needs accepting again, and \"this is me\" and tasks setting again if you had them (/pair accept-key, /pair mine, /pair tasks on)"
+}

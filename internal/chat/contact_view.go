@@ -190,6 +190,9 @@ func (m *Model) contactHeader(c protocol.PairingContactView) []renderLine {
 	for _, pending := range pendingKeyLines(m.contacts.threads[c.IdentityKey], c.Signing) {
 		lines = append(lines, m.contactDetailRows(pending, warnStyle)...)
 	}
+	if again := remadeKeysLine(c, m.contacts.threads[c.IdentityKey]); again != "" {
+		lines = append(lines, m.contactDetailRows(again, warnStyle)...)
+	}
 	lines = append(lines, plainRows(m.signingAlertLines(c))...)
 	return append(lines, renderLine{text: ruleStyle.Render(strings.Repeat(rule, m.transcriptWidth()))})
 }
