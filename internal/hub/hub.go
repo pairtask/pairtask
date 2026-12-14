@@ -68,7 +68,6 @@ type Hub struct {
 	reconciler    *spaceReconciler // connects what the active maps grant; nil until Run
 	refresher     *spaceRefresher  // fetches pinned spaces' maps and resends the outbox; nil until Run
 	noStatus      statusless       // Pairbooks that keep no status, asked again later
-	hosted        hostedGroups     // the groups this workspace hosts a room for (#628)
 	statusCache   statusCache      // each space's last status, for agents
 	store         *store.Store
 	deadlineDue   atomic.Bool
@@ -185,11 +184,6 @@ func (h *Hub) Run(ctx context.Context) {
 	defer h.deadlineTimer.Stop()
 	h.beginBackground(ctx)
 	h.restoreSpaceMaps(ctx)
-	if h.store != nil {
-		if err := h.loadHostedGroups(ctx); err != nil { // #628
-			h.log.Warn("hosted group rooms not loaded", "err", err)
-		}
-	}
 	h.startSpaceReconciler(ctx)
 	h.startSpaceRefresher(ctx)
 	h.drainImports(ctx, clients) // what was staged before a restart

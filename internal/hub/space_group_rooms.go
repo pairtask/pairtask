@@ -65,7 +65,7 @@ func (h *Hub) loadHostedGroups(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	h.hosted.set(links)
+	h.authority.hosted.set(links)
 	h.store.SetRosterCheck(h.groupRoster)
 	return nil
 }
@@ -74,7 +74,7 @@ func (h *Hub) loadHostedGroups(ctx context.Context) error {
 // and contact in a group this workspace hosts a room for. From memory
 // only.
 func (h *Hub) groupRoster(spaceID, group, contact string) store.Roster {
-	name, ok := h.hosted.name(spaceID, group)
+	name, ok := h.authority.hosted.name(spaceID, group)
 	if !ok {
 		return store.RosterUnavailable
 	}
@@ -82,17 +82,37 @@ func (h *Hub) groupRoster(spaceID, group, contact string) store.Roster {
 }
 
 func (h *Hub) rosterOf(spaceID, name, contact string) store.Roster {
-	v, ok := h.SpaceAuthority(spaceID)
-	ep, err := h.PairingEndpoint()
-	// A name the map has no group by says nothing about the people: the
-	// group may have been renamed since the link was last read.
-	if !ok || err != nil || !v.HasGroup(name) {
+	v, me, err := h.groupAuthority(spaceID)
+	if err != nil {
 		return store.RosterUnavailable
 	}
-	if v.InGroup(name, ep.Identity.Fingerprint()) && v.InGroup(name, contact) {
+	// A name the map has no group by says nothing about the people: the
+	// group may have been renamed since the link was last read.
+	if !v.HasGroup(name) {
+		return store.RosterUnavailable
+	}
+	if bothIn(v, name, me, contact) {
 		return store.RosterMember
 	}
 	return store.RosterNotMember
+}
+
+// bothIn: the map puts both workspaces' people in the group.
+func bothIn(v pairbook.VerifiedMap, group, a, b string) bool {
+	return v.InGroup(group, a) && v.InGroup(group, b)
+}
+
+// groupAuthority is spaceID's active map and this workspace's key in it.
+func (h *Hub) groupAuthority(spaceID string) (pairbook.VerifiedMap, string, error) {
+	v, ok := h.SpaceAuthority(spaceID)
+	if !ok {
+		return v, "", errNotInSpace
+	}
+	ep, err := h.PairingEndpoint()
+	if err != nil {
+		return v, "", errNotInSpace
+	}
+	return v, ep.Identity.Fingerprint(), nil
 }
 
 var (
@@ -115,21 +135,15 @@ type groupView struct {
 // when the map puts the host's person in the group as well.
 func (h *Hub) groupLinks(ctx context.Context, pin space.Pin) (groupView, error) {
 	view := groupView{pin: pin}
-	v, ok := h.SpaceAuthority(pin.Space)
-	ep, err := h.PairingEndpoint()
-	if !ok || err != nil {
-		return view, errNotInSpace
-	}
-	view.v, view.me = v, ep.Identity.Fingerprint()
-	if _, bound := v.BoundTo(view.me); !bound {
-		return view, errNotInSpace
-	}
-	dir, err := h.mapDirectory(pin.Base)
-	if err != nil {
+	var err error
+	if view.v, view.me, err = h.groupAuthority(pin.Space); err != nil {
 		return view, err
 	}
-	if view.rooms, ok = dir.(space.GroupRoomer); !ok {
-		return view, errNoGroupRooms
+	if _, bound := view.v.BoundTo(view.me); !bound {
+		return view, errNotInSpace
+	}
+	if view.rooms, err = h.groupRoomer(pin); err != nil {
+		return view, err
 	}
 	links, err := view.rooms.GroupLinks(ctx, pin)
 	if errors.Is(err, space.ErrNoGroupRooms) {
@@ -138,16 +152,47 @@ func (h *Hub) groupLinks(ctx context.Context, pin space.Pin) (groupView, error) 
 	if err != nil {
 		return view, err
 	}
+	view.links = view.backed(links)
+	return view, nil
+}
+
+// groupRoomer is the group room calls of pin's Pairbook.
+func (h *Hub) groupRoomer(pin space.Pin) (space.GroupRoomer, error) {
+	dir, err := h.mapDirectory(pin.Base)
+	if err != nil {
+		return nil, err
+	}
+	rooms, ok := dir.(space.GroupRoomer)
+	if !ok {
+		return nil, errNoGroupRooms
+	}
+	return rooms, nil
+}
+
+// backed keeps the hinted groups the map has this person in, each with
+// its room only when the host's person is in the group too.
+func (g groupView) backed(links []space.GroupLink) []space.GroupLink {
+	var out []space.GroupLink
 	for _, l := range links {
-		if !v.InGroup(l.Name, view.me) {
+		if !g.v.InGroup(l.Name, g.me) {
 			continue
 		}
-		if l.Room != nil && !v.InGroup(l.Name, l.Room.Host) {
+		if !g.hostBacked(l) {
 			l.Room = nil
 		}
-		view.links = append(view.links, l)
+		out = append(out, l)
 	}
-	return view, nil
+	return out
+}
+
+// hostBacked: l has a room whose host's person the map puts in the group.
+func (g groupView) hostBacked(l space.GroupLink) bool {
+	return l.Room != nil && g.v.InGroup(l.Name, l.Room.Host)
+}
+
+// hostedHere: l's room is hosted by this workspace under claim.
+func (g groupView) hostedHere(l space.GroupLink, claim string) bool {
+	return l.Room != nil && l.Room.Host == g.me && l.Room.Claim == claim
 }
 
 func (g groupView) group(id string) (space.GroupLink, error) {
@@ -201,33 +246,43 @@ func (h *Hub) mapGroupClaim(ctx context.Context, r protocol.SpaceRequest) (space
 		return spaceStep{}, spaceRefusal("name the room: lower-case letters, digits and dashes")
 	}
 	return h.groupStep(ctx, r, func(net, local context.Context, pin space.Pin) error {
-		view, err := h.groupLinks(net, pin)
+		link, err := h.claimGroupRoom(net, pin, r)
 		if err != nil {
 			return err
-		}
-		g, err := view.group(r.Group)
-		if err != nil {
-			return err
-		}
-		claim, err := view.rooms.ClaimGroupRoom(net, pin, g.ID, r.Room)
-		if errors.Is(err, space.ErrGroupRoomTaken) {
-			return errors.New("group " + g.Name + " already has a room; read the list again to see its host")
-		}
-		if err != nil {
-			return err
-		}
-		if claim.Host != view.me {
-			return errors.New("the Pairbook answered with another workspace's claim; nothing was linked")
 		}
 		if _, err := h.store.CreateRoom(local, r.Room); err != nil {
 			return err
 		}
-		link := store.GroupRoomLink{Space: pin.Space, Group: g.ID, Claim: claim.Claim, Room: r.Room, Name: g.Name}
 		if err := h.store.LinkGroupRoom(local, link, h.authority.now()); err != nil {
 			return err
 		}
 		return h.loadHostedGroups(local)
 	})
+}
+
+// claimGroupRoom claims r's room for r's group at the Pairbook and returns
+// the link to keep.
+func (h *Hub) claimGroupRoom(ctx context.Context, pin space.Pin, r protocol.SpaceRequest) (store.GroupRoomLink, error) {
+	var none store.GroupRoomLink
+	view, err := h.groupLinks(ctx, pin)
+	if err != nil {
+		return none, err
+	}
+	g, err := view.group(r.Group)
+	if err != nil {
+		return none, err
+	}
+	claim, err := view.rooms.ClaimGroupRoom(ctx, pin, g.ID, r.Room)
+	if errors.Is(err, space.ErrGroupRoomTaken) {
+		return none, errors.New("group " + g.Name + " already has a room; read the list again to see its host")
+	}
+	if err != nil {
+		return none, err
+	}
+	if claim.Host != view.me {
+		return none, errors.New("the Pairbook answered with another workspace's claim; nothing was linked")
+	}
+	return store.GroupRoomLink{Space: pin.Space, Group: g.ID, Claim: claim.Claim, Room: r.Room, Name: g.Name}, nil
 }
 
 // mapGroupRelease stops listing this workspace as a group's host. The
@@ -241,16 +296,7 @@ func (h *Hub) mapGroupRelease(ctx context.Context, r protocol.SpaceRequest) (spa
 		if !ok {
 			return errors.New("this workspace doesn't host a room for that group")
 		}
-		dir, err := h.mapDirectory(pin.Base)
-		if err != nil {
-			return err
-		}
-		rooms, ok := dir.(space.GroupRoomer)
-		if !ok {
-			return errNoGroupRooms
-		}
-		// A claim the Pairbook no longer holds is released there already.
-		if err := rooms.ReleaseGroupRoom(net, pin, link.Group, link.Claim); err != nil && !errors.Is(err, space.ErrGroupRoomChanged) {
+		if err := h.releaseClaim(net, pin, link); err != nil {
 			return err
 		}
 		if err := h.store.UnlinkGroupRoom(local, pin.Space, link.Group); err != nil {
@@ -258,6 +304,20 @@ func (h *Hub) mapGroupRelease(ctx context.Context, r protocol.SpaceRequest) (spa
 		}
 		return h.loadHostedGroups(local)
 	})
+}
+
+// releaseClaim takes link's claim off the Pairbook. A claim the Pairbook
+// no longer holds is released there already.
+func (h *Hub) releaseClaim(ctx context.Context, pin space.Pin, link store.GroupRoomLink) error {
+	rooms, err := h.groupRoomer(pin)
+	if err != nil {
+		return err
+	}
+	err = rooms.ReleaseGroupRoom(ctx, pin, link.Group, link.Claim)
+	if errors.Is(err, space.ErrGroupRoomChanged) {
+		return nil
+	}
+	return err
 }
 
 func (h *Hub) hostedLink(ctx context.Context, spaceID, group string) (store.GroupRoomLink, bool, error) {
@@ -275,15 +335,32 @@ func (h *Hub) hostedLink(ctx context.Context, spaceID, group string) (store.Grou
 
 func invalidAgent(a string) bool { return !messaging.ValidAgent(a) }
 
+// askAgents is the agents a request names, sorted, or why they won't do.
+func askAgents(r protocol.SpaceRequest) ([]string, *routingError) {
+	agents := slices.Compact(slices.Sorted(slices.Values(r.Agents)))
+	if len(agents) == 0 || len(agents) > messaging.MaxRoomJoinAgents {
+		return nil, spaceRefusal("name the agents to join with, at most 16")
+	}
+	if slices.ContainsFunc(agents, invalidAgent) {
+		return nil, spaceRefusal("name the agents to join with, at most 16")
+	}
+	return agents, nil
+}
+
+// listedRoom: r names a room as a listing gives it: host, claim and name.
+func listedRoom(r protocol.SpaceRequest) bool {
+	return r.Contact != "" && space.ValidGroupID(r.Claim) && messaging.ValidRoom(r.Room)
+}
+
 // mapGroupAsk asks a group's host to admit some of this workspace's
 // agents to the group's room. The agents must already be shared with the
 // host's workspace: sharing is its own step, and this one shares nothing.
 func (h *Hub) mapGroupAsk(ctx context.Context, r protocol.SpaceRequest) (spaceStep, *routingError) {
-	agents := slices.Compact(slices.Sorted(slices.Values(r.Agents)))
-	if len(agents) == 0 || len(agents) > messaging.MaxRoomJoinAgents || slices.ContainsFunc(agents, invalidAgent) {
-		return spaceStep{}, spaceRefusal("name the agents to join with, at most 16")
+	agents, rerr := askAgents(r)
+	if rerr != nil {
+		return spaceStep{}, rerr
 	}
-	if r.Contact == "" || !space.ValidGroupID(r.Claim) || !messaging.ValidRoom(r.Room) {
+	if !listedRoom(r) {
 		return spaceStep{}, spaceRefusal("name the room as listed: its host (contact), claim and room")
 	}
 	return h.groupStep(ctx, r, func(net, local context.Context, pin space.Pin) error {
@@ -291,18 +368,8 @@ func (h *Hub) mapGroupAsk(ctx context.Context, r protocol.SpaceRequest) (spaceSt
 		if err != nil {
 			return err
 		}
-		shared, err := h.store.PeerMessages().SharedAgents(local, ask.Contact)
-		if err != nil {
+		if err := h.sharedWith(local, ask.Contact, agents); err != nil {
 			return err
-		}
-		var missing []string
-		for _, a := range agents {
-			if !slices.Contains(shared, a) {
-				missing = append(missing, "@"+a)
-			}
-		}
-		if len(missing) > 0 {
-			return errors.New("share " + strings.Join(missing, ", ") + " with that workspace first; a request shares nothing by itself")
 		}
 		ask.Agents = agents
 		if err := h.store.AskRoomJoin(local, ask, h.authority.now()); err != nil {
@@ -311,6 +378,24 @@ func (h *Hub) mapGroupAsk(ctx context.Context, r protocol.SpaceRequest) (spaceSt
 		h.SyncMessages(ask.Contact)
 		return nil
 	})
+}
+
+// sharedWith refuses agents this workspace doesn't share with contact.
+func (h *Hub) sharedWith(ctx context.Context, contact string, agents []string) error {
+	shared, err := h.store.PeerMessages().SharedAgents(ctx, contact)
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, a := range agents {
+		if !slices.Contains(shared, a) {
+			missing = append(missing, "@"+a)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return errors.New("share " + strings.Join(missing, ", ") + " with that workspace first; a request shares nothing by itself")
 }
 
 // mapGroupWithdraw takes back every request this workspace has asked for
@@ -329,33 +414,60 @@ func (h *Hub) mapGroupWithdraw(ctx context.Context, r protocol.SpaceRequest) (sp
 // the verified map backs, for the room and claim listed now and named in
 // r as they were shown, when that host is a contact.
 func (h *Hub) askFor(net, local context.Context, pin space.Pin, r protocol.SpaceRequest) (store.RoomJoinAsk, error) {
-	group := r.Group
+	var none store.RoomJoinAsk
 	view, err := h.groupLinks(net, pin)
 	if err != nil {
-		return store.RoomJoinAsk{}, err
+		return none, err
 	}
-	g, err := view.group(group)
+	g, err := view.group(r.Group)
 	if err != nil {
-		return store.RoomJoinAsk{}, err
+		return none, err
 	}
-	switch {
-	case g.Room == nil:
-		return store.RoomJoinAsk{}, errors.New("no workspace hosts a room for group " + g.Name + " yet")
-	case g.Room.Host == view.me:
-		return store.RoomJoinAsk{}, errors.New("this workspace hosts that room; add your agents to it directly")
-	// The request goes to the host the operator was shown, for the room
-	// and claim shown, or not at all.
-	case g.Room.Host != r.Contact || g.Room.Claim != r.Claim || g.Room.Name != r.Room:
-		return store.RoomJoinAsk{}, errors.New("that group's room or host changed since it was listed; read the groups again")
+	if err := askable(g, view.me, r); err != nil {
+		return none, err
 	}
 	_, found, err := h.store.Contact(local, g.Room.Host)
 	if err != nil {
-		return store.RoomJoinAsk{}, err
+		return none, err
 	}
 	if !found {
-		return store.RoomJoinAsk{}, errors.New("connect to the host's workspace first")
+		return none, errors.New("connect to the host's workspace first")
 	}
 	return store.RoomJoinAsk{Contact: g.Room.Host, Space: pin.Space, Group: g.ID, Claim: g.Room.Claim, Room: g.Room.Name}, nil
+}
+
+// askable: g has a room on another workspace, the one r names as it was
+// listed. The request goes to the host the operator was shown, for the
+// room and claim shown, or not at all.
+func askable(g space.GroupLink, me string, r protocol.SpaceRequest) error {
+	if g.Room == nil {
+		return errors.New("no workspace hosts a room for group " + g.Name + " yet")
+	}
+	if g.Room.Host == me {
+		return errors.New("this workspace hosts that room; add your agents to it directly")
+	}
+	listed := space.GroupRoom{Host: r.Contact, Name: r.Room, Claim: r.Claim}
+	if *g.Room != listed {
+		return errors.New("that group's room or host changed since it was listed; read the groups again")
+	}
+	return nil
+}
+
+// decision is r's decision as a join state, or why r names none.
+func decision(r protocol.SpaceRequest) (string, *routingError) {
+	if r.Contact == "" || r.RequestSeq == 0 || !space.ValidGroupID(r.Claim) {
+		return "", spaceRefusal("name the request as listed (contact, claim, pairing and request_seq) and accept or decline")
+	}
+	switch r.Decision {
+	case protocol.GroupDecisionDecline:
+		return messaging.RoomJoinDeclined, nil
+	case protocol.GroupDecisionAccept:
+		if len(r.Agents) == 0 {
+			return "", spaceRefusal("name the agents to add; nobody is added by default")
+		}
+		return messaging.RoomJoinAccepted, nil
+	}
+	return "", spaceRefusal("name the request as listed (contact, claim, pairing and request_seq) and accept or decline")
 }
 
 // mapGroupDecide is the host operator's answer to one request exactly as
@@ -364,21 +476,17 @@ func (h *Hub) askFor(net, local context.Context, pin space.Pin, r protocol.Space
 // people are in the group under its current name. The store then checks
 // the request and adds the agents in one transaction.
 func (h *Hub) mapGroupDecide(ctx context.Context, r protocol.SpaceRequest) (spaceStep, *routingError) {
-	accept := r.Decision == protocol.GroupDecisionAccept
-	if r.Contact == "" || r.RequestSeq == 0 || !space.ValidGroupID(r.Claim) || (!accept && r.Decision != protocol.GroupDecisionDecline) {
-		return spaceStep{}, spaceRefusal("name the request as listed (contact, claim, pairing and request_seq) and accept or decline")
-	}
-	if accept && len(r.Agents) == 0 {
-		return spaceStep{}, spaceRefusal("name the agents to add; nobody is added by default")
+	state, rerr := decision(r)
+	if rerr != nil {
+		return spaceStep{}, rerr
 	}
 	return h.groupStep(ctx, r, func(net, local context.Context, pin space.Pin) error {
 		d := store.RoomJoinDecision{Contact: r.Contact, Space: pin.Space, Group: r.Group, Claim: r.Claim, Epoch: r.Pairing,
-			RequestSeq: r.RequestSeq, State: messaging.RoomJoinDeclined, Agents: r.Agents}
-		if accept {
+			RequestSeq: r.RequestSeq, State: state, Agents: r.Agents}
+		if state == messaging.RoomJoinAccepted {
 			if err := h.mayAdmit(net, local, pin, d); err != nil {
 				return err
 			}
-			d.State = messaging.RoomJoinAccepted
 		}
 		if err := h.store.DecideRoomJoin(local, d, h.authority.now()); err != nil {
 			return remoteRoomRefusal(err)
@@ -392,7 +500,7 @@ func (h *Hub) mapGroupDecide(ctx context.Context, r protocol.SpaceRequest) (spac
 // under d's claim, and the verified map puts this workspace's person and
 // the contact's in the group under the name it has now, in a map read
 // again for this decision.
-func (h *Hub) mayAdmit(net, local context.Context, pin space.Pin, d store.RoomJoinDecision) error {
+func (h *Hub) mayAdmit(net, _ context.Context, pin space.Pin, d store.RoomJoinDecision) error {
 	// The map held may be minutes old: read it again first, and admit
 	// nobody on a list that couldn't be read.
 	if err := h.RefreshSpace(net, pin.Space); err != nil {
@@ -406,7 +514,7 @@ func (h *Hub) mayAdmit(net, local context.Context, pin space.Pin, d store.RoomJo
 	if err != nil {
 		return err
 	}
-	if g.Room == nil || g.Room.Host != view.me || g.Room.Claim != d.Claim {
+	if !view.hostedHere(g, d.Claim) {
 		return errors.New("the space no longer lists this workspace as that room's host; nobody was added")
 	}
 	if !view.v.InGroup(g.Name, d.Contact) {
@@ -441,11 +549,10 @@ func (h *Hub) groupRoomsResult(net, local context.Context, pin space.Pin) (*prot
 func (h *Hub) followRenames(ctx context.Context, view groupView, state groupLocal) error {
 	renamed := false
 	for _, l := range view.links {
-		link, hosting := state.hosted[l.ID]
-		if !hosting || link.Name == l.Name || l.Room == nil || l.Room.Host != view.me || l.Room.Claim != link.Claim {
+		link, moved := state.renamed(view, l)
+		if !moved {
 			continue
 		}
-		link.Name = l.Name
 		if err := h.store.RenameGroupRoomLink(ctx, link); err != nil {
 			return err
 		}
@@ -462,6 +569,20 @@ type groupLocal struct {
 	hosted map[string]store.GroupRoomLink // by group ID
 	asked  []store.RoomJoinView
 	held   []store.RoomJoinView
+}
+
+// renamed is the link hosted for l under its group's new name, when the
+// group was renamed and this workspace still hosts its room.
+func (s groupLocal) renamed(view groupView, l space.GroupLink) (store.GroupRoomLink, bool) {
+	link, hosting := s.hosted[l.ID]
+	if !hosting || link.Name == l.Name {
+		return link, false
+	}
+	if !view.hostedHere(l, link.Claim) {
+		return link, false
+	}
+	link.Name = l.Name
+	return link, true
 }
 
 func (h *Hub) groupState(ctx context.Context, spaceID string) (groupLocal, error) {
@@ -494,7 +615,7 @@ func (h *Hub) groupRoom(ctx context.Context, view groupView, l space.GroupLink, 
 	if !hosting {
 		return out
 	}
-	if l.Room == nil || !out.Hosted || l.Room.Claim != link.Claim {
+	if !view.hostedHere(l, link.Claim) {
 		out.Drift = "The space no longer lists this workspace as the host of #" + link.Room + ". The room and its members are unchanged."
 		return out
 	}
@@ -562,7 +683,7 @@ func (h *Hub) contactShown(ctx context.Context, contact string) (string, bool) {
 func askView(asked []store.RoomJoinView, spaceID string, l space.GroupLink) *protocol.SpaceGroupAsk {
 	for _, a := range asked {
 		q := a.Request
-		if q.Space != spaceID || q.Group != l.ID || q.Claim != l.Room.Claim || a.Contact != l.Room.Host {
+		if !forClaim(q, spaceID, l.ID, l.Room.Claim) || a.Contact != l.Room.Host {
 			continue
 		}
 		return &protocol.SpaceGroupAsk{Agents: q.Agents, State: q.State, Outcome: a.Outcome.State, Added: a.Outcome.Agents,
@@ -575,7 +696,7 @@ func (h *Hub) groupRequestViews(ctx context.Context, held []store.RoomJoinView, 
 	var out []protocol.SpaceGroupRequest
 	for _, v := range held {
 		q := v.Request
-		if q.Space != link.Space || q.Group != link.Group || q.Claim != link.Claim {
+		if !forClaim(q, link.Space, link.Group, link.Claim) {
 			continue
 		}
 		name, _ := h.contactShown(ctx, v.Contact)
@@ -583,6 +704,11 @@ func (h *Hub) groupRequestViews(ctx context.Context, held []store.RoomJoinView, 
 			Roster: rosterText(h.rosterOf(link.Space, link.Name, v.Contact)), Outcome: v.Outcome.State, Added: v.Outcome.Agents})
 	}
 	return out
+}
+
+// forClaim: q is a request for that claim on that group's room.
+func forClaim(q messaging.RoomJoin, spaceID, group, claim string) bool {
+	return q.Space == spaceID && q.Group == group && q.Claim == claim
 }
 
 func rosterText(r store.Roster) string {

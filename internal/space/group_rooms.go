@@ -68,7 +68,10 @@ var (
 func ValidGroupID(id string) bool { return groupLinkID.MatchString(id) }
 
 func (r GroupRoom) valid() bool {
-	return groupRoomHost.MatchString(r.Host) && groupRoomName.MatchString(r.Name) && r.Name != "square" && groupLinkID.MatchString(r.Claim)
+	if !groupRoomHost.MatchString(r.Host) || !groupLinkID.MatchString(r.Claim) {
+		return false
+	}
+	return groupRoomName.MatchString(r.Name) && r.Name != "square"
 }
 
 // GroupLinks is the groups pin's Pairbook lists for this workspace's
@@ -84,23 +87,38 @@ func (c *Client) GroupLinks(ctx context.Context, pin Pin) ([]GroupLink, error) {
 	if err := c.v1(ctx, pin, request{method: http.MethodGet, path: mapPath(pin, "/map")}, &body); err != nil {
 		return nil, err
 	}
-	if body.Links == nil || body.Links.Version < groupLinksVersion {
+	if body.Links == nil {
+		return nil, ErrNoGroupRooms
+	}
+	if body.Links.Version < groupLinksVersion {
 		return nil, ErrNoGroupRooms
 	}
 	out := make([]GroupLink, 0, len(body.Links.Groups))
 	for _, g := range body.Links.Groups {
-		if !groupLinkID.MatchString(g.ID) || g.Name == "" || len(g.Name) > maxGroupName {
-			continue
+		if g, ok := g.wellFormed(); ok {
+			out = append(out, g)
 		}
-		if g.Room != nil && !g.Room.valid() {
-			g.Room = nil
-		}
-		out = append(out, g)
 	}
 	return out, nil
 }
 
-func groupRoomPath(pin Pin, group string) string { return mapPath(pin, "/groups/"+group+"/room") }
+// wellFormed is g with a room only when that is well formed too; false
+// for a link whose ID or name isn't.
+func (g GroupLink) wellFormed() (GroupLink, bool) {
+	if !groupLinkID.MatchString(g.ID) {
+		return g, false
+	}
+	if g.Name == "" || len(g.Name) > maxGroupName {
+		return g, false
+	}
+	if g.Room != nil && !g.Room.valid() {
+		g.Room = nil
+	}
+	return g, true
+}
+
+// groupRoomSuffix is the path of a group's room under its space's map.
+const groupRoomSuffix = "/room"
 
 // ClaimGroupRoom asks pin's Pairbook to list this workspace as the host
 // of room for the group. The same claim again returns it as it stands;
@@ -113,7 +131,7 @@ func (c *Client) ClaimGroupRoom(ctx context.Context, pin Pin, group, room string
 	body := struct {
 		Name string `json:"name"`
 	}{room}
-	err := c.v1(ctx, pin, request{method: http.MethodPut, path: groupRoomPath(pin, group), body: body}, &got)
+	err := c.v1(ctx, pin, request{method: http.MethodPut, path: mapPath(pin, "/groups/"+group+groupRoomSuffix), body: body}, &got)
 	if err != nil {
 		return GroupRoom{}, groupRoomErr(err, ErrGroupRoomTaken)
 	}
@@ -129,7 +147,7 @@ func (c *Client) ReleaseGroupRoom(ctx context.Context, pin Pin, group, claim str
 	body := struct {
 		Claim string `json:"claim_id"`
 	}{claim}
-	err := c.v1(ctx, pin, request{method: http.MethodDelete, path: groupRoomPath(pin, group), body: body}, nil)
+	err := c.v1(ctx, pin, request{method: http.MethodDelete, path: mapPath(pin, "/groups/"+group+groupRoomSuffix), body: body}, nil)
 	return groupRoomErr(err, ErrGroupRoomChanged)
 }
 

@@ -42,7 +42,10 @@ func TestJoinStoreAcceptanceOutcomeScope(t *testing.T) {
 	expectJoinReason(t, f, n, m.RoomJoinUnknownRequest)
 	views, err := f.db.RoomJoinsAsked(ctx)
 	pairOK(t, err)
-	if len(views) != 1 || views[0].Outcome.State != "" || views[0].Request.Seq != 2 {
+	if len(views) != 1 {
+		t.Fatalf("expected one request: %+v", views)
+	}
+	if views[0].Outcome.State != "" || views[0].Request.Seq != 2 {
 		t.Fatalf("new request %+v", views)
 	}
 }

@@ -6,6 +6,7 @@ import (
 
 	"fmt"
 	"io"
+	"slices"
 	"testing"
 	"time"
 
@@ -117,25 +118,54 @@ func TestGroupRoomTwoOperators(t *testing.T) {
 	}
 	messageWorkerOK(t, runMapOp(t, b, ask, nil))
 	groupRound(t, h, b)
-	count := func(want int) {
-		t.Helper()
-		members, e := h.store.RemoteRoomMembers(ctx, room.Name)
-		messageWorkerOK(t, e)
-		if len(members) != want || (want == 1 && members[0].Agent != "beta") {
-			t.Fatalf("expected %d, got %+v", want, members)
-		}
+
+	expectGroupMembers(t, h, room.Name)
+	groupPost(t, h, room.Name, 1)
+	approveBeta(t, f, b, link)
+	expectGroupMembers(t, h, room.Name, "beta")
+	groupPost(t, h, room.Name, 2)
+	groupDrain(t, h, 1)
+	groupRound(t, h, b)
+	expectBetaPost(t, b, room.Host)
+	_, err = b.store.PeerMessages().Unshare(ctx, room.Host, []string{"beta"}, time.Now())
+	messageWorkerOK(t, err)
+	groupRound(t, h, b)
+	listed, e := h.store.PeerMessages().PeerDirectory(ctx, contact)
+	messageWorkerOK(t, e)
+	if !slices.Equal(listed, []string{"alpha"}) {
+		t.Fatalf("directory %+v", listed)
 	}
-	count(0)
-	post := func(seq uint64) {
-		t.Helper()
-		at := time.Now().UTC()
-		id := fmt.Sprintf("post-%d", seq)
-		audit, e := h.store.RecordOperatorAudit(ctx, store.OperatorAudit{Action: "send", MessageID: id, Result: store.AuditPending})
-		messageWorkerOK(t, e)
-		msg := protocol.Message{Type: protocol.TypeMsg, MessageID: id, Seq: seq, TS: &at, Origin: protocol.OriginOperator, From: "operator", To: "*", Room: room.Name, Payload: []byte(fmt.Sprintf(`{"text":"post-%d"}`, seq))}
-		messageWorkerOK(t, h.store.PersistOperatorMessage(ctx, store.OperatorMessage{Msg: msg, Scope: store.OperatorScope{Kind: store.ScopeAll}, AuditID: audit}))
+	groupPost(t, h, room.Name, 3)
+	groupDrain(t, h, 0)
+}
+
+func expectGroupMembers(t *testing.T, h *Hub, room string, want ...string) {
+	t.Helper()
+	members, e := h.store.RemoteRoomMembers(context.Background(), room)
+	messageWorkerOK(t, e)
+	var got []string
+	for _, member := range members {
+		got = append(got, member.Agent)
 	}
-	post(1)
+	if !slices.Equal(got, want) {
+		t.Fatalf("expected %v, got %v", want, got)
+	}
+}
+
+func groupPost(t *testing.T, h *Hub, room string, seq uint64) {
+	ctx := context.Background()
+	t.Helper()
+	at := time.Now().UTC()
+	id := fmt.Sprintf("post-%d", seq)
+	audit, e := h.store.RecordOperatorAudit(ctx, store.OperatorAudit{Action: "send", MessageID: id, Result: store.AuditPending})
+	messageWorkerOK(t, e)
+	msg := protocol.Message{Type: protocol.TypeMsg, MessageID: id, Seq: seq, TS: &at, Origin: protocol.OriginOperator, From: "operator", To: "*", Room: room, Payload: []byte(fmt.Sprintf(`{"text":"post-%d"}`, seq))}
+	messageWorkerOK(t, h.store.PersistOperatorMessage(ctx, store.OperatorMessage{Msg: msg, Scope: store.OperatorScope{Kind: store.ScopeAll}, AuditID: audit}))
+}
+
+func approveBeta(t *testing.T, f retryFixture, b *Hub, link space.GroupLink) {
+	t.Helper()
+	ctx, h := context.Background(), f.h
 	result, e := h.groupRoomsResult(ctx, ctx, f.pin)
 	messageWorkerOK(t, e)
 	if len(result.GroupRooms) != 1 || len(result.GroupRooms[0].Requests) != 1 {
@@ -144,40 +174,38 @@ func TestGroupRoomTwoOperators(t *testing.T) {
 	q := result.GroupRooms[0].Requests[0]
 	approve := protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupDecide, Space: hubSpaceID, Group: link.ID, Contact: q.Contact, Claim: q.Claim, Pairing: q.Pairing, RequestSeq: q.RequestSeq, Decision: protocol.GroupDecisionAccept, Agents: []string{"beta"}}
 	messageWorkerOK(t, runMapOp(t, h, approve, nil))
-	count(1)
+
 	groupRound(t, h, b)
 	result, e = b.groupRoomsResult(ctx, ctx, f.pin)
 	messageWorkerOK(t, e)
 	got := result.GroupRooms[0].Ask
-	if got == nil || got.Outcome != "accepted" || len(got.Added) != 1 || got.Added[0] != "beta" {
+	if got == nil || got.Outcome != "accepted" {
+		t.Fatalf("outcome %+v", got)
+	}
+	if !slices.Equal(got.Added, []string{"beta"}) {
 		t.Fatalf("outcome %+v", got)
 	}
 
-	post(2)
-	drain := func(want int) {
-		t.Helper()
-		out, e := h.store.DrainRoomCopies(ctx, nil, time.Now())
-		messageWorkerOK(t, e)
-		if len(out.Queued) != want || len(out.Dropped) != 0 {
-			t.Fatalf("drain %+v", out)
-		}
-	}
-	drain(1)
-	groupRound(t, h, b)
+}
 
-	rows, _, e := b.store.PeerMessages().Page(ctx, room.Host, 0, 10)
+func groupDrain(t *testing.T, h *Hub, want int) {
+	ctx := context.Background()
+	t.Helper()
+	out, e := h.store.DrainRoomCopies(ctx, nil, time.Now())
 	messageWorkerOK(t, e)
-	if len(rows) != 1 || rows[0].Message.ID != "post-2" || len(rows[0].Message.To) != 1 || rows[0].Message.To[0] != "beta" {
+	if len(out.Queued) != want || len(out.Dropped) != 0 {
+		t.Fatalf("drain %+v", out)
+	}
+}
+
+func expectBetaPost(t *testing.T, b *Hub, host string) {
+	t.Helper()
+	rows, _, e := b.store.PeerMessages().Page(context.Background(), host, 0, 10)
+	messageWorkerOK(t, e)
+	if len(rows) != 1 || rows[0].Message.ID != "post-2" {
+		t.Fatalf("post history changed: %+v", rows)
+	}
+	if !slices.Equal(rows[0].Message.To, []string{"beta"}) {
 		t.Fatalf("post audience or history changed: %+v", rows)
 	}
-	_, err = b.store.PeerMessages().Unshare(ctx, room.Host, []string{"beta"}, time.Now())
-	messageWorkerOK(t, err)
-	groupRound(t, h, b)
-	listed, e := h.store.PeerMessages().PeerDirectory(ctx, contact)
-	messageWorkerOK(t, e)
-	if len(listed) != 1 || listed[0] != "alpha" {
-		t.Fatalf("directory %+v", listed)
-	}
-	post(3)
-	drain(0)
 }

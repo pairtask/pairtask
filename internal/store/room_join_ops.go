@@ -95,10 +95,19 @@ func (s *Store) joinTx(ctx context.Context, contact string, n messaging.RoomJoin
 func carriesRoomJoins(ctx context.Context, tx *sql.Tx, contact string) error {
 	var version int
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE(peer_version, 0) FROM peer_contacts WHERE identity_key = ?`, contact).Scan(&version)
-	if err == nil && version > 0 && version < int(messaging.RoomJoinVersion) {
+	if err != nil {
+		return err
+	}
+	if predatesRoomJoins(version) {
 		return ErrRoomJoinsUnsupported
 	}
-	return err
+	return nil
+}
+
+// predatesRoomJoins: a known agreed version without join requests; 0 is
+// a contact not heard from yet.
+func predatesRoomJoins(version int) bool {
+	return version > 0 && version < int(messaging.RoomJoinVersion)
 }
 
 // AskRoomJoin asks the host to admit a's agents, in place of any earlier
@@ -190,7 +199,7 @@ func (d RoomJoinDecision) shown(ctx context.Context, tx *sql.Tx, k pairingKey) (
 		return asked, err
 	case !found:
 		return asked, ErrNoRoomJoin
-	case k.epoch != d.Epoch || asked.Seq != d.RequestSeq || asked.State != messaging.RoomJoinAsked:
+	case k.epoch != d.Epoch || !d.names(asked):
 		return asked, ErrRoomJoinChanged
 	}
 	var hosted bool
@@ -202,17 +211,32 @@ func (d RoomJoinDecision) shown(ctx context.Context, tx *sql.Tx, k pairingKey) (
 	return asked, err
 }
 
-// admit adds d's agents, all of the request's when it names none, to the
-// request's room. Every one is checked against the request first.
-func (d RoomJoinDecision) admit(ctx context.Context, tx *sql.Tx, asked messaging.RoomJoin) ([]string, error) {
+// names: asked is the request d answers, still asked under d's number.
+func (d RoomJoinDecision) names(asked messaging.RoomJoin) bool {
+	return asked.Seq == d.RequestSeq && asked.State == messaging.RoomJoinAsked
+}
+
+// chosen is the agents d adds: all of the request's when it names none,
+// else its own, each of which the request must name.
+func (d RoomJoinDecision) chosen(asked messaging.RoomJoin) ([]string, error) {
 	agents := slices.Compact(slices.Sorted(slices.Values(d.Agents)))
 	if len(agents) == 0 {
-		agents = asked.Agents
+		return asked.Agents, nil
 	}
 	for _, a := range agents {
 		if !slices.Contains(asked.Agents, a) {
 			return nil, fmt.Errorf("%w: @%s", ErrNotRequested, a)
 		}
+	}
+	return agents, nil
+}
+
+// admit adds d's agents to the request's room. Every one is checked
+// against the request first.
+func (d RoomJoinDecision) admit(ctx context.Context, tx *sql.Tx, asked messaging.RoomJoin) ([]string, error) {
+	agents, err := d.chosen(asked)
+	if err != nil {
+		return nil, err
 	}
 	for _, a := range agents {
 		if err := joinRemoteRoom(ctx, tx, RemoteRoomMember{Room: asked.Room, Contact: d.Contact, Agent: a}); err != nil {
@@ -228,6 +252,11 @@ func (s *Store) RenameGroupRoomLink(ctx context.Context, l GroupRoomLink) error 
 	return err
 }
 
+// openFor: q is a request still asked for that group of that space.
+func openFor(q messaging.RoomJoin, space, group string) bool {
+	return q.Space == space && q.Group == group && q.State == messaging.RoomJoinAsked
+}
+
 // WithdrawRoomJoins takes back every request this workspace still has
 // asked for a group of a space, whichever claim each was made under, and
 // returns the hosts to tell.
@@ -239,7 +268,7 @@ func (s *Store) WithdrawRoomJoins(ctx context.Context, space, group string, at t
 	var hosts []string
 	for _, a := range asked {
 		q := a.Request
-		if q.Space != space || q.Group != group || q.State != messaging.RoomJoinAsked {
+		if !openFor(q, space, group) {
 			continue
 		}
 		ask := RoomJoinAsk{Contact: a.Contact, Space: q.Space, Group: q.Group, Claim: q.Claim, Room: q.Room}

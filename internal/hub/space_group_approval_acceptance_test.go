@@ -101,7 +101,10 @@ func TestGroupApprovalRefreshesSignedRoster(t *testing.T) {
 		t.Fatal("admitted removed person from cached roster")
 	}
 	v, ok := f.h.SpaceAuthority(hubSpaceID)
-	if !ok || v.InGroup("devs", contact) || !v.InGroup("devs", room.Host) {
+	if !ok {
+		t.Fatal("no current authority")
+	}
+	if v.InGroup("devs", contact) || !v.InGroup("devs", room.Host) {
 		t.Fatal("new roster missing")
 	}
 }

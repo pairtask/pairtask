@@ -75,11 +75,8 @@ func stageRoomCopies(ctx context.Context, tx *sql.Tx, p roomPost) (missed []stri
 	if !ok {
 		return nil, nil
 	}
-	members, err := currentRemoteMembersIn(ctx, tx, p.msg.Room, -1)
-	if err != nil {
-		return nil, err
-	}
-	if members, err = stillShared(ctx, tx, members); err != nil || len(members) == 0 {
+	members, err := roomAudience(ctx, tx, p.msg.Room)
+	if err != nil || len(members) == 0 {
 		return nil, err
 	}
 	author, err := wireAuthor(ctx, tx, p.author)
@@ -98,6 +95,16 @@ func stageRoomCopies(ctx context.Context, tx *sql.Tx, p roomPost) (missed []stri
 		}
 	}
 	return missed, nil
+}
+
+// roomAudience is the room's remote members a post goes to now: its
+// current members whose workspace still shares them here.
+func roomAudience(ctx context.Context, q rowsQuerier, room string) ([]protocol.RoomRemoteMember, error) {
+	members, err := currentRemoteMembersIn(ctx, q, room, -1)
+	if err != nil {
+		return nil, err
+	}
+	return stillShared(ctx, q, members)
 }
 
 // stillShared keeps the members their workspace shares here now, by the
