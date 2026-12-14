@@ -50,7 +50,7 @@ func (m *Model) argumentCandidates(l argLine) []string {
 
 // argumentChoices offer each command's arguments.
 var argumentChoices = map[string]func(*Model, argLine) []string{
-	"room": (*Model).roomCompletions, "rooms": (*Model).roomCompletions,
+	"room": (*Model).roomCompletions, "rooms": (*Model).roomsCompletions,
 	"chat":  (*Model).chatCompletions,
 	"ack":   (*Model).ackCompletions,
 	"reply": (*Model).replyCompletions, "r": (*Model).replyCompletions,
@@ -120,6 +120,27 @@ func (m *Model) reviewIDs() []string {
 		ids = append(ids, r.ID)
 	}
 	return ids
+}
+
+// roomsCompletions are /room's, and as the first word in a team space's
+// tab the words for its groups' rooms (#643).
+func (m *Model) roomsCompletions(l argLine) []string {
+	if len(l.words) > 0 {
+		if _, ok := roomsSpec(l.words[0]); ok {
+			return nil
+		}
+		return m.roomCompletions(l)
+	}
+	out := m.roomCompletions(l)
+	if !m.inSpaceTab() {
+		return out
+	}
+	for _, s := range spaceSpecs {
+		if s.rooms != "" && strings.HasPrefix(s.rooms, l.current) {
+			out = append(out, s.rooms)
+		}
+	}
+	return out
 }
 
 func (m *Model) roomCompletions(l argLine) []string {

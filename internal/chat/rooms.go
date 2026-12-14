@@ -36,7 +36,21 @@ func roomEntryViews(e *entry) []viewKey {
 
 // roomsCommand is /room: open a room's tab (creating the room when new), or
 // add or remove members.
+// roomsCommand is /rooms: /room's words, and in a team space's tab the
+// words for its groups' rooms (#643).
 func (m *Model) roomsCommand(arg argument) tea.Cmd {
+	fields := strings.Fields(string(arg))
+	if len(fields) > 0 {
+		if s, ok := roomsSpec(fields[0]); ok {
+			return m.roomsGroupCommand(s, argument(strings.Join(fields[1:], " ")))
+		}
+	}
+	return m.roomCommand(arg)
+}
+
+// roomCommand is /room: list, open, add, remove, delete. A name that is
+// also a /rooms word is a room's name here.
+func (m *Model) roomCommand(arg argument) tea.Cmd {
 	fields := strings.Fields(string(arg))
 	switch {
 	case len(fields) == 0:
@@ -48,6 +62,16 @@ func (m *Model) roomsCommand(arg argument) tea.Cmd {
 		return m.deleteRoom(fields[1])
 	}
 	return m.openRoom(fields[0])
+}
+
+// roomsGroupCommand runs a /rooms word that acts on the team space's
+// groups (#643), with the checks its old command had.
+func (m *Model) roomsGroupCommand(s spaceSpec, arg argument) tea.Cmd {
+	if err := m.spaceGate(arg); err != nil {
+		m.status = "/rooms " + s.rooms + " " + err.Error()
+		return nil
+	}
+	return m.spaceCommandRun(s.verb, arg)
 }
 
 // openRoom selects a room's tab, asking the broker to create it first when
@@ -143,6 +167,22 @@ func (m *Model) roomRows() []string {
 
 // roomArg checks /room: nothing, a room name, or add/remove with a room and
 // agents.
+// roomsArg checks /rooms: a group word's own arguments, else /room's.
+func roomsArg(a argument) error {
+	fields := strings.Fields(string(a))
+	if len(fields) == 0 {
+		return nil
+	}
+	s, ok := roomsSpec(fields[0])
+	if !ok {
+		return roomArg(a)
+	}
+	if err := s.check(argument(strings.Join(fields[1:], " "))); err != nil {
+		return fmt.Errorf("%s: usage: /rooms %s %s", err, s.rooms, s.usage)
+	}
+	return nil
+}
+
 func roomArg(a argument) error {
 	fields := strings.Fields(string(a))
 	if len(fields) == 0 {
@@ -151,13 +191,14 @@ func roomArg(a argument) error {
 	if _, ok := roomVerbArgs[fields[0]]; ok {
 		return roomVerbArg(fields)
 	}
+
 	if len(fields) > 1 {
 		return errors.New(roomUsage)
 	}
 	return protocol.ValidateRoomID(fields[0])
 }
 
-const roomUsage = "usage: /room NAME, /room add NAME @a, /room remove NAME @a, /room delete NAME"
+const roomUsage = "usage: /rooms NAME, /rooms add NAME @a, /rooms remove NAME @a, /rooms delete NAME"
 
 // roomVerbArgs is how many words each /room verb needs, itself included;
 // add and remove take any number of members after the room.

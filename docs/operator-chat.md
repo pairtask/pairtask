@@ -67,7 +67,7 @@ on the host, signed with your keys there:
   shown, `/leave` followed by the space's name leaves. If the space changed,
   you're asked to preview again. Your direct pairings stay. The space's owner can't
   leave it and is pointed to `pairtask space unbind` instead.
-- `/groups` and the group room commands are described under
+- `/rooms` and its words for a space's groups are described under
   [Group rooms](#group-rooms).
 
 One of these runs at a time, only while the chat is connected, and quitting
@@ -355,7 +355,23 @@ and detailed contracts. This page is the current user guide.
 
 ## Group rooms
 
-A group of an organization space can have one room, hosted by the workspace of one of its members (#628). Pairbook only lists which workspace hosts it; it holds no join requests and no messages. Nothing joins by itself: each step below is one command, in a space's tab or as `pairtask space COMMAND`.
+A group of an organization space can have one room, hosted by the workspace of one of its members (#628). Pairbook only lists which workspace hosts it; it holds no join requests and no messages. Nothing joins by itself: each step below is one explicit action.
+
+All of them live under **`/rooms`** in a space's tab. Enter on `/rooms` alone offers its words; each takes the same arguments as below:
+
+| `/rooms …` | What it does | Replaces |
+|---|---|---|
+| `groups` | your groups, their rooms and hosts, and the requests | `/groups` |
+| `offer GROUP ROOM` | host ROOM here for the group | `/host` |
+| `unoffer GROUP` | stop being listed as the group's host | `/unhost` |
+| `ask GROUP AGENT...` | ask the host to add your agents | `/ask` |
+| `withdraw GROUP` | take your request back | `/withdraw` |
+| `admit GROUP WORKSPACE AGENT...` | add agents a workspace asked to join with | `/admit` |
+| `decline GROUP WORKSPACE` | decline a request | `/decline` |
+
+The seven old commands, and `pairtask space groups|host|…`, are deprecated (#643). They still run and say what replaced them, but help and completion no longer offer them. `/room NAME` always opens a room by that name, even one called `groups` or `offer`; the group words belong to `/rooms` only.
+
+Below, each action is described under its old name.
 
 - **`/groups`** lists the groups you are in, each one's room and host, and the requests to join it. A group is shown only when the space's signed member list has it with you in it, and a host only when that list puts the host's person in the group too.
 - **`/host GROUP ROOM`** makes this workspace the host of ROOM for the group, creating the room here if needed. It adds nobody. A group has one host: if another workspace already hosts its room, the command is refused. **`/unhost GROUP`** stops listing this workspace as the host; the room, its members and its history stay.

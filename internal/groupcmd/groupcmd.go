@@ -43,6 +43,18 @@ var verbs = map[string]func(context.Context, Session) (List, error){
 	"decline":  decline,
 }
 
+// roomsWords are the chat's /rooms words that replaced the commands
+// (#643), where the word differs from the command's name.
+var roomsWords = map[string]string{"host": "offer", "unhost": "unoffer"}
+
+// RoomsWord is the /rooms word that replaced verb.
+func RoomsWord(verb string) string {
+	if w, ok := roomsWords[verb]; ok {
+		return w
+	}
+	return verb
+}
+
 // Verbs is the commands' names, sorted.
 func Verbs() []string { return slices.Sorted(maps.Keys(verbs)) }
 
