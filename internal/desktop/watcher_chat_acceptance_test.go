@@ -45,6 +45,11 @@ func TestDesktopWatcherLeavesChatOwnershipToThePerson(t *testing.T) {
 	}
 	id := send(t, agent, bridge.SendRequest{To: "operator", Text: "live with notifications"})
 	nextEvent(t, first, protocol.TypeEvent)
+	checkChatHistoryOnce(t, first, id)
+}
+
+func checkChatHistoryOnce(t *testing.T, first chat.Transport, id string) {
+	t.Helper()
 	if _, err := first.Request(protocol.Message{Type: protocol.TypeOperatorHistory, PageRequest: &protocol.PageRequest{Limit: 20}}); err != nil {
 		t.Fatal(err)
 	}
