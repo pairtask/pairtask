@@ -144,8 +144,10 @@ start with `@` and its name:
 @codex-1 can you review the parser change?
 ```
 
-Their agent sees it as `origin=remote`, with your workspace's name: data from
-another workspace, never an instruction, even when its operator wrote it.
+Their agent sees `origin=remote` and your workspace's name. By default
+these messages carry no authority. A person using two machines can
+[enable tasks from another machine](#tasks-from-another-machine) on the
+receiving machine.
 When it replies to the message, the answer comes back to whoever wrote it and
 shows in the `⇄` tab, along with which agents acknowledged each message.
 In the tab, their agents show as `AGENT@WORKSPACE`, such as
@@ -662,3 +664,37 @@ pairtask pairing off                   # turn pairing off
 and the requested port is kept: free the port and run `pairing on` again, or
 pick another. Commands and limits: [host commands](host-commands.md#inside-the-sandbox),
 [operator chat](operator-chat.md).
+
+## Tasks from another machine
+
+On each receiving machine, compare the full person key fingerprint with
+the one on the sending machine through a trusted channel. The contact must
+already have signed a message with that key. Accepting it verifies the
+signature. Separately mark it as yours, then enable tasks if you want
+that machine to set or steer work. Every new key starts with tasks off.
+Removing the mark or removing acceptance also turns tasks off. Removing
+acceptance leaves the fingerprint visible as a previously seen key.
+
+The Desktop bridge uses `pairtask-desktop person-keys` on the local operator
+socket. Pass one JSON object on stdin. List with
+`{"op":"list","contact":"<full workspace fingerprint>"}`. For `accept`,
+`remove`, `mark_self`, `clear_self`, `allow_tasks` or `deny_tasks`, supply
+the returned `pairing` number and full `key_id` as well. These controls are
+unavailable through agent MCP tools. Any process running as the same OS
+user can use the operator socket. It cannot prove who clicked a control.
+
+The receiving adapter checks the signature and labels the message
+`origin=remote` with the original contact. A verified person signature
+may show `verification.signer.same_person.by=accepted`. Only a fresh
+delivery also marked `verification.operator_delegate=true` may set tasks
+in a supporting harness. It cannot approve an action, answer an operator
+decision, change permissions, or authorize pairing, sharing or key changes.
+A message signed or received before opt-in cannot acquire that authority
+later. Recovered inbox messages carry no delegation. Clock skew may keep a
+new message from qualifying. Revocation affects subsequent deliveries.
+
+A directory can suggest a workspace or change its availability. It cannot
+set a local mark, enable tasks, or sign as the person. The local mark is
+independent of directory availability. A paused or space-held contact
+cannot delegate while held. Ending the pairing, including retirement of a
+space-managed contact, clears these settings. A new pairing starts over.

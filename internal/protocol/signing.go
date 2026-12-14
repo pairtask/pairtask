@@ -39,10 +39,12 @@ type Verification = signing.Result
 // SigningRoot is a key this workspace pinned for verifying seals: its own
 // workspace key, or its operator's person key.
 type SigningRoot struct {
-	KeyID     string `json:"key_id"`
-	Person    bool   `json:"person,omitempty"`
-	Workspace string `json:"workspace"`
-	Approved  bool   `json:"approved"`
+	TasksSince string `json:"tasks_since,omitempty"`
+	SelfSince  string `json:"self_since,omitempty"`
+	KeyID      string `json:"key_id"`
+	Person     bool   `json:"person,omitempty"`
+	Workspace  string `json:"workspace"`
+	Approved   bool   `json:"approved"`
 }
 
 // IdentityView answers operator_identity: this workspace's key and its

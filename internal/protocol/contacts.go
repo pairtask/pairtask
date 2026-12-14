@@ -241,10 +241,11 @@ const (
 
 // ContactMessagePage is a page of one contact's messages and its sync status.
 type ContactMessagePage struct {
-	Unread   *int                 `json:"unread,omitempty"` // Contact-wide operator unread total; absent from older brokers.
-	Contact  string               `json:"contact"`
-	Messages []ContactMessageView `json:"messages"`
-	More     bool                 `json:"more"`
+	PersonKeys *PersonKeys          `json:"person_keys,omitempty"`
+	Unread     *int                 `json:"unread,omitempty"` // Contact-wide operator unread total; absent from older brokers.
+	Contact    string               `json:"contact"`
+	Messages   []ContactMessageView `json:"messages"`
+	More       bool                 `json:"more"`
 	// PagedAfter echoes contact_after when the page was read forward from
 	// it (#425); a broker that predates it never sets it, and a client then
 	// pages the safe way back instead.
@@ -469,6 +470,13 @@ var contactFields = map[string]contactFieldSet{
 	// Connecting through a shared space on purpose (#585).
 	ContactOpUseSpace: {key: true, id: true, epoch: true, space: true},
 	// Accepting a contact's person key (#115): contact_text is its key ID.
+	ContactOpPersonKeys:   {key: true, id: true},
+	ContactOpPinPerson:    {key: true, id: true, text: true, epoch: true},
+	ContactOpRemovePerson: {key: true, id: true, text: true, epoch: true},
+	ContactOpMarkSelf:     {key: true, id: true, text: true, epoch: true},
+	ContactOpAllowTasks:   {key: true, id: true, text: true, epoch: true},
+	ContactOpDenyTasks:    {key: true, id: true, text: true, epoch: true},
+	ContactOpClearSelf:    {key: true, id: true, text: true, epoch: true},
 	ContactOpAcceptKey:    {key: true, id: true, text: true},
 	ContactOpRequireSeals: {key: true, id: true, text: true},
 	// Pending consent (#293): the list spans every contact without a key.
@@ -496,7 +504,7 @@ type contactFieldSet struct {
 func ValidateContactRequest(msg Message) error {
 	allowed, ok := contactFields[msg.ContactOp]
 	if !ok {
-		return errors.New("contact_op must be send, list, read, sync, share, unshare, review_grant, review_ask, review_decide, name, address, pause, resume, ack, unpair, block, allow, use_space, accept_key, require_seals, " +
+		return errors.New("contact_op must be send, list, read, sync, share, unshare, review_grant, review_ask, review_decide, name, address, pause, resume, ack, unpair, block, allow, use_space, person_keys, pin_person, remove_person, mark_self, clear_self, allow_tasks, deny_tasks, accept_key, require_seals, " +
 			"consent_list, consent_decide, consent_opt, consent_reset, discovery, candidates or find")
 	}
 	if err := contactFieldsPresent(msg, allowed); err != nil {

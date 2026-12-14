@@ -37,18 +37,26 @@ const (
 
 // Signer is who a signature speaks for, and on what basis.
 type Signer struct {
-	Kind      string `json:"kind"` // SenderAgent or SenderOperator
-	ID        string `json:"id"`
-	Workspace string `json:"workspace_key_id"`
-	Basis     Basis  `json:"basis"`
-	KeyID     string `json:"key_id"`
+	SamePerson *SamePerson `json:"same_person,omitempty"`
+	Kind       string      `json:"kind"` // SenderAgent or SenderOperator
+	ID         string      `json:"id"`
+	Workspace  string      `json:"workspace_key_id"`
+	Basis      Basis       `json:"basis"`
+	KeyID      string      `json:"key_id"`
+}
+
+// SamePerson identifies an explicit local decision. It grants no authority.
+type SamePerson struct {
+	By    string `json:"by"`
+	Since string `json:"since"`
 }
 
 // Result is a verification's outcome.
 type Result struct {
-	State  State   `json:"state"`
-	Signer *Signer `json:"signer,omitempty"`
-	Reason string  `json:"reason,omitempty"`
+	OperatorDelegate bool    `json:"operator_delegate,omitempty"`
+	State            State   `json:"state"`
+	Signer           *Signer `json:"signer,omitempty"`
+	Reason           string  `json:"reason,omitempty"`
 }
 
 // Root is a key the recipient pinned, by fingerprint: a workspace's
