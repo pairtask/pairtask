@@ -184,7 +184,7 @@ func (m *Model) roomActionCompletions(l argLine) []string {
 // remoteChoices are the paired machines' agents /rooms ROOM add or remove
 // can name, as @agent@label, each remembered with the machine it means.
 func (m *Model) remoteChoices(room, action string, l argLine) []string {
-	choices := m.remoteChoiceMap(room, action)
+	choices := m.remoteChoiceMap(roomChange{action: action, room: room})
 	typed := map[string]bool{}
 	for _, w := range l.words {
 		typed[w] = true

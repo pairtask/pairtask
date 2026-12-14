@@ -57,7 +57,7 @@ var roomActions = []string{"add", "remove", "delete", "offer"}
 // verb-first one both commands already take: ACTION ROOM ..., and for
 // offer, offer GROUP ROOM. Any other line is as typed.
 func roomFirst(fields []string) []string {
-	if len(fields) < 2 || !slices.Contains(roomActions, fields[1]) || isRoomsWord(fields[0]) {
+	if !isRoomFirst(fields) {
 		return fields
 	}
 	room, action, rest := fields[0], fields[1], fields[2:]
@@ -65,6 +65,14 @@ func roomFirst(fields []string) []string {
 		return append(append([]string{action}, rest...), room)
 	}
 	return append([]string{action, room}, rest...)
+}
+
+// isRoomFirst: the line names a room, then one of its actions.
+func isRoomFirst(fields []string) bool {
+	if len(fields) < 2 || isRoomsWord(fields[0]) {
+		return false
+	}
+	return slices.Contains(roomActions, fields[1])
 }
 
 // isRoomsWord: w is a /rooms word, never a room's name there.
@@ -122,7 +130,7 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	for _, id := range fields[2:] {
-		req, ok := m.memberRequest(op, fields[0], fields[1], id)
+		req, ok := m.memberRequest(roomChange{op: op, action: fields[0], room: fields[1]}, id)
 		if !ok {
 			m.status = safe(id) + ": that workspace's name changed since it was offered; pick it again"
 			return nil
@@ -248,12 +256,12 @@ func roomVerbArg(fields []string) error {
 // memberRequest is the room change for one member word. An agent of a
 // paired machine is named by the machine's key whenever the chat knows
 // which machine the word means (#643); ok is false when its label moved.
-func (m *Model) memberRequest(op, action, room, id string) (protocol.Message, bool) {
-	req := qualifiedMember(protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: room, AgentID: strings.TrimPrefix(id, "@")})
+func (m *Model) memberRequest(ch roomChange, id string) (protocol.Message, bool) {
+	req := qualifiedMember(protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: ch.op, Room: ch.room, AgentID: strings.TrimPrefix(id, "@")})
 	if req.Workspace == "" {
 		return req, true
 	}
-	contact, ok := m.pickedContact(room, action, id)
+	contact, ok := m.pickedContact(ch, id)
 	if contact != "" {
 		req.ContactKey, req.Workspace = contact, ""
 	}
