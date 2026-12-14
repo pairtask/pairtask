@@ -7,13 +7,14 @@ import (
 )
 
 const (
-	ContactOpPersonKeys   = "person_keys"
-	ContactOpPinPerson    = "pin_person"
-	ContactOpRemovePerson = "remove_person"
-	ContactOpMarkSelf     = "mark_self"
-	ContactOpClearSelf    = "clear_self"
-	ContactOpAllowTasks   = "allow_tasks"
-	ContactOpDenyTasks    = "deny_tasks"
+	ContactOpPersonKeys         = "person_keys"
+	ContactOpPinPerson          = "pin_person"
+	ContactOpRemovePerson       = "remove_person"
+	ContactOpMarkSelf           = "mark_self"
+	ContactOpClearSelf          = "clear_self"
+	ContactOpAllowPairbookTasks = "allow_pairbook_tasks"
+	ContactOpAllowTasks         = "allow_tasks"
+	ContactOpDenyTasks          = "deny_tasks"
 )
 
 // PersonKeys is the receiving operator's view of one pairing.
@@ -24,10 +25,12 @@ type PersonKeys struct {
 }
 
 type PersonKey struct {
-	Tasks    bool   `json:"tasks"`
-	KeyID    string `json:"key_id"`
-	Accepted bool   `json:"accepted"`
-	Self     bool   `json:"self"`
+	PairbookSelf bool   `json:"pairbook_self,omitempty"`
+	TasksPaused  bool   `json:"tasks_paused,omitempty"`
+	Tasks        bool   `json:"tasks"`
+	KeyID        string `json:"key_id"`
+	Accepted     bool   `json:"accepted"`
+	Self         bool   `json:"self"`
 }
 
 // RemoteOperator identifies the transport sender only. The recipient
@@ -45,7 +48,7 @@ func ValidatePersonKey(msg Message) error {
 		if msg.ContactEpoch != 0 || msg.ContactText != "" {
 			return errors.New("list takes only a contact")
 		}
-	case ContactOpPinPerson, ContactOpRemovePerson, ContactOpMarkSelf, ContactOpClearSelf, ContactOpAllowTasks, ContactOpDenyTasks:
+	case ContactOpPinPerson, ContactOpRemovePerson, ContactOpMarkSelf, ContactOpClearSelf, ContactOpAllowTasks, ContactOpAllowPairbookTasks, ContactOpDenyTasks:
 		if msg.ContactEpoch <= 0 || peer.ValidIdentityKey(msg.ContactText) != nil {
 			return errors.New("a current pairing and a full person key fingerprint are required")
 		}
@@ -55,25 +58,21 @@ func ValidatePersonKey(msg Message) error {
 	return nil
 }
 
-func (k PersonKey) canDelegate() bool { return k.Accepted && k.Self && !k.Tasks }
+func (k PersonKey) recognized() bool { return k.Self || k.PairbookSelf }
 
 // Permits checks the expected state before applying a change. Clients
 // may use it to offer only the actions available on a displayed key.
 func (k PersonKey) Permits(op string) bool {
-	switch op {
-	case ContactOpPinPerson:
-		return !k.Accepted
-	case ContactOpRemovePerson:
-		return k.Accepted
-	case ContactOpMarkSelf:
-		return k.Accepted && !k.Self
-	case ContactOpClearSelf:
-		return k.Self
-	case ContactOpAllowTasks:
-		return k.canDelegate()
-	case ContactOpDenyTasks:
-		return k.Tasks
-	default:
-		return false
-	}
+	check, known := keyChanges[op]
+	return known && check(k)
+}
+
+var keyChanges = map[string]func(PersonKey) bool{
+	ContactOpPinPerson:          func(k PersonKey) bool { return !k.Accepted },
+	ContactOpRemovePerson:       func(k PersonKey) bool { return k.Accepted },
+	ContactOpMarkSelf:           func(k PersonKey) bool { return k.Accepted && !k.recognized() && !k.TasksPaused },
+	ContactOpClearSelf:          func(k PersonKey) bool { return k.Self },
+	ContactOpAllowPairbookTasks: func(k PersonKey) bool { return k.PairbookSelf && !k.Accepted },
+	ContactOpAllowTasks:         func(k PersonKey) bool { return k.Accepted && k.recognized() && !k.Tasks },
+	ContactOpDenyTasks:          func(k PersonKey) bool { return k.Tasks },
 }

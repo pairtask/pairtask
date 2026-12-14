@@ -16,7 +16,7 @@ func TestPersonKeysOperatorBoundary(t *testing.T) {
 	s := newOperatorStub(t, func(m protocol.Message) protocol.Message {
 		return protocol.Message{Type: protocol.TypeOperatorContactResult, MessageID: m.MessageID, ContactOp: m.ContactOp, ContactKey: contact, ContactPage: &protocol.ContactMessagePage{PersonKeys: &protocol.PersonKeys{Contact: contact, Pairing: 3, Keys: []protocol.PersonKey{{KeyID: key}}}}}
 	})
-	for op, want := range map[string]string{"list": "person_keys", "accept": "pin_person", "remove": "remove_person", "mark_self": "mark_self", "clear_self": "clear_self", "allow_tasks": "allow_tasks", "deny_tasks": "deny_tasks"} {
+	for op, want := range map[string]string{"list": "person_keys", "accept": "pin_person", "remove": "remove_person", "mark_self": "mark_self", "clear_self": "clear_self", "allow_tasks": "allow_tasks", "allow_pairbook_tasks": "allow_pairbook_tasks", "deny_tasks": "deny_tasks"} {
 		req := personKeysRequest{Op: op, Contact: contact}
 		if op != "list" {
 			req.Pairing, req.KeyID = 3, key

@@ -24,13 +24,14 @@ type personKeysRequest struct {
 }
 
 var keyOps = map[string]string{
-	"list":        protocol.ContactOpPersonKeys,
-	"accept":      protocol.ContactOpPinPerson,
-	"remove":      protocol.ContactOpRemovePerson,
-	"mark_self":   protocol.ContactOpMarkSelf,
-	"allow_tasks": protocol.ContactOpAllowTasks,
-	"deny_tasks":  protocol.ContactOpDenyTasks,
-	"clear_self":  protocol.ContactOpClearSelf,
+	"list":                 protocol.ContactOpPersonKeys,
+	"accept":               protocol.ContactOpPinPerson,
+	"remove":               protocol.ContactOpRemovePerson,
+	"mark_self":            protocol.ContactOpMarkSelf,
+	"allow_tasks":          protocol.ContactOpAllowTasks,
+	"allow_pairbook_tasks": protocol.ContactOpAllowPairbookTasks,
+	"deny_tasks":           protocol.ContactOpDenyTasks,
+	"clear_self":           protocol.ContactOpClearSelf,
 }
 
 func readKeyRequest(in io.Reader) (protocol.Message, error) {

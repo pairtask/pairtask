@@ -44,14 +44,15 @@ var contactChanges = map[string]func(*Hub, context.Context, operatorRequest, int
 	// The operator's acknowledgment (#287).
 	protocol.ContactOpAck: (*Hub).contactAck,
 	// Accepting a contact's person key (#115).
-	protocol.ContactOpPinPerson:    (*Hub).changePersonKey,
-	protocol.ContactOpRemovePerson: (*Hub).changePersonKey,
-	protocol.ContactOpMarkSelf:     (*Hub).changePersonKey,
-	protocol.ContactOpAllowTasks:   (*Hub).changePersonKey,
-	protocol.ContactOpDenyTasks:    (*Hub).changePersonKey,
-	protocol.ContactOpClearSelf:    (*Hub).changePersonKey,
-	protocol.ContactOpAcceptKey:    (*Hub).contactAcceptKey,
-	protocol.ContactOpRequireSeals: (*Hub).contactRequireSeals,
+	protocol.ContactOpPinPerson:          (*Hub).changePersonKey,
+	protocol.ContactOpRemovePerson:       (*Hub).changePersonKey,
+	protocol.ContactOpMarkSelf:           (*Hub).changePersonKey,
+	protocol.ContactOpAllowTasks:         (*Hub).changePersonKey,
+	protocol.ContactOpAllowPairbookTasks: (*Hub).changePersonKey,
+	protocol.ContactOpDenyTasks:          (*Hub).changePersonKey,
+	protocol.ContactOpClearSelf:          (*Hub).changePersonKey,
+	protocol.ContactOpAcceptKey:          (*Hub).contactAcceptKey,
+	protocol.ContactOpRequireSeals:       (*Hub).contactRequireSeals,
 	// Pending consent (#293).
 	protocol.ContactOpConsentDecide: (*Hub).contactConsentDecide,
 	protocol.ContactOpConsentOpt:    (*Hub).contactConsentOpt,

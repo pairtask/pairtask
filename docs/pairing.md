@@ -678,21 +678,38 @@ pick another. Commands and limits: [host commands](host-commands.md#inside-the-s
 
 ## Tasks from another machine
 
-On each receiving machine, compare the full person key fingerprint with
-the one on the sending machine through a trusted channel. The contact must
-already have signed a message with that key. Accepting it verifies the
-signature. Separately mark it as yours, then enable tasks if you want
-that machine to set or steer work. Every new key starts with tasks off.
-Removing the mark or removing acceptance also turns tasks off. Removing
-acceptance leaves the fingerprint visible as a previously seen key.
+A current signed Pairbook roster can show that two machines belong to the
+same person. This is automatic and only affects the display. It does not
+verify an unfamiliar signing key. A name match alone never counts.
+
+To let messages set or steer tasks, check the full signing key fingerprint
+through a trusted channel. Each receiving machine starts with tasks off.
+For a machine that Pairbook identifies as yours, you can accept the selected
+key and enable tasks in a single decision. Another key needs its own
+decision. The broker rechecks the signed roster when saving and delivering.
+If the roster expires while offline, the switch stays on but pauses
+(`tasks_paused=true`). You can turn it off while waiting. A fresh roster
+confirming the same person and both machines in the same space resumes
+delegation for new messages only. Losing the binding, leaving the space
+or an explicit refusal from the directory turns the switch off. Rejoining
+does not restore access.
+
+Outside Pairbook, accept the key and mark it as yours before enabling tasks.
+Removing that mark or removing acceptance also turns tasks off. Turning
+tasks off alone keeps the key accepted. A removed key stays visible as a
+previously seen fingerprint.
 
 The Desktop bridge uses `pairtask-desktop person-keys` on the local operator
 socket. Pass one JSON object on stdin. List with
 `{"op":"list","contact":"<full workspace fingerprint>"}`. For `accept`,
-`remove`, `mark_self`, `clear_self`, `allow_tasks` or `deny_tasks`, supply
+`remove`, `mark_self`, `clear_self`, `allow_tasks`, `allow_pairbook_tasks` or `deny_tasks`, supply
 the returned `pairing` number and full `key_id` as well. These controls are
 unavailable through agent MCP tools. Any process running as the same OS
 user can use the operator socket. It cannot prove who clicked a control.
+
+Use `allow_pairbook_tasks` only for an unaccepted key returned with
+`pairbook_self=true`. It accepts that key and enables tasks atomically.
+Use `allow_tasks` for an already accepted key.
 
 The receiving adapter checks the signature and labels the message
 `origin=remote` with the original contact. A verified person signature
