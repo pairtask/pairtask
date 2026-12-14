@@ -199,7 +199,7 @@ func (d RoomJoinDecision) shown(ctx context.Context, tx *sql.Tx, k pairingKey) (
 		return asked, err
 	case !found:
 		return asked, ErrNoRoomJoin
-	case k.epoch != d.Epoch || !d.names(asked):
+	case !d.names(k, asked):
 		return asked, ErrRoomJoinChanged
 	}
 	var hosted bool
@@ -211,8 +211,12 @@ func (d RoomJoinDecision) shown(ctx context.Context, tx *sql.Tx, k pairingKey) (
 	return asked, err
 }
 
-// names: asked is the request d answers, still asked under d's number.
-func (d RoomJoinDecision) names(asked messaging.RoomJoin) bool {
+// names: asked, held in the pairing k, is the request d answers: the
+// same pairing, still asked, under d's number.
+func (d RoomJoinDecision) names(k pairingKey, asked messaging.RoomJoin) bool {
+	if k.epoch != d.Epoch {
+		return false
+	}
 	return asked.Seq == d.RequestSeq && asked.State == messaging.RoomJoinAsked
 }
 

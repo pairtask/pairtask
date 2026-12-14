@@ -1,6 +1,8 @@
 package main
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,16 +21,21 @@ type wording struct {
 
 func (w wording) check(t *testing.T, about, got string) {
 	t.Helper()
-	for _, s := range w.want {
-		if !strings.Contains(got, s) {
-			t.Errorf("%s: %q lacks %q", about, got, s)
-		}
+	if missing := lacking(got, w.want); len(missing) > 0 {
+		t.Errorf("%s: %q lacks %q", about, got, missing)
 	}
-	for _, s := range w.not {
-		if strings.Contains(got, s) {
-			t.Errorf("%s: %q has %q", about, got, s)
-		}
+	if found := holding(got, w.not); len(found) > 0 {
+		t.Errorf("%s: %q has %q", about, got, found)
 	}
+}
+
+// lacking is the phrases text doesn't hold; holding those it does.
+func lacking(text string, phrases []string) []string {
+	return slices.DeleteFunc(slices.Clone(phrases), func(p string) bool { return strings.Contains(text, p) })
+}
+
+func holding(text string, phrases []string) []string {
+	return slices.DeleteFunc(slices.Clone(phrases), func(p string) bool { return !strings.Contains(text, p) })
 }
 
 func says(want ...string) wording { return wording{want: want} }
@@ -156,7 +163,7 @@ func TestOpenRequestIsFoundByNameOrKeyPrefix(t *testing.T) {
 			t.Errorf("%q: %v", named, err)
 			continue
 		}
-		if got.RequestSeq != want.RequestSeq || got.Claim != want.Claim || got.Pairing != want.Pairing {
+		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%q: found %+v", named, got)
 		}
 	}

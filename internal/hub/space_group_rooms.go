@@ -453,9 +453,17 @@ func askable(g space.GroupLink, me string, r protocol.SpaceRequest) error {
 	return nil
 }
 
+// namesRequest: r names one request as a listing gives it.
+func namesRequest(r protocol.SpaceRequest) bool {
+	if r.Contact == "" || r.RequestSeq == 0 {
+		return false
+	}
+	return space.ValidGroupID(r.Claim)
+}
+
 // decision is r's decision as a join state, or why r names none.
 func decision(r protocol.SpaceRequest) (string, *routingError) {
-	if r.Contact == "" || r.RequestSeq == 0 || !space.ValidGroupID(r.Claim) {
+	if !namesRequest(r) {
 		return "", spaceRefusal("name the request as listed (contact, claim, pairing and request_seq) and accept or decline")
 	}
 	switch r.Decision {
