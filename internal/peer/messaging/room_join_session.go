@@ -54,6 +54,9 @@ func (s Session) sendRoomJoins(ctx context.Context, r *Result) error {
 		}
 		r.RoomJoinsSent++
 	}
+	if err := s.sendRoomLeaves(ctx, r); err != nil {
+		return err
+	}
 	return s.send(EncodeEnd())
 }
 
@@ -84,16 +87,26 @@ func (s Session) receiveRoomJoins(ctx context.Context, r *Result) error {
 		if err != nil {
 			return err
 		}
-		if kind, _ := Kind(frame); kind == FrameEnd {
+		kind, _ := Kind(frame)
+		if kind == FrameEnd {
 			return DecodeEnd(frame)
 		}
-		if count >= SessionMessages {
-			return fmt.Errorf("%w: more room joins than a session carries", ErrProtocol)
+		if count >= 2*SessionMessages {
+			return fmt.Errorf("%w: more room joins and leaves than a session carries", ErrProtocol)
 		}
-		if err := s.answerRoomJoin(ctx, js, frame, r); err != nil {
+		if err := s.answerJoinPhase(ctx, js, kind, frame, r); err != nil {
 			return err
 		}
 	}
+}
+
+// answerJoinPhase answers one frame of the join phase: a join notice, or
+// from RoomLeaveVersion a leave.
+func (s Session) answerJoinPhase(ctx context.Context, js RoomJoinStore, kind byte, frame []byte, r *Result) error {
+	if kind == FrameRoomLeave {
+		return s.answerRoomLeave(ctx, frame, r)
+	}
+	return s.answerRoomJoin(ctx, js, frame, r)
 }
 
 func (s Session) answerRoomJoin(ctx context.Context, js RoomJoinStore, frame []byte, r *Result) error {
@@ -137,10 +150,12 @@ type (
 	joinSessionStore struct {
 		nameSessionStore
 		joinHalf
+		leaveHalf
 	}
 	identityJoinSessionStore struct {
 		identitySessionStore
 		joinHalf
+		leaveHalf
 	}
 )
 
@@ -149,14 +164,18 @@ type (
 func wrapNamed(st Store, named nameSessionStore) Store {
 	js, _ := st.(RoomJoinStore)
 	joins := keepsRoomJoins(st)
+	leaves := leaveHalf{}
+	if keepsRoomLeaves(st) {
+		leaves.ls = st.(RoomLeaveStore)
+	}
 	is, ok := st.(IdentityStore)
 	switch {
 	case ok && joins:
-		return identityJoinSessionStore{identitySessionStore{named, is}, joinHalf{js}}
+		return identityJoinSessionStore{identitySessionStore{named, is}, joinHalf{js}, leaves}
 	case ok:
 		return identitySessionStore{named, is}
 	case joins:
-		return joinSessionStore{named, joinHalf{js}}
+		return joinSessionStore{named, joinHalf{js}, leaves}
 	}
 	return named
 }
