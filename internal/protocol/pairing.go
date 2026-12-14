@@ -119,9 +119,17 @@ type PairingContactView struct {
 	// another route, and says nothing of this one (desktop#57).
 	DestinationAt *time.Time `json:"destination_at,omitempty"`
 	EstablishedAt time.Time  `json:"established_at"`
-	Joined        bool       `json:"joined"`
-	Invited       bool       `json:"invited"`
-	Confirmed     bool       `json:"confirmed"`
+	// MadeAt is when the current pairing was made, only for a pairing that
+	// was made again (by hand, or by a team space ending and remaking its
+	// connection): EstablishedAt stays the first time the two were paired
+	// (#638). SharedBefore are the agents this side shared under the
+	// pairing before it and doesn't share now. Nothing is shared again by
+	// itself; the list is for the operator to share again on purpose.
+	MadeAt       *time.Time `json:"made_at,omitempty"`
+	SharedBefore []string   `json:"shared_before,omitempty"`
+	Joined       bool       `json:"joined"`
+	Invited      bool       `json:"invited"`
+	Confirmed    bool       `json:"confirmed"`
 	// LocalName is what this side's operator calls it; Dials, that this
 	// side opens the sessions with it.
 	LocalName string `json:"local_name,omitempty"`
