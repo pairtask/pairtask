@@ -298,8 +298,21 @@ type SpaceGroupRoom struct {
 	Drift string `json:"drift,omitempty"`
 	// Ask is this workspace's own request to the host, if it made one.
 	Ask *SpaceGroupAsk `json:"ask,omitempty"`
-	// Requests are the requests held as host, oldest first.
+	// Requests are the requests held as host, oldest first. A request's
+	// outcome is what was decided then, not who is in the room now.
 	Requests []SpaceGroupRequest `json:"requests,omitempty"`
+	// Members, for a room hosted here, is who of other workspaces is in the
+	// room now, however each got there.
+	Members []SpaceGroupMembers `json:"members,omitempty"`
+}
+
+// SpaceGroupMembers is one workspace's agents in a room hosted here now,
+// and what the verified map says of its person and the room's group.
+type SpaceGroupMembers struct {
+	Contact string   `json:"contact"`
+	Name    string   `json:"name,omitempty"`
+	Agents  []string `json:"agents"`
+	Roster  string   `json:"roster"` // member, not_member or unknown
 }
 
 // SpaceGroupAsk is this workspace's request to join a group's room.
