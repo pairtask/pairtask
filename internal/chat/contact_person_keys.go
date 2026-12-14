@@ -205,14 +205,26 @@ func personKeyLine(k protocol.PersonKey) string {
 // the pairing the row came in. The match is on the seal's issuer, the
 // person key; the verdict's signer is the device that signed.
 func (m *Model) ownRow(t *contactThread, v protocol.ContactMessageView, r signing.Result) bool {
-	if !operatorSigned(r) || v.From != "" || v.Author != nil || t == nil || t.personKeys == nil {
-		return false
-	}
-	if t.personKeys.Contact != v.Contact || v.PairingEpoch == 0 || v.PairingEpoch != t.personKeys.Pairing {
+	if !operatorSigned(r) || !directOperatorRow(v) || !t.keysFor(v) {
 		return false
 	}
 	issuer, ok := personIssuer(v.Seal)
 	return ok && t.marksAsYours(issuer)
+}
+
+// directOperatorRow: the row is its contact's operator's own, not an
+// agent's and not relayed for another author.
+func directOperatorRow(v protocol.ContactMessageView) bool {
+	return v.From == "" && v.Author == nil
+}
+
+// keysFor: the thread's key decisions are for the row's contact and the
+// pairing the row came in.
+func (t *contactThread) keysFor(v protocol.ContactMessageView) bool {
+	if t == nil || t.personKeys == nil || v.PairingEpoch == 0 {
+		return false
+	}
+	return t.personKeys.Contact == v.Contact && t.personKeys.Pairing == v.PairingEpoch
 }
 
 // operatorSigned: r verified an operator's signature under a person key.
