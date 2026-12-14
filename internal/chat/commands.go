@@ -46,6 +46,13 @@ type command struct {
 	// secret commands may carry a secret: the command line is cleared
 	// however the command ends, a refused check included.
 	secret bool
+	// deprecated, when set, is what replaces the command (#643): it still
+	// runs when typed in full, says so, and is left out of help and the
+	// command picker.
+	deprecated string
+	// unlisted commands run and complete but stay out of help, which lists
+	// the command they are a narrower form of.
+	unlisted bool
 }
 
 // checkFor is why the line can't run as it is: its words, then what the
@@ -142,7 +149,8 @@ var commands = []command{
 	{name: "ack", usage: "[#n|all|from id]", help: "acknowledge: pick one, #n, all, or from one agent (received, not approval)", check: ackArg, run: (*Model).ackCommand, available: (*Model).hasReceived},
 	{name: "history", help: "load older messages", check: noArgs, run: (*Model).historyCommand},
 	{name: "chat", usage: `all|id|@a @b|"id"|["a","b"]`, help: "switch conversation: all, an agent, a group of agents, or JSON for any IDs", check: chatArg, run: (*Model).chatCommand},
-	{name: "room", aliases: []string{"rooms"}, usage: "[NAME | add NAME @a | remove NAME @a | delete NAME]", help: "rooms: list, open (creating) a room's tab, add or remove members, delete a room", check: roomArg, run: (*Model).roomsCommand},
+	{name: "room", usage: "[NAME | add NAME @a | remove NAME @a | delete NAME]", help: "/rooms without the group words: /room groups opens a room named groups", check: roomArg, run: (*Model).roomCommand, unlisted: true},
+	{name: "rooms", usage: "[NAME | add NAME @a | remove NAME @a | delete NAME]", help: "rooms: list, open (creating) a room's tab, add or remove members, delete a room; in a team space's tab also its groups' rooms: groups, offer GROUP ROOM, unoffer GROUP, ask GROUP AGENT..., withdraw GROUP, admit GROUP WORKSPACE AGENT..., decline GROUP WORKSPACE", check: roomsArg, run: (*Model).roomsCommand},
 	{name: "pair", usage: "[open | status | cancel | accept KEY | reject KEY | redeem HOST:PORT CODE [NAME] | settle [ID]]", help: "experimental pairing: open or cancel an invitation code, decide requests, redeem another workspace's code", check: pairArg, run: (*Model).pairCommand, secret: true},
 	{name: "review", usage: "[--no-publish] [--no-formal] TARGET AGENT [SCOPE] | status [ID] | cancel [ID [REASON]]", help: "ask an agent to review a pull request (OWNER/REPO#N or its link), or follow or cancel one (no ID picks it)", check: reviewArg, gate: (*Model).replacesGate, run: (*Model).reviewCommand},
 	{name: "cards", usage: "clear", help: "clear this conversation's finished action cards; active ones stay", check: cardsArg, run: (*Model).cardsCommand},
@@ -165,7 +173,9 @@ var commands = []command{
 	{name: "quit", aliases: []string{"exit"}, help: "quit", check: noArgs, run: func(m *Model, _ argument) tea.Cmd { return m.quit() }},
 }
 
-func (c command) offered(m *Model) bool { return c.available == nil || c.available(m) }
+func (c command) offered(m *Model) bool {
+	return c.deprecated == "" && (c.available == nil || c.available(m))
+}
 
 // commandCandidates lists the offered command names starting with prefix.
 func (m *Model) commandCandidates(prefix argument) []string {
@@ -190,7 +200,7 @@ func lookupCommand(name argument) (command, []string) {
 		if c.name == string(name) || slices.Contains(c.aliases, string(name)) {
 			return c, nil
 		}
-		if strings.HasPrefix(c.name, string(name)) {
+		if c.deprecated == "" && strings.HasPrefix(c.name, string(name)) {
 			matches = append(matches, c.name)
 		}
 	}

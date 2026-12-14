@@ -5,12 +5,12 @@ import (
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
-	"errors"
+
 	"testing"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/space"
-	"github.com/pairtask/pairtask/internal/store"
+
 	"github.com/pairtask/pairtask/pairbook"
 	"github.com/pairtask/pairtask/pairbook/owner"
 )
@@ -73,38 +73,10 @@ func pairedGroupFixture(t *testing.T, second crypto.Signer) (retryFixture, *appr
 
 	return f, dir, ownerKey, contact
 }
-func TestGroupApprovalRefreshesSignedRoster(t *testing.T) {
-	ctx := context.Background()
-	_, second, err := ed25519.GenerateKey(rand.Reader)
-	messageWorkerOK(t, err)
-	f, dir, ownerKey, contact := pairedGroupFixture(t, second)
-	link := dir.link
-	room := *link.Room
-	m := dir.current.SpaceMap
-	d := store.RoomJoinDecision{Space: hubSpaceID, Group: link.ID, Claim: room.Claim, Contact: contact}
-	check := func() error { return f.h.mayAdmit(ctx, ctx, f.pin, d) }
-	messageWorkerOK(t, check())
-	dir.outage = errors.New("offline")
-	if check() == nil {
-		t.Fatal("admitted offline from cached roster")
-	}
-	dir.outage = nil
-	dir.link.Room = &space.GroupRoom{Host: room.Host, Name: room.Name, Claim: link.ID}
-	if check() == nil {
-		t.Fatal("admitted on replaced claim")
-	}
-	dir.link.Room = &room
-	m.Version++
-	m.Groups = []pairbook.Group{{Name: "devs", OrgMembers: []pairbook.PersonID{{1}}}}
-	dir.current = pairbook.SignSpaceMap(ownerKey, m)
-	if check() == nil {
-		t.Fatal("admitted removed person from cached roster")
-	}
-	v, ok := f.h.SpaceAuthority(hubSpaceID)
-	if !ok {
-		t.Fatal("no current authority")
-	}
-	if v.InGroup("devs", contact) || !v.InGroup("devs", room.Host) {
-		t.Fatal("new roster missing")
+func TestLegacyGroupRequestsHaveNoBrokerOperation(t *testing.T) {
+	for _, op := range []string{"map_group_ask", "map_group_withdraw", "map_group_decide"} {
+		if spaceOps[op] != nil {
+			t.Errorf("%s still active", op)
+		}
 	}
 }

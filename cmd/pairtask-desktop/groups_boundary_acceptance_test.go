@@ -25,3 +25,11 @@ func TestGroupsOnlyOneCompleteRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupsBridgeRefusesRetiredVerbs(t *testing.T) {
+	for _, op := range []string{"ask", "withdraw", "decide", "admit", "decline"} {
+		if _, err := (groupsRequest{Op: op, Space: "team"}).spaceRequest(); err == nil {
+			t.Errorf("accepted retired op %q", op)
+		}
+	}
+}

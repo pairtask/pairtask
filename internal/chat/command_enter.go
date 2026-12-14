@@ -12,7 +12,7 @@ import (
 
 // bareMenus are commands that run nothing bare: Enter offers their first
 // word instead.
-var bareMenus = map[string]bool{"ack": true, "room": true, "review": true, "chat": true, "reply": true}
+var bareMenus = map[string]bool{"ack": true, "room": true, "rooms": true, "review": true, "chat": true, "reply": true}
 
 // nothingToChoose says, for a command with a reason of its own, why there
 // is nothing to pick.
