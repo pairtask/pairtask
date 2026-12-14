@@ -260,6 +260,9 @@ func installContact(ctx context.Context, tx *sql.Tx, p installedPairing) error {
 	if err := dropRemoteMemberships(ctx, tx, p.x.IdentityKey); err != nil { // #622: a new pairing starts outside every room
 		return err
 	}
+	if err := dropRoomJoins(ctx, tx, p.x.IdentityKey); err != nil { // #628: and with no request to join one
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `UPDATE peer_contacts SET pairing_epoch = ?, pairing_id = ?, pairing_op = ?, unpaired_at = '',
     peer_state = '', peer_state_gen = 0, peer_state_at = NULL, directory_at = NULL, consent_legacy = 0, space_held_since = '', generation = generation + 1, authority_mark = ?
 WHERE identity_key = ?`, p.epoch, pairingID, p.x.OperationID, p.mark, p.x.IdentityKey)

@@ -156,7 +156,10 @@ func TestRemoteRoomCopiesQueueAfterNewEpoch(t *testing.T) {
 	sides[1].f.peer("worker", protocol.Version)
 	host, _, local := remoteRoomPairFrom(t, sides, room, "worker")
 	for _, q := range []string{`UPDATE peer_contacts SET pairing_epoch = pairing_epoch + 1 WHERE identity_key = ?`,
-		`UPDATE room_remote_members SET pairing_epoch = pairing_epoch + 1 WHERE contact = ?`} {
+		`UPDATE room_remote_members SET pairing_epoch = pairing_epoch + 1 WHERE contact = ?`,
+		// The member's workspace shares it in the new pairing too: a copy
+		// goes only to an agent the directory of the current pairing lists (#628).
+		`UPDATE peer_directory SET pairing_epoch = pairing_epoch + 1 WHERE contact = ?`} {
 		_, err := host.f.db.Exec(q, host.key)
 		operatorNoError(t, err)
 	}

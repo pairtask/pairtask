@@ -1102,6 +1102,22 @@ A message that crosses a pairing link carries its sender's seal end to end, and 
   - The chat verifies contact messages itself and marks each row.
   - A person key accepted while an agent is connected verifies for it after the agent reconnects.
 
+## Group room joins (peer v16)
+
+A workspace asks the host of a group's room to admit some of its agents, and the host says what its operator decided (#628). The operator's side is the `map_group_*` ops of `operator_space`, advertised as capability `group_rooms`; see [Group rooms](operator-chat.md#group-rooms).
+
+- **Peer messaging v16** (`RoomJoinVersion`): a phase of its own after claims. Each side sends the notices it owes, each answered before the next. The identity phase moved to v17. A store that keeps no join notices stops at v15.
+- **`FrameRoomJoin` (40)**, ten text fields: side (`1` member, `2` host), space, group and claim (32 lower-case hex each), room, state, seq, request_seq, time (RFC 3339, UTC), and the agents joined by a newline.
+  - A member sends `asked` (1 to 16 agents) or `withdrawn` (none), with request_seq equal to seq.
+  - A host sends `accepted` (the agents it added), `declined` or `ended`, with request_seq naming the member's request it answers and its own seq.
+  - Agents are valid agent IDs in ascending byte order with no repeats. Sequence numbers are 1 to 2^63−1, counted per claim on each side.
+- **`FrameRoomJoinReply` (41)**, seven fields: side, space, group, claim, seq, request_seq, and reason. An empty reason means kept. Otherwise the notice is dropped for good: `not_host`, `not_member`, `unknown_request`, `stale`, `conflict` or `full`.
+- **What a receiver checks.**
+  - The asking workspace is the session's authenticated contact, never a field.
+  - A host keeps a request only for a room it hosts under that exact claim and name. It answers `not_member` only when a verified map says so; with no map to check, the request stays pending. A withdrawal is always taken. At most 16 undecided requests are held per contact.
+  - A member keeps an outcome only for its own request as it stands: asked, at that request_seq, for that room, adding no agent it didn't name.
+- **Nothing is admitted on receipt.** A kept request waits for the host's operator. Notices hold only for the contact's current pairing.
+
 ## Finding a paired workspace that moved (#284)
 
 Two `operator_contact` operations take no `contact_key` and serve a host

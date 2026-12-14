@@ -55,6 +55,14 @@ func (s *Store) JoinRemoteRoom(ctx context.Context, m RemoteRoomMember) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := joinRemoteRoom(ctx, tx, m); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// joinRemoteRoom is JoinRemoteRoom inside the caller's transaction.
+func joinRemoteRoom(ctx context.Context, tx *sql.Tx, m RemoteRoomMember) error {
 	if err := requireActive(ctx, tx, m.Contact); err != nil {
 		return err
 	}
@@ -79,7 +87,7 @@ ON CONFLICT (room_id, contact, agent_id) DO UPDATE SET pairing_epoch = excluded.
 		m.Room, m.Contact, m.Agent, now); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 // roomPeerVersion is the first peer messaging version that carries rooms

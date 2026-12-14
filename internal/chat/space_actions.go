@@ -72,6 +72,13 @@ var spaceSpecs = []spaceSpec{
 	{"invite", "", "in a space tab: a one-time invite link, shown once here", noArgs},
 	{"requests", "", "in a space tab: the join requests waiting for you, the owner", noArgs},
 	{"approve", "PERSON", "in a space tab: admit a join (a lineage or request prefix from /requests)", oneWord("PERSON")},
+	{"groups", "", "in a space tab: your groups, each one's room and the requests to join it", noArgs},
+	{"host", "GROUP ROOM", "in a space tab: host a room here for a group; adds nobody", anyArg},
+	{"unhost", "GROUP", "in a space tab: stop being listed as a group's host; the room stays", oneWord("GROUP")},
+	{"ask", "GROUP AGENT...", "in a space tab: ask the group's host to add your agents to its room", anyArg},
+	{"withdraw", "GROUP", "in a space tab: take your request to join a group's room back", oneWord("GROUP")},
+	{"admit", "GROUP WORKSPACE AGENT...", "in a space tab, as host: add the named agents a workspace asked to join with", anyArg},
+	{"decline", "GROUP WORKSPACE", "in a space tab, as host: decline a workspace's request", anyArg},
 	{"leave", "[SPACE NAME]", "in a space tab: say what leaving takes; with the space's name, leave", anyArg},
 }
 
@@ -253,12 +260,14 @@ func (m *Model) sameMap(d SpaceActionDone) bool {
 	return ok && t.rosterGen == d.gen
 }
 
-// shown: the outcome is text to read in full (an invite, the requests, what
-// /leave would take), not a one-line confirmation.
+// shown: the outcome is text to read in full (an invite, the requests, the
+// groups, what /leave would take), not a one-line confirmation.
 func (d SpaceActionDone) shown() bool {
 	switch d.Request.Verb {
 	case "invite", "requests":
 		return true
+	case "groups", "host", "unhost", "ask", "withdraw", "admit", "decline":
+		return true // each answers with the groups as they stand, several lines (#628)
 	case "leave":
 		return !d.Request.Confirm
 	}

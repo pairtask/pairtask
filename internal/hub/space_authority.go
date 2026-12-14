@@ -46,6 +46,7 @@ type spaceAuthority struct {
 	contactsMu sync.Mutex
 	refused    map[spaceKey]string // why the last refresh failed, for status
 	forbidden  map[spaceKey]bool   // explicit directory refusal suspended the map
+	hosted     hostedGroups        // the groups this workspace hosts a room for (#628)
 	notify     []func(space string)
 	closed     bool       // Run ended: no timer, no activation, no callback
 	calls      int        // listener calls running now
@@ -172,6 +173,9 @@ func (h *Hub) SpaceAuthority(space string) (pairbook.VerifiedMap, bool) {
 func (h *Hub) restoreSpaceMaps(ctx context.Context) {
 	if h.store == nil {
 		return // a hub run without a store keeps no spaces
+	}
+	if err := h.loadHostedGroups(ctx); err != nil { // #628
+		h.log.Warn("hosted group rooms not loaded", "err", err)
 	}
 	pins, err := h.store.SpacePins(ctx)
 	if err != nil {
