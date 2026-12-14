@@ -80,6 +80,8 @@ type Hub struct {
 	startedAt     time.Time
 	// Live operator session state, owned by the Run goroutine.
 	owner *OperatorSession
+	// watches see operator events without owning the inbox (#629).
+	watches eventWatches
 	// updateNotice is the host's last update report (#78); memory only.
 	updateNotice *protocol.UpdateNotice
 	epoch        string

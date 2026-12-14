@@ -4,12 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/pairtask/pairtask/internal/hub"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -46,19 +44,14 @@ func newWatcher(call func(context.Context, protocol.Message) protocol.Message, n
 		seen: map[string]int{}, last: map[string]time.Time{}, held: map[string]bool{}, unknown: map[string]bool{}}
 }
 
-// watch follows the broker's events for as long as the owner runs. The
-// node opens no other operator session, so another owning it is logged.
+// watch follows the broker's events for as long as the owner runs. It
+// watches without an operator session: the inbox has one owner, and that
+// is the chat's to be (#629).
 func (o *owner) watch(notify Notifier) {
 	defer o.wg.Done()
-	sess := hub.NewOperatorSession(os.Getuid())
-	open := protocol.Message{Type: protocol.TypeOperatorSessionOpen, RequestID: uuid.NewString(), ProtocolVersion: protocol.Version}
-	if resp := o.hub.OpenOperatorSession(o.ctx, open, sess); resp.Type != protocol.TypeOperatorSession {
-		o.log.Warn("notifications off: the operator session is unavailable", "code", resp.Code)
-		return
-	}
-	defer o.hub.CloseOperatorSession(sess)
-	w := newWatcher(o.request, notify, o.log)
-	w.run(o.ctx, o.hub, sess)
+	events := o.hub.WatchEvents()
+	defer o.hub.UnwatchEvents(events)
+	newWatcher(o.request, notify, o.log).run(o.ctx, events)
 }
 
 // request is one operator request from the watcher, stamped as Call
@@ -68,52 +61,38 @@ func (o *owner) request(ctx context.Context, msg protocol.Message) protocol.Mess
 	return o.call(ctx, msg)
 }
 
-// run asks for a baseline, then handles the session's frames and lets
-// held rises out as their windows end.
-func (w *watcher) run(ctx context.Context, h *hub.Hub, sess *hub.OperatorSession) {
-	frames := make(chan protocol.Message)
-	go func() {
-		defer close(frames)
-		for msg, ok := sess.Next(ctx); ok; msg, ok = sess.Next(ctx) {
-			sess.Handed(msg) // releases its request ID, as the socket's writer does
-			frames <- msg
-		}
-	}()
-	w.resync(ctx, h, sess)
+// eventSource is the events a watcher follows: hub.EventWatch.
+type eventSource interface {
+	Events() <-chan protocol.SessionEvent
+	Lost() bool
+}
+
+// run takes a baseline, then follows the events and lets held rises out
+// as their windows end. When events were lost it looks at every workspace
+// again.
+func (w *watcher) run(ctx context.Context, events eventSource) {
+	w.checkAll(ctx)
 	tick := time.NewTicker(notifyWindow / 6)
 	defer tick.Stop()
 	for {
 		select {
-		case msg, ok := <-frames:
-			if !ok {
-				return
-			}
-			w.frame(ctx, h, sess, msg)
+		case <-ctx.Done():
+			return
+		case ev := <-events.Events():
+			w.event(ctx, ev)
 		case <-tick.C:
 			w.release(ctx)
+		}
+		if events.Lost() {
+			w.checkAll(ctx)
 		}
 	}
 }
 
-// resync asks for a new baseline; events flow only after one.
-func (w *watcher) resync(ctx context.Context, h *hub.Hub, sess *hub.OperatorSession) {
-	id := uuid.NewString()
-	if sess.Begin(id) == nil {
-		h.SessionRequest(ctx, sess, protocol.Message{Type: protocol.TypeOperatorSnapshot, RequestID: id, ProtocolVersion: protocol.Version})
-	}
-}
-
-// frame handles one session frame: a baseline, a workspace's messages
-// changing, or events lost.
-func (w *watcher) frame(ctx context.Context, h *hub.Hub, sess *hub.OperatorSession, msg protocol.Message) {
-	switch {
-	case msg.Type == protocol.TypeOperatorSnapshot:
-		w.checkAll(ctx)
-	case msg.Event == nil:
-	case msg.Event.Kind == protocol.EventContactMessagesChanged:
-		w.check(ctx, msg.Event.ContactKey)
-	case msg.Event.Kind == protocol.EventResyncRequired:
-		w.resync(ctx, h, sess)
+// event handles one event: a workspace's messages changing.
+func (w *watcher) event(ctx context.Context, ev protocol.SessionEvent) {
+	if ev.Kind == protocol.EventContactMessagesChanged {
+		w.check(ctx, ev.ContactKey)
 	}
 }
 

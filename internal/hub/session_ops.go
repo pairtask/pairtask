@@ -263,13 +263,15 @@ func (h *Hub) watermark() protocol.Watermark {
 	return protocol.Watermark{Epoch: h.epoch, Revision: h.revision}
 }
 
-// emit advances the revision for every event and hands it to the owner, if any.
+// emit advances the revision for every event and hands it to the owner, if
+// any, and to every watch.
 func (h *Hub) emit(ev protocol.SessionEvent) {
 	h.revision++
 	ev.Watermark = h.watermark()
 	if h.owner != nil {
 		h.owner.pushEvent(protocol.Message{Type: protocol.TypeEvent, Event: &ev})
 	}
+	h.watches.each(func(w *EventWatch) { w.offer(ev) })
 }
 
 // emitInbox reports the inbox state. If it can't be read, the owner must
@@ -289,6 +291,7 @@ func (h *Hub) forceResync() {
 	if h.owner != nil {
 		h.owner.forceResync(h.watermark())
 	}
+	h.watches.each(func(w *EventWatch) { w.lost.Store(true) })
 }
 
 // noteRouted reports agent messages that reached the operator inbox.
