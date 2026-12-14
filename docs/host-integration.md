@@ -59,7 +59,15 @@ Pairtask app and run it again.
 - Your messages are signed with the person key the node already holds. With
   no key yet, they go unsigned and the chat says so. `--unsigned` sends
   without a signature on purpose.
-- The team space commands of the sandbox chat are not offered here yet.
+- In a team space's tab, the [group room](operator-chat.md#group-rooms) commands work: `/groups`, `/host`, `/unhost`, `/ask`, `/withdraw`, `/admit` and `/decline`. The space's other commands (`/share`, `/invite`, `/requests`, `/approve`, `/leave`) are not offered here yet.
+
+### Group rooms for the app
+
+`pairtask-desktop groups` is how the Pairtask app does what you do with a group's room. It is not an MCP tool, so an agent session connected to this Mac's Pairtask can't host a room, ask to join one or admit a request through it.
+
+- It reads one JSON request on standard input and writes one JSON answer: `{"op": "list" | "host" | "unhost" | "ask" | "withdraw" | "decide", "space": …}` with the fields that operation takes. Any other operation, an unknown field, a second value or more than 64 KiB is refused before Pairtask is asked.
+- The answer is `{"groups": […]}`, with `unread` when a change was made but the list couldn't be read afterwards, or `error` and a non-zero exit when the request wasn't carried out.
+- It talks to the running Pairtask through the same private socket as the chat. Any program running as your user can do the same: it keeps agent sessions out, and proves no click.
 
 Call `local_agents` from a Desktop agent session to find local agent IDs for
 `send`. A `listening` entry has an active channel with delivery to the host
