@@ -53,6 +53,9 @@ Pairtask app and run it again.
   this user account only: the system checks who is connecting before
   anything is read, and nothing listens on the network. Any process running
   as you can use it, as it can read that directory.
+- One chat at a time: a second `pairtask-desktop chat` is refused while the
+  first is open, and says which session holds the inbox. The app itself
+  holds no chat session, so it never stands in the way.
 - Your messages are signed with the person key the node already holds. With
   no key yet, they go unsigned and the chat says so. `--unsigned` sends
   without a signature on purpose.
