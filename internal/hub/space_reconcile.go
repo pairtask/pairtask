@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer"
+	"github.com/pairtask/pairtask/internal/protocol"
 
 	spacepkg "github.com/pairtask/pairtask/internal/space"
 )
@@ -238,7 +239,14 @@ func (h *Hub) retireIfUngranted(ctx context.Context, self, w string, epoch int64
 	case kept:
 		return h.spaceHold(ctx, w, true)
 	}
-	return h.store.RetireSpaceContact(ctx, w, epoch, h.authority.now())
+	retired, err := h.store.RetireSpaceContact(ctx, w, epoch, h.authority.now())
+	if retired && err == nil {
+		// What was shared over the pairing ends with it, and nothing else on
+		// this machine says why (#638).
+		h.log.Warn("a team space ended a pairing it made; what was shared over it is no longer shared",
+			"contact", protocol.ShortKey(w), "epoch", epoch, "why", "no space that made it grants it now")
+	}
+	return retired, err
 }
 
 // spaceHold starts or ends the spaces' hold on w (#608): a start ends its

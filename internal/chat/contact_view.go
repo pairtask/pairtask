@@ -212,6 +212,7 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []renderLine {
 		if share := sharingLine(m.contacts.threads[c.IdentityKey]); share != "" && m.routingAvailable() {
 			lines = append(lines, m.contactDetailRows(share, mutedStyle)...)
 		}
+		lines = append(lines, m.remadeCardRows(c)...)
 		if grants := reviewGrantsLine(m.contacts.threads[c.IdentityKey]); grants != "" {
 			lines = append(lines, m.contactDetailRows(grants, mutedStyle)...)
 		}

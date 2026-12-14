@@ -560,6 +560,20 @@ func (h *Hub) contactsSnapshot(ctx context.Context, snapshot *protocol.PairingSn
 	return err
 }
 
+// remadeView marks a pairing that was made again: when, and what this
+// side shared under the one before (#638).
+func remadeView(view *protocol.PairingContactView, remade map[string]store.RemadePairing) {
+	r, ok := remade[view.IdentityKey]
+	if !ok {
+		return
+	}
+	if !r.MadeAt.IsZero() {
+		at := r.MadeAt
+		view.MadeAt = &at
+	}
+	view.SharedBefore = r.SharedBefore
+}
+
 // contactView is one contact as the operator sees it, wherever it is
 // shown: its pairing, pause, direction, sync, reviews, acks and notices.
 // own is this workspace's identity key, "" while it isn't loaded.
@@ -575,6 +589,7 @@ func (h *Hub) contactView(c peer.Contact, confirmed bool, counts contactCounts, 
 		view.DestinationAt = &at
 	}
 	noticeView(&view, counts.notices[c.IdentityKey])
+	remadeView(&view, counts.remade)
 	if view.UnpairedAt != nil {
 		endedSync(&view)
 	}
