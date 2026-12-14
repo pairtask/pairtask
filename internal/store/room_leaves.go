@@ -75,17 +75,8 @@ func (s *Store) LeaveHostedRoom(ctx context.Context, l RoomLeave, at time.Time) 
 		return err
 	}
 	defer tx.Rollback()
-	if err := requireActive(ctx, tx, l.Contact); err != nil {
-		return err
-	}
-	if err := carriesRoomLeaves(ctx, tx, l.Contact); err != nil {
-		return err
-	}
-	k, err := currentPairing(ctx, tx, l.Contact)
+	k, err := leavePairing(ctx, tx, l)
 	if err != nil {
-		return err
-	}
-	if err := roomForLeave(ctx, tx, k, l); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO room_leaves (contact, pairing_epoch, direction, room, agent, seq, at, pending)
@@ -95,6 +86,22 @@ ON CONFLICT (contact, pairing_epoch, direction, room, agent) DO UPDATE SET seq =
 		return err
 	}
 	return tx.Commit()
+}
+
+// leavePairing is the pairing a new leave goes under, once the contact
+// is active, speaks leaves and has room for one more.
+func leavePairing(ctx context.Context, tx *sql.Tx, l RoomLeave) (pairingKey, error) {
+	if err := requireActive(ctx, tx, l.Contact); err != nil {
+		return pairingKey{}, err
+	}
+	if err := carriesRoomLeaves(ctx, tx, l.Contact); err != nil {
+		return pairingKey{}, err
+	}
+	k, err := currentPairing(ctx, tx, l.Contact)
+	if err != nil {
+		return k, err
+	}
+	return k, roomForLeave(ctx, tx, k, l)
 }
 
 // roomForLeave refuses a new leave past MaxPendingRoomLeaves unanswered
