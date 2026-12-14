@@ -141,6 +141,13 @@ func TestPairTasksTrustNeedsTheWholeKeyAndASecondEnter(t *testing.T) {
 			t.Errorf("arg %q sent a request; status %q", arg, h.m.State().Status)
 		}
 	}
+	for _, line := range []string{"/pair tasks  trust s", "/pair  tasks trust " + mineKey[:25], "/pair tasks   trust   " + mineKey[:25]} {
+		h, _ := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, PairbookSelf: true})
+		v2Command(h, line)
+		if h.m.State().InFlight != 0 {
+			t.Errorf("%q sent on the completing Enter; status %q", line, h.m.State().Status)
+		}
+	}
 	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, PairbookSelf: true})
 	v2Command(h, "/pair tasks trust "+mineKey[:25])
 	if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "press Enter to trust it") {

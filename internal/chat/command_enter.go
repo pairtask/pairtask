@@ -48,7 +48,15 @@ func (m *Model) runIfComplete() tea.Cmd {
 // Enter, because running it trusts what was picked (#636); the note says
 // what the next Enter does. "" for any other line.
 func secondEnter(c command, arg argument) string {
-	if c.name != "pair" || !strings.HasPrefix(string(arg), pairTasksTrust+" ") {
+	if c.name != "pair" {
+		return ""
+	}
+	// The words as the command reads them, however they are spaced.
+	words := strings.Fields(string(arg))
+	if len(words) < 2 {
+		return ""
+	}
+	if word, _ := personKeyWord(pairWords(words)); word != pairTasksTrust {
 		return ""
 	}
 	return "check the whole key against your own, then press Enter to trust it and allow tasks"
