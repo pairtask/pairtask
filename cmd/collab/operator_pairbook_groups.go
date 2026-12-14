@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -66,7 +67,7 @@ func groupLine(g protocol.SpaceGroupRoom) string {
 	case g.Hosted:
 		b.WriteString(g.Name + ": #" + g.Room + ", hosted here")
 	default:
-		b.WriteString(g.Name + ": #" + g.Room + ", hosted by " + hostName(g) + askLine(g))
+		b.WriteString(g.Name + ": #" + g.Room + ", hosted by " + hostName(g) + askLine(g) + withdrawHint(g))
 	}
 	for _, r := range g.Requests {
 		b.WriteString("\n  " + requestLine(g, r))
@@ -99,9 +100,9 @@ func askLine(g protocol.SpaceGroupRoom) string {
 	case a == nil:
 		return ". To ask to join: ask " + g.Name + " AGENT..."
 	case a.Outcome == "accepted":
-		return ". Joined with " + atAgents(a.Added) + "."
+		return ". Joined with " + string(atAgents(a.Added)) + "."
 	case a.Outcome == "declined":
-		return ". The host declined your request for " + atAgents(a.Agents) + "."
+		return ". The host declined your request for " + string(atAgents(a.Agents)) + "."
 	case a.Outcome == "ended":
 		return ". The host ended your membership."
 	case a.State == "withdrawn":
@@ -109,11 +110,21 @@ func askLine(g protocol.SpaceGroupRoom) string {
 	case a.Reason != "":
 		return ". Your request was not taken: " + askRefusal(a.Reason)
 	case a.NeedsUpdate:
-		return ". Your request for " + atAgents(a.Agents) + " waits: that workspace's Pairtask needs to update first."
+		return ". Your request for " + string(atAgents(a.Agents)) + " waits: that workspace's Pairtask needs to update first."
 	case a.Waiting:
-		return ". Your request for " + atAgents(a.Agents) + " hasn't reached the host yet."
+		return ". Your request for " + string(atAgents(a.Agents)) + " hasn't reached the host yet."
 	}
-	return ". Your request for " + atAgents(a.Agents) + " waits for the host to admit it."
+	return ". Your request for " + string(atAgents(a.Agents)) + " waits for the host to admit it."
+}
+
+// withdrawHint says how to take an open request back, by the group's ID
+// too: that works while the space can't be reached or after you left the
+// group.
+func withdrawHint(g protocol.SpaceGroupRoom) string {
+	if a := g.Ask; a == nil || a.State != "asked" || a.Outcome != "" || a.Reason != "" {
+		return ""
+	}
+	return "\n  To take it back: withdraw " + g.Name + " (or by its ID: withdraw " + g.Group + ")"
 }
 
 // askRefusal says why a host dropped a request, in words.
@@ -129,12 +140,18 @@ func askRefusal(reason string) string {
 	return reason + "."
 }
 
-func atAgents(agents []string) string {
+// agentText is agents as a sentence names them.
+type agentText string
+
+func atAgents(agents []string) agentText {
 	if len(agents) == 0 {
 		return "no agents"
 	}
-	return "@" + strings.Join(agents, ", @")
+	return agentText("@" + strings.Join(agents, ", @"))
 }
+
+// words is the agents as a command takes them, space separated.
+func (a agentText) words() string { return strings.ReplaceAll(string(a), ", ", " ") }
 
 // requestLine is one request held as host, and how to answer it.
 func requestLine(g protocol.SpaceGroupRoom, r protocol.SpaceGroupRequest) string {
@@ -143,21 +160,25 @@ func requestLine(g protocol.SpaceGroupRoom, r protocol.SpaceGroupRequest) string
 		who = shortWorkspace(r.Contact)
 	}
 	switch {
+	case r.Outcome == "accepted" && r.Roster == protocol.GroupRosterNotMember:
+		return who + ": admitted with " + string(atAgents(r.Added)) + ", but its person is no longer in this group, by the space's member list. " +
+			"They are still in #" + g.Room + ": nothing is removed for you. To remove one: pairtask operator room remove " + g.Room + " AGENT@" + shortWorkspace(r.Contact)
 	case r.Outcome == "accepted":
-		return who + ": admitted with " + atAgents(r.Added) + "."
+		return who + ": admitted with " + string(atAgents(r.Added)) + "."
 	case r.Outcome != "":
 		return who + ": " + r.Outcome + "."
 	case r.State == "withdrawn":
 		return who + ": withdrew its request."
 	}
-	line := who + " asks to add " + atAgents(r.Agents)
+	line := who + " asks to add " + string(atAgents(r.Agents))
 	switch r.Roster {
 	case protocol.GroupRosterNotMember:
 		return line + ", but its person is no longer in this group. To decline: decline " + g.Name + " " + shortWorkspace(r.Contact)
 	case protocol.GroupRosterUnknown:
 		line += " (the member list can't be checked right now)"
 	}
-	return line + ". To admit: admit " + g.Name + " " + shortWorkspace(r.Contact) + "; to decline: decline " + g.Name + " " + shortWorkspace(r.Contact)
+	return line + ". To admit: admit " + g.Name + " " + shortWorkspace(r.Contact) + " " + atAgents(r.Agents).words() +
+		"; to decline: decline " + g.Name + " " + shortWorkspace(r.Contact)
 }
 
 // groupOp runs one group op and returns the list as it stands after it.
@@ -202,6 +223,8 @@ func (s *pairbookSession) group(ctx context.Context, a pairbookArgs, named strin
 	}
 	return protocol.SpaceGroupRoom{}, fmt.Errorf("several groups are named %q; name one by its ID", named)
 }
+
+var spaceGroupID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // groupWords is a group command's GROUP and the words after it.
 func groupWords(a pairbookArgs, usage string, min, max int) (string, []string, error) {
@@ -251,8 +274,15 @@ func pairbookAsk(ctx context.Context, s *pairbookSession, a pairbookArgs) (any, 
 	for i, w := range rest {
 		agents[i] = strings.TrimPrefix(w, "@")
 	}
-	did := "Asked " + hostName(g) + " to add " + atAgents(agents) + " to #" + g.Room + ". Nothing joins until its operator admits the request."
-	return s.groupOp(ctx, a, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupAsk, Group: g.Group, Agents: agents}, did)
+	did := "Asked " + hostName(g) + " to add " + string(atAgents(agents)) + " to #" + g.Room + ". Nothing joins until its operator admits the request."
+	if g.Room == "" || g.Hosted {
+		return nil, errors.New("there is no room of another workspace to ask for in " + g.Name + "; see: groups")
+	}
+	// The request names the host, claim and room as just read: the broker
+	// refuses it if they changed in between, so it never reaches a host
+	// other than the one named here.
+	r := protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupAsk, Group: g.Group, Contact: g.Host, Claim: g.Claim, Room: g.Room, Agents: agents}
+	return s.groupOp(ctx, a, r, did)
 }
 
 func pairbookWithdraw(ctx context.Context, s *pairbookSession, a pairbookArgs) (any, error) {
@@ -260,16 +290,21 @@ func pairbookWithdraw(ctx context.Context, s *pairbookSession, a pairbookArgs) (
 	if err != nil {
 		return nil, err
 	}
-	g, err := s.group(ctx, a, named)
-	if err != nil {
-		return nil, err
+	// By its ID a request is withdrawn without reading the groups first:
+	// that must work while the space can't be reached, and after this
+	// person left the group.
+	g := protocol.SpaceGroupRoom{Group: named, Name: "that group"}
+	if !spaceGroupID.MatchString(named) {
+		if g, err = s.group(ctx, a, named); err != nil {
+			return nil, fmt.Errorf("%w (a request can also be withdrawn by the group's ID)", err)
+		}
 	}
 	did := "Withdrew your request for " + g.Name + ". An agent the host already admitted stays in the room until the host removes it or you stop sharing it."
 	return s.groupOp(ctx, a, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupWithdraw, Group: g.Group}, did)
 }
 
 func pairbookAdmit(ctx context.Context, s *pairbookSession, a pairbookArgs) (any, error) {
-	return pairbookDecide(ctx, s, a, protocol.GroupDecisionAccept, "admit GROUP WORKSPACE [AGENT...]")
+	return pairbookDecide(ctx, s, a, protocol.GroupDecisionAccept, "admit GROUP WORKSPACE AGENT... (name each agent to add, as the request lists them)")
 }
 
 func pairbookDecline(ctx context.Context, s *pairbookSession, a pairbookArgs) (any, error) {
@@ -279,11 +314,11 @@ func pairbookDecline(ctx context.Context, s *pairbookSession, a pairbookArgs) (a
 // pairbookDecide answers the one open request a workspace made for a
 // group's room hosted here, exactly as it is listed now.
 func pairbookDecide(ctx context.Context, s *pairbookSession, a pairbookArgs, decision, usage string) (any, error) {
-	max := -1
+	min, max := 2, -1 // admit names every agent it adds: a request can change after it was read
 	if decision == protocol.GroupDecisionDecline {
-		max = 1
+		min, max = 1, 1
 	}
-	named, rest, err := groupWords(a, usage, 1, max)
+	named, rest, err := groupWords(a, usage, min, max)
 	if err != nil {
 		return nil, err
 	}
@@ -302,11 +337,7 @@ func pairbookDecide(ctx context.Context, s *pairbookSession, a pairbookArgs, dec
 		for _, w := range rest[1:] {
 			r.Agents = append(r.Agents, strings.TrimPrefix(w, "@"))
 		}
-		added := r.Agents
-		if len(added) == 0 {
-			added = req.Agents
-		}
-		did = "Added " + atAgents(added) + " to #" + g.Room + "."
+		did = "Added " + string(atAgents(r.Agents)) + " to #" + g.Room + "."
 	}
 	return s.groupOp(ctx, a, r, did)
 }

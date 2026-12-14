@@ -13,7 +13,7 @@ const testHostKey = "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcd
 // moves it on; a request is never worded as a membership.
 func TestGroupLinesSayWhatEachStepDoes(t *testing.T) {
 	ask := func(a protocol.SpaceGroupAsk) protocol.SpaceGroupRoom {
-		return protocol.SpaceGroupRoom{Name: "design", Room: "studio", Host: testHostKey, HostName: "Ben's Mac", Connected: true, Ask: &a}
+		return protocol.SpaceGroupRoom{Group: strings.Repeat("1", 32), Name: "design", Room: "studio", Host: testHostKey, HostName: "Ben's Mac", Connected: true, Ask: &a}
 	}
 	for _, c := range []struct {
 		name string
@@ -26,11 +26,12 @@ func TestGroupLinesSayWhatEachStepDoes(t *testing.T) {
 		{"not connected", protocol.SpaceGroupRoom{Name: "design", Room: "studio", Host: testHostKey}, []string{"hosted by abcdef012345", "Connect to that workspace"}, []string{"ask design"}},
 		{"can ask", protocol.SpaceGroupRoom{Name: "design", Room: "studio", Host: testHostKey, HostName: "Ben's Mac", Connected: true},
 			[]string{"hosted by Ben's Mac", "ask design AGENT"}, nil},
-		{"asked", ask(protocol.SpaceGroupAsk{Agents: []string{"a", "b"}, State: "asked"}), []string{"@a, @b", "waits for the host to admit it"}, []string{"Joined"}},
+		{"asked", ask(protocol.SpaceGroupAsk{Agents: []string{"a", "b"}, State: "asked"}),
+			[]string{"@a, @b", "waits for the host to admit it", "withdraw design", "withdraw 11111111111111111111111111111111"}, []string{"Joined"}},
 		{"unsent", ask(protocol.SpaceGroupAsk{Agents: []string{"a"}, State: "asked", Waiting: true}), []string{"hasn't reached the host yet"}, []string{"Joined"}},
 		{"old host", ask(protocol.SpaceGroupAsk{Agents: []string{"a"}, State: "asked", Waiting: true, NeedsUpdate: true}), []string{"needs to update first"}, nil},
 		{"dropped", ask(protocol.SpaceGroupAsk{Agents: []string{"a"}, State: "asked", Reason: "not_member"}), []string{"not taken", "member list"}, nil},
-		{"accepted", ask(protocol.SpaceGroupAsk{Agents: []string{"a", "b"}, State: "asked", Outcome: "accepted", Added: []string{"b"}}), []string{"Joined with @b."}, []string{"@a"}},
+		{"accepted", ask(protocol.SpaceGroupAsk{Agents: []string{"a", "b"}, State: "asked", Outcome: "accepted", Added: []string{"b"}}), []string{"Joined with @b."}, []string{"@a", "withdraw"}},
 		{"declined", ask(protocol.SpaceGroupAsk{Agents: []string{"a"}, State: "asked", Outcome: "declined"}), []string{"declined"}, []string{"Joined"}},
 		{"drift", protocol.SpaceGroupRoom{Name: "design", Drift: "The space no longer lists this workspace as the host of #studio."}, []string{"no longer lists"}, []string{"host design ROOM"}},
 	} {
@@ -53,7 +54,7 @@ func TestGroupLinesSayWhatEachStepDoes(t *testing.T) {
 func TestGroupRequestLines(t *testing.T) {
 	g := protocol.SpaceGroupRoom{Name: "design", Room: "studio", Hosted: true}
 	r := protocol.SpaceGroupRequest{Contact: testHostKey, Name: "Ben's Mac", Agents: []string{"a"}, State: "asked", RequestSeq: 1, Roster: protocol.GroupRosterMember}
-	if got := requestLine(g, r); !strings.Contains(got, "admit design abcdef012345") || !strings.Contains(got, "decline design abcdef012345") {
+	if got := requestLine(g, r); !strings.Contains(got, "admit design abcdef012345 @a;") || !strings.Contains(got, "decline design abcdef012345") {
 		t.Errorf("member: %q", got)
 	}
 	r.Roster = protocol.GroupRosterNotMember
@@ -63,6 +64,13 @@ func TestGroupRequestLines(t *testing.T) {
 	r.Roster, r.Outcome, r.Added = protocol.GroupRosterMember, "accepted", []string{"a"}
 	if got := requestLine(g, r); !strings.Contains(got, "admitted with @a") || strings.Contains(got, "To admit") {
 		t.Errorf("accepted: %q", got)
+	}
+	// An admitted workspace whose person left the group is said so, with
+	// how to remove it; it is never worded as removed.
+	r.Roster = protocol.GroupRosterNotMember
+	if got := requestLine(g, r); !strings.Contains(got, "no longer in this group") || !strings.Contains(got, "still in #studio") ||
+		!strings.Contains(got, "room remove studio AGENT@abcdef012345") {
+		t.Errorf("admitted, then removed from the group: %q", got)
 	}
 }
 
