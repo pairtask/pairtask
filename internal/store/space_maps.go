@@ -21,7 +21,7 @@ import (
 // (compare and swap), so two writers through separate handles can't both
 // win.
 
-const spaceMapsSchema = `
+const spaceMapsSchema = rosterTasksSchema + `
 CREATE TABLE IF NOT EXISTS space_maps (
     space   TEXT PRIMARY KEY,
     map     BLOB NOT NULL,
@@ -59,6 +59,9 @@ func (s *Store) KeepSpaceMap(ctx context.Context, space string, m pairbook.Signe
 	if _, err = tx.ExecContext(ctx, "DELETE FROM space_map_suspensions WHERE space = ?", space); err != nil {
 		return pairbook.VerifiedMap{}, err
 	}
+	if err := renewRosterTasks(ctx, tx, v, now); err != nil {
+		return pairbook.VerifiedMap{}, err
+	}
 	return v, tx.Commit()
 }
 
@@ -76,6 +79,9 @@ func (s *Store) SuspendSpaceMap(ctx context.Context, pin space.Pin, mark pairboo
 		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO space_map_suspensions (space) VALUES (?) ON CONFLICT DO NOTHING", pin.Space); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM roster_tasks WHERE space=?", pin.Space); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
