@@ -357,7 +357,9 @@ and detailed contracts. This page is the current user guide.
 
 A group of an organization space can have one room, hosted by the workspace of one of its members (#628). Pairbook only lists which workspace hosts it; it holds no join requests and no messages. Nothing joins by itself: each step below is one explicit action.
 
-All of them live under **`/rooms`** in a space's tab. Enter on `/rooms` alone offers its words; each takes the same arguments as below:
+**`/rooms` is a menu, room first.** Enter on `/rooms` lists your rooms (and `groups` in a space's tab). Picking a room offers its actions: `add`, `remove`, `delete`, and `offer` in a space's tab. `add` offers the agents here and the ones paired workspaces share with you, as `@agent@workspace`; `remove` offers the room's members. A workspace is named by its key where two share a name, and a choice keeps meaning the workspace it was offered for: if that workspace's name changes before you send, the chat asks you to pick again. A room whose name is a `/rooms` word, such as `groups`, isn't listed there; `/room NAME` opens it.
+
+The group actions also live under `/rooms`; each takes the same arguments as below:
 
 | `/rooms …` | What it does | Replaces |
 |---|---|---|
