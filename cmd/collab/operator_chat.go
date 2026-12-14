@@ -40,13 +40,23 @@ func runOperatorChat(ctx context.Context, args []string, stdout, stderr io.Write
 		fmt.Fprintln(stderr, "pairtask operator chat requires an interactive terminal; use pairtask operator send, receive, ack or history instead")
 		return 2
 	}
-	dir, err := personkey.ResolveDir()
+	dir, err := chatKeysDir(cfg, personkey.ResolveDir)
 	if err != nil {
 		fmt.Fprintf(stderr, "operator chat: can't sign: %v%s\n", err, errUnsignedHint)
 		return 1
 	}
 	l.KeysDir = dir
 	return chatcmd.Run(ctx, l, stdout, stderr)
+}
+
+// chatKeysDir is where the chat's signing keys are. With --unsigned no key
+// location is resolved at all: resolving can adopt legacy keys or fail,
+// and unsigned is the way out when it does.
+func chatKeysDir(cfg chatConfig, resolve func() (string, error)) (string, error) {
+	if cfg.unsigned {
+		return "", nil
+	}
+	return resolve()
 }
 
 // changeLookup and pinCheck are the chat's code host lookups.
