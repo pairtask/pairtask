@@ -279,42 +279,78 @@ func (r joinRow) unasked(ctx context.Context, tx *sql.Tx) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !found || asked.Seq != r.n.RequestSeq || asked.State != messaging.RoomJoinAsked || asked.Room != r.n.Room {
+	if !found || !answersAsk(r.n, asked) {
 		return messaging.RoomJoinUnknownRequest, nil
 	}
-	for _, a := range r.n.Agents { // the host adds only agents that asked
+	return "", nil
+}
+
+// answersAsk: outcome is for the request asked as it stands, and adds only
+// agents it named.
+func answersAsk(outcome, asked messaging.RoomJoin) bool {
+	if asked.State != messaging.RoomJoinAsked || asked.Seq != outcome.RequestSeq {
+		return false
+	}
+	if asked.Room != outcome.Room {
+		return false
+	}
+	for _, a := range outcome.Agents { // the host adds only agents that asked
 		if !slices.Contains(asked.Agents, a) {
-			return messaging.RoomJoinUnknownRequest, nil
+			return false
 		}
 	}
-	return "", nil
+	return true
 }
 
 // superseded is why r's notice doesn't replace the one held: older, the
 // same number with another content, or one request too many.
 func (r joinRow) superseded(ctx context.Context, tx *sql.Tx) (string, error) {
 	held, found, err := r.held(ctx, tx)
-	switch {
-	case err != nil:
+	if err != nil {
 		return "", err
-	case found && r.n.Seq < held.Seq:
-		return messaging.RoomJoinStale, nil
-	case found && r.n.Seq == held.Seq && !sameJoin(r.n, held):
-		return messaging.RoomJoinConflict, nil
-	case r.n.Side != messaging.RoomJoinMember || r.n.State != messaging.RoomJoinAsked:
+	}
+	if found {
+		if reason := outdated(r.n, held); reason != "" {
+			return reason, nil
+		}
+	}
+	if !takesSlot(r.n) {
 		return "", nil // only a request takes a slot: a withdrawal frees one
 	}
-	// The other undecided requests held from this contact for rooms still
-	// hosted here. This claim's own row doesn't count against itself, and a
-	// request for a link since retired holds no slot.
+	full, err := r.full(ctx, tx)
+	if err != nil || !full {
+		return "", err
+	}
+	return messaging.RoomJoinFull, nil
+}
+
+// outdated is why n doesn't replace held under the same key: older, or
+// the same number with another content. The same notice again is fine.
+func outdated(n, held messaging.RoomJoin) string {
+	if n.Seq < held.Seq {
+		return messaging.RoomJoinStale
+	}
+	if n.Seq == held.Seq && !sameJoin(n, held) {
+		return messaging.RoomJoinConflict
+	}
+	return ""
+}
+
+// takesSlot: n is a member's request, which the pending bound counts.
+func takesSlot(n messaging.RoomJoin) bool {
+	return n.Side == messaging.RoomJoinMember && n.State == messaging.RoomJoinAsked
+}
+
+// full: the contact already has the bounded number of other undecided
+// requests for rooms still hosted here. This claim's own row doesn't
+// count against itself, and a request for a link since retired holds no
+// slot.
+func (r joinRow) full(ctx context.Context, tx *sql.Tx) (bool, error) {
 	var undecided int
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_join_notices i WHERE i.contact = ? AND i.pairing_epoch = ? AND i.direction = 'in' AND i.side = 1 AND i.state = 'asked'
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_join_notices i WHERE i.contact = ? AND i.pairing_epoch = ? AND i.direction = 'in' AND i.side = 1 AND i.state = 'asked'
 AND NOT (i.space = ? AND i.grp = ? AND i.claim = ?)
 AND EXISTS (SELECT 1 FROM group_room_links l WHERE l.space = i.space AND l.grp = i.grp AND l.claim = i.claim)
 AND NOT EXISTS (SELECT 1 FROM room_join_notices o WHERE o.contact = i.contact AND o.pairing_epoch = i.pairing_epoch AND o.direction = 'out' AND o.side = 2
     AND o.space = i.space AND o.grp = i.grp AND o.claim = i.claim AND o.request_seq = i.seq)`, r.k.contact, r.k.epoch, r.n.Space, r.n.Group, r.n.Claim).Scan(&undecided)
-	if err != nil || undecided < MaxPendingRoomJoins {
-		return "", err
-	}
-	return messaging.RoomJoinFull, nil
+	return undecided >= MaxPendingRoomJoins, err
 }

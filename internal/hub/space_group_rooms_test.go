@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -53,7 +54,10 @@ func (d *groupDirectory) ClaimGroupRoom(_ context.Context, _ space.Pin, group, r
 
 func (d *groupDirectory) ReleaseGroupRoom(_ context.Context, _ space.Pin, group, claim string) error {
 	for i, l := range d.links {
-		if l.ID == group && l.Room != nil && l.Room.Claim == claim {
+		if l.ID != group || l.Room == nil {
+			continue
+		}
+		if l.Room.Claim == claim {
 			d.links[i].Room = nil
 			return nil
 		}
@@ -140,14 +144,55 @@ func (f groupFixture) list(t *testing.T) []protocol.SpaceGroupRoom {
 	return out.GroupRooms
 }
 
+// shownRoom is what a test checks of one listed group.
+type shownRoom struct {
+	Group, Name, Room, Host string
+	Hosted, Connected       bool
+	Drift                   bool
+	Requests                int
+}
+
+func shown(rooms []protocol.SpaceGroupRoom) []shownRoom {
+	out := make([]shownRoom, 0, len(rooms))
+	for _, g := range rooms {
+		out = append(out, shownRoom{g.Group, g.Name, g.Room, g.Host, g.Hosted, g.Connected, g.Drift != "", len(g.Requests)})
+	}
+	return out
+}
+
+func wantShown(t *testing.T, about string, rooms []protocol.SpaceGroupRoom, want ...shownRoom) {
+	t.Helper()
+	if got := shown(rooms); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s: listed %+v, want %+v", about, got, want)
+	}
+}
+
+func (f groupFixture) links(t *testing.T) []store.GroupRoomLink {
+	t.Helper()
+	links, err := f.h.store.GroupRoomLinks(context.Background())
+	messageWorkerOK(t, err)
+	return links
+}
+
+func (f groupFixture) claim(t *testing.T) []protocol.SpaceGroupRoom {
+	t.Helper()
+	out, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupClaim, Group: groupDesign, Room: "design-room"})
+	messageWorkerOK(t, err)
+	return out.GroupRooms
+}
+
+func (f groupFixture) roster(t *testing.T, group, contact string, want store.Roster) {
+	t.Helper()
+	if got := f.h.groupRoster(hubSpaceID, group, contact); got != want {
+		t.Fatalf("roster of %s for %s: %v, want %v", group, contact, got, want)
+	}
+}
+
 // Only what the verified map backs is shown: the group this person is in,
 // never a hinted group they aren't in or one the map doesn't have.
 func TestGroupRoomsShowOnlyGroupsTheVerifiedMapBacks(t *testing.T) {
 	f := newGroupFixture(t)
-	rooms := f.list(t)
-	if len(rooms) != 1 || rooms[0].Group != groupDesign || rooms[0].Name != "design" || rooms[0].Room != "" {
-		t.Fatalf("listed %+v", rooms)
-	}
+	wantShown(t, "hints", f.list(t), shownRoom{Group: groupDesign, Name: "design"})
 }
 
 // A room whose listed host isn't in the group, by the verified map, isn't
@@ -155,64 +200,65 @@ func TestGroupRoomsShowOnlyGroupsTheVerifiedMapBacks(t *testing.T) {
 func TestGroupRoomHostMustBeAMemberOfTheGroup(t *testing.T) {
 	f := newGroupFixture(t)
 	f.d.links[0].Room = &space.GroupRoom{Host: f.out, Name: "design-room", Claim: groupClaim}
-	if rooms := f.list(t); len(rooms) != 1 || rooms[0].Room != "" || rooms[0].Host != "" {
-		t.Fatalf("a non-member host is offered: %+v", rooms)
-	}
+	wantShown(t, "a non-member host", f.list(t), shownRoom{Group: groupDesign, Name: "design"})
 	f.d.links[0].Room.Host = f.other
-	rooms := f.list(t)
-	if len(rooms) != 1 || rooms[0].Room != "design-room" || rooms[0].Host != f.other || rooms[0].Hosted || rooms[0].Connected {
-		t.Fatalf("a member's room: %+v", rooms)
-	}
+	wantShown(t, "a member's room", f.list(t), shownRoom{Group: groupDesign, Name: "design", Room: "design-room", Host: f.other})
 }
 
-// Claiming creates the room here, links it and adds nobody; releasing
-// unlists it and leaves the room.
-func TestGroupRoomClaimAndRelease(t *testing.T) {
+// Claiming creates the room here, links it and adds nobody.
+func TestGroupRoomClaimLinksTheRoomAndAddsNobody(t *testing.T) {
 	f := newGroupFixture(t)
-	ctx := context.Background()
-	out, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupClaim, Group: groupDesign, Room: "design-room"})
-	messageWorkerOK(t, err)
-	if g := out.GroupRooms; len(g) != 1 || !g[0].Hosted || g[0].Room != "design-room" || g[0].Drift != "" {
-		t.Fatalf("after claim: %+v", out.GroupRooms)
-	}
-	links, err := f.h.store.GroupRoomLinks(ctx)
-	messageWorkerOK(t, err)
-	want := store.GroupRoomLink{Space: hubSpaceID, Group: groupDesign, Claim: groupClaim, Room: "design-room", Name: "design"}
-	if len(links) != 1 || links[0] != want {
+	hosted := shownRoom{Group: groupDesign, Name: "design", Room: "design-room", Host: f.d.me, Hosted: true}
+	wantShown(t, "after claim", f.claim(t), hosted)
+	want := []store.GroupRoomLink{{Space: hubSpaceID, Group: groupDesign, Claim: groupClaim, Room: "design-room", Name: "design"}}
+	if links := f.links(t); !reflect.DeepEqual(links, want) {
 		t.Fatalf("links %+v", links)
 	}
-	if members, err := f.h.store.RemoteRoomMembers(ctx, "design-room"); err != nil || len(members) != 0 {
-		t.Fatalf("a claim added members: %v %v", members, err)
-	}
-	if f.h.groupRoster(hubSpaceID, groupDesign, f.other) != store.RosterMember || f.h.groupRoster(hubSpaceID, groupDesign, f.out) != store.RosterNotMember {
-		t.Fatal("the roster of the hosted group is wrong")
-	}
-	out, err = f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupRelease, Group: groupDesign})
+	members, err := f.h.store.RemoteRoomMembers(context.Background(), "design-room")
 	messageWorkerOK(t, err)
-	if g := out.GroupRooms; len(g) != 1 || g[0].Hosted || g[0].Room != "" {
-		t.Fatalf("after release: %+v", out.GroupRooms)
+	if len(members) != 0 {
+		t.Fatalf("a claim added members: %v", members)
 	}
-	if links, _ := f.h.store.GroupRoomLinks(ctx); len(links) != 0 {
+	f.roster(t, groupDesign, f.other, store.RosterMember)
+	f.roster(t, groupDesign, f.out, store.RosterNotMember)
+}
+
+// Releasing unlists the room and leaves it where it is.
+func TestGroupRoomReleaseKeepsTheRoom(t *testing.T) {
+	f := newGroupFixture(t)
+	f.claim(t)
+	out, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupRelease, Group: groupDesign})
+	messageWorkerOK(t, err)
+	wantShown(t, "after release", out.GroupRooms, shownRoom{Group: groupDesign, Name: "design"})
+	if links := f.links(t); len(links) != 0 {
 		t.Fatalf("link kept: %+v", links)
 	}
-	if created, err := f.h.store.CreateRoom(ctx, "design-room"); err != nil || created {
-		t.Fatalf("the room was deleted with its listing: created again %v, %v", created, err)
+	created, err := f.h.store.CreateRoom(context.Background(), "design-room")
+	messageWorkerOK(t, err)
+	if created {
+		t.Fatal("the room was deleted with its listing")
 	}
 }
 
-// A group that already has a room isn't claimed twice, and a group this
-// person isn't in can't be claimed at all.
-func TestGroupRoomClaimRefusals(t *testing.T) {
+// A group this person isn't in can't be claimed at all.
+func TestGroupRoomClaimNeedsMembership(t *testing.T) {
 	f := newGroupFixture(t)
 	if _, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupClaim, Group: groupSales, Room: "x"}); err == nil {
 		t.Fatal("claimed a room for a group this person isn't in")
 	}
+}
+
+// A group that already has a room isn't claimed twice.
+func TestGroupRoomIsNotClaimedOverAnotherHost(t *testing.T) {
+	f := newGroupFixture(t)
 	f.d.links[0].Room = &space.GroupRoom{Host: f.other, Name: "theirs", Claim: groupClaim}
-	_, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupClaim, Group: groupDesign, Room: "mine"})
-	if err == nil || f.d.claimed != 0 {
-		t.Fatalf("claimed over another host: %v", err)
+	if _, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupClaim, Group: groupDesign, Room: "mine"}); err == nil {
+		t.Fatal("claimed over another host")
 	}
-	if links, _ := f.h.store.GroupRoomLinks(context.Background()); len(links) != 0 {
+	if f.d.claimed != 0 {
+		t.Fatal("the directory took a second claim")
+	}
+	if links := f.links(t); len(links) != 0 {
 		t.Fatalf("linked without a claim: %+v", links)
 	}
 }
@@ -221,72 +267,82 @@ func TestGroupRoomClaimRefusals(t *testing.T) {
 // the room stay and the drift is said; nothing is deleted.
 func TestGroupRoomDriftIsFlaggedNotApplied(t *testing.T) {
 	f := newGroupFixture(t)
-	_, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupClaim, Group: groupDesign, Room: "design-room"})
-	messageWorkerOK(t, err)
+	f.claim(t)
 	f.d.links[0].Room = nil // an owner released it from the admin site
-	rooms := f.list(t)
-	if len(rooms) != 1 || rooms[0].Drift == "" || len(rooms[0].Requests) != 0 {
-		t.Fatalf("drift not shown: %+v", rooms)
-	}
-	if links, _ := f.h.store.GroupRoomLinks(context.Background()); len(links) != 1 {
+	wantShown(t, "drift", f.list(t), shownRoom{Group: groupDesign, Name: "design", Drift: true})
+	if links := f.links(t); len(links) != 1 {
 		t.Fatalf("the link was removed on drift: %+v", links)
 	}
 }
 
-// Asking needs the host to be a contact, and the agents to be shared with
-// it already: a request shares and connects nothing.
+func (f groupFixture) listedAsk(agents ...string) protocol.SpaceRequest {
+	return protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupAsk, Group: groupDesign, Contact: f.other, Claim: groupClaim, Room: "theirs", Agents: agents}
+}
+
+// Asking needs the host to be a contact: a request connects nothing.
 func TestGroupRoomAskNeedsAConnectedHost(t *testing.T) {
 	f := newGroupFixture(t)
 	f.d.links[0].Room = &space.GroupRoom{Host: f.other, Name: "theirs", Claim: groupClaim}
-	listed := protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupAsk, Group: groupDesign, Contact: f.other, Claim: groupClaim, Room: "theirs"}
-	ask := listed
-	ask.Agents = []string{"builder"}
-	_, err := f.run(t, ask)
-	if err == nil || !strings.Contains(err.Error(), "connect to the host") {
-		t.Fatalf("asked an unconnected host: %v", err)
+	_, err := f.run(t, f.listedAsk("builder"))
+	if err == nil {
+		t.Fatal("asked an unconnected host")
 	}
-	if asked, _ := f.h.store.RoomJoinsAsked(context.Background()); len(asked) != 0 {
+	if !strings.Contains(err.Error(), "connect to the host") {
+		t.Fatalf("refused for another reason: %v", err)
+	}
+	asked, err := f.h.store.RoomJoinsAsked(context.Background())
+	messageWorkerOK(t, err)
+	if len(asked) != 0 {
 		t.Fatalf("a request was kept: %+v", asked)
 	}
+}
+
+// Every agent a request names must be an agent.
+func TestGroupRoomAskNeedsValidAgents(t *testing.T) {
+	f := newGroupFixture(t)
+	f.d.links[0].Room = &space.GroupRoom{Host: f.other, Name: "theirs", Claim: groupClaim}
 	for _, agents := range [][]string{nil, {"operator"}, {"ok", "*"}} {
-		ask.Agents = agents
-		if _, err := f.run(t, ask); err == nil {
+		if _, err := f.run(t, f.listedAsk(agents...)); err == nil {
 			t.Fatalf("agents %q accepted", agents)
-		}
-	}
-	// A request for a room, claim or host other than the one listed now
-	// goes nowhere.
-	for _, change := range []func(*protocol.SpaceRequest){
-		func(r *protocol.SpaceRequest) { r.Contact = f.out },
-		func(r *protocol.SpaceRequest) { r.Claim = strings.Repeat("b", 32) },
-		func(r *protocol.SpaceRequest) { r.Room = "another" },
-	} {
-		stale := listed
-		stale.Agents = []string{"builder"}
-		change(&stale)
-		if _, err := f.run(t, stale); err == nil || strings.Contains(err.Error(), "connect to the host") {
-			t.Fatalf("asked for a room not as listed: %v", err)
 		}
 	}
 }
 
-// A change that was made isn't reported as failed because the list can't
-// be read afterwards.
-func TestGroupRoomChangeStandsWhenTheListCannotBeRead(t *testing.T) {
+// A request for a room, claim or host other than the one listed now goes
+// nowhere.
+func TestGroupRoomAskIsPinnedToTheListing(t *testing.T) {
 	f := newGroupFixture(t)
-	_, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupClaim, Group: groupDesign, Room: "design-room"})
-	messageWorkerOK(t, err)
-	f.d.fail = context.DeadlineExceeded
-	out, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupWithdraw, Group: groupDesign})
-	if err == nil {
-		t.Fatalf("withdrew a request never made: %+v", out)
+	f.d.links[0].Room = &space.GroupRoom{Host: f.other, Name: "theirs", Claim: groupClaim}
+	for about, change := range map[string]func(*protocol.SpaceRequest){
+		"host":  func(r *protocol.SpaceRequest) { r.Contact = f.out },
+		"claim": func(r *protocol.SpaceRequest) { r.Claim = strings.Repeat("b", 32) },
+		"room":  func(r *protocol.SpaceRequest) { r.Room = "another" },
+	} {
+		stale := f.listedAsk("builder")
+		change(&stale)
+		_, err := f.run(t, stale)
+		if err == nil {
+			t.Fatalf("%s: asked for a room not as listed", about)
+		}
+		if !strings.Contains(err.Error(), "changed since it was listed") {
+			t.Fatalf("%s: refused for another reason: %v", about, err)
+		}
 	}
-	// A name the map has no group by is unknown, not a removal.
-	f.h.hosted.set([]store.GroupRoomLink{{Space: hubSpaceID, Group: groupDesign, Name: "renamed-since"}})
-	if got := f.h.groupRoster(hubSpaceID, groupDesign, f.other); got != store.RosterUnavailable {
-		t.Fatalf("roster under an unknown name: %v", got)
+}
+
+// A withdrawal with nothing asked is refused; it isn't a silent success.
+func TestGroupRoomWithdrawNeedsARequest(t *testing.T) {
+	f := newGroupFixture(t)
+	if _, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupWithdraw, Group: groupDesign}); err == nil {
+		t.Fatal("withdrew a request never made")
 	}
-	if got := f.h.groupRoster(hubSpaceID, groupSales, f.other); got != store.RosterUnavailable {
-		t.Fatalf("roster of a group not hosted here: %v", got)
-	}
+}
+
+// A name the map has no group by is unknown, not a removal; so is a group
+// this workspace hosts no room for.
+func TestGroupRosterIsUnavailableUnderAnUnknownName(t *testing.T) {
+	f := newGroupFixture(t)
+	f.h.authority.hosted.set([]store.GroupRoomLink{{Space: hubSpaceID, Group: groupDesign, Name: "renamed-since"}})
+	f.roster(t, groupDesign, f.other, store.RosterUnavailable)
+	f.roster(t, groupSales, f.other, store.RosterUnavailable)
 }

@@ -22,7 +22,10 @@ func TestJoinStoreAcceptanceRetryAcrossRestart(t *testing.T) {
 	pairOK(t, p.SettleRoomJoin(ctx, f.key, reply))
 	q, err := p.PendingRoomJoins(ctx, f.key, 16)
 	pairOK(t, err)
-	if len(q) != 1 || q[0].State != m.RoomJoinWithdrawn || q[0].Seq != 2 || len(q[0].Agents) != 0 {
+	if len(q) != 1 || q[0].State != m.RoomJoinWithdrawn {
+		t.Fatalf("expected one withdrawal: %+v", q)
+	}
+	if q[0].Seq != 2 || len(q[0].Agents) != 0 {
 		t.Fatalf("queued after stale reply %+v", q)
 	}
 	reply.Seq, reply.RequestSeq, reply.Reason = 2, 2, ""

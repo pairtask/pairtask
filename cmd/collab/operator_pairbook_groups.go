@@ -100,36 +100,67 @@ func shortWorkspace(key string) string {
 // askLine is where this workspace's own request to the host stands.
 func askLine(g protocol.SpaceGroupRoom) string {
 	a := g.Ask
-	switch {
-	case a == nil && !g.Connected:
+	if a == nil {
+		return noAskLine(g)
+	}
+	if line := askOutcome(*a); line != "" {
+		return line
+	}
+	return askPending(*a)
+}
+
+// noAskLine is what to do next with no request made.
+func noAskLine(g protocol.SpaceGroupRoom) string {
+	if !g.Connected {
 		return ". Connect to that workspace before asking to join."
-	case a == nil:
-		return ". To ask to join: ask " + g.Name + " AGENT..."
-	// An outcome is the host's answer to that request when it gave it. The
-	// host can remove an agent later without saying so here.
-	case a.Outcome == "accepted":
+	}
+	return ". To ask to join: ask " + g.Name + " AGENT..."
+}
+
+// askOutcome is the host's answer to the request, or "" with none. An
+// outcome is the host's answer to that request when it gave it: the host
+// can remove an agent later without saying so here.
+func askOutcome(a protocol.SpaceGroupAsk) string {
+	switch a.Outcome {
+	case "accepted":
 		return ". The host admitted " + string(atAgents(a.Added)) + " on your request. It can have changed since; the room's own tab shows whether its posts still reach you."
-	case a.Outcome == "declined":
+	case "declined":
 		return ". The host declined your request for " + string(atAgents(a.Agents)) + "."
-	case a.Outcome == "ended":
+	case "ended":
 		return ". The host ended what it granted on your request."
+	}
+	return ""
+}
+
+// askPending is where a request with no answer stands.
+func askPending(a protocol.SpaceGroupAsk) string {
+	agents := string(atAgents(a.Agents))
+	switch {
 	case a.State == "withdrawn":
 		return ". You withdrew your request."
 	case a.Reason != "":
 		return ". Your request was not taken: " + askRefusal(a.Reason)
 	case a.NeedsUpdate:
-		return ". Your request for " + string(atAgents(a.Agents)) + " waits: that workspace's Pairtask needs to update first."
+		return ". Your request for " + agents + " waits: that workspace's Pairtask needs to update first."
 	case a.Waiting:
-		return ". Your request for " + string(atAgents(a.Agents)) + " hasn't reached the host yet."
+		return ". Your request for " + agents + " hasn't reached the host yet."
 	}
-	return ". Your request for " + string(atAgents(a.Agents)) + " waits for the host to admit it."
+	return ". Your request for " + agents + " waits for the host to admit it."
+}
+
+// openAsk: a is a request still asked, with no answer and not dropped.
+func openAsk(a *protocol.SpaceGroupAsk) bool {
+	if a == nil || a.State != "asked" {
+		return false
+	}
+	return a.Outcome == "" && a.Reason == ""
 }
 
 // withdrawHint says how to take an open request back, by the group's ID
 // too: that works while the space can't be reached or after you left the
 // group.
 func withdrawHint(g protocol.SpaceGroupRoom) string {
-	if a := g.Ask; a == nil || a.State != "asked" || a.Outcome != "" || a.Reason != "" {
+	if !openAsk(g.Ask) {
 		return ""
 	}
 	return "\n  To take it back: withdraw " + g.Name + " (or by its ID: withdraw " + g.Group + ")"
@@ -256,7 +287,11 @@ var spaceGroupID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // groupWords is a group command's GROUP and the words after it.
 func groupWords(a pairbookArgs, usage string, min, max int) (string, []string, error) {
-	if n := len(a.words) - 1; n < min || (max >= 0 && n > max) {
+	n := len(a.words) - 1
+	if n < min {
+		return "", nil, errors.New("usage: " + usage)
+	}
+	if max >= 0 && n > max {
 		return "", nil, errors.New("usage: " + usage)
 	}
 	return a.words[0], a.words[1:], nil
@@ -332,21 +367,25 @@ func pairbookWithdraw(ctx context.Context, s *pairbookSession, a pairbookArgs) (
 }
 
 func pairbookAdmit(ctx context.Context, s *pairbookSession, a pairbookArgs) (any, error) {
-	return pairbookDecide(ctx, s, a, protocol.GroupDecisionAccept, "admit GROUP WORKSPACE AGENT... (name each agent to add, as the request lists them)")
+	return pairbookDecide(ctx, s, a, decideSpec{protocol.GroupDecisionAccept, "admit GROUP WORKSPACE AGENT... (name each agent to add, as the request lists them)", 2, -1})
 }
 
 func pairbookDecline(ctx context.Context, s *pairbookSession, a pairbookArgs) (any, error) {
-	return pairbookDecide(ctx, s, a, protocol.GroupDecisionDecline, "decline GROUP WORKSPACE")
+	return pairbookDecide(ctx, s, a, decideSpec{protocol.GroupDecisionDecline, "decline GROUP WORKSPACE", 1, 1})
+}
+
+// decideSpec is a decision command: what it decides, its usage, and how
+// many words it takes after GROUP. admit names every agent it adds: a
+// request can change after it was read.
+type decideSpec struct {
+	decision, usage string
+	min, max        int
 }
 
 // pairbookDecide answers the one open request a workspace made for a
 // group's room hosted here, exactly as it is listed now.
-func pairbookDecide(ctx context.Context, s *pairbookSession, a pairbookArgs, decision, usage string) (any, error) {
-	min, max := 2, -1 // admit names every agent it adds: a request can change after it was read
-	if decision == protocol.GroupDecisionDecline {
-		min, max = 1, 1
-	}
-	named, rest, err := groupWords(a, usage, min, max)
+func pairbookDecide(ctx context.Context, s *pairbookSession, a pairbookArgs, spec decideSpec) (any, error) {
+	named, rest, err := groupWords(a, spec.usage, spec.min, spec.max)
 	if err != nil {
 		return nil, err
 	}
@@ -359,9 +398,9 @@ func pairbookDecide(ctx context.Context, s *pairbookSession, a pairbookArgs, dec
 		return nil, err
 	}
 	r := protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupDecide, Group: g.Group, Contact: req.Contact, Claim: req.Claim, Pairing: req.Pairing,
-		RequestSeq: req.RequestSeq, Decision: decision}
+		RequestSeq: req.RequestSeq, Decision: spec.decision}
 	did := "Declined the request. Nobody was added."
-	if decision == protocol.GroupDecisionAccept {
+	if spec.decision == protocol.GroupDecisionAccept {
 		for _, w := range rest[1:] {
 			r.Agents = append(r.Agents, strings.TrimPrefix(w, "@"))
 		}
@@ -375,10 +414,7 @@ func pairbookDecide(ctx context.Context, s *pairbookSession, a pairbookArgs, dec
 func openRequest(g protocol.SpaceGroupRoom, named string) (protocol.SpaceGroupRequest, error) {
 	var found []protocol.SpaceGroupRequest
 	for _, r := range g.Requests {
-		if r.Outcome != "" || r.State != "asked" {
-			continue
-		}
-		if r.Name == named || (len(named) >= 4 && strings.HasPrefix(strings.TrimPrefix(r.Contact, "sha256:"), named)) {
+		if undecided(r) && requestFrom(r, named) {
 			found = append(found, r)
 		}
 	}
@@ -389,4 +425,16 @@ func openRequest(g protocol.SpaceGroupRoom, named string) (protocol.SpaceGroupRe
 		return found[0], nil
 	}
 	return protocol.SpaceGroupRequest{}, fmt.Errorf("several workspaces match %q; name one by the start of its key", named)
+}
+
+// undecided: r is still asked, with no answer.
+func undecided(r protocol.SpaceGroupRequest) bool { return r.Outcome == "" && r.State == "asked" }
+
+// requestFrom: named is what this workspace calls r's workspace, or at
+// least four characters from the start of its key.
+func requestFrom(r protocol.SpaceGroupRequest, named string) bool {
+	if r.Name == named {
+		return true
+	}
+	return len(named) >= 4 && strings.HasPrefix(strings.TrimPrefix(r.Contact, "sha256:"), named)
 }

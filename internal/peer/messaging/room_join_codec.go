@@ -108,14 +108,24 @@ func (r RoomJoinReply) key() roomJoinKey {
 }
 
 func (k roomJoinKey) valid() bool {
-	if !roomJoinID.MatchString(k.space) || !roomJoinID.MatchString(k.group) || !roomJoinID.MatchString(k.claim) {
-		return false
+	for _, id := range []string{k.space, k.group, k.claim} {
+		if !roomJoinID.MatchString(id) {
+			return false
+		}
 	}
+	return k.numbered()
+}
+
+// numbered: both sequence numbers are in range, and a member's notice is
+// its own request, where a host's answers one.
+func (k roomJoinKey) numbered() bool {
 	if !claimSequence(k.seq) || !claimSequence(k.request) {
 		return false
 	}
-	// A member's notice is its own request; a host's answers one.
-	return k.side == RoomJoinHost || (k.side == RoomJoinMember && k.request == k.seq)
+	if k.side == RoomJoinMember {
+		return k.request == k.seq
+	}
+	return k.side == RoomJoinHost
 }
 
 // validRoomJoinAgents: agents is 1 to MaxRoomJoinAgents agent IDs in
@@ -136,7 +146,10 @@ func validRoomJoinAgents(agents []string) bool {
 }
 
 func validRoomJoin(n RoomJoin) bool {
-	if !n.key().valid() || !ValidRoom(n.Room) || n.At.IsZero() {
+	if !n.key().valid() || !ValidRoom(n.Room) {
+		return false
+	}
+	if n.At.IsZero() {
 		return false
 	}
 	named, ok := roomJoinStates[n.Side][n.State]
