@@ -184,6 +184,9 @@ func unpairNow(ctx context.Context, tx *sql.Tx, r ContactUnpair, c *pairingRow) 
 	if err := dropRemoteMemberships(ctx, tx, c.contact); err != nil { // #622
 		return "", err
 	}
+	if err := dropRoomJoins(ctx, tx, c.contact); err != nil { // #628
+		return "", err
+	}
 	detail, err := retireEpoch(ctx, tx, retirement{contact: c.contact, at: c.unpairedAt, epoch: c.epoch, reason: "unpaired"})
 	if err != nil {
 		return "", err

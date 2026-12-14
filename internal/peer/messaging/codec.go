@@ -25,7 +25,7 @@ const (
 	// MaxVersion is the newest version a default store speaks.
 	// IdentityVersion is newer, offered only by a store that exchanges
 	// identity (off until the chat can show identity verdicts itself).
-	MaxVersion byte = 15 // RoomVersion
+	MaxVersion byte = 16 // RoomJoinVersion
 )
 
 // LiveVersion is the first version whose sessions can stay open;
@@ -189,7 +189,7 @@ type wireFrame []byte
 func (f wireFrame) sized() bool { return len(f) >= 2 && len(f) <= MaxFrameBytes }
 
 func (f wireFrame) known() bool {
-	return f[0] == frameVersion && f[1] >= FrameHello && f[1] <= FrameRoom
+	return f[0] == frameVersion && f[1] >= FrameHello && f[1] <= FrameRoomJoinReply
 }
 
 // shape is a frame type and its exact number of fields.

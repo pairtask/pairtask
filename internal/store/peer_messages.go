@@ -64,18 +64,19 @@ const messagePageLimit = 64
 
 // PeerMessages is the store's messages between paired workspaces.
 type PeerMessages struct {
-	db    *sql.DB
-	fence *linkFence   // nil for the root store; set by Admit (#276)
-	gate  *consentGate // the store's session admission gate (#293)
-	moved bool         // a session through it changed its contact's version (#115)
-	own   *ownPresence // this node's kind and readers, shared (#497)
+	db     *sql.DB
+	fence  *linkFence   // nil for the root store; set by Admit (#276)
+	gate   *consentGate // the store's session admission gate (#293)
+	moved  bool         // a session through it changed its contact's version (#115)
+	own    *ownPresence // this node's kind and readers, shared (#497)
+	roster *joinRoster  // the verified maps' answer for join requests, shared (#628)
 }
 
 var _ messaging.Store = (*PeerMessages)(nil)
 
 // PeerMessages is the messaging store over this database.
 func (s *Store) PeerMessages() *PeerMessages {
-	return &PeerMessages{db: s.db, gate: s.gate, own: s.own}
+	return &PeerMessages{db: s.db, gate: s.gate, own: s.own, roster: s.roster}
 }
 
 // confirmedContact: a contact row whose pairing wasn't ended since (#276)

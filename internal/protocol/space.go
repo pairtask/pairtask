@@ -48,6 +48,14 @@ const (
 	SpaceOpMapRetry       = "map_retry"        // contact: read again now the maps of the spaces whose lapsed maps hold it paused (#608)
 	SpaceOpMapName        = "map_name"         // space, node, name: what the space's Pairbook calls the machine node, one of this person's; an empty name removes it
 
+	// Group rooms (#628). group is the group's ID as the Pairbook lists it.
+	SpaceOpMapGroupRooms    = "map_group_rooms"    // space → group_rooms: this person's groups, each one's room and the join requests either way
+	SpaceOpMapGroupClaim    = "map_group_claim"    // space, group, room: host room for the group; one workspace holds a group's room
+	SpaceOpMapGroupRelease  = "map_group_release"  // space, group: stop being listed as host; the room and its members stay
+	SpaceOpMapGroupAsk      = "map_group_ask"      // space, group, agents: ask the group's host to admit these agents of this workspace
+	SpaceOpMapGroupWithdraw = "map_group_withdraw" // space, group: take the request back; a membership already granted stays
+	SpaceOpMapGroupDecide   = "map_group_decide"   // space, group, contact, claim, pairing, request_seq, decision (accept|decline), agents (accept: those to add; none = all asked)
+
 	// ErrSpace is a refused space operation; the detail names why.
 	ErrSpace            = "space_refused"
 	ErrSpaceUnreachable = "space_unreachable"
@@ -84,6 +92,14 @@ type SpaceRequest struct {
 	Enrollment string `json:"enrollment,omitempty"` // map_enroll_send, map_enroll_state
 	Agent      string `json:"agent,omitempty"`      // map_share, map_unshare
 	Contact    string `json:"contact,omitempty"`    // map_retry: the paused contact's key
+
+	Group      string   `json:"group,omitempty"`       // map_group_*: the group's ID
+	Room       string   `json:"room,omitempty"`        // map_group_claim: the room to host for it
+	Agents     []string `json:"agents,omitempty"`      // map_group_ask, map_group_decide
+	RequestSeq uint64   `json:"request_seq,omitempty"` // map_group_decide: the request decided on, as listed
+	Claim      string   `json:"claim,omitempty"`       // map_group_decide: the claim the request was listed under
+	Pairing    int64    `json:"pairing,omitempty"`     // map_group_decide: the pairing it was listed in
+	Decision   string   `json:"decision,omitempty"`    // map_group_decide: accept or decline
 }
 
 // SpaceRetry is one space's map read again by map_retry: ok, or why not
@@ -120,6 +136,10 @@ type SpaceResult struct {
 	StatusKnown bool              `json:"status_known,omitempty"` // map_people: the Pairbook reported status
 	Shares      []string          `json:"shares,omitempty"`       // map_share, map_unshare: the agents now listed
 	Retried     []SpaceRetry      `json:"retried,omitempty"`      // map_retry
+	GroupRooms  []SpaceGroupRoom  `json:"group_rooms,omitempty"`  // map_group_*
+	// GroupRoomsUnread: a map_group_* change was made, but the list couldn't
+	// be read afterwards, for this reason. The change stands.
+	GroupRoomsUnread string `json:"group_rooms_unread,omitempty"`
 }
 
 // SpacePerson is a person and the status of their workspaces this
@@ -248,3 +268,78 @@ type SpaceMember struct {
 	Role string    `json:"role,omitempty"` // members only
 	At   time.Time `json:"at"`             // a member's expiry, a request's time
 }
+
+// Decisions map_group_decide takes.
+const (
+	GroupDecisionAccept  = "accept"
+	GroupDecisionDecline = "decline"
+)
+
+// CapabilityGroupRooms: the broker serves the map_group_* space ops.
+const CapabilityGroupRooms = "group_rooms"
+
+// SpaceGroupRoom is one group this workspace's person is in, by the
+// space's verified map, and the room a member's workspace hosts for it.
+type SpaceGroupRoom struct {
+	Group string `json:"group"` // the group's ID
+	Name  string `json:"name"`  // its name in the verified map
+	// Room is the hosted room's name on its host; empty while no workspace
+	// hosts one, or while the listed host isn't a member of the group.
+	Room     string `json:"room,omitempty"`
+	Host     string `json:"host,omitempty"`      // the host's workspace key
+	HostName string `json:"host_name,omitempty"` // what this workspace calls it, when it is a contact
+	Hosted   bool   `json:"hosted,omitempty"`    // this workspace is the host
+	// Connected: the host is a contact of this workspace now. A request
+	// can only be made of a connected host.
+	Connected bool `json:"connected,omitempty"`
+	// Drift says, for a room this workspace hosted, why the directory no
+	// longer lists it so. The room and its members are untouched.
+	Drift string `json:"drift,omitempty"`
+	// Ask is this workspace's own request to the host, if it made one.
+	Ask *SpaceGroupAsk `json:"ask,omitempty"`
+	// Requests are the requests held as host, oldest first.
+	Requests []SpaceGroupRequest `json:"requests,omitempty"`
+}
+
+// SpaceGroupAsk is this workspace's request to join a group's room.
+type SpaceGroupAsk struct {
+	Agents []string `json:"agents,omitempty"`
+	State  string   `json:"state"` // asked or withdrawn
+	// Outcome is the host's answer to exactly this request: accepted (with
+	// Added), declined or ended; empty while there is none.
+	Outcome string   `json:"outcome,omitempty"`
+	Added   []string `json:"added,omitempty"`
+	// Waiting: the host hasn't received the request yet. Reason is why it
+	// dropped it for good; NeedsUpdate that its Pairtask is too old for
+	// requests.
+	Waiting     bool   `json:"waiting,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	NeedsUpdate bool   `json:"needs_update,omitempty"`
+}
+
+// SpaceGroupRequest is one workspace's request to join a room hosted here.
+// It admits nobody: map_group_decide does.
+type SpaceGroupRequest struct {
+	Contact    string   `json:"contact"`
+	Name       string   `json:"name,omitempty"`
+	Agents     []string `json:"agents,omitempty"`
+	State      string   `json:"state"` // asked or withdrawn
+	RequestSeq uint64   `json:"request_seq"`
+	// Claim and Pairing pin a decision to this request as listed: request
+	// numbers start again under a new claim and in a new pairing.
+	Claim   string    `json:"claim"`
+	Pairing int64     `json:"pairing"`
+	At      time.Time `json:"at"`
+	// Roster is what the verified map says now: member, not_member, or
+	// unknown while no current map is held.
+	Roster  string   `json:"roster"`
+	Outcome string   `json:"outcome,omitempty"` // accepted, declined or ended
+	Added   []string `json:"added,omitempty"`
+}
+
+// Roster values of a SpaceGroupRequest.
+const (
+	GroupRosterMember    = "member"
+	GroupRosterNotMember = "not_member"
+	GroupRosterUnknown   = "unknown"
+)

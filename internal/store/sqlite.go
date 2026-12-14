@@ -55,10 +55,11 @@ CREATE INDEX IF NOT EXISTS agents_recent ON agents(connected_at DESC, agent_id, 
 
 // Store wraps the SQLite database handle.
 type Store struct {
-	db   *sql.DB
-	path string
-	gate *consentGate // session admission, shared by every PeerMessages (#293)
-	own  *ownPresence // what this node tells contacts it is (#497)
+	db     *sql.DB
+	path   string
+	gate   *consentGate // session admission, shared by every PeerMessages (#293)
+	own    *ownPresence // what this node tells contacts it is (#497)
+	roster *joinRoster  // the verified maps' answer for join requests (#628)
 }
 
 // Open opens (creating if necessary) the database at path and applies the schema.
@@ -94,7 +95,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply invite schema: %w", err)
 	}
-	return &Store{db: db, path: path, gate: &consentGate{}, own: &ownPresence{}}, nil
+	return &Store{db: db, path: path, gate: &consentGate{}, own: &ownPresence{}, roster: &joinRoster{}}, nil
 }
 
 // afterTransition runs once the epoch transition has succeeded: tables
@@ -102,7 +103,7 @@ func Open(path string) (*Store, error) {
 // refused transition leaves no new schema object behind; then the
 // one-time and every-open steps that need them.
 func afterTransition(db *sql.DB) error {
-	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + roomRemoteMembersSchema + peerRoomsSchema + roomCopiesSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema + inboundHoldsSchema + spaceLabelsSchema + peerPresenceSchema + machineNamesSchema + givenNamesSchema + requestStatusIndexes); err != nil {
+	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + roomRemoteMembersSchema + peerRoomsSchema + roomJoinsSchema + roomCopiesSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema + inboundHoldsSchema + spaceLabelsSchema + peerPresenceSchema + machineNamesSchema + givenNamesSchema + requestStatusIndexes); err != nil {
 		return fmt.Errorf("apply classifier schema: %w", err)
 	}
 	if err := resetAttentionEnforcement(db); err != nil {

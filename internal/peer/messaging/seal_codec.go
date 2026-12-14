@@ -107,8 +107,9 @@ func (s Session) decodeSealed(frame []byte) (Message, error) {
 // PairingVersion without a seal store, SealVersion with one, ClaimVersion
 // when it also keeps claim notices, RefsVersion when it keeps file
 // references too, PresenceVersion when it keeps presence, NameVersion
-// when it keeps machine names, RoomVersion when it keeps rooms, and
-// IdentityVersion when it also exchanges identity.
+// when it keeps machine names, RoomVersion when it keeps rooms,
+// RoomJoinVersion when it keeps join notices for them, and IdentityVersion
+// when it also exchanges identity.
 func sealVersionFor(st Store) byte {
 	for _, step := range sealLadder {
 		if !step.has(st) {
@@ -118,7 +119,7 @@ func sealVersionFor(st Store) byte {
 	if is, ok := st.(IdentityStore); ok && is.ExchangesIdentity() {
 		return IdentityVersion
 	}
-	return RoomVersion
+	return RoomJoinVersion
 }
 
 // sealLadder is each capability a store needs for the next version, in
@@ -133,6 +134,7 @@ var sealLadder = []struct {
 	{func(st Store) bool { _, ok := st.(PresenceStore); return ok }, RefsVersion},
 	{func(st Store) bool { _, ok := st.(NameStore); return ok }, PresenceVersion},
 	{keepsRooms, NameVersion},
+	{keepsRoomJoins, RoomVersion},
 }
 
 // sealSessionStore is a session's view of a store that keeps seals: its
