@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -24,9 +25,22 @@ type operatorStub struct {
 	seen chan protocol.Message
 }
 
+// groupsDir is a short private directory for the operator socket: a Unix
+// socket path has a small length limit, which a long TMPDIR (macOS's is)
+// plus the test's name can pass.
+func groupsDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "grp-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
 func newOperatorStub(t *testing.T, answer func(protocol.Message) protocol.Message) *operatorStub {
 	t.Helper()
-	s := &operatorStub{dir: t.TempDir(), seen: make(chan protocol.Message, 8)}
+	s := &operatorStub{dir: groupsDir(t), seen: make(chan protocol.Message, 8)}
 	l, err := net.Listen("unix", desktop.OperatorSocketPath(s.dir))
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +172,7 @@ func TestGroupsDoesNotTakeAnEmptyAnswerForSuccess(t *testing.T) {
 // Without a running node nothing is created and the answer says to open
 // the app.
 func TestGroupsWithoutARunningNode(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "none")
+	dir := filepath.Join(groupsDir(t), "none")
 	var out bytes.Buffer
 	err := runGroups([]string{"--dir", dir}, strings.NewReader(`{"op":"list","space":"s1"}`), &out, &out)
 	if err == nil || !strings.Contains(out.String(), "open the Pairtask app") {
