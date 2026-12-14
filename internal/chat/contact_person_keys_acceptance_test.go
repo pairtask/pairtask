@@ -1,0 +1,102 @@
+package chat_test
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+var mineKey = "sha256:" + strings.Repeat("d", 64)
+
+// personKeyHarness opens a paired tab whose page lists keys.
+func personKeyHarness(t *testing.T, keys ...protocol.PersonKey) (*chatHarness, string) {
+	t.Helper()
+	contact := "sha256:" + strings.Repeat("a", 64)
+	h := contactChatHarness(t, contactChatRow(contact, "Peer", true))
+	h.input(chatKey(tea.KeyTab, 0))
+	req := h.take(protocol.TypeOperatorContact)
+	h.reply(req, protocol.Message{Type: protocol.TypeOperatorContactResult,
+		ContactPage: &protocol.ContactMessagePage{Contact: contact, OwnIdentity: "sha256:" + strings.Repeat("b", 64),
+			PersonKeys: &protocol.PersonKeys{Contact: contact, Pairing: 7, Keys: keys}}})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	return h, contact
+}
+
+func screenOf(h *chatHarness) string { return ansi.Strip(h.m.View().Content) }
+
+// /pair mine names the only accepted key, exactly, under the pairing it
+// was listed in, and the answer's keys show on the card.
+func TestPairMineMarksTheAcceptedKeyAsListed(t *testing.T) {
+	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true})
+	if !strings.Contains(screenOf(h), "/pair mine if this machine is yours") {
+		t.Fatalf("card lacks the accepted key's hint:\n%s", screenOf(h))
+	}
+	v2Command(h, "/pair mine")
+	req := h.take(protocol.TypeOperatorContact)
+	checkKeyChange(t, req, protocol.ContactOpMarkSelf, contact)
+	marked := &protocol.PersonKeys{Contact: contact, Pairing: 7, Keys: []protocol.PersonKey{{KeyID: mineKey, Accepted: true, Self: true}}}
+	h.reply(req, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpMarkSelf,
+		ContactPage: &protocol.ContactMessagePage{Contact: contact, PersonKeys: marked}})
+	refresh := h.take(protocol.TypeOperatorContact)
+	if refresh.ContactOp != protocol.ContactOpList || refresh.ContactKey != contact {
+		t.Fatalf("no reread after the change: %+v", refresh)
+	}
+	h.reply(refresh, protocol.Message{Type: protocol.TypeOperatorContactResult,
+		ContactPage: &protocol.ContactMessagePage{Contact: contact, PersonKeys: marked}})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	if !strings.Contains(screenOf(h), "is yours") {
+		t.Fatalf("card doesn't say the key is yours:\n%s", screenOf(h))
+	}
+}
+
+// Nothing is sent for a key the change can't apply to.
+func TestPersonKeyChangesRefuseKeysTheyDoNotApplyTo(t *testing.T) {
+	h, _ := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey})
+	for _, line := range []string{"/pair mine", "/pair tasks on", "/pair not-mine", "/pair remove-key"} {
+		v2Command(h, line)
+		if h.m.State().InFlight != 0 {
+			t.Fatalf("%s sent a request for an unaccepted key", line)
+		}
+	}
+	if !strings.Contains(h.m.State().Status, "/pair accept-key first") && !strings.Contains(h.m.State().Status, "no accepted key") {
+		t.Fatalf("status: %q", h.m.State().Status)
+	}
+}
+
+// Tasks go on only for a key marked as yours, named exactly.
+func TestPairTasksOnNamesTheKeyMarkedAsYours(t *testing.T) {
+	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true, Self: true})
+	v2Command(h, "/pair tasks on")
+	req := h.take(protocol.TypeOperatorContact)
+	checkKeyChange(t, req, protocol.ContactOpAllowTasks, contact)
+}
+
+// A refused change says why and reads the keys again.
+func TestARefusedPersonKeyChangeSaysWhyAndRereads(t *testing.T) {
+	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true})
+	v2Command(h, "/pair mine")
+	req := h.take(protocol.TypeOperatorContact)
+	h.reply(req, protocol.Message{Type: protocol.TypeError, Code: protocol.ErrContactRefused, Detail: "pairing or person key state changed, refresh before continuing"})
+	refresh := h.take(protocol.TypeOperatorContact)
+	if refresh.ContactOp != protocol.ContactOpList || refresh.ContactKey != contact {
+		t.Fatalf("no reread after refusal: %+v", refresh)
+	}
+	if !strings.Contains(h.m.State().Status, "refused") {
+		t.Fatalf("status: %q", h.m.State().Status)
+	}
+}
+
+// checkKeyChange: req is op on mineKey of contact, under pairing 7.
+func checkKeyChange(t *testing.T, req protocol.Message, op, contact string) {
+	t.Helper()
+	got := []any{req.ContactOp, req.ContactKey, req.ContactEpoch, req.ContactText}
+	want := []any{op, contact, int64(7), mineKey}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("sent %v, want %v", got, want)
+		}
+	}
+}

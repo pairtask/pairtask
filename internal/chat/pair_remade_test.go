@@ -68,3 +68,19 @@ func TestARemadePairingWithNothingLeftToShareHasNoNote(t *testing.T) {
 		t.Fatal("the date it was made again is gone")
 	}
 }
+
+// A remade pairing whose key awaits acceptance says the key decisions
+// start over; a first pairing, or one with nothing pending, says nothing.
+func TestARemadePairingSaysKeyDecisionsStartOver(t *testing.T) {
+	made := time.Date(2026, 12, 14, 8, 10, 0, 0, time.UTC)
+	pending := &contactThread{pendingKeys: []string{"sha256:" + strings.Repeat("c", 64)}}
+	if got := remadeKeysLine(protocol.PairingContactView{MadeAt: &made}, pending); !strings.Contains(got, "/pair accept-key, /pair mine, /pair tasks on") {
+		t.Fatalf("remade with a pending key: %q", got)
+	}
+	if got := remadeKeysLine(protocol.PairingContactView{}, pending); got != "" {
+		t.Fatalf("first pairing: %q", got)
+	}
+	if got := remadeKeysLine(protocol.PairingContactView{MadeAt: &made}, &contactThread{}); got != "" {
+		t.Fatalf("nothing pending: %q", got)
+	}
+}
