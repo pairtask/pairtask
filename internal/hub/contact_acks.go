@@ -98,6 +98,7 @@ type contactCounts struct {
 	routes   map[string][]protocol.SpaceRoute // the shared spaces granting each machine now (#585)
 	detached map[string]bool                  // the machines this operator detached by an unpair (#585)
 	madeBy   map[string]string                // the space that made each pairing, ended or not (#612)
+	remade   map[string]store.RemadePairing   // pairings made again, and what was shared before (#638)
 }
 
 func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
@@ -121,6 +122,9 @@ func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
 	c.routes = h.grantedRoutes(ctx)
 	c.detached = h.detachedNow(ctx)
 	c.madeBy = h.spaceMadeBy(ctx)
+	if c.remade, err = h.store.RemadePairings(ctx); err != nil {
+		return c, err
+	}
 	if c.holds, err = h.store.PeerMessages().HoldsNow(ctx); err != nil {
 		return c, err
 	}

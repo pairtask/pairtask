@@ -30,9 +30,13 @@ func addRoomTools(s *mcp.Server, c roomClient) {
 			out, err := c.Room(ctx, protocol.Message{Type: protocol.TypeRoomJoin, Room: args.Room})
 			return nil, out, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "leave_room", Description: "Leave a room; messages already delivered to you stay." + roomsMeaning},
-		func(ctx context.Context, _ *mcp.CallToolRequest, args roomArgs) (*mcp.CallToolResult, RoomsResult, error) {
-			out, err := c.Room(ctx, protocol.Message{Type: protocol.TypeRoomLeave, Room: args.Room})
+	type leaveArgs struct {
+		Room      string `json:"room" jsonschema:"Room name: 1 to 64 of a-z, 0-9 and -"`
+		Workspace string `json:"workspace,omitempty" jsonschema:"Leave this paired workspace's room instead of one here: its key or name, as the workspaces tool lists it, or as a room post from it names it. Only you leave; your rooms here stay."`
+	}
+	mcp.AddTool(s, &mcp.Tool{Name: "leave_room", Description: "Leave a room; messages already delivered to you stay. With workspace, leave a room a paired workspace added you to: its host takes you out at the next connection, and nothing adds you back unless its operator adds you again." + roomsMeaning},
+		func(ctx context.Context, _ *mcp.CallToolRequest, args leaveArgs) (*mcp.CallToolResult, RoomsResult, error) {
+			out, err := c.Room(ctx, protocol.Message{Type: protocol.TypeRoomLeave, Room: args.Room, Workspace: args.Workspace})
 			return nil, out, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "list_rooms", Description: "List the rooms you are in, as the broker has them now." + roomsMeaning},
@@ -44,10 +48,25 @@ func addRoomTools(s *mcp.Server, c roomClient) {
 
 var errRoomsUnsupported = errors.New("rooms are unsupported by this broker (protocol version 9 required); upgrade the broker")
 
+var errRemoteLeaveUnsupported = fmt.Errorf("leaving another workspace's room needs a broker at protocol version %d; upgrade the broker", protocol.RemoteLeaveVersion)
+
+// carriesRoom refuses a room frame the broker's version can't take as
+// meant.
+func (c *Client) carriesRoom(msg protocol.Message) error {
+	if c.protocolVersion < protocol.RoomVersion {
+		return errRoomsUnsupported
+	}
+	if msg.Workspace != "" && c.protocolVersion < protocol.RemoteLeaveVersion {
+		// An older broker would read it as a room here by that name.
+		return errRemoteLeaveUnsupported
+	}
+	return nil
+}
+
 // Room sends one room frame and waits for its correlated answer.
 func (c *Client) Room(ctx context.Context, msg protocol.Message) (RoomsResult, error) {
-	if c.protocolVersion < protocol.RoomVersion {
-		return RoomsResult{}, errRoomsUnsupported
+	if err := c.carriesRoom(msg); err != nil {
+		return RoomsResult{}, err
 	}
 	msg.RequestID = uuid.NewString()
 	reply, err := c.expect(msg.RequestID)

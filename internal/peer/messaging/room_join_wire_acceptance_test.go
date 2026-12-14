@@ -50,7 +50,7 @@ func checkJoinFrame[T any](t *testing.T, wire []byte, value T, encode func(T) ([
 }
 
 func TestGroupRoomJoinFrames(t *testing.T) {
-	if m.RoomJoinVersion != 16 || m.IdentityVersion != 17 {
+	if m.RoomJoinVersion != 16 || m.IdentityVersion != 18 {
 		t.Fatal("wrong negotiation versions")
 	}
 	at := time.Date(2026, 12, 14, 1, 2, 3, 456000000, time.UTC)

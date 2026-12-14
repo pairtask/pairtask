@@ -3,8 +3,11 @@ package protocol
 import "time"
 
 const (
-	RequestStatusVersion    = 34
-	RequestDeadlineVersion  = 35
+	RequestStatusVersion   = 34
+	RequestDeadlineVersion = 35
+	// RemoteLeaveVersion: room_leave with workspace leaves that paired
+	// workspace's room, never a local one by the same name (#643).
+	RemoteLeaveVersion      = 36
 	TypeRequestStatusGet    = "request_status_get"
 	TypeRequestStatusResult = "request_status_result"
 )
