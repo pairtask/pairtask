@@ -65,12 +65,14 @@ type owner struct {
 	ln     net.Listener
 	sock   string
 	agents *server.Server // this Mac's agents' door; nil when it couldn't open
-	log    *slog.Logger
-	mu     sync.Mutex
-	conns  map[net.Conn]struct{} // nil once closing
-	wg     sync.WaitGroup
-	dir    string
-	notify atomic.Bool // the stored notifications setting, followed while running
+	// operator is the terminal chat's door (#629); nil when it couldn't open.
+	operator *server.OperatorServer
+	log      *slog.Logger
+	mu       sync.Mutex
+	conns    map[net.Conn]struct{} // nil once closing
+	wg       sync.WaitGroup
+	dir      string
+	notify   atomic.Bool // the stored notifications setting, followed while running
 
 	logFile *rotatingFile // the broker's log file, nil when it couldn't be opened
 }
@@ -100,6 +102,7 @@ func startOwner(ctx, base context.Context, cfg Config) (*owner, error) {
 	if err := o.openAgentDoor(cfg.Dir); err != nil {
 		return nil, errors.Join(err, o.close())
 	}
+	o.openOperatorDoor(cfg.Dir)
 	if err := (nodeFiles{cfg.Dir}).recordOwner(cfg); err != nil {
 		o.log.Warn("couldn't record this copy as the node's owner", "error", err)
 	}
@@ -362,6 +365,7 @@ func (o *owner) call(ctx context.Context, msg protocol.Message) protocol.Message
 // no copy reaches a stopping broker), then stops the broker.
 func (o *owner) close() error {
 	o.closeAgentDoor()
+	o.closeOperatorDoor()
 	if o.ln != nil {
 		o.ln.Close()
 		os.Remove(o.sock)

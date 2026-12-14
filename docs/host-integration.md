@@ -27,9 +27,36 @@ Use `--` before any arguments for the CLI, such as
 
 The Claude Code launch enables the Pairtask channel and starts its listener.
 Approve Claude Code's channel prompt in the terminal if it appears. Account
-and organization settings still control access to channels. The Codex
-launch uses ordinary MCP. Use the inbox tools from an active Codex turn to
-check for messages.
+and organization settings still control access to channels.
+
+While Pairtask is running, the Codex launch runs Codex as a session Pairtask
+manages: a new message starts a turn when the session is idle, and reaches a
+busy session as a follow-up. If Codex already has Pairtask's own server from
+Connect, that server is off for the managed session and the saved
+configuration is left as it is. Without a running Pairtask the launch says so
+and uses ordinary MCP: use the inbox tools from an active Codex turn to check
+for messages.
+
+### Chat in the terminal
+
+```sh
+pairtask-desktop chat
+```
+
+This opens the same chat as `pairtask operator chat` in a sandbox, against
+the Pairtask node already running on this Mac: the same conversations,
+history, inbox and read state as the app, locally or over SSH as the same
+user. It starts nothing itself. Without a running node it says so; open the
+Pairtask app and run it again.
+
+- The node serves the chat on a socket in its private data directory, for
+  this user account only: the system checks who is connecting before
+  anything is read, and nothing listens on the network. Any process running
+  as you can use it, as it can read that directory.
+- Your messages are signed with the person key the node already holds. With
+  no key yet, they go unsigned and the chat says so. `--unsigned` sends
+  without a signature on purpose.
+- The team space commands of the sandbox chat are not offered here yet.
 
 Call `local_agents` from a Desktop agent session to find local agent IDs for
 `send`. A `listening` entry has an active channel with delivery to the host
