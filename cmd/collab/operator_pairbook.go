@@ -46,6 +46,10 @@ const operatorPairbookUsage = `usage: pairtask space COMMAND [--space ID|NAME|PR
                                  show, remove, approve, deny, admission, audit, logout
   share AGENT / unshare AGENT     list an agent in the space, or stop; listing only advertises it,
                                  who may message it is still your contact sharing (/pair share)
+  groups                         the groups you are in, each one's room and the requests to join it
+  host GROUP ROOM / unhost GROUP host a room here for a group (adds nobody), or stop being listed as its host
+  ask GROUP AGENT... / withdraw GROUP  ask the group's host to add your agents to its room, or take that back
+  admit GROUP WORKSPACE [AGENT...] / decline GROUP WORKSPACE  as host: answer a workspace's request
 --space selects an exact ID, a unique name or ID prefix (at least 4 hex characters); omit it only when exactly one space is pinned.
 v0 spaces: pairtask space v0 COMMAND (list, publish, revoke and delete also work without v0).`
 
