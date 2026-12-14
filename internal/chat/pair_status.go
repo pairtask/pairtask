@@ -174,9 +174,7 @@ func pairedRow(c protocol.PairingContactView) []string {
 	}
 	rows := []string{standing(c).row(name),
 		fmt.Sprintf("      %s · %s · %s · %s", protocol.ShortKey(c.IdentityKey), linkKind(c), dials, pairedSince(c))}
-	if note := remadeNote(c); note != "" {
-		rows = append(rows, warnStyle.Render("      "+note))
-	}
+	rows = append(rows, remadeRows(c)...)
 	if c.SpaceManaged {
 		rows = append(rows, mutedStyle.Render("      "+spaceLinkNote))
 	}

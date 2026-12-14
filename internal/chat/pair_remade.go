@@ -36,6 +36,24 @@ func remadeNote(c protocol.PairingContactView) string {
 		" · to share them again, in its ⇄ tab: /pair share " + strings.Join(safeAll(c.SharedBefore), " ")
 }
 
+// remadeRows is the note as a row of /pair status, or none.
+func remadeRows(c protocol.PairingContactView) []string {
+	note := remadeNote(c)
+	if note == "" {
+		return nil
+	}
+	return []string{warnStyle.Render("      " + note)}
+}
+
+// remadeCardRows is the note on the contact's card, or none.
+func (m *Model) remadeCardRows(c protocol.PairingContactView) []string {
+	note := remadeNote(c)
+	if note == "" {
+		return nil
+	}
+	return m.contactDetailRows(note, warnStyle)
+}
+
 func safeAll(items []string) []string {
 	out := make([]string, len(items))
 	for i, s := range items {
