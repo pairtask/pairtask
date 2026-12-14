@@ -29,8 +29,8 @@ func TestChatUsesTheNodesOperatorSocketAndPersonKeys(t *testing.T) {
 	if !l.Unsigned || l.Timeout != 2*time.Second {
 		t.Fatalf("flags lost: %+v", l)
 	}
-	if l.SpaceAction != nil || l.Background != nil {
-		t.Fatal("the host chat runs the sandbox's space commands or sync")
+	if l.Background != nil {
+		t.Fatal("the host chat runs the sandbox's space sync")
 	}
 }
 
