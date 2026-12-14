@@ -302,8 +302,10 @@ type SpaceGroupRoom struct {
 	// outcome is what was decided then, not who is in the room now.
 	Requests []SpaceGroupRequest `json:"requests,omitempty"`
 	// Members, for a room hosted here, is who of other workspaces is in the
-	// room now, however each got there.
-	Members []SpaceGroupMembers `json:"members,omitempty"`
+	// room now, however each got there. MembersUnread: they couldn't be
+	// read, so an empty list says nothing.
+	Members       []SpaceGroupMembers `json:"members,omitempty"`
+	MembersUnread bool                `json:"members_unread,omitempty"`
 }
 
 // SpaceGroupMembers is one workspace's agents in a room hosted here now,
@@ -313,6 +315,11 @@ type SpaceGroupMembers struct {
 	Name    string   `json:"name,omitempty"`
 	Agents  []string `json:"agents"`
 	Roster  string   `json:"roster"` // member, not_member or unknown
+	// Unshared are the members among Agents that this workspace last heard
+	// their workspace no longer shares: they stay members and get no room
+	// posts. SharingUnread: that couldn't be read.
+	Unshared      []string `json:"unshared,omitempty"`
+	SharingUnread bool     `json:"sharing_unread,omitempty"`
 }
 
 // SpaceGroupAsk is this workspace's request to join a group's room.
