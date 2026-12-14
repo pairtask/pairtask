@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -63,9 +64,8 @@ func TestARoomLeaveIsQueuedNumberedAndSettled(t *testing.T) {
 	pairOK(t, f.db.LeaveHostedRoom(ctx, ask, messageAt))
 	pending, err := f.db.PeerMessages().PendingRoomLeaves(ctx, key, 10)
 	pairOK(t, err)
-	if len(pending) != 1 || pending[0].Seq != 1 || pending[0].Room != "studio" || pending[0].Agent != "filler" {
-		t.Fatalf("pending %+v", pending)
-	}
+	pairEqual(t, len(pending), 1)
+	pairEqual(t, pending[0], messaging.RoomLeave{Room: "studio", Agent: "filler", Seq: 1, At: pending[0].At})
 	pairOK(t, f.db.PeerMessages().SettleRoomLeave(ctx, key, messaging.RoomLeaveReply{Room: "studio", Agent: "filler", Seq: 1}))
 	pending, err = f.db.PeerMessages().PendingRoomLeaves(ctx, key, 10)
 	pairOK(t, err)
@@ -88,5 +88,25 @@ func TestARoomLeaveToAnOlderPeerIsRefused(t *testing.T) {
 	err = f.db.LeaveHostedRoom(context.Background(), store.RoomLeave{Contact: key, Room: "studio", Agent: "filler"}, messageAt)
 	if !errors.Is(err, store.ErrRoomLeavesUnsupported) {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// Leaves are bounded per contact; one for a room and agent already
+// waiting takes its place, and a name no leave can carry is refused.
+func TestRoomLeavesAreBoundedAndValidated(t *testing.T) {
+	f := newRoomCopyFixture(t, 1)
+	ctx := context.Background()
+	key := f.contacts[0]
+	for n := range store.MaxPendingRoomLeaves {
+		pairOK(t, f.db.LeaveHostedRoom(ctx, store.RoomLeave{Contact: key, Room: fmt.Sprintf("room-%d", n), Agent: "filler"}, messageAt))
+	}
+	err := f.db.LeaveHostedRoom(ctx, store.RoomLeave{Contact: key, Room: "one-more", Agent: "filler"}, messageAt)
+	if !errors.Is(err, store.ErrRoomLeavesFull) {
+		t.Fatalf("past the bound: %v", err)
+	}
+	pairOK(t, f.db.LeaveHostedRoom(ctx, store.RoomLeave{Contact: key, Room: "room-0", Agent: "filler"}, messageAt))
+	err = f.db.LeaveHostedRoom(ctx, store.RoomLeave{Contact: key, Room: "square", Agent: "filler"}, messageAt)
+	if !errors.Is(err, store.ErrInvalidRoomLeave) {
+		t.Fatalf("reserved room: %v", err)
 	}
 }

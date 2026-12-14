@@ -50,14 +50,23 @@ var errRoomsUnsupported = errors.New("rooms are unsupported by this broker (prot
 
 var errRemoteLeaveUnsupported = fmt.Errorf("leaving another workspace's room needs a broker at protocol version %d; upgrade the broker", protocol.RemoteLeaveVersion)
 
-// Room sends one room frame and waits for its correlated answer.
-func (c *Client) Room(ctx context.Context, msg protocol.Message) (RoomsResult, error) {
+// carriesRoom refuses a room frame the broker's version can't take as
+// meant.
+func (c *Client) carriesRoom(msg protocol.Message) error {
 	if c.protocolVersion < protocol.RoomVersion {
-		return RoomsResult{}, errRoomsUnsupported
+		return errRoomsUnsupported
 	}
 	if msg.Workspace != "" && c.protocolVersion < protocol.RemoteLeaveVersion {
 		// An older broker would read it as a room here by that name.
-		return RoomsResult{}, errRemoteLeaveUnsupported
+		return errRemoteLeaveUnsupported
+	}
+	return nil
+}
+
+// Room sends one room frame and waits for its correlated answer.
+func (c *Client) Room(ctx context.Context, msg protocol.Message) (RoomsResult, error) {
+	if err := c.carriesRoom(msg); err != nil {
+		return RoomsResult{}, err
 	}
 	msg.RequestID = uuid.NewString()
 	reply, err := c.expect(msg.RequestID)

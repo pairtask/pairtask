@@ -32,6 +32,16 @@ CREATE TABLE IF NOT EXISTS room_leaves (
 );
 `
 
+// ErrInvalidRoomLeave: the room or agent is no name a leave can carry.
+var ErrInvalidRoomLeave = errors.New("that room or agent name can't be sent to another workspace")
+
+// ErrRoomLeavesFull: the bounded number of unanswered leaves to the
+// contact is held; they go at the next connection.
+var ErrRoomLeavesFull = errors.New("too many leaves wait for that workspace; they go when it is next reached")
+
+// MaxPendingRoomLeaves bounds the unanswered leaves to one contact.
+const MaxPendingRoomLeaves = 64
+
 // ErrRoomLeavesUnsupported: the contact's last session agreed a version
 // that carries no leaves, so a leave would never reach it.
 var ErrRoomLeavesUnsupported = errors.New("that workspace's pairtask predates leaving its rooms; ask its operator to remove you, or wait for it to update")
@@ -57,6 +67,9 @@ func dropRoomLeaves(ctx context.Context, tx execer, contact string) error {
 // It changes nothing here: the room is the host's, and only the host's
 // answer says whether the agent was in it.
 func (s *Store) LeaveHostedRoom(ctx context.Context, l RoomLeave, at time.Time) error {
+	if !messaging.ValidRoom(l.Room) || !messaging.ValidAgent(l.Agent) {
+		return ErrInvalidRoomLeave
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -72,6 +85,9 @@ func (s *Store) LeaveHostedRoom(ctx context.Context, l RoomLeave, at time.Time) 
 	if err != nil {
 		return err
 	}
+	if err := roomForLeave(ctx, tx, k, l); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO room_leaves (contact, pairing_epoch, direction, room, agent, seq, at, pending)
 VALUES (?1, ?2, 'out', ?3, ?4, 1, ?5, 1)
 ON CONFLICT (contact, pairing_epoch, direction, room, agent) DO UPDATE SET seq = room_leaves.seq + 1, at = excluded.at, pending = 1, reason = ''`,
@@ -79,6 +95,22 @@ ON CONFLICT (contact, pairing_epoch, direction, room, agent) DO UPDATE SET seq =
 		return err
 	}
 	return tx.Commit()
+}
+
+// roomForLeave refuses a new leave past MaxPendingRoomLeaves unanswered
+// ones; a leave already waiting for the same room and agent is renumbered
+// in its place.
+func roomForLeave(ctx context.Context, tx *sql.Tx, k pairingKey, l RoomLeave) error {
+	var waiting, same int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(room = ? AND agent = ?), 0) FROM room_leaves
+WHERE contact = ? AND pairing_epoch = ? AND direction = 'out' AND pending = 1`, l.Room, l.Agent, k.contact, k.epoch).Scan(&waiting, &same)
+	if err != nil {
+		return err
+	}
+	if same == 0 && waiting >= MaxPendingRoomLeaves {
+		return ErrRoomLeavesFull
+	}
+	return nil
 }
 
 // carriesRoomLeaves refuses a contact whose last session agreed a version
