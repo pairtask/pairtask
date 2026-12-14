@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -81,7 +82,8 @@ func TestGroupsSendsTheNamedSpaceOpAndAnswersJSON(t *testing.T) {
 	if got, _ := json.Marshal(sent); string(got) != string(mustJSON(t, want)) {
 		t.Fatalf("sent %s", got)
 	}
-	if len(answer.Groups) != 1 || answer.Groups[0].Room != "studio" || answer.Unread != "later" || answer.Error != "" {
+	wantAnswer := groupsAnswer{Groups: []protocol.SpaceGroupRoom{{Group: testGroup, Name: "design", Room: "studio", Hosted: true}}, Unread: "later"}
+	if !reflect.DeepEqual(answer, wantAnswer) {
 		t.Fatalf("answer %+v", answer)
 	}
 }

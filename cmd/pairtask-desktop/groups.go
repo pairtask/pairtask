@@ -119,11 +119,14 @@ func parseGroups(args []string, stderr io.Writer) (groupsFlags, error) {
 	if err := fs.Parse(args); err != nil {
 		return f, err
 	}
-	if fs.NArg() != 0 || f.timeout <= 0 || f.timeout > 2*time.Minute {
+	if fs.NArg() != 0 || !f.timeoutOK() {
 		return f, errors.New(groupsUsage)
 	}
 	return f, nil
 }
+
+// timeoutOK: greater than zero and at most two minutes.
+func (f groupsFlags) timeoutOK() bool { return f.timeout > 0 && f.timeout <= 2*time.Minute }
 
 // spaceCaller sends space requests on the node's operator socket; a
 // refusal comes back as an error in the broker's own words.
