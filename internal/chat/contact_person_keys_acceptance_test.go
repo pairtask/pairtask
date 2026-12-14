@@ -129,3 +129,26 @@ func TestAPausedGrantSaysSoAndTurnsOff(t *testing.T) {
 	v2Command(h, "/pair tasks off")
 	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpDenyTasks, contact)
 }
+
+// Trusting a key never happens on the Enter that completed it: a partial,
+// empty, doubled or overlong key sends nothing, and a completed one waits
+// for a second Enter.
+func TestPairTasksTrustNeedsTheWholeKeyAndASecondEnter(t *testing.T) {
+	for _, arg := range []string{"", "sha256:", "s", mineKey[:25], mineKey + " " + mineKey, mineKey + "a"} {
+		h, _ := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, PairbookSelf: true})
+		v2Command(h, "/pair tasks trust "+arg)
+		if h.m.State().InFlight != 0 {
+			t.Errorf("arg %q sent a request; status %q", arg, h.m.State().Status)
+		}
+	}
+	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, PairbookSelf: true})
+	v2Command(h, "/pair tasks trust "+mineKey[:25])
+	if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "press Enter to trust it") {
+		t.Fatalf("completion ran the trust: status %q", h.m.State().Status)
+	}
+	if line := h.m.State().CommandLine; line == nil || !strings.Contains(line.Text, mineKey) {
+		t.Fatalf("the completed key isn't on the line: %+v", line)
+	}
+	h.input(chatKey(tea.KeyEnter, 0))
+	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpAllowPairbookTasks, contact)
+}
