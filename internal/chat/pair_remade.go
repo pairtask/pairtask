@@ -46,7 +46,7 @@ func remadeRows(c protocol.PairingContactView) []string {
 }
 
 // remadeCardRows is the note on the contact's card, or none.
-func (m *Model) remadeCardRows(c protocol.PairingContactView) []string {
+func (m *Model) remadeCardRows(c protocol.PairingContactView) []renderLine {
 	note := remadeNote(c)
 	if note == "" {
 		return nil
