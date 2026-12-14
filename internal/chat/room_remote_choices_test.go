@@ -57,9 +57,12 @@ func TestAPickedAgentIsSentByItsMachinesKey(t *testing.T) {
 	if !slices.Contains(m.argumentCandidates(a), word) {
 		t.Fatalf("%s not offered: %v", word, m.argumentCandidates(a))
 	}
-	req, ok := m.memberRequest(protocol.RoomOpAdd, "add", "studio", word)
-	if !ok || req.ContactKey != homeKey || req.Workspace != "" || req.AgentID != "worker" {
-		t.Fatalf("request %+v ok %v", req, ok)
+	req, ok := m.memberRequest(roomChange{protocol.RoomOpAdd, "add", "studio"}, word)
+	if !ok {
+		t.Fatal("refused")
+	}
+	if got := []string{req.ContactKey, req.Workspace, req.AgentID}; !slices.Equal(got, []string{homeKey, "", "worker"}) {
+		t.Fatalf("contact, workspace, agent = %q", got)
 	}
 }
 
@@ -73,7 +76,7 @@ func TestAPickWhoseLabelMovedIsRefused(t *testing.T) {
 	// The machines swap names; study now shares a worker too.
 	m.pairing.snapshot.Contacts[0].LocalName, m.pairing.snapshot.Contacts[1].LocalName = "study", "home"
 	m.contacts.thread(studyKey).directory = []string{"tester", "worker"}
-	if _, ok := m.memberRequest(protocol.RoomOpAdd, "add", "studio", word); ok {
+	if _, ok := m.memberRequest(roomChange{protocol.RoomOpAdd, "add", "studio"}, word); ok {
 		t.Fatal("a stale label was sent")
 	}
 }
@@ -81,7 +84,7 @@ func TestAPickWhoseLabelMovedIsRefused(t *testing.T) {
 // A word typed by hand is the machine it names now.
 func TestATypedAgentIsTheMachineItNamesNow(t *testing.T) {
 	m := remoteModel("home", "study")
-	req, ok := m.memberRequest(protocol.RoomOpAdd, "add", "studio", "@tester@"+label(m, studyKey))
+	req, ok := m.memberRequest(roomChange{protocol.RoomOpAdd, "add", "studio"}, "@tester@"+label(m, studyKey))
 	if !ok || req.ContactKey != studyKey {
 		t.Fatalf("request %+v ok %v", req, ok)
 	}
@@ -106,7 +109,7 @@ func TestAMemberAddedFromThePickerRemovesByKey(t *testing.T) {
 	a, _ := splitArgLine("rooms studio add ")
 	m.argumentCandidates(a)
 	m.rooms[0].RemoteMembers = []protocol.RoomRemoteMember{{Agent: "worker", Contact: homeKey, Workspace: label(m, homeKey)}}
-	req, ok := m.memberRequest(protocol.RoomOpRemove, "remove", "studio", word)
+	req, ok := m.memberRequest(roomChange{protocol.RoomOpRemove, "remove", "studio"}, word)
 	if !ok || req.ContactKey != homeKey {
 		t.Fatalf("request %+v ok %v", req, ok)
 	}
