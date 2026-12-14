@@ -47,8 +47,13 @@ func TestARemadePairingSaysWhenAndWhatIsNoLongerShared(t *testing.T) {
 func TestAPartlySharedRemadePairingNamesOnlyTheRest(t *testing.T) {
 	made := time.Date(2026, 12, 14, 8, 10, 0, 0, time.UTC)
 	note := remadeNote(protocol.PairingContactView{MadeAt: &made, SharedBefore: []string{"tester"}})
-	if !strings.Contains(note, "not shared now: tester") || strings.Contains(note, "builder") || strings.Contains(note, "nothing") {
-		t.Fatalf("partly shared: %q", note)
+	if !strings.Contains(note, "not shared now: tester") {
+		t.Fatalf("partly shared, the rest isn't named: %q", note)
+	}
+	for _, not := range []string{"builder", "nothing"} {
+		if strings.Contains(note, not) {
+			t.Errorf("partly shared, %q says %q", note, not)
+		}
 	}
 }
 
