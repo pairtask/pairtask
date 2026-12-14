@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -18,7 +19,13 @@ func (c *Client) verified(msg protocol.Message) protocol.Message {
 	if msg.Type != protocol.TypeMsg || c.protocolVersion < protocol.SealVersion {
 		return msg
 	}
-	msg.Verification = c.ownOperator(msg, verifyFrame(msg, c.roots, c.agentID, time.Now()))
+	roots := c.roots
+	if msg.Origin == protocol.OriginRemote && msg.Remote != nil && msg.From == protocol.OperatorID && len(msg.SigningRoots) == 1 {
+		roots = msg.SigningRoots
+	}
+	msg.Verification = c.ownOperator(msg, verifyFrame(msg, roots, c.agentID, time.Now()))
+	c.recognize(&msg)
+	msg.SigningRoots = nil
 	return msg
 }
 
@@ -120,4 +127,32 @@ func remoteID(msg protocol.Message) string {
 		return ""
 	}
 	return msg.Remote.MessageID
+}
+
+// recognize only decorates a locally verified operator signature. The
+// signature's issuer is the person key, not the device that signed it.
+func (c *Client) recognize(m *protocol.Message) {
+	v := m.Verification
+	if v.State != signing.Verified || v.Signer == nil || v.Signer.Kind != signing.SenderOperator || v.Signer.Basis != signing.BasisPerson {
+		return
+	}
+	if m.Origin != protocol.OriginRemote || m.Remote == nil || m.Remote.Author != "" || m.Remote.Sender != "" || m.Remote.Contact != v.Signer.Workspace || len(m.SigningRoots) != 1 {
+		return
+	}
+	root := m.SigningRoots[0]
+	if root.SelfSince == "" || c.ownWorkspace == "" {
+		return
+	}
+	seal, err := protocol.DecodeSeal(m.Seal)
+	if err != nil || len(seal.Chain) != 1 || seal.Chain[0].Issuer != root.KeyID {
+		return
+	}
+	link := protocol.PeerLink{Contact: m.Remote.Contact, Receiver: c.ownWorkspace, ReplyID: m.Remote.ReplyID, ReplyAuthor: m.Remote.ReplyAuthor}
+	if !slices.Contains(seal.Header.Recipients, link.Address()) || !slices.Contains(seal.Header.Recipients, c.agentID) || seal.Header.InReplyTo != link.ReplyRef() {
+		return
+	}
+	v.Signer.SamePerson = &signing.SamePerson{By: "accepted", Since: root.SelfSince}
+	// A message sent before opt-in cannot become a task by arriving late.
+	since, err := time.Parse(time.RFC3339Nano, root.TasksSince)
+	v.OperatorDelegate = !m.Replayed && err == nil && seal.Header.CreatedAt.After(since)
 }

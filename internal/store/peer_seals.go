@@ -38,6 +38,11 @@ CREATE TABLE IF NOT EXISTS peer_seal_policy (
     require INTEGER NOT NULL,
     set_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS local_person_marks (
+ contact TEXT NOT NULL, key_id TEXT NOT NULL, pairing_epoch INTEGER NOT NULL, marked_at TEXT NOT NULL,
+ tasks_since TEXT NOT NULL DEFAULT '',
+ PRIMARY KEY(contact,key_id)
+);
 CREATE TABLE IF NOT EXISTS peer_person_keys (
     contact    TEXT NOT NULL,
     key_id     TEXT NOT NULL,

@@ -44,6 +44,12 @@ var contactChanges = map[string]func(*Hub, context.Context, operatorRequest, int
 	// The operator's acknowledgment (#287).
 	protocol.ContactOpAck: (*Hub).contactAck,
 	// Accepting a contact's person key (#115).
+	protocol.ContactOpPinPerson:    (*Hub).changePersonKey,
+	protocol.ContactOpRemovePerson: (*Hub).changePersonKey,
+	protocol.ContactOpMarkSelf:     (*Hub).changePersonKey,
+	protocol.ContactOpAllowTasks:   (*Hub).changePersonKey,
+	protocol.ContactOpDenyTasks:    (*Hub).changePersonKey,
+	protocol.ContactOpClearSelf:    (*Hub).changePersonKey,
 	protocol.ContactOpAcceptKey:    (*Hub).contactAcceptKey,
 	protocol.ContactOpRequireSeals: (*Hub).contactRequireSeals,
 	// Pending consent (#293).
@@ -101,6 +107,12 @@ func (h *Hub) contactRefused(ctx context.Context, clients map[string]*Client, ms
 // contactOperation runs a checked contact operation.
 func (h *Hub) contactOperation(ctx context.Context, req operatorRequest) protocol.Message {
 	switch req.msg.ContactOp {
+	case protocol.ContactOpPersonKeys:
+		out, err := h.changePersonKey(ctx, req, 0)
+		if err != nil {
+			return contactRefusal(err).frame(req.msg.MessageID)
+		}
+		return out
 	case protocol.ContactOpList:
 		return h.contactList(ctx, req.msg)
 	case protocol.ContactOpAddress:
@@ -298,6 +310,12 @@ func (h *Hub) contactListPage(ctx context.Context, msg protocol.Message, c conta
 		return (&routingError{protocol.ErrInternal, "contact messages unavailable"}).frame(msg.MessageID)
 	}
 	page.PendingPersonKeys = pending
+	if msg.ProtocolVersion >= protocol.SealVersion {
+		keys, err := h.store.PersonKeys(ctx, protocol.Message{ContactOp: protocol.ContactOpPersonKeys, ContactKey: msg.ContactKey}, 0)
+		if err == nil {
+			page.PersonKeys = &keys
+		}
+	}
 	if page.RequireSeals, err = h.store.PeerMessages().RequiresSeals(ctx, msg.ContactKey); err != nil {
 		return (&routingError{protocol.ErrInternal, "contact messages unavailable"}).frame(msg.MessageID)
 	}
