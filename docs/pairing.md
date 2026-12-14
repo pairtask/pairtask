@@ -630,6 +630,17 @@ Changes that cross are refused, never merged:
 - If two pairings could both be meant, both are refused
   (`pairing_ambiguous`); start one fresh repair.
 
+### When a pairing was made again
+
+Everything shared lives with one pairing. A pairing made again starts with nothing shared, on both sides. That happens when you repair it by hand, and also without you doing anything: a team space ends a connection it made when its member list no longer grants it, when the other side ended it, or when its Pairbook refused this machine, and connects the two again later.
+
+Nothing is shared again by itself. A share is your decision about one pairing.
+
+- `/pair status` shows both dates for such a pairing: "first paired …" and "made again …".
+- While agents you shared before aren't shared now, its row and its ⇄ tab say so, list them, and give the command that shares them again: `/pair share AGENT...` in its ⇄ tab. Once you have, the note goes; the dates stay.
+- The other side has to do the same for what it shared with you. Its agents show as not shared until it does.
+- When a team space ends a pairing it made, the broker's log says so, with the reason.
+
 ### Versions
 
 Unpairing always revokes on this side, whatever version the other side
