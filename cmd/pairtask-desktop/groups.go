@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/pairtask/pairtask/internal/chatcmd"
 	"github.com/pairtask/pairtask/internal/desktop"
+	"github.com/pairtask/pairtask/internal/groupcmd"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -78,18 +80,29 @@ func (r groupsRequest) spaceRequest() (protocol.SpaceRequest, error) {
 		Pairing: r.Pairing, RequestSeq: r.RequestSeq, Decision: r.Decision, Agents: r.Agents}, nil
 }
 
-// readGroupsRequest reads exactly one JSON request, with no unknown field.
+// readGroupsRequest reads the whole input as exactly one JSON object, at
+// most maxGroupsRequest bytes, with no unknown field and nothing after it.
 func readGroupsRequest(in io.Reader) (groupsRequest, error) {
-	var r groupsRequest
-	dec := json.NewDecoder(io.LimitReader(in, maxGroupsRequest))
+	data, err := io.ReadAll(io.LimitReader(in, maxGroupsRequest+1))
+	if err != nil {
+		return groupsRequest{}, fmt.Errorf("the request couldn't be read: %w", err)
+	}
+	if len(data) > maxGroupsRequest {
+		return groupsRequest{}, errors.New("the request is too long")
+	}
+	var r *groupsRequest
+	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&r); err != nil {
-		return r, fmt.Errorf("the request isn't valid: %w", err)
+		return groupsRequest{}, fmt.Errorf("the request isn't valid: %w", err)
 	}
-	if dec.More() {
-		return r, errors.New("one request at a time")
+	if r == nil {
+		return groupsRequest{}, errors.New("the request is empty")
 	}
-	return r, nil
+	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		return groupsRequest{}, errors.New("one request at a time, with nothing after it")
+	}
+	return *r, nil
 }
 
 type groupsFlags struct {
@@ -112,20 +125,32 @@ func parseGroups(args []string, stderr io.Writer) (groupsFlags, error) {
 	return f, nil
 }
 
+// spaceCaller sends space requests on the node's operator socket; a
+// refusal comes back as an error in the broker's own words.
+func spaceCaller(socket string) groupcmd.Caller {
+	return func(ctx context.Context, r protocol.SpaceRequest) (*protocol.SpaceResult, error) {
+		resp, err := chatcmd.Request(ctx, socket, protocol.Message{Type: protocol.TypeOperatorSpace, MessageID: uuid.NewString(), SpaceRequest: &r})
+		if err != nil {
+			return nil, err
+		}
+		if resp.Type != protocol.TypeOperatorSpaceResult {
+			return nil, errors.New(resp.Detail)
+		}
+		return resp.SpaceResult, nil
+	}
+}
+
 // askGroups sends one space request on socket and reads its answer.
 func askGroups(ctx context.Context, socket string, r protocol.SpaceRequest) (groupsAnswer, error) {
-	resp, err := chatcmd.Request(ctx, socket, protocol.Message{Type: protocol.TypeOperatorSpace, MessageID: uuid.NewString(), SpaceRequest: &r})
+	res, err := spaceCaller(socket)(ctx, r)
 	if err != nil {
 		return groupsAnswer{}, err
 	}
-	if resp.Type != protocol.TypeOperatorSpaceResult {
-		return groupsAnswer{}, errors.New(resp.Detail)
+	if res == nil {
+		return groupsAnswer{}, errors.New("the node answered without a result; nothing is known to have changed")
 	}
-	out := groupsAnswer{Groups: []protocol.SpaceGroupRoom{}}
-	if res := resp.SpaceResult; res != nil {
-		out.Unread = res.GroupRoomsUnread
-		out.Groups = append(out.Groups, res.GroupRooms...)
-	}
+	out := groupsAnswer{Groups: []protocol.SpaceGroupRoom{}, Unread: res.GroupRoomsUnread}
+	out.Groups = append(out.Groups, res.GroupRooms...)
 	return out, nil
 }
 
@@ -163,7 +188,7 @@ func (f groupsFlags) answer(in io.Reader) (groupsAnswer, error) {
 		return groupsAnswer{}, err
 	}
 	socket := desktop.OperatorSocketPath(dir)
-	if !nodeAnswers(socket, 5*time.Second) {
+	if !nodeAnswers(socket, min(f.timeout, 5*time.Second)) { // the probe never outlasts --timeout
 		return groupsAnswer{}, errNoNode
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), f.timeout)

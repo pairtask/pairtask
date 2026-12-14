@@ -1,4 +1,4 @@
-package main
+package groupcmd
 
 import (
 	"reflect"
@@ -184,6 +184,6 @@ func TestOpenRequestSkipsWhatIsNotOpen(t *testing.T) {
 }
 
 func TestGroupListSaysAChangeStandsWhenUnread(t *testing.T) {
-	got := groupList{Unread: "the directory didn't answer", did: "Withdrew your request for design."}.String()
+	got := List{Unread: "the directory didn't answer", did: "Withdrew your request for design."}.String()
 	says("Withdrew your request", "the change stands").check(t, line(got))
 }

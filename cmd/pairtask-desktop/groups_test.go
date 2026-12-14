@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pairtask/pairtask/internal/chat"
 	"github.com/pairtask/pairtask/internal/desktop"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -141,6 +142,17 @@ func TestGroupsPassesOnARefusal(t *testing.T) {
 	}
 }
 
+// An answer with no result isn't reported as a change that was made.
+func TestGroupsDoesNotTakeAnEmptyAnswerForSuccess(t *testing.T) {
+	s := newOperatorStub(t, func(protocol.Message) protocol.Message {
+		return protocol.Message{Type: protocol.TypeOperatorSpaceResult}
+	})
+	answer, err := s.groups(t, `{"op":"host","space":"s1","group":"`+testGroup+`","room":"studio"}`)
+	if err == nil || answer.Error == "" {
+		t.Fatalf("answer %+v, error %v", answer, err)
+	}
+}
+
 // Without a running node nothing is created and the answer says to open
 // the app.
 func TestGroupsWithoutARunningNode(t *testing.T) {
@@ -149,5 +161,39 @@ func TestGroupsWithoutARunningNode(t *testing.T) {
 	err := runGroups([]string{"--dir", dir}, strings.NewReader(`{"op":"list","space":"s1"}`), &out, &out)
 	if err == nil || !strings.Contains(out.String(), "open the Pairtask app") {
 		t.Fatalf("answer %q, error %v", out.String(), err)
+	}
+}
+
+// The chat's space tab runs the group commands through the same socket,
+// with the CLI's parser and wording.
+func TestChatGroupCommandsUseTheSharedCommands(t *testing.T) {
+	s := newOperatorStub(t, listed)
+	action := groupAction(desktop.OperatorSocketPath(s.dir))
+	out, err := action(t.Context(), chat.SpaceActionRequest{Verb: "groups", Space: "s1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent := (<-s.seen).SpaceRequest; sent.Op != protocol.SpaceOpMapGroupRooms || sent.Space != "s1" {
+		t.Fatalf("sent %+v", sent)
+	}
+	if !strings.Contains(out.Text, "the change stands") { // the stub's answer says the list is unread
+		t.Fatalf("text %q", out.Text)
+	}
+}
+
+// A space command that isn't a group command is refused here, and the
+// node isn't asked.
+func TestChatRefusesOtherSpaceCommands(t *testing.T) {
+	s := newOperatorStub(t, listed)
+	action := groupAction(desktop.OperatorSocketPath(s.dir))
+	for _, verb := range []string{"invite", "leave", "share", "approve"} {
+		if _, err := action(t.Context(), chat.SpaceActionRequest{Verb: verb, Space: "s1"}); err == nil {
+			t.Errorf("/%s ran", verb)
+		}
+	}
+	select {
+	case req := <-s.seen:
+		t.Fatalf("the node was asked: %+v", req)
+	default:
 	}
 }
