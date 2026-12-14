@@ -3,6 +3,7 @@ package chat
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -39,13 +40,37 @@ func roomEntryViews(e *entry) []viewKey {
 // roomsCommand is /rooms: /room's words, and in a team space's tab the
 // words for its groups' rooms (#643).
 func (m *Model) roomsCommand(arg argument) tea.Cmd {
-	fields := strings.Fields(string(arg))
+	fields := roomFirst(strings.Fields(string(arg)))
 	if len(fields) > 0 {
 		if s, ok := roomsSpec(fields[0]); ok {
 			return m.roomsGroupCommand(s, argument(strings.Join(fields[1:], " ")))
 		}
 	}
-	return m.roomCommand(arg)
+	return m.roomCommand(argument(strings.Join(fields, " ")))
+}
+
+// roomActions are what /rooms ROOM ACTION does to a room, as the room's
+// own menu offers them; offer needs a team space's tab.
+var roomActions = []string{"add", "remove", "delete", "offer"}
+
+// roomFirst turns the room-first form, /rooms ROOM ACTION ..., into the
+// verb-first one both commands already take: ACTION ROOM ..., and for
+// offer, offer GROUP ROOM. Any other line is as typed.
+func roomFirst(fields []string) []string {
+	if len(fields) < 2 || !slices.Contains(roomActions, fields[1]) || isRoomsWord(fields[0]) {
+		return fields
+	}
+	room, action, rest := fields[0], fields[1], fields[2:]
+	if action == "offer" {
+		return append(append([]string{action}, rest...), room)
+	}
+	return append([]string{action, room}, rest...)
+}
+
+// isRoomsWord: w is a /rooms word, never a room's name there.
+func isRoomsWord(w string) bool {
+	_, group := roomsSpec(w)
+	return group || roomVerbArgs[w] != 0
 }
 
 // roomCommand is /room: list, open, add, remove, delete. A name that is
@@ -97,8 +122,12 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	for _, id := range fields[2:] {
-		req := protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: fields[1], AgentID: strings.TrimPrefix(id, "@")}
-		cmds = append(cmds, m.request(kindRoom, qualifiedMember(req)))
+		req, ok := m.memberRequest(op, fields[0], fields[1], id)
+		if !ok {
+			m.status = safe(id) + ": that workspace's name changed since it was offered; pick it again"
+			return nil
+		}
+		cmds = append(cmds, m.request(kindRoom, req))
 	}
 	m.status = fmt.Sprintf("%s %d in #%s…", op, len(fields)-2, fields[1])
 	return tea.Batch(cmds...)
@@ -169,7 +198,8 @@ func (m *Model) roomRows() []string {
 // agents.
 // roomsArg checks /rooms: a group word's own arguments, else /room's.
 func roomsArg(a argument) error {
-	fields := strings.Fields(string(a))
+	fields := roomFirst(strings.Fields(string(a)))
+	a = argument(strings.Join(fields, " "))
 	if len(fields) == 0 {
 		return nil
 	}
@@ -213,6 +243,21 @@ func roomVerbArg(fields []string) error {
 		return fmt.Errorf("usage: /room %s ROOM @agent …", verb)
 	}
 	return protocol.ValidateRoomID(fields[1])
+}
+
+// memberRequest is the room change for one member word. An agent of a
+// paired machine is named by the machine's key whenever the chat knows
+// which machine the word means (#643); ok is false when its label moved.
+func (m *Model) memberRequest(op, action, room, id string) (protocol.Message, bool) {
+	req := qualifiedMember(protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: room, AgentID: strings.TrimPrefix(id, "@")})
+	if req.Workspace == "" {
+		return req, true
+	}
+	contact, ok := m.pickedContact(room, action, id)
+	if contact != "" {
+		req.ContactKey, req.Workspace = contact, ""
+	}
+	return req, ok
 }
 
 // qualifiedMember reads a member request's agent@workspace, split at the

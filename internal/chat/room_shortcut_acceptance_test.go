@@ -18,7 +18,7 @@ func TestRoomShortcutNoteBelongsToTheActionThatRan(t *testing.T) {
 	shows(h, "Design hosts #studio")
 	f.none(t)
 	view := screen(h)
-	if !strings.Contains(view, "/groupsisdeprecated") || !strings.Contains(view, "/rooms") || strings.Contains(view, "/hostisdeprecated") {
-		t.Fatalf("wrong shortcut guidance: %s", view)
+	for part, want := range map[string]bool{"/groupsisdeprecated": true, "/rooms": true, "/hostisdeprecated": false} {
+		chatEqual(t, "guidance contains "+part, strings.Contains(view, part), want)
 	}
 }

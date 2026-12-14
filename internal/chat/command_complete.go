@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -124,29 +125,85 @@ func (m *Model) reviewIDs() []string {
 
 // roomsCompletions are /room's, and as the first word in a team space's
 // tab the words for its groups' rooms (#643).
+//
+// The menu goes room first: /rooms offers the rooms (and, in a team
+// space's tab, groups), a room offers its actions, and an action offers
+// what it takes. The verb-first forms complete as /room's do. The legacy
+// group words (ask, withdraw, admit, decline, unoffer) run when typed but
+// aren't offered.
 func (m *Model) roomsCompletions(l argLine) []string {
-	if len(l.words) == 0 {
-		return append(m.roomCompletions(l), m.groupRoomWords(l.current)...)
+	switch {
+	case len(l.words) == 0:
+		return withPrefix(append(m.menuRooms(), m.groupsWord()...), l.current)
+	case isRoomsWord(l.words[0]):
+		if _, group := roomsSpec(l.words[0]); group {
+			return nil
+		}
+		return m.roomCompletions(l)
+	case len(l.words) == 1:
+		return withPrefix(m.actionsHere(), l.current)
 	}
-	if _, ok := roomsSpec(l.words[0]); ok {
-		return nil
-	}
-	return m.roomCompletions(l)
+	return m.roomActionCompletions(l)
 }
 
-// groupRoomWords are the /rooms words for groups starting with prefix,
-// offered only in a team space's tab.
-func (m *Model) groupRoomWords(prefix string) []string {
-	if !m.inSpaceTab() {
+// menuRooms are the rooms the /rooms menu lists: all but those named like
+// a /rooms word, which /room NAME still opens, so no entry is two things.
+func (m *Model) menuRooms() []string {
+	return slices.DeleteFunc(m.roomNames(), isRoomsWord)
+}
+
+// groupsWord is the one group word the menu offers, in a team space's tab.
+func (m *Model) groupsWord() []string {
+	if m.inSpaceTab() {
+		return []string{"groups"}
+	}
+	return nil
+}
+
+// actionsHere are a room's actions this tab can run.
+func (m *Model) actionsHere() []string {
+	if m.inSpaceTab() {
+		return roomActions
+	}
+	return roomActions[:3]
+}
+
+// roomActionCompletions complete /rooms ROOM ACTION ... as /room ACTION
+// ROOM ... does; offer's group is typed.
+func (m *Model) roomActionCompletions(l argLine) []string {
+	room, action := l.words[0], l.words[1]
+	if action != "add" && action != "remove" {
 		return nil
 	}
+	swapped := l
+	swapped.words = append([]string{action, room}, l.words[2:]...)
+	local := m.roomCompletions(swapped)
+	return append(local, m.remoteChoices(room, action, l)...)
+}
+
+// remoteChoices are the paired machines' agents /rooms ROOM add or remove
+// can name, as @agent@label, each remembered with the machine it means.
+func (m *Model) remoteChoices(room, action string, l argLine) []string {
+	choices := m.remoteChoiceMap(room, action)
+	typed := map[string]bool{}
+	for _, w := range l.words {
+		typed[w] = true
+	}
 	var out []string
-	for _, s := range spaceSpecs {
-		if s.rooms != "" && strings.HasPrefix(s.rooms, prefix) {
-			out = append(out, s.rooms)
+	for _, c := range slices.Sorted(maps.Keys(choices)) {
+		if !typed[c] && strings.HasPrefix(c, l.current) {
+			m.rememberPick(c, choices[c])
+			out = append(out, c)
 		}
 	}
 	return out
+}
+
+func (m *Model) rememberPick(choice, contact string) {
+	if m.roomPicks == nil {
+		m.roomPicks = map[string]string{}
+	}
+	m.roomPicks[choice] = contact
 }
 
 func (m *Model) roomCompletions(l argLine) []string {
