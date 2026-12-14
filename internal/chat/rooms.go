@@ -79,13 +79,19 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 	if fields[0] == "remove" {
 		op = protocol.RoomOpRemove
 	}
-	var cmds []tea.Cmd
+	// Every member is read first: one refused sends none, so a change is
+	// never sent in part.
+	reqs := make([]protocol.Message, 0, len(fields)-2)
 	for _, id := range fields[2:] {
 		req, ok := m.memberRequest(roomChange{op: op, action: fields[0], room: fields[1]}, id)
 		if !ok {
 			m.status = safe(id) + ": that workspace's name changed since it was offered; pick it again"
 			return nil
 		}
+		reqs = append(reqs, req)
+	}
+	cmds := make([]tea.Cmd, 0, len(reqs))
+	for _, req := range reqs {
 		cmds = append(cmds, m.request(kindRoom, req))
 	}
 	m.status = fmt.Sprintf("%s %d in #%s…", op, len(fields)-2, fields[1])
