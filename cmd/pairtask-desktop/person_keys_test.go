@@ -27,13 +27,21 @@ func TestPersonKeysOperatorBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := <-s.seen
-		if m.ProtocolVersion != protocol.SealVersion || m.Type != protocol.TypeOperatorContact || m.ContactOp != want || m.ContactKey != contact || m.ContactEpoch != req.Pairing || m.ContactText != req.KeyID || !strings.Contains(out.String(), key) {
+		if !matchesKeyCommand(m, req, want) || !strings.Contains(out.String(), key) {
 			t.Fatal(m, out.String())
 		}
 		if err := protocol.ValidateContactRequest(m); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+func matchesKeyCommand(m protocol.Message, req personKeysRequest, want string) bool {
+	return m.ProtocolVersion == protocol.SealVersion && m.Type == protocol.TypeOperatorContact &&
+		m.ContactOp == want && m.ContactKey == req.Contact && m.ContactEpoch == req.Pairing && m.ContactText == req.KeyID
+}
+func TestPersonKeysRejectInvalidInput(t *testing.T) {
+	contact := "sha256:" + strings.Repeat("b", 64)
+	key := "sha256:" + strings.Repeat("c", 64)
 	for _, raw := range []string{`null`, `{}`, `{"op":"list","contact":"` + contact + `","self":true}`, `{"op":"list","contact":"` + contact + `"}{}`, `{"op":"accept","contact":"` + contact + `","key_id":"` + key + `"}`, `{"op":"mark_self","contact":"` + contact + `","pairing":1,"key_id":"sha256:c"}`, `{"op":"unpair","contact":"` + contact + `"}`, strings.Repeat(" ", 65537)} {
 		if _, err := readKeyRequest(strings.NewReader(raw)); err == nil {
 			t.Fatal("accepted invalid request")

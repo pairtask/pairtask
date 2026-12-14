@@ -310,12 +310,7 @@ func (h *Hub) contactListPage(ctx context.Context, msg protocol.Message, c conta
 		return (&routingError{protocol.ErrInternal, "contact messages unavailable"}).frame(msg.MessageID)
 	}
 	page.PendingPersonKeys = pending
-	if msg.ProtocolVersion >= protocol.SealVersion {
-		keys, err := h.store.PersonKeys(ctx, protocol.Message{ContactOp: protocol.ContactOpPersonKeys, ContactKey: msg.ContactKey}, 0)
-		if err == nil {
-			page.PersonKeys = &keys
-		}
-	}
+	page.PersonKeys = h.pagePersonKeys(ctx, msg)
 	if page.RequireSeals, err = h.store.PeerMessages().RequiresSeals(ctx, msg.ContactKey); err != nil {
 		return (&routingError{protocol.ErrInternal, "contact messages unavailable"}).frame(msg.MessageID)
 	}

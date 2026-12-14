@@ -30,6 +30,12 @@ type PersonKey struct {
 	Self     bool   `json:"self"`
 }
 
+// RemoteOperator identifies the transport sender only. The recipient
+// still has to verify the signer and reject relayed authors.
+func (m Message) RemoteOperator() bool {
+	return m.Origin == OriginRemote && m.Remote != nil && m.Remote.Sender == "" && m.From == OperatorID
+}
+
 func ValidatePersonKey(msg Message) error {
 	if peer.ValidIdentityKey(msg.ContactKey) != nil {
 		return errors.New("a full workspace fingerprint is required")
@@ -47,4 +53,27 @@ func ValidatePersonKey(msg Message) error {
 		return errors.New("unknown person key operation")
 	}
 	return nil
+}
+
+func (k PersonKey) canDelegate() bool { return k.Accepted && k.Self && !k.Tasks }
+
+// Permits checks the expected state before applying a change. Clients
+// may use it to offer only the actions available on a displayed key.
+func (k PersonKey) Permits(op string) bool {
+	switch op {
+	case ContactOpPinPerson:
+		return !k.Accepted
+	case ContactOpRemovePerson:
+		return k.Accepted
+	case ContactOpMarkSelf:
+		return k.Accepted && !k.Self
+	case ContactOpClearSelf:
+		return k.Self
+	case ContactOpAllowTasks:
+		return k.canDelegate()
+	case ContactOpDenyTasks:
+		return k.Tasks
+	default:
+		return false
+	}
 }

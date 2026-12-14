@@ -23,30 +23,35 @@ func (s *Store) PersonKeys(ctx context.Context, m protocol.Message, auditID int6
 		return view, err
 	}
 	defer tx.Rollback()
-	view.Contact = m.ContactKey
-	err = tx.QueryRowContext(ctx, `SELECT pairing_epoch FROM peer_contacts c WHERE c.identity_key=?1 AND c.unpaired_at='' AND `+pairingConfirmed, m.ContactKey).Scan(&view.Pairing)
-	if errors.Is(err, sql.ErrNoRows) {
-		return view, ErrPersonKeyChanged
-	}
+	view, err = keyPairing(ctx, tx, m)
 	if err != nil {
 		return view, err
 	}
-	if m.ContactOp != protocol.ContactOpPersonKeys {
-		if m.ContactEpoch != view.Pairing {
-			return view, ErrPersonKeyChanged
-		}
-		if err := changeKey(ctx, tx, m); err != nil {
-			return view, err
-		}
-		if err := finishAudit(ctx, tx, auditID, AuditOutcome{Result: AuditAccepted, Detail: m.ContactText}); err != nil {
-			return view, err
-		}
+	if err := applyKeyRequest(ctx, tx, m, keyIntent{view.Pairing, auditID}); err != nil {
+		return view, err
 	}
 	view.Keys, err = readKeys(ctx, tx, view)
 	if err != nil {
 		return view, err
 	}
 	return view, tx.Commit()
+}
+
+type keyIntent struct{ pairing, auditID int64 }
+
+// The list operation is read-only. A change must match the pairing the
+// operator saw and commit its audit outcome with the key decision.
+func applyKeyRequest(ctx context.Context, tx *sql.Tx, m protocol.Message, intent keyIntent) error {
+	if m.ContactOp == protocol.ContactOpPersonKeys {
+		return nil
+	}
+	if m.ContactEpoch != intent.pairing {
+		return ErrPersonKeyChanged
+	}
+	if err := changeKey(ctx, tx, m); err != nil {
+		return err
+	}
+	return finishAudit(ctx, tx, intent.auditID, AuditOutcome{Result: AuditAccepted, Detail: m.ContactText})
 }
 
 // Only a contact-scoped lookup may see an extra pin for the operator's
@@ -88,29 +93,40 @@ func changeKey(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now()
-	switch {
-	case m.ContactOp == protocol.ContactOpPinPerson && !k.Accepted:
-		return pinContactPerson(ctx, tx, m.ContactKey, k.KeyID, now)
-	case m.ContactOp == protocol.ContactOpMarkSelf && k.Accepted && !k.Self:
-		_, err = tx.ExecContext(ctx, `INSERT INTO local_person_marks(contact,key_id,pairing_epoch,marked_at) VALUES (?,?,?,?)`, m.ContactKey, k.KeyID, m.ContactEpoch, stamp(now))
+	if !k.Permits(m.ContactOp) {
+		return ErrPersonKeyChanged
+	}
+	return applyPersonKey(ctx, tx, m)
+}
+
+func applyPersonKey(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
+	switch m.ContactOp {
+	case protocol.ContactOpPinPerson:
+		return pinContactPerson(ctx, tx, personPin{m.ContactKey, m.ContactText}, time.Now())
+	case protocol.ContactOpMarkSelf:
+		_, err := tx.ExecContext(ctx, `INSERT INTO local_person_marks(contact,key_id,pairing_epoch,marked_at) VALUES (?,?,?,?)`, m.ContactKey, m.ContactText, m.ContactEpoch, stamp(time.Now()))
 		return err
-	case m.ContactOp == protocol.ContactOpAllowTasks && k.Self && !k.Tasks:
-		return taskSetting(ctx, tx, m, msgStamp(now))
-	case m.ContactOp == protocol.ContactOpDenyTasks && k.Tasks:
+	case protocol.ContactOpAllowTasks:
+		return taskSetting(ctx, tx, m, msgStamp(time.Now()))
+	case protocol.ContactOpDenyTasks:
 		return taskSetting(ctx, tx, m, "")
-	case m.ContactOp == protocol.ContactOpRemovePerson && k.Accepted:
-		if _, err = tx.ExecContext(ctx, `DELETE FROM shared_person_pins WHERE workspace=? AND key_id=?`, m.ContactKey, k.KeyID); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, `UPDATE signing_roots SET approved=0 WHERE person=1 AND workspace=? AND key_id=?`, m.ContactKey, k.KeyID); err != nil {
-			return err
-		}
-	case m.ContactOp == protocol.ContactOpClearSelf && k.Self:
+	case protocol.ContactOpRemovePerson, protocol.ContactOpClearSelf:
+		return clearPersonMark(ctx, tx, m)
 	default:
 		return ErrPersonKeyChanged
 	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM local_person_marks WHERE contact=? AND key_id=?`, m.ContactKey, k.KeyID)
+}
+
+func clearPersonMark(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
+	if m.ContactOp == protocol.ContactOpRemovePerson {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM shared_person_pins WHERE workspace=? AND key_id=?`, m.ContactKey, m.ContactText); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE signing_roots SET approved=0 WHERE person=1 AND workspace=? AND key_id=?`, m.ContactKey, m.ContactText); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM local_person_marks WHERE contact=? AND key_id=?`, m.ContactKey, m.ContactText)
 	return err
 }
 
@@ -135,16 +151,22 @@ func (s *Store) DeliveryRoot(ctx context.Context, msg protocol.Message, key stri
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, nil
 	}
-	if err == nil && r.Approved && msg.Remote.Author == "" {
+	if err != nil {
+		return r, err
+	}
+	if r.Approved && msg.Remote.Author == "" {
 		r.SelfSince = since
 		r.TasksSince = tasks
 	}
 	return r, err
 }
 
+type personPin struct{ contact, key string }
+
 // A synced person key can already be pinned on this receiving machine.
 // Require separate acceptance here and never rewrite its local binding.
-func pinContactPerson(ctx context.Context, tx *sql.Tx, contact, key string, at time.Time) error {
+func pinContactPerson(ctx context.Context, tx *sql.Tx, pin personPin, at time.Time) error {
+	contact, key := pin.contact, pin.key
 	err := pinRoot(ctx, tx, protocol.SigningRoot{KeyID: key, Person: true, Workspace: contact, Approved: true}, at)
 	if !errors.Is(err, ErrRootConflict) {
 		return err
@@ -160,4 +182,14 @@ func pinContactPerson(ctx context.Context, tx *sql.Tx, contact, key string, at t
 		return errors.Join(ErrRootConflict, err)
 	}
 	return nil
+}
+
+func keyPairing(ctx context.Context, tx *sql.Tx, m protocol.Message) (protocol.PersonKeys, error) {
+	var view protocol.PersonKeys
+	view.Contact = m.ContactKey
+	err := tx.QueryRowContext(ctx, `SELECT pairing_epoch FROM peer_contacts c WHERE c.identity_key=?1 AND c.unpaired_at='' AND `+pairingConfirmed, m.ContactKey).Scan(&view.Pairing)
+	if errors.Is(err, sql.ErrNoRows) {
+		return view, ErrPersonKeyChanged
+	}
+	return view, err
 }

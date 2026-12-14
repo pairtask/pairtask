@@ -57,21 +57,40 @@ func (f groupsFlags) personKeys(in io.Reader) (*protocol.PersonKeys, error) {
 	if err != nil {
 		return nil, err
 	}
+	return keyResponse(m, resp)
+}
+
+func matchesKeyRequest(m, resp protocol.Message) bool {
+	return resp.Type == protocol.TypeOperatorContactResult && resp.MessageID == m.MessageID &&
+		resp.ContactOp == m.ContactOp && resp.ContactKey == m.ContactKey
+}
+
+func hasPersonKeys(resp protocol.Message) bool {
+	return resp.ContactPage != nil && resp.ContactPage.PersonKeys != nil
+}
+func matchesPairing(m protocol.Message, v *protocol.PersonKeys) bool {
+	if v.Pairing <= 0 {
+		return false
+	}
+	return m.ContactEpoch == 0 || m.ContactEpoch == v.Pairing
+}
+
+func keyResponse(m, resp protocol.Message) (*protocol.PersonKeys, error) {
 	if resp.Type == protocol.TypeError {
 		return nil, errors.New(resp.Detail)
 	}
-	if resp.Type != protocol.TypeOperatorContactResult || resp.MessageID != m.MessageID || resp.ContactOp != m.ContactOp || resp.ContactKey != m.ContactKey || resp.ContactPage == nil || resp.ContactPage.PersonKeys == nil {
+	if !matchesKeyRequest(m, resp) || !hasPersonKeys(resp) {
 		return nil, errors.New("missing or unexpected person key response")
 	}
 	v := resp.ContactPage.PersonKeys
-	if v.Contact != m.ContactKey || v.Pairing <= 0 || m.ContactEpoch != 0 && m.ContactEpoch != v.Pairing {
+	if v.Contact != m.ContactKey || !matchesPairing(m, v) {
 		return nil, errors.New("unexpected pairing in person key response")
 	}
 	return v, nil
 }
 
 func runPersonKeys(args []string, in io.Reader, out, stderr io.Writer) error {
-	f, err := parseDesktopFlags("person-keys", "usage: pairtask-desktop person-keys [--dir DIR] [--timeout 30s] < request.json", args, stderr)
+	f, err := desktopCommand("person-keys").parse(args, stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
 	}

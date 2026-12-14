@@ -13,7 +13,7 @@ func TestPersonKeysOperatorControls(t *testing.T) {
 	m := protocol.Message{Type: protocol.TypeOperatorContact, ContactKey: contact, ContactOp: protocol.ContactOpPersonKeys, MessageID: "keys-list", ProtocolVersion: protocol.SealVersion}
 	call := func() protocol.Message { return h.operatorContact(context.Background(), nil, operatorRequest{msg: m}) }
 	page := requireSignedContactPage(t, call())
-	if page.PersonKeys == nil || len(page.PersonKeys.Keys) != 1 || page.PersonKeys.Keys[0].KeyID != key {
+	if onlyPersonKey(t, page).KeyID != key {
 		t.Fatalf("missing key %+v", page)
 	}
 	m.ContactText = key
@@ -25,8 +25,16 @@ func TestPersonKeysOperatorControls(t *testing.T) {
 	for _, op := range []string{protocol.ContactOpPinPerson, protocol.ContactOpMarkSelf, protocol.ContactOpAllowTasks, protocol.ContactOpDenyTasks, protocol.ContactOpClearSelf, protocol.ContactOpRemovePerson} {
 		m.ContactOp, m.MessageID = op, op
 		p := requireSignedContactPage(t, call())
-		if p.PersonKeys == nil || len(p.PersonKeys.Keys) != 1 || p.PersonKeys.Keys[0].Tasks != (op == protocol.ContactOpAllowTasks) {
+		if onlyPersonKey(t, p).Tasks != (op == protocol.ContactOpAllowTasks) {
 			t.Fatal(op, p.PersonKeys)
 		}
 	}
+}
+
+func onlyPersonKey(t *testing.T, p *protocol.ContactMessagePage) protocol.PersonKey {
+	t.Helper()
+	if p.PersonKeys == nil || len(p.PersonKeys.Keys) != 1 {
+		t.Fatalf("expected one key: %+v", p.PersonKeys)
+	}
+	return p.PersonKeys.Keys[0]
 }

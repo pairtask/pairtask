@@ -26,8 +26,6 @@ import (
 // session connected to the node can do it. The socket is open to any
 // process of the same user, as the chat's is; this proves no click.
 
-const groupsUsage = "usage: pairtask-desktop groups [--dir DIR] [--timeout 30s] < request.json"
-
 // maxGroupsRequest bounds the request read from standard input.
 const maxGroupsRequest = 64 << 10
 
@@ -116,12 +114,14 @@ type groupsFlags struct {
 }
 
 func parseGroups(args []string, stderr io.Writer) (groupsFlags, error) {
-	return parseDesktopFlags("groups", groupsUsage, args, stderr)
+	return desktopCommand("groups").parse(args, stderr)
 }
 
-func parseDesktopFlags(command, usage string, args []string, stderr io.Writer) (groupsFlags, error) {
+type desktopCommand string
+
+func (command desktopCommand) parse(args []string, stderr io.Writer) (groupsFlags, error) {
 	var f groupsFlags
-	fs := flag.NewFlagSet("pairtask-desktop "+command, flag.ContinueOnError)
+	fs := flag.NewFlagSet("pairtask-desktop "+string(command), flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&f.dir, "dir", "", "private data directory (default: the user config directory's pairtask-desktop)")
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Second, "how long to wait for the answer, greater than zero and at most 2m")
@@ -129,7 +129,7 @@ func parseDesktopFlags(command, usage string, args []string, stderr io.Writer) (
 		return f, err
 	}
 	if fs.NArg() != 0 || !f.timeoutOK() {
-		return f, errors.New(usage)
+		return f, fmt.Errorf("usage: pairtask-desktop %s [--dir DIR] [--timeout 30s] < request.json", command)
 	}
 	return f, nil
 }
