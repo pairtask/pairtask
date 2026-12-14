@@ -50,6 +50,8 @@ type Result struct {
 	ClaimNoticesSent, ClaimNoticesStored, ClaimNoticesDropped int
 	// Join notices for group rooms, at RoomJoinVersion.
 	RoomJoinsSent, RoomJoinsStored, RoomJoinsDropped int
+	// Leaves of another workspace's rooms, at RoomLeaveVersion (#643).
+	RoomLeavesSent, RoomLeavesApplied int
 	// Identity statements (#392) this side sent and had answered, and the
 	// peer's this side judged.
 	IdentitySent, IdentityReceived int
@@ -76,7 +78,7 @@ func (r Result) counted() int {
 	messages := r.Sent + r.Received + r.Refused + r.RefusalsRecorded
 	receipts := r.ReadsSent + r.ReadsStored
 	claims := r.ClaimNoticesSent + r.ClaimNoticesStored + r.ClaimNoticesDropped
-	claims += r.RoomJoinsSent + r.RoomJoinsStored + r.RoomJoinsDropped
+	claims += r.RoomJoinsSent + r.RoomJoinsStored + r.RoomJoinsDropped + r.RoomLeavesSent + r.RoomLeavesApplied
 	return messages + receipts + r.OutcomesSent + r.OutcomesStored + r.consentCounted() + claims + r.IdentitySent + r.IdentityReceived
 }
 

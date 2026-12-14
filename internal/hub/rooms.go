@@ -159,6 +159,9 @@ func (h *Hub) changeOwnRoom(ctx context.Context, agent string, msg protocol.Mess
 	if err := protocol.ValidateRoomID(msg.Room); err != nil {
 		return &routingError{protocol.ErrInvalidRoom, err.Error()}
 	}
+	if msg.Workspace != "" {
+		return h.leaveHostedRoom(ctx, agent, msg)
+	}
 	var err error
 	if msg.Type == protocol.TypeRoomJoin {
 		err = h.store.JoinRooms(ctx, store.RoomMember{Room: msg.Room, Agent: agent})
@@ -288,7 +291,8 @@ var roomOps = map[string]roomOp{
 		}
 		return h.store.LeaveRoom(ctx, store.RoomMember{Room: msg.Room, Agent: msg.AgentID})
 	}},
-	protocol.RoomOpDelete: {roomOnly, deleteRoom},
+	protocol.RoomOpDelete:      {roomOnly, deleteRoom},
+	protocol.RoomOpLeaveHosted: {memberArgs, operatorLeaveHosted},
 }
 
 // remoteMember is the paired workspace's agent operator_room names with
