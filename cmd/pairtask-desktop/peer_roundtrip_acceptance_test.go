@@ -163,6 +163,11 @@ func awaitDesktop(t *testing.T, what string, check func() bool) {
 
 func assertDesktopSockets(t *testing.T, dir string) {
 	t.Helper()
+	// The operator listener binds asynchronously after the node takes its lock.
+	awaitDesktop(t, "private operator socket", func() bool {
+		info, err := os.Lstat(desktop.OperatorSocketPath(dir))
+		return err == nil && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm() == 0600
+	})
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -178,14 +183,16 @@ func assertDesktopSockets(t *testing.T, dir string) {
 			assertPrivateDesktopSocket(t, entry.Name(), info.Mode().Perm())
 		}
 	}
-	if sockets != 2 {
-		t.Fatalf("Desktop opened %d sockets, want node.sock and agents.sock", sockets)
+	if sockets != 3 {
+		t.Fatalf("Desktop opened %d sockets, want node.sock, agents.sock and operator.sock", sockets)
 	}
 }
 
 func assertPrivateDesktopSocket(t *testing.T, name string, mode os.FileMode) {
 	t.Helper()
-	if name != desktop.SocketFile && name != desktop.AgentSocketFile {
+	switch name {
+	case desktop.SocketFile, desktop.AgentSocketFile, desktop.OperatorSocketFile:
+	default:
 		t.Fatalf("Desktop opened an unexpected listener: %s", name)
 	}
 	if mode != 0o600 {

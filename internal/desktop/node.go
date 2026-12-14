@@ -1,8 +1,10 @@
 // Package desktop is a light pairtask node for Claude Desktop: an embedded
 // broker that redeems other workspaces' invitations and messages the
 // contacts they make, driven in-process by an MCP server on stdio. It
-// listens on nothing outside its private data directory: no agent socket,
-// no operator socket and no pairing port, so it only ever dials out.
+// listens on nothing outside its private data directory, where sockets
+// for this same user only serve its other copies, this Mac's agents and
+// the terminal chat (#629); it has no operator socket anyone else can
+// reach and no pairing port, so on the network it only ever dials out.
 //
 // Desktop starts one copy per surface (chat, Cowork, Code), all on the
 // same data directory. The copy that takes the database's lock runs the
