@@ -13,13 +13,14 @@ type identityEnabled struct{ *store.PeerMessages }
 
 func (identityEnabled) ExchangesIdentity() bool { return true }
 
-// A default store supports room joins, but never negotiates the
+// A default store supports room leaves, but never negotiates the
 // experimental identity phase. Room-only peers must still agree on v15.
-func TestIdentityExchangeDefaultsToRoomJoinVersion(t *testing.T) {
+func TestIdentityExchangeDefaultsToRoomLeaveVersion(t *testing.T) {
 	for _, tc := range []struct{ offer, want byte }{
 		{15, messaging.RoomVersion},
 		{16, messaging.RoomJoinVersion},
-		{17, messaging.RoomJoinVersion},
+		{17, messaging.RoomLeaveVersion},
+		{18, messaging.RoomLeaveVersion},
 	} {
 		db, _ := sessionFixture(t)
 		bound, err := db.PeerMessages().Admit(context.Background(), sessionContact)
@@ -40,7 +41,7 @@ func TestIdentityPhaseRefusesEarlyMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	msg := messaging.Message{ID: "early", N: 1, CreatedAt: sessionAt, Text: "before identity end"}
-	frames := &scriptFrames{input: [][]byte{epochSessionHello(t, 17), epochSessionID(t, bound.PairingID()), sessionMessage(t, msg)}}
+	frames := &scriptFrames{input: [][]byte{epochSessionHello(t, messaging.IdentityVersion), epochSessionID(t, bound.PairingID()), sessionMessage(t, msg)}}
 	_, version, err := sessionSide(frames, identityEnabled{bound}).OpenServe(ctx)
 	if version != messaging.IdentityVersion || !errors.Is(err, messaging.ErrProtocol) {
 		t.Fatalf("negotiated %d, error %v", version, err)
