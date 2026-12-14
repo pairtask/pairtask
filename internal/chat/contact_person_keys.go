@@ -200,21 +200,45 @@ func personKeyLine(k protocol.PersonKey) string {
 	return ""
 }
 
-// ownVerdict is a verified row's line when its signer is a key marked as
-// yours: "" otherwise.
-func ownVerdict(t *contactThread, r signing.Result) string {
-	if !personSigned(r) || !t.marksAsYours(r.Signer.KeyID) {
-		return ""
+// ownRow: the row verified as signed by its contact's operator, directly
+// (no relayed author), under a person key this side marked as yours for
+// the pairing the row came in. The match is on the seal's issuer, the
+// person key; the verdict's signer is the device that signed.
+func (m *Model) ownRow(t *contactThread, v protocol.ContactMessageView, r signing.Result) bool {
+	if !operatorSigned(r) || v.From != "" || v.Author != nil || t == nil || t.personKeys == nil {
+		return false
 	}
-	return "· you, via this machine"
+	if t.personKeys.Contact != v.Contact || v.PairingEpoch == 0 || v.PairingEpoch != t.personKeys.Pairing {
+		return false
+	}
+	issuer, ok := personIssuer(v.Seal)
+	return ok && t.marksAsYours(issuer)
 }
 
-// personSigned: r verified a signature by an operator's person key.
-func personSigned(r signing.Result) bool {
+// operatorSigned: r verified an operator's signature under a person key.
+func operatorSigned(r signing.Result) bool {
 	if r.State != signing.Verified || r.Signer == nil {
 		return false
 	}
-	return r.Signer.Basis == signing.BasisPerson
+	return r.Signer.Kind == signing.SenderOperator && r.Signer.Basis == signing.BasisPerson
+}
+
+// personIssuer is the person key that issued a one-link seal's device
+// certificate.
+func personIssuer(text string) (string, bool) {
+	seal, err := protocol.DecodeSeal(text)
+	if err != nil || len(seal.Chain) != 1 {
+		return "", false
+	}
+	return seal.Chain[0].Issuer, true
+}
+
+// machineLabel is what this side calls a paired machine.
+func (m *Model) machineLabel(contact string) string {
+	if c, ok := m.contact(contact); ok {
+		return machineLabelOf(c)
+	}
+	return "their machine"
 }
 
 // marksAsYours: this side marked key, of the thread's contact, as yours.

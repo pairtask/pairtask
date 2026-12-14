@@ -259,9 +259,7 @@ func (t *contactThread) newestPage(page *protocol.ContactMessagePage, current bo
 	if !t.loaded || current {
 		t.sync, t.shared, t.directory, t.grants, t.dirKnown = page.Sync, page.Shared, page.Directory, page.ReviewGrants, true
 		t.acks, t.pendingKeys, t.requireSeals = page.Acks, page.PendingPersonKeys, page.RequireSeals
-		if page.PersonKeys != nil {
-			t.personKeys = page.PersonKeys
-		}
+		t.personKeys = page.PersonKeys // none with no current pairing: no decision outlives it
 		t.signing = signingView{own: page.OwnIdentity, roots: page.SigningRoots}
 		clear(t.refused) // a fresh page gives refused reads one more try
 	}
