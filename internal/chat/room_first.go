@@ -75,4 +75,3 @@ func roomsArg(a argument) error {
 	}
 	return nil
 }
-
