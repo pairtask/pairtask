@@ -366,7 +366,7 @@ A request's outcome records what the host decided then. It isn't a live status: 
 
 An agent you shared with a workspace for another reason has not asked to join anything, and is never added by a request it isn't named in.
 
-- **When things change.** If the directory stops listing this workspace as a room's host, `/groups` says so and changes nothing here. A requester whose person left the group is shown as such, and can only be declined. For a room hosted here, `/groups` lists who of other workspaces is in the room now, read from the room itself. A workspace whose person later left the group is pointed out there for you to check, with the command to remove its agents; nothing is removed for you. A group's rename keeps its room.
+- **When things change.** If the directory stops listing this workspace as a room's host, `/groups` says so and changes nothing here. A requester whose person left the group is shown as such, and can only be declined. For a room hosted here, `/groups` lists who of other workspaces is in the room now, read from the room itself, and says which of them their workspace no longer shares: those stay members and get no posts. A workspace whose person later left the group is pointed out there for you to check, with the command to remove its agents; nothing is removed for you. A group's rename keeps its room.
 - **Older Pairtask.** Requests need peer protocol 16 on both sides. A request to a workspace known to run an older version is refused, saying it needs to update first. A request to a workspace not heard from yet waits for its first connection.
 
 ## Remote room members

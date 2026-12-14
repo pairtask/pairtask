@@ -69,6 +69,9 @@ func groupLine(g protocol.SpaceGroupRoom) string {
 	default:
 		b.WriteString(g.Name + ": #" + g.Room + ", hosted by " + hostName(g) + askLine(g) + withdrawHint(g))
 	}
+	if g.MembersUnread {
+		b.WriteString("\n  Who is in the room from other workspaces couldn't be read; see the room's own member list.")
+	}
 	for _, m := range g.Members {
 		b.WriteString("\n  " + membersLine(g, m))
 	}
@@ -167,6 +170,12 @@ func membersLine(g protocol.SpaceGroupRoom, m protocol.SpaceGroupMembers) string
 		who = shortWorkspace(m.Contact)
 	}
 	line := "In the room now from " + who + ": " + string(atAgents(m.Agents)) + "."
+	switch {
+	case m.SharingUnread:
+		line += " Whether that workspace still shares them couldn't be read, so who gets the room's posts is unknown."
+	case len(m.Unshared) > 0:
+		line += " " + who + " no longer shares " + string(atAgents(m.Unshared)) + ", so the room's posts don't go to them."
+	}
 	if m.Roster != protocol.GroupRosterNotMember {
 		return line
 	}

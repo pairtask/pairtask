@@ -499,20 +499,20 @@ func (h *Hub) groupRoom(ctx context.Context, view groupView, l space.GroupLink, 
 		return out
 	}
 	out.Requests = h.groupRequestViews(ctx, state.held, link)
-	out.Members = h.groupMembers(ctx, link)
+	out.Members, out.MembersUnread = h.groupMembers(ctx, link)
 	return out
 }
 
 // groupMembers is who of other workspaces is in the hosted room now, by
 // workspace. It reads the room, not the requests: an agent added by hand,
 // or left in after a later request or withdrawal, is listed all the same.
-// A room that can't be read lists nobody.
-func (h *Hub) groupMembers(ctx context.Context, link store.GroupRoomLink) []protocol.SpaceGroupMembers {
+// unread is true when the room couldn't be read: an empty list then says
+// nothing about who is in it.
+func (h *Hub) groupMembers(ctx context.Context, link store.GroupRoomLink) (out []protocol.SpaceGroupMembers, unread bool) {
 	members, err := h.store.RemoteRoomMembers(ctx, link.Room)
 	if err != nil {
-		return nil
+		return nil, true
 	}
-	var out []protocol.SpaceGroupMembers
 	for _, m := range members { // sorted by contact, then agent
 		if n := len(out); n > 0 && out[n-1].Contact == m.Contact {
 			out[n-1].Agents = append(out[n-1].Agents, m.Agent)
@@ -522,7 +522,25 @@ func (h *Hub) groupMembers(ctx context.Context, link store.GroupRoomLink) []prot
 		out = append(out, protocol.SpaceGroupMembers{Contact: m.Contact, Name: name, Agents: []string{m.Agent},
 			Roster: rosterText(h.rosterOf(link.Space, link.Name, m.Contact))})
 	}
-	return out
+	for i := range out {
+		h.markUnshared(ctx, &out[i])
+	}
+	return out, false
+}
+
+// markUnshared names the members their workspace no longer shares here,
+// by the directory it last sent: they get no room posts.
+func (h *Hub) markUnshared(ctx context.Context, m *protocol.SpaceGroupMembers) {
+	shared, err := h.store.PeerMessages().PeerDirectory(ctx, m.Contact)
+	if err != nil {
+		m.SharingUnread = true
+		return
+	}
+	for _, a := range m.Agents {
+		if !slices.Contains(shared, a) {
+			m.Unshared = append(m.Unshared, a)
+		}
+	}
 }
 
 // contactShown is what this workspace calls contact, and whether it is a

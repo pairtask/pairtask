@@ -80,6 +80,21 @@ func TestGroupMembersLines(t *testing.T) {
 	if !strings.Contains(got, "In the room now from Ben's Mac: @a, @b.") || !strings.Contains(got, "withdrew its request") || strings.Contains(got, "Check whether") {
 		t.Errorf("members beside a withdrawn request: %q", got)
 	}
+	// An unshared member is still a member, and is said to get nothing; an
+	// unreadable directory or room is said to be unknown, never empty.
+	g.Members[0].Unshared = []string{"b"}
+	if got = groupLine(g); !strings.Contains(got, "@a, @b.") || !strings.Contains(got, "no longer shares @b, so the room's posts don't go to them") {
+		t.Errorf("unshared: %q", got)
+	}
+	g.Members[0].Unshared, g.Members[0].SharingUnread = nil, true
+	if got = groupLine(g); !strings.Contains(got, "is unknown") {
+		t.Errorf("sharing unread: %q", got)
+	}
+	unread := protocol.SpaceGroupRoom{Name: "design", Room: "studio", Hosted: true, MembersUnread: true}
+	if got = groupLine(unread); !strings.Contains(got, "couldn't be read") {
+		t.Errorf("members unread: %q", got)
+	}
+	g.Members[0].SharingUnread = false
 	g.Members[0].Roster = protocol.GroupRosterNotMember
 	got = groupLine(g)
 	for _, want := range []string{"no longer in this group", "Check whether Ben's Mac should still have access", "room remove studio AGENT@abcdef012345"} {
