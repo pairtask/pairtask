@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/pairtask/pairtask/internal/chatcmd"
 	"github.com/pairtask/pairtask/internal/config"
 	"github.com/pairtask/pairtask/internal/dashboard"
 )
@@ -79,13 +79,4 @@ func defaultSocket(stderr io.Writer) (string, bool) {
 	return path, true
 }
 
-func dashboardTerminal(stdout io.Writer) *os.File {
-	output, ok := stdout.(*os.File)
-	if !ok || output == nil {
-		return nil
-	}
-	if !term.IsTerminal(output.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
-		return nil
-	}
-	return output
-}
+func dashboardTerminal(stdout io.Writer) *os.File { return chatcmd.Terminal(stdout) }
