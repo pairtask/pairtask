@@ -125,18 +125,24 @@ func (m *Model) reviewIDs() []string {
 // roomsCompletions are /room's, and as the first word in a team space's
 // tab the words for its groups' rooms (#643).
 func (m *Model) roomsCompletions(l argLine) []string {
-	if len(l.words) > 0 {
-		if _, ok := roomsSpec(l.words[0]); ok {
-			return nil
-		}
-		return m.roomCompletions(l)
+	if len(l.words) == 0 {
+		return append(m.roomCompletions(l), m.groupRoomWords(l.current)...)
 	}
-	out := m.roomCompletions(l)
+	if _, ok := roomsSpec(l.words[0]); ok {
+		return nil
+	}
+	return m.roomCompletions(l)
+}
+
+// groupRoomWords are the /rooms words for groups starting with prefix,
+// offered only in a team space's tab.
+func (m *Model) groupRoomWords(prefix string) []string {
 	if !m.inSpaceTab() {
-		return out
+		return nil
 	}
+	var out []string
 	for _, s := range spaceSpecs {
-		if s.rooms != "" && strings.HasPrefix(s.rooms, l.current) {
+		if s.rooms != "" && strings.HasPrefix(s.rooms, prefix) {
 			out = append(out, s.rooms)
 		}
 	}
