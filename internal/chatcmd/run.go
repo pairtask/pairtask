@@ -1,0 +1,159 @@
+// Package chatcmd runs the operator chat on a terminal against a broker's
+// operator socket: `pairtask operator chat` in the sandbox, and
+// `pairtask-desktop chat` on a Mac against the Desktop node (#629).
+package chatcmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"github.com/charmbracelet/x/term"
+
+	"github.com/pairtask/pairtask/internal/chat"
+	"github.com/pairtask/pairtask/internal/forge"
+	"github.com/pairtask/pairtask/internal/forge/github"
+	"github.com/pairtask/pairtask/internal/personkey"
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+// Launch is one chat to run.
+type Launch struct {
+	// Name starts each line the chat writes about itself, and Others are
+	// the commands it points to when it can't start on this terminal.
+	Name, Others string
+	Socket       string
+	Timeout      time.Duration
+	// KeysDir holds the person keys that sign the operator's messages;
+	// Unsigned sends without them, and says so. UnsignedHint ends a
+	// failure to sign, and NoKeysHint says how to get keys.
+	KeysDir                  string
+	Unsigned                 bool
+	UnsignedHint, NoKeysHint string
+	// HistoryHint says where a send of unknown outcome can be looked up.
+	HistoryHint string
+	// SpaceAction runs a team space tab's commands; nil offers none.
+	SpaceAction chat.SpaceAction
+	// Background starts what runs beside the chat, and returns what stops
+	// it; nil runs nothing.
+	Background func(context.Context) (stop func())
+}
+
+// Run runs the chat until it ends and returns the process exit code.
+func Run(ctx context.Context, l Launch, stdout, stderr io.Writer) int {
+	output := Terminal(stdout)
+	if output == nil {
+		fmt.Fprintf(stderr, "%s requires an interactive terminal%s\n", l.Name, l.Others)
+		return 2
+	}
+	seal, err := l.sealer(ctx, stderr)
+	if err != nil {
+		fmt.Fprintf(stderr, "%s: %v\n", l.Name, err)
+		return 1
+	}
+	forges := forge.Registry{"github": github.New(github.Production())}
+	opts := chat.Options{Dial: chat.SocketDialer(l.Socket, l.Timeout), Bounds: chat.Bounds{ResolveChange: ChangeLookup(forges), CheckPins: PinCheck(forges)},
+		Seal: seal, SpaceAction: l.SpaceAction}
+	prefs := chatPrefsPath()
+	opts.Sidebar = sidebarWanted(prefs)
+	opts.SidebarChanged = func(on bool) { keepSidebar(prefs, on) }
+	opts.SidebarWidth = sidebarWidthWanted(prefs)
+	opts.SidebarWidthChanged = func(w int) { keepSidebarWidth(prefs, w) }
+	stop := func() {}
+	if l.Background != nil {
+		stop = l.Background(ctx)
+	}
+	m, err := chat.Run(ctx, opts, os.Stdin, output)
+	stop()
+	if err != nil {
+		fmt.Fprintf(stderr, "%s: %v\n", l.Name, err)
+		return 1
+	}
+	return l.reportExit(m.State(), stderr)
+}
+
+// Terminal is stdout when it and stdin are both a terminal, else nil.
+func Terminal(stdout io.Writer) *os.File {
+	output, ok := stdout.(*os.File)
+	if !ok || output == nil {
+		return nil
+	}
+	if !term.IsTerminal(output.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
+		return nil
+	}
+	return output
+}
+
+// sealer is the chat's sealer: the keys in KeysDir, registered with the
+// broker. With no keys yet, or Unsigned, the chat sends unsigned and says
+// so before it starts; with keys that can't sign, it doesn't start.
+func (l Launch) sealer(ctx context.Context, stderr io.Writer) (func(protocol.Message) string, error) {
+	if l.Unsigned {
+		fmt.Fprintf(stderr, "%s: --unsigned: your messages carry no signature\n", l.Name)
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, l.Timeout)
+	defer cancel()
+	seal, err := Sealer(ctx, l.Socket, l.KeysDir)
+	switch {
+	case errors.Is(err, personkey.ErrNoKeys):
+		fmt.Fprintf(stderr, "%s: your messages go unsigned%s\n", l.Name, l.NoKeysHint)
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("can't sign: %w%s", err, l.UnsignedHint)
+	}
+	return seal, nil
+}
+
+// ChangeLookup looks a change up with this operator's own code host
+// access, for a review asked of a paired workspace's agent (#297).
+func ChangeLookup(forges forge.Registry) chat.ResolveFunc {
+	return func(ctx context.Context, t protocol.ReviewTarget) (protocol.Revisions, error) {
+		f, ok := forges[t.Forge]
+		if !ok {
+			return protocol.Revisions{}, forge.Errorf(forge.ClassUnsupported, "no %s adapter here", t.Forge)
+		}
+		return f.Resolve(ctx, t)
+	}
+}
+
+// PinCheck checks explicit pins with this operator's own code host
+// access, after the request is sent (#304); advice only.
+func PinCheck(forges forge.Registry) chat.PinCheckFunc {
+	return func(ctx context.Context, t protocol.ReviewTarget, pins protocol.Revisions) []protocol.ReviewAdvisory {
+		f, ok := forges[t.Forge]
+		if !ok {
+			return []protocol.ReviewAdvisory{{Code: protocol.AdvisoryNotChecked, Class: forge.ClassUnsupported}}
+		}
+		var out []protocol.ReviewAdvisory
+		for _, c := range forge.CheckPins(ctx, f, t, pins) {
+			out = append(out, protocol.ReviewAdvisory{Code: c.Code, Current: c.Current, Class: c.Class})
+		}
+		return out
+	}
+}
+
+// reportExit explains a failed start, or a send whose outcome is unknown.
+func (l Launch) reportExit(state chat.StateView, stderr io.Writer) int {
+	if state.Fatal != "" {
+		fmt.Fprintf(stderr, "%s: %s\n", l.Name, state.Fatal)
+	}
+	if in := state.Intent; unresolved(in) {
+		fmt.Fprintf(stderr, "send %q: outcome unknown; this chat can't resolve it after exit.%s\n", in.MessageID, l.HistoryHint)
+	}
+	return state.ExitCode
+}
+
+func unresolved(in *chat.IntentView) bool {
+	if in == nil {
+		return false
+	}
+	switch in.State {
+	case chat.IntentSending, chat.IntentUnknown:
+		return true
+	}
+	return false
+}

@@ -56,6 +56,7 @@ var subcommands = map[string]func(args []string, log *slog.Logger) error{
 	"status":  func(args []string, _ *slog.Logger) error { return runStatus(args, hostAgentEnv(), os.Stdout) },
 	"clients": func(args []string, _ *slog.Logger) error { return runClients(args, hostClientEnv(), os.Stdout) },
 	"start":   func(args []string, _ *slog.Logger) error { return runStart(args, hostStartRuntime()) },
+	"chat":    func(args []string, _ *slog.Logger) error { return runChat(args, os.Stdout, os.Stderr) },
 	"codex": func(args []string, _ *slog.Logger) error {
 		os.Exit(codexlaunch.Main(args, []string{"codex"}))
 		return nil

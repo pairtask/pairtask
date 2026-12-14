@@ -1,18 +1,17 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/chatcmd"
 	"github.com/pairtask/pairtask/internal/protocol"
 
 	"github.com/google/uuid"
@@ -225,25 +224,7 @@ func (cfg operatorSend) request() protocol.Message {
 }
 
 func sendOperator(ctx context.Context, socket string, req protocol.Message) (protocol.Message, error) {
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "unix", socket)
-	if err != nil {
-		return protocol.Message{}, err
-	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
-	if deadline, ok := ctx.Deadline(); ok {
-		conn.SetDeadline(deadline)
-	}
-	if err := protocol.WriteFrame(conn, req); err != nil {
-		return protocol.Message{}, err
-	}
-	var resp protocol.Message
-	if err := protocol.ReadFrame(bufio.NewReader(conn), &resp); err != nil {
-		return protocol.Message{}, err
-	}
-	return resp, nil
+	return chatcmd.Request(ctx, socket, req)
 }
 
 func writeOperatorAccepted(w io.Writer, resp protocol.Message) {
