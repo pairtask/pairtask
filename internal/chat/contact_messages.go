@@ -46,9 +46,12 @@ type contactThread struct {
 	// pendingKeys are the person keys the contact signed with that this
 	// side's operator hasn't accepted (#115).
 	pendingKeys  []string
-	requireSeals bool        // this side refuses the contact's unsigned messages
-	signing      signingView // what its seals verify against, from the newest page (#115)
-	recheck      []int64     // loaded messages an acknowledgment selected, read again oldest last
+	requireSeals bool // this side refuses the contact's unsigned messages
+	// personKeys are the contact's person keys and this side's decisions
+	// about them (#636), from its newest page.
+	personKeys *protocol.PersonKeys
+	signing    signingView // what its seals verify against, from the newest page (#115)
+	recheck    []int64     // loaded messages an acknowledgment selected, read again oldest last
 }
 
 // contactOp is a send or a read whose ID and content are fixed when made,
@@ -256,6 +259,7 @@ func (t *contactThread) newestPage(page *protocol.ContactMessagePage, current bo
 	if !t.loaded || current {
 		t.sync, t.shared, t.directory, t.grants, t.dirKnown = page.Sync, page.Shared, page.Directory, page.ReviewGrants, true
 		t.acks, t.pendingKeys, t.requireSeals = page.Acks, page.PendingPersonKeys, page.RequireSeals
+		t.personKeys = page.PersonKeys // none with no current pairing: no decision outlives it
 		t.signing = signingView{own: page.OwnIdentity, roots: page.SigningRoots}
 		clear(t.refused) // a fresh page gives refused reads one more try
 	}

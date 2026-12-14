@@ -33,7 +33,11 @@ func (m *Model) signedRow(v protocol.ContactMessageView) string {
 	if !checkable(t, v) {
 		return ""
 	}
-	return verdictLine(verifyContactRow(v, t.signing))
+	r := verifyContactRow(v, t.signing)
+	if m.ownRow(t, v, r) {
+		return "· you, via " + safe(m.machineLabel(v.Contact))
+	}
+	return verdictLine(r)
 }
 
 // checkable: the row's text is still held and its thread knows this
