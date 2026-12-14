@@ -100,3 +100,32 @@ func checkKeyChange(t *testing.T, req protocol.Message, op, contact string) {
 		}
 	}
 }
+
+// A machine the space binds to you: tasks on points at trust; trust needs
+// the key typed in full and sends it as listed.
+func TestPairTasksTrustNamesTheKeyOfAMachineTheSpaceBindsToYou(t *testing.T) {
+	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, PairbookSelf: true})
+	if !strings.Contains(screenOf(h), "the space says this machine is yours") {
+		t.Fatalf("card:\n%s", screenOf(h))
+	}
+	v2Command(h, "/pair tasks on")
+	if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "/pair tasks trust KEY") {
+		t.Fatalf("tasks on: in flight %d, status %q", h.m.State().InFlight, h.m.State().Status)
+	}
+	v2Command(h, "/pair tasks trust")
+	if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "name the key in full") {
+		t.Fatalf("trust without a key: %q", h.m.State().Status)
+	}
+	v2Command(h, "/pair tasks trust "+mineKey)
+	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpAllowPairbookTasks, contact)
+}
+
+// A paused grant says so on the card and can still be turned off.
+func TestAPausedGrantSaysSoAndTurnsOff(t *testing.T) {
+	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true, Tasks: true, TasksPaused: true})
+	if !strings.Contains(screenOf(h), "tasks paused until Pairbook confirms") {
+		t.Fatalf("card:\n%s", screenOf(h))
+	}
+	v2Command(h, "/pair tasks off")
+	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpDenyTasks, contact)
+}
