@@ -130,24 +130,33 @@ func TestAPausedGrantSaysSoAndTurnsOff(t *testing.T) {
 	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpDenyTasks, contact)
 }
 
-// Trusting a key never happens on the Enter that completed it: a partial,
-// empty, doubled or overlong key sends nothing, and a completed one waits
-// for a second Enter.
-func TestPairTasksTrustNeedsTheWholeKeyAndASecondEnter(t *testing.T) {
-	for _, arg := range []string{"", "sha256:", "s", mineKey[:25], mineKey + " " + mineKey, mineKey + "a"} {
-		h, _ := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, PairbookSelf: true})
-		v2Command(h, "/pair tasks trust "+arg)
-		if h.m.State().InFlight != 0 {
-			t.Errorf("arg %q sent a request; status %q", arg, h.m.State().Status)
-		}
-	}
-	for _, line := range []string{"/pair tasks  trust s", "/pair  tasks trust " + mineKey[:25], "/pair tasks   trust   " + mineKey[:25]} {
+// sendsNothing: each line, typed and entered once, sends no request.
+func sendsNothing(t *testing.T, lines ...string) {
+	t.Helper()
+	for _, line := range lines {
 		h, _ := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, PairbookSelf: true})
 		v2Command(h, line)
 		if h.m.State().InFlight != 0 {
-			t.Errorf("%q sent on the completing Enter; status %q", line, h.m.State().Status)
+			t.Errorf("%q sent a request; status %q", line, h.m.State().Status)
 		}
 	}
+}
+
+// A partial, empty, doubled or overlong key sends nothing.
+func TestPairTasksTrustRefusesAnyButTheWholeKey(t *testing.T) {
+	for _, arg := range []string{"", "sha256:", "s", mineKey[:25], mineKey + " " + mineKey, mineKey + "a"} {
+		sendsNothing(t, "/pair tasks trust "+arg)
+	}
+}
+
+// However the words are spaced, the completing Enter sends nothing.
+func TestPairTasksTrustIgnoresSpacing(t *testing.T) {
+	sendsNothing(t, "/pair tasks  trust s", "/pair  tasks trust "+mineKey[:25], "/pair tasks   trust   "+mineKey[:25])
+}
+
+// Trusting a key never happens on the Enter that completed it: a completed
+// key waits for a second Enter.
+func TestPairTasksTrustNeedsTheWholeKeyAndASecondEnter(t *testing.T) {
 	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, PairbookSelf: true})
 	v2Command(h, "/pair tasks trust "+mineKey[:25])
 	if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "press Enter to trust it") {
