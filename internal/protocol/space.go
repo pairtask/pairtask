@@ -52,7 +52,7 @@ const (
 	SpaceOpMapGroupRooms    = "map_group_rooms"    // space → group_rooms: this person's groups, each one's room and the join requests either way
 	SpaceOpMapGroupClaim    = "map_group_claim"    // space, group, room: host room for the group; one workspace holds a group's room
 	SpaceOpMapGroupRelease  = "map_group_release"  // space, group: stop being listed as host; the room and its members stay
-	SpaceOpMapGroupAsk      = "map_group_ask"      // space, group, agents: ask the group's host to admit these agents of this workspace
+	SpaceOpMapGroupAsk      = "map_group_ask"      // space, group, contact, claim, room, agents: ask the group's host, as listed, to admit these agents of this workspace
 	SpaceOpMapGroupWithdraw = "map_group_withdraw" // space, group: take the request back; a membership already granted stays
 	SpaceOpMapGroupDecide   = "map_group_decide"   // space, group, contact, claim, pairing, request_seq, decision (accept|decline), agents (accept: those to add; none = all asked)
 
@@ -94,10 +94,10 @@ type SpaceRequest struct {
 	Contact    string `json:"contact,omitempty"`    // map_retry: the paused contact's key
 
 	Group      string   `json:"group,omitempty"`       // map_group_*: the group's ID
-	Room       string   `json:"room,omitempty"`        // map_group_claim: the room to host for it
+	Room       string   `json:"room,omitempty"`        // map_group_claim: the room to host for it; map_group_ask: the room as listed
 	Agents     []string `json:"agents,omitempty"`      // map_group_ask, map_group_decide
 	RequestSeq uint64   `json:"request_seq,omitempty"` // map_group_decide: the request decided on, as listed
-	Claim      string   `json:"claim,omitempty"`       // map_group_decide: the claim the request was listed under
+	Claim      string   `json:"claim,omitempty"`       // map_group_decide, map_group_ask: the claim as listed
 	Pairing    int64    `json:"pairing,omitempty"`     // map_group_decide: the pairing it was listed in
 	Decision   string   `json:"decision,omitempty"`    // map_group_decide: accept or decline
 }
@@ -287,6 +287,7 @@ type SpaceGroupRoom struct {
 	// hosts one, or while the listed host isn't a member of the group.
 	Room     string `json:"room,omitempty"`
 	Host     string `json:"host,omitempty"`      // the host's workspace key
+	Claim    string `json:"claim,omitempty"`     // the host's claim on the room: map_group_ask names it back
 	HostName string `json:"host_name,omitempty"` // what this workspace calls it, when it is a contact
 	Hosted   bool   `json:"hosted,omitempty"`    // this workspace is the host
 	// Connected: the host is a contact of this workspace now. A request

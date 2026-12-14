@@ -238,7 +238,10 @@ func TestGroupRoomDriftIsFlaggedNotApplied(t *testing.T) {
 func TestGroupRoomAskNeedsAConnectedHost(t *testing.T) {
 	f := newGroupFixture(t)
 	f.d.links[0].Room = &space.GroupRoom{Host: f.other, Name: "theirs", Claim: groupClaim}
-	_, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupAsk, Group: groupDesign, Agents: []string{"builder"}})
+	listed := protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupAsk, Group: groupDesign, Contact: f.other, Claim: groupClaim, Room: "theirs"}
+	ask := listed
+	ask.Agents = []string{"builder"}
+	_, err := f.run(t, ask)
 	if err == nil || !strings.Contains(err.Error(), "connect to the host") {
 		t.Fatalf("asked an unconnected host: %v", err)
 	}
@@ -246,8 +249,23 @@ func TestGroupRoomAskNeedsAConnectedHost(t *testing.T) {
 		t.Fatalf("a request was kept: %+v", asked)
 	}
 	for _, agents := range [][]string{nil, {"operator"}, {"ok", "*"}} {
-		if _, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupAsk, Group: groupDesign, Agents: agents}); err == nil {
+		ask.Agents = agents
+		if _, err := f.run(t, ask); err == nil {
 			t.Fatalf("agents %q accepted", agents)
+		}
+	}
+	// A request for a room, claim or host other than the one listed now
+	// goes nowhere.
+	for _, change := range []func(*protocol.SpaceRequest){
+		func(r *protocol.SpaceRequest) { r.Contact = f.out },
+		func(r *protocol.SpaceRequest) { r.Claim = strings.Repeat("b", 32) },
+		func(r *protocol.SpaceRequest) { r.Room = "another" },
+	} {
+		stale := listed
+		stale.Agents = []string{"builder"}
+		change(&stale)
+		if _, err := f.run(t, stale); err == nil || strings.Contains(err.Error(), "connect to the host") {
+			t.Fatalf("asked for a room not as listed: %v", err)
 		}
 	}
 }

@@ -30,7 +30,8 @@ func (d *approvalDirectory) GroupLinks(context.Context, space.Pin) ([]space.Grou
 	return []space.GroupLink{d.link}, nil
 }
 
-func TestGroupApprovalRefreshesSignedRoster(t *testing.T) {
+func pairedGroupFixture(t *testing.T, second crypto.Signer) (retryFixture, *approvalDirectory, ed25519.PrivateKey, string) {
+	t.Helper()
 	f := newRetryFixture(t)
 	ctx := context.Background()
 	ep, err := f.h.PairingEndpoint()
@@ -46,8 +47,7 @@ func TestGroupApprovalRefreshesSignedRoster(t *testing.T) {
 	messageWorkerOK(t, err)
 	m := first.SpaceMap
 	m.Format = pairbook.MapFormatOrg
-	_, second, err := ed25519.GenerateKey(rand.Reader)
-	messageWorkerOK(t, err)
+
 	var contact string
 	for i, key := range []crypto.Signer{ep.Identity, second} {
 		id := pairbook.PersonID{byte(i + 1)}
@@ -70,6 +70,17 @@ func TestGroupApprovalRefreshesSignedRoster(t *testing.T) {
 	dir := &approvalDirectory{retryDirectory: f.d, link: link, current: pairbook.SignSpaceMap(ownerKey, m)}
 	f.h.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) { return dir, nil }})
 	messageWorkerOK(t, f.h.KeepSpaceMap(ctx, hubSpaceID, dir.current))
+
+	return f, dir, ownerKey, contact
+}
+func TestGroupApprovalRefreshesSignedRoster(t *testing.T) {
+	ctx := context.Background()
+	_, second, err := ed25519.GenerateKey(rand.Reader)
+	messageWorkerOK(t, err)
+	f, dir, ownerKey, contact := pairedGroupFixture(t, second)
+	link := dir.link
+	room := *link.Room
+	m := dir.current.SpaceMap
 	d := store.RoomJoinDecision{Space: hubSpaceID, Group: link.ID, Claim: room.Claim, Contact: contact}
 	check := func() error { return f.h.mayAdmit(ctx, ctx, f.pin, d) }
 	messageWorkerOK(t, check())
