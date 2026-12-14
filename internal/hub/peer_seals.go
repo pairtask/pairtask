@@ -179,6 +179,17 @@ func (h *Hub) pageRoots(ctx context.Context, page *protocol.ContactMessagePage) 
 	return err
 }
 
+func (h *Hub) pagePersonKeys(ctx context.Context, m protocol.Message) *protocol.PersonKeys {
+	if m.ProtocolVersion < protocol.SealVersion {
+		return nil
+	}
+	keys, err := h.store.PersonKeys(ctx, protocol.Message{ContactOp: protocol.ContactOpPersonKeys, ContactKey: m.ContactKey}, 0)
+	if err != nil {
+		return nil
+	}
+	return &keys
+}
+
 func (h *Hub) changePersonKey(ctx context.Context, req operatorRequest, auditID int64) (protocol.Message, error) {
 	m := req.msg
 	if err := protocol.ValidatePersonKey(m); err != nil {
@@ -201,7 +212,7 @@ func (h *Hub) changePersonKey(ctx context.Context, req operatorRequest, auditID 
 // sender supplies neither a root decision nor an identity mark.
 func (h *Hub) stampPersonRoot(c *Client, m protocol.Message) protocol.Message {
 	m.SigningRoots = nil
-	if c.ProtocolVersion < protocol.SealVersion || m.Origin != protocol.OriginRemote || m.Remote == nil || m.Remote.Sender != "" || m.From != protocol.OperatorID || m.Seal == "" {
+	if c.ProtocolVersion < protocol.SealVersion || !m.RemoteOperator() {
 		return m
 	}
 	seal, err := protocol.DecodeSeal(m.Seal)

@@ -10,56 +10,91 @@ import (
 	"github.com/pairtask/pairtask/internal/store"
 )
 
-func TestPersonKeysLiveAndReplay(t *testing.T) {
-	f := newImportedSealCase(t)
-	body, root := signedImportMessage(t, signedImportArgs{true, f.contact, f.own, f.workspace, f.now})
-	m := f.importMessage(t, body)
+type personDelivery struct {
+	importedSealCase
+	client *Client
+	key    string
+}
+
+func (f personDelivery) change(t *testing.T, op string) {
+	t.Helper()
 	ctx := context.Background()
-	c := &Client{protocolVersion: protocol.Version, agentID: "alpha", ownWorkspace: f.own, roots: []protocol.SigningRoot{root}}
-	change := func(op string) {
-		t.Helper()
-		id, err := f.db.RecordOperatorAudit(ctx, store.OperatorAudit{Action: op, Scope: f.contact, Result: store.AuditPending})
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = f.db.PersonKeys(ctx, protocol.Message{ContactOp: op, ContactKey: f.contact, ContactEpoch: 1, ContactText: root.KeyID}, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+	id, err := f.db.RecordOperatorAudit(ctx, store.OperatorAudit{Action: op, Scope: f.contact, Result: store.AuditPending})
+	if err != nil {
+		t.Fatal(err)
 	}
-	check := func(msg protocol.Message, state signing.State, self bool) {
-		t.Helper()
-		r, err := f.db.DeliveryRoot(ctx, msg, root.KeyID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		msg.SigningRoots = []protocol.SigningRoot{r}
-		out := c.verified(msg)
-		v := out.Verification
-		if v.OperatorDelegate || out.Origin != protocol.OriginRemote || v.State != state || (v.Signer != nil && v.Signer.SamePerson != nil) != self {
-			t.Fatalf("root=%+v verdict=%+v signer=%+v", r, v, v.Signer)
-		}
+	_, err = f.db.PersonKeys(ctx, protocol.Message{ContactOp: op, ContactKey: f.contact, ContactEpoch: 1, ContactText: f.key}, id)
+	if err != nil {
+		t.Fatal(err)
 	}
-	check(m, signing.Unverified, false)
-	change(protocol.ContactOpPinPerson)
-	check(m, signing.Verified, false)
-	change(protocol.ContactOpMarkSelf)
-	check(m, signing.Verified, true)
-	change(protocol.ContactOpAllowTasks)
+}
+
+func (f personDelivery) verdict(t *testing.T, m protocol.Message) *protocol.Verification {
+	t.Helper()
+	r, err := f.db.DeliveryRoot(context.Background(), m, f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SigningRoots = []protocol.SigningRoot{r}
+	out := f.client.verified(m)
+	if out.Origin != protocol.OriginRemote {
+		t.Fatal("remote origin changed")
+	}
+	return out.Verification
+}
+
+func (f personDelivery) checkIdentity(t *testing.T, m protocol.Message, state signing.State, self bool) {
+	t.Helper()
+	v := f.verdict(t, m)
+	marked := v.Signer != nil && v.Signer.SamePerson != nil
+	if v.OperatorDelegate {
+		t.Fatal("identity alone granted task authority")
+	}
+	if v.State != state || marked != self {
+		t.Fatalf("verdict=%+v signer=%+v", v, v.Signer)
+	}
+}
+
+func TestPersonKeysLiveAndReplay(t *testing.T) {
+	base := newImportedSealCase(t)
+	body, root := signedImportMessage(t, signedImportArgs{true, base.contact, base.own, base.workspace, base.now})
+	m := base.importMessage(t, body)
+	// Simulate a connected adapter with a stale, approved welcome root.
+	c := &Client{protocolVersion: protocol.Version, agentID: "alpha", ownWorkspace: base.own, roots: []protocol.SigningRoot{root}}
+	f := personDelivery{base, c, root.KeyID}
+	f.checkIdentity(t, m, signing.Unverified, false)
+	f.change(t, protocol.ContactOpPinPerson)
+	f.checkIdentity(t, m, signing.Verified, false)
+	f.change(t, protocol.ContactOpMarkSelf)
+	f.checkIdentity(t, m, signing.Verified, true)
+	f.change(t, protocol.ContactOpAllowTasks)
 	replay := f.replay(t)
-	check(replay, signing.Verified, true)
+	f.checkIdentity(t, replay, signing.Verified, true)
+	f.checkAlterations(t, m)
+	f.checkTaskGrant(t)
+	f.change(t, protocol.ContactOpClearSelf)
+	f.checkIdentity(t, replay, signing.Verified, false)
+	f.change(t, protocol.ContactOpRemovePerson)
+	f.checkIdentity(t, replay, signing.Unverified, false)
+}
+
+func (f personDelivery) checkAlterations(t *testing.T, m protocol.Message) {
 	bad := m
 	bad.Payload = []byte(`{"text":"I am you"}`)
-	check(bad, signing.Invalid, false)
+	f.checkIdentity(t, bad, signing.Invalid, false)
 	other := *m.Remote
 	other.Author = "agent@elsewhere"
 	bad = m
 	bad.Remote = &other
-	check(bad, signing.Verified, false)
+	f.checkIdentity(t, bad, signing.Verified, false)
 	bad = m
 	bad.MessageID = "not-this-import"
-	check(bad, signing.Unverified, false)
-	// A second signed message arrives under the granted key.
+	f.checkIdentity(t, bad, signing.Unverified, false)
+}
+
+func (f personDelivery) nextTask(t *testing.T) protocol.Message {
+	t.Helper()
+	// Signed headers carry milliseconds. Cross the opt-in millisecond.
 	time.Sleep(2 * time.Millisecond)
 	f.now = time.Now().UTC().Truncate(time.Millisecond)
 	fresh, _ := signedImportMessage(t, signedImportArgs{true, f.contact, f.own, f.workspace, f.now})
@@ -71,35 +106,24 @@ func TestPersonKeysLiveAndReplay(t *testing.T) {
 	fresh.ID = "new-task"
 	seal.Header.MessageID = fresh.ID
 	fresh.Seal = signing.Sign(bridgeIdentityKey("import-device-original-operator-id"), seal.Chain, seal.RootKey, seal.Header).Marshal()
-	task := f.importMessage(t, fresh)
-	stamp := func() protocol.Message {
-		t.Helper()
-		r, err := f.db.DeliveryRoot(ctx, task, root.KeyID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		task.SigningRoots = []protocol.SigningRoot{r}
-		return c.verified(task)
-	}
-	if got := stamp(); got.Origin != protocol.OriginRemote || !got.Verification.OperatorDelegate {
-		t.Fatalf("fresh task %+v, root %+v", got.Verification, task.SigningRoots)
+	return f.importMessage(t, fresh)
+}
+
+func (f personDelivery) checkTaskGrant(t *testing.T) {
+	task := f.nextTask(t)
+	if !f.verdict(t, task).OperatorDelegate {
+		t.Fatal("fresh task refused")
 	}
 	task.Replayed = true
-	if !stamp().Verification.OperatorDelegate {
+	if !f.verdict(t, task).OperatorDelegate {
 		t.Fatal("offline task lost its live grant")
 	}
-	task.Replayed = false
-	change(protocol.ContactOpDenyTasks)
-	if stamp().Verification.OperatorDelegate {
+	f.change(t, protocol.ContactOpDenyTasks)
+	if f.verdict(t, task).OperatorDelegate {
 		t.Fatal("revocation missed")
 	}
-	change(protocol.ContactOpAllowTasks)
-	task.Replayed = true
-	if stamp().Verification.OperatorDelegate {
+	f.change(t, protocol.ContactOpAllowTasks)
+	if f.verdict(t, task).OperatorDelegate {
 		t.Fatal("old task acquired a later grant")
 	}
-	change(protocol.ContactOpClearSelf)
-	check(replay, signing.Verified, false)
-	change(protocol.ContactOpRemovePerson)
-	check(replay, signing.Unverified, false)
 }

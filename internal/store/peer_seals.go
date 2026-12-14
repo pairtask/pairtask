@@ -267,7 +267,7 @@ func (s *Store) AcceptPersonKey(ctx context.Context, contact, keyID string, at t
 	if seen == 0 {
 		return ErrNoSuchPersonKey
 	}
-	if err := pinContactPerson(ctx, tx, contact, keyID, at); err != nil {
+	if err := pinContactPerson(ctx, tx, personPin{contact, keyID}, at); err != nil {
 		return err
 	}
 	return tx.Commit()
