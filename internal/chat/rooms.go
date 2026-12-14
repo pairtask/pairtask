@@ -36,18 +36,26 @@ func roomEntryViews(e *entry) []viewKey {
 
 // roomsCommand is /room: open a room's tab (creating the room when new), or
 // add or remove members.
+// roomsCommand is /rooms: /room's words, and in a team space's tab the
+// words for its groups' rooms (#643).
 func (m *Model) roomsCommand(arg argument) tea.Cmd {
-	fields := strings.Fields(string(arg))
-	switch {
-	case len(fields) == 0:
-		m.panel = &panel{kind: panelRooms}
-		return nil
-	case fields[0] == "add" || fields[0] == "remove":
-		return m.roomMembersCommand(fields)
-	case fields[0] == "delete":
-		return m.deleteRoom(fields[1])
+	fields := roomFirst(strings.Fields(string(arg)))
+	if len(fields) > 0 {
+		if s, ok := roomsSpec(fields[0]); ok {
+			return m.roomsGroupCommand(s, argument(strings.Join(fields[1:], " ")))
+		}
 	}
-	return m.openRoom(fields[0])
+	return m.roomCommand(argument(strings.Join(fields, " ")))
+}
+
+// roomsGroupCommand runs a /rooms word that acts on the team space's
+// groups (#643), with the checks its old command had.
+func (m *Model) roomsGroupCommand(s spaceSpec, arg argument) tea.Cmd {
+	if err := m.spaceGate(arg); err != nil {
+		m.status = "/rooms " + s.rooms + " " + err.Error()
+		return nil
+	}
+	return m.spaceCommandRun(s.verb, arg)
 }
 
 // openRoom selects a room's tab, asking the broker to create it first when
@@ -71,10 +79,20 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 	if fields[0] == "remove" {
 		op = protocol.RoomOpRemove
 	}
-	var cmds []tea.Cmd
+	// Every member is read first: one refused sends none, so a change is
+	// never sent in part.
+	reqs := make([]protocol.Message, 0, len(fields)-2)
 	for _, id := range fields[2:] {
-		req := protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: fields[1], AgentID: strings.TrimPrefix(id, "@")}
-		cmds = append(cmds, m.request(kindRoom, qualifiedMember(req)))
+		req, ok := m.memberRequest(roomChange{op: op, action: fields[0], room: fields[1]}, id)
+		if !ok {
+			m.status = safe(id) + ": that workspace's name changed since it was offered; pick it again"
+			return nil
+		}
+		reqs = append(reqs, req)
+	}
+	cmds := make([]tea.Cmd, 0, len(reqs))
+	for _, req := range reqs {
+		cmds = append(cmds, m.request(kindRoom, req))
 	}
 	m.status = fmt.Sprintf("%s %d in #%s…", op, len(fields)-2, fields[1])
 	return tea.Batch(cmds...)
@@ -151,13 +169,14 @@ func roomArg(a argument) error {
 	if _, ok := roomVerbArgs[fields[0]]; ok {
 		return roomVerbArg(fields)
 	}
+
 	if len(fields) > 1 {
 		return errors.New(roomUsage)
 	}
 	return protocol.ValidateRoomID(fields[0])
 }
 
-const roomUsage = "usage: /room NAME, /room add NAME @a, /room remove NAME @a, /room delete NAME"
+const roomUsage = "usage: /rooms NAME, /rooms add NAME @a, /rooms remove NAME @a, /rooms delete NAME"
 
 // roomVerbArgs is how many words each /room verb needs, itself included;
 // add and remove take any number of members after the room.
@@ -172,6 +191,21 @@ func roomVerbArg(fields []string) error {
 		return fmt.Errorf("usage: /room %s ROOM @agent …", verb)
 	}
 	return protocol.ValidateRoomID(fields[1])
+}
+
+// memberRequest is the room change for one member word. An agent of a
+// paired machine is named by the machine's key whenever the chat knows
+// which machine the word means (#643); ok is false when its label moved.
+func (m *Model) memberRequest(ch roomChange, id string) (protocol.Message, bool) {
+	req := qualifiedMember(protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: ch.op, Room: ch.room, AgentID: strings.TrimPrefix(id, "@")})
+	if req.Workspace == "" {
+		return req, true
+	}
+	contact, ok := m.pickedContact(ch, id)
+	if contact != "" {
+		req.ContactKey, req.Workspace = contact, ""
+	}
+	return req, ok
 }
 
 // qualifiedMember reads a member request's agent@workspace, split at the

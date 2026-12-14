@@ -176,7 +176,7 @@ func (p *PeerMessages) PendingRoomJoins(ctx context.Context, contact string, max
 	var out []messaging.RoomJoin
 	err := p.inTx(ctx, contact, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT side, space, grp, claim, room, state, seq, request_seq, at, agents FROM room_join_notices
-WHERE contact = ? AND pairing_epoch = `+currentEpoch+` AND direction = 'out' AND pending = 1 ORDER BY at, rowid LIMIT ?`,
+WHERE contact = ? AND pairing_epoch = `+currentEpoch+` AND direction = 'out' AND side = 2 AND pending = 1 ORDER BY at, rowid LIMIT ?`,
 			contact, contact, sessionBudget.clamp(budget{max, 0}).count)
 		if err != nil {
 			return err
@@ -226,10 +226,13 @@ WHERE contact = ? AND pairing_epoch = `+currentEpoch+` AND direction = 'out' AND
 // this side's request as it stands. The reason says why a notice is
 // dropped for good.
 func (p *PeerMessages) ReceiveRoomJoin(ctx context.Context, contact string, n messaging.RoomJoin, at time.Time) (string, error) {
-	roster := RosterUnavailable
 	if n.Side == messaging.RoomJoinMember {
-		roster = p.roster.ask(n.Space, n.Group, contact) // before the transaction: it never waits on this database
+		// Asking to join was retired (#643): no room here takes requests,
+		// so an older peer's ask is answered as for a room not hosted
+		// here, and nothing is kept for anyone to answer.
+		return messaging.RoomJoinNotHost, nil
 	}
+	roster := RosterUnavailable
 	var reason string
 	err := p.inTx(ctx, contact, func(tx *sql.Tx) error {
 		k, err := currentPairing(ctx, tx, contact)

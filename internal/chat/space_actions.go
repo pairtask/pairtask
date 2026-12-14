@@ -57,29 +57,43 @@ type spaceSpec struct {
 	verb        spaceVerb
 	usage, help string
 	check       func(argument) error
+	// rooms is the /rooms word that replaced this command (#643), which
+	// makes the command itself deprecated; "" for a current command.
+	rooms string
 }
 
 // command is the spec as a slash command acting on the selected space tab's
 // space.
 func (s spaceSpec) command() command {
-	return command{name: string(s.verb), usage: s.usage, help: s.help, check: s.check, gate: (*Model).spaceGate,
+	c := command{name: string(s.verb), usage: s.usage, help: s.help, check: s.check, gate: (*Model).spaceGate,
 		run: func(m *Model, arg argument) tea.Cmd { return m.spaceCommandRun(s.verb, arg) }, available: (*Model).inSpaceTab}
+	if s.rooms != "" {
+		c.deprecated = "/rooms " + s.rooms
+		c.run = func(m *Model, arg argument) tea.Cmd { return m.spaceCommandRunAs(s.verb, arg, c.name) }
+	}
+	return c
+}
+
+// roomsSpec is the deprecated space command a /rooms word stands for.
+func roomsSpec(word string) (spaceSpec, bool) {
+	for _, s := range spaceSpecs {
+		if s.rooms != "" && s.rooms == word {
+			return s, true
+		}
+	}
+	return spaceSpec{}, false
 }
 
 var spaceSpecs = []spaceSpec{
-	{"share", "AGENT", "in a space tab: list this workspace's agent in the space", oneWord("AGENT")},
-	{"unshare", "AGENT", "in a space tab: stop listing this workspace's agent in the space", oneWord("AGENT")},
-	{"invite", "", "in a space tab: a one-time invite link, shown once here", noArgs},
-	{"requests", "", "in a space tab: the join requests waiting for you, the owner", noArgs},
-	{"approve", "PERSON", "in a space tab: admit a join (a lineage or request prefix from /requests)", oneWord("PERSON")},
-	{"groups", "", "in a space tab: your groups, each one's room and the requests to join it", noArgs},
-	{"host", "GROUP ROOM", "in a space tab: host a room here for a group; adds nobody", anyArg},
-	{"unhost", "GROUP", "in a space tab: stop being listed as a group's host; the room stays", oneWord("GROUP")},
-	{"ask", "GROUP AGENT...", "in a space tab: ask the group's host to add your agents to its room", anyArg},
-	{"withdraw", "GROUP", "in a space tab: take your request to join a group's room back", oneWord("GROUP")},
-	{"admit", "GROUP WORKSPACE AGENT...", "in a space tab, as host: add the named agents a workspace asked to join with", anyArg},
-	{"decline", "GROUP WORKSPACE", "in a space tab, as host: decline a workspace's request", anyArg},
-	{"leave", "[SPACE NAME]", "in a space tab: say what leaving takes; with the space's name, leave", anyArg},
+	{"share", "AGENT", "in a space tab: list this workspace's agent in the space", oneWord("AGENT"), ""},
+	{"unshare", "AGENT", "in a space tab: stop listing this workspace's agent in the space", oneWord("AGENT"), ""},
+	{"invite", "", "in a space tab: a one-time invite link, shown once here", noArgs, ""},
+	{"requests", "", "in a space tab: the join requests waiting for you, the owner", noArgs, ""},
+	{"approve", "PERSON", "in a space tab: admit a join (a lineage or request prefix from /requests)", oneWord("PERSON"), ""},
+	{"groups", "", "in a space tab: your groups, each one's room and the requests to join it", noArgs, "groups"},
+	{"host", "GROUP ROOM", "in a space tab: host a room here for a group; adds nobody", anyArg, "offer"},
+	{"unhost", "GROUP", "in a space tab: stop being listed as a group's host; the room stays", oneWord("GROUP"), "unoffer"},
+	{"leave", "[SPACE NAME]", "in a space tab: say what leaving takes; with the space's name, leave", anyArg, ""},
 }
 
 func init() {
@@ -122,6 +136,9 @@ type spaceActionState struct {
 	seq     uint64
 	running bool
 	leave   leavePermit
+	// deprecated is the old command the running one was typed as, whose
+	// outcome then says what replaced it (#643).
+	deprecated string
 }
 
 // leavePermit: /leave showed what would leave this space, at this map.
@@ -134,6 +151,13 @@ type leavePermit struct {
 }
 
 func (m *Model) spaceCommandRun(verb spaceVerb, arg argument) tea.Cmd {
+	return m.spaceCommandRunAs(verb, arg, "")
+}
+
+// spaceCommandRunAs runs the command; typed is the deprecated name it was
+// typed as, "" for its current one. Only a command that starts takes the
+// note, so a refused one never labels another's answer.
+func (m *Model) spaceCommandRunAs(verb spaceVerb, arg argument, typed string) tea.Cmd {
 	if m.spaceAction.running {
 		m.status = "/" + string(verb) + ": an action is running; wait for it to finish"
 		return nil
@@ -146,7 +170,9 @@ func (m *Model) spaceCommandRun(verb spaceVerb, arg argument) tea.Cmd {
 			return nil
 		}
 	}
-	return m.startSpaceAction(req)
+	cmd := m.startSpaceAction(req)
+	m.spaceAction.deprecated = typed
+	return cmd
 }
 
 // leaveRequest: /leave alone shows what would leave; /leave with the
@@ -196,6 +222,7 @@ func (m *Model) spaceName(id spaceID) string {
 // already taken its mark.
 func (m *Model) startSpaceAction(req SpaceActionRequest) tea.Cmd {
 	m.status = "/" + req.Verb + " …"
+	m.spaceAction.deprecated = ""
 	if m.panel != nil && m.panel.kind == panelSpace {
 		m.panel = nil // the last result gives way to the next command's
 	}
@@ -210,6 +237,17 @@ func (m *Model) startSpaceAction(req SpaceActionRequest) tea.Cmd {
 		res, err := run(ctx, req)
 		return SpaceActionDone{Request: req, Result: res, Err: err, seq: seq, gen: gen}
 	}
+}
+
+// deprecationNote says, once, that the command just answered was typed
+// under a deprecated name, and what replaced it; "" otherwise.
+func (m *Model) deprecationNote() string {
+	old := m.spaceAction.deprecated
+	m.spaceAction.deprecated = ""
+	if old == "" {
+		return ""
+	}
+	return "/" + old + " is deprecated: use " + byName(old).deprecated + " · "
 }
 
 // dropSpaceAction forgets what the space tab was showing or allowing: its
@@ -234,15 +272,19 @@ func (m *Model) onSpaceActionDone(d SpaceActionDone) tea.Cmd {
 		m.status = "/" + d.Request.Verb + ": the space changed while it ran; run it again"
 		return nil
 	}
+	note := m.deprecationNote()
 	if d.Err != nil {
-		m.status = "/" + d.Request.Verb + ": " + spaceActionError(spaceVerb(d.Request.Verb), d.Err)
+		m.status = note + "/" + d.Request.Verb + ": " + spaceActionError(spaceVerb(d.Request.Verb), d.Err)
 		return nil
 	}
 	if d.shown() {
+		if note != "" {
+			d.Result.Text = strings.TrimSpace(note) + "\n" + d.Result.Text
+		}
 		m.showSpaceResult(d)
 		return nil
 	}
-	m.status = spaceActionLine(d)
+	m.status = note + spaceActionLine(d)
 	if !d.changes() {
 		return nil
 	}
@@ -266,7 +308,7 @@ func (d SpaceActionDone) shown() bool {
 	switch d.Request.Verb {
 	case "invite", "requests":
 		return true
-	case "groups", "host", "unhost", "ask", "withdraw", "admit", "decline":
+	case "groups", "host", "unhost":
 		return true // each answers with the groups as they stand, several lines (#628)
 	case "leave":
 		return !d.Request.Confirm

@@ -285,7 +285,9 @@ func (m *Model) helpRows() []string {
 		"Commands",
 	}
 	for _, c := range commands {
-		rows = append(rows, fmt.Sprintf("  /%-8s %-14s %s", c.name, c.usage, c.help))
+		if c.deprecated == "" && !c.unlisted {
+			rows = append(rows, fmt.Sprintf("  /%-8s %-14s %s", c.name, c.usage, c.help))
+		}
 	}
 	return append(rows, "", "Shift+Enter detection: "+support)
 }

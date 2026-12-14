@@ -156,10 +156,14 @@ type Model struct {
 	sections  reviewPending // /reviews' paged sections (#286)
 	claims    claimView
 	rooms     []protocol.RoomInfo // rooms and members, from the snapshot (bounded)
-	roomsCut  bool                // the snapshot left rooms out
-	pairing   pairingView         // the last /pair snapshot, never its code
-	discovery discoveryView       // the last /pair find snapshot (#284)
-	reviews   reviewState         // review requests (#201): the last list and a request in flight
+	// roomPicks are the paired machines the /rooms picker meant by each
+	// @agent@label it offered (#643), so a choice sent later still means
+	// that machine, or is refused if the label moved.
+	roomPicks map[string]string
+	roomsCut  bool          // the snapshot left rooms out
+	pairing   pairingView   // the last /pair snapshot, never its code
+	discovery discoveryView // the last /pair find snapshot (#284)
+	reviews   reviewState   // review requests (#201): the last list and a request in flight
 	spaceTabs spaceTabsState
 	// spaceAction is the space tab's one running command (#500).
 	spaceAction spaceActionState

@@ -1110,6 +1110,8 @@ A message that crosses a pairing link carries its sender's seal end to end, and 
 
 A workspace asks the host of a group's room to admit some of its agents, and the host says what its operator decided (#628). The operator's side is the `map_group_*` ops of `operator_space`, advertised as capability `group_rooms`; see [Group rooms](operator-chat.md#group-rooms).
 
+**Retired (#643).** Asking to join and admitting were removed: the ops `map_group_ask`, `map_group_withdraw` and `map_group_decide` are gone, and no workspace sends `asked` or `withdrawn` any more. The frames stay, so peers at v16 and later keep their sessions. A member's notice is answered `not_host` and nothing is kept; a host's outcome for a request made earlier is still settled as below. `map_group_rooms` lists groups, hosts and the members of a room hosted here, with no requests.
+
 - **Peer messaging v16** (`RoomJoinVersion`): a phase of its own after claims. Each side sends the notices it owes, each answered before the next. The identity phase moved to v17. A store that keeps no join notices stops at v15.
 - **`FrameRoomJoin` (40)**, ten text fields: side (`1` member, `2` host), space, group and claim (32 lower-case hex each), room, state, seq, request_seq, time (RFC 3339, UTC), and the agents joined by a newline.
   - A member sends `asked` (1 to 16 agents) or `withdrawn` (none), with request_seq equal to seq.

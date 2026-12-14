@@ -6,7 +6,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -275,66 +274,13 @@ func TestGroupRoomDriftIsFlaggedNotApplied(t *testing.T) {
 	}
 }
 
-func (f groupFixture) listedAsk(agents ...string) protocol.SpaceRequest {
-	return protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupAsk, Group: groupDesign, Contact: f.other, Claim: groupClaim, Room: "theirs", Agents: agents}
-}
-
-// Asking needs the host to be a contact: a request connects nothing.
-func TestGroupRoomAskNeedsAConnectedHost(t *testing.T) {
-	f := newGroupFixture(t)
-	f.d.links[0].Room = &space.GroupRoom{Host: f.other, Name: "theirs", Claim: groupClaim}
-	_, err := f.run(t, f.listedAsk("builder"))
-	if err == nil {
-		t.Fatal("asked an unconnected host")
-	}
-	if !strings.Contains(err.Error(), "connect to the host") {
-		t.Fatalf("refused for another reason: %v", err)
-	}
-	asked, err := f.h.store.RoomJoinsAsked(context.Background())
-	messageWorkerOK(t, err)
-	if len(asked) != 0 {
-		t.Fatalf("a request was kept: %+v", asked)
-	}
-}
-
-// Every agent a request names must be an agent.
-func TestGroupRoomAskNeedsValidAgents(t *testing.T) {
-	f := newGroupFixture(t)
-	f.d.links[0].Room = &space.GroupRoom{Host: f.other, Name: "theirs", Claim: groupClaim}
-	for _, agents := range [][]string{nil, {"operator"}, {"ok", "*"}} {
-		if _, err := f.run(t, f.listedAsk(agents...)); err == nil {
-			t.Fatalf("agents %q accepted", agents)
+// Asking to join and admitting were retired (#643): the ops are gone, so
+// no request reaches a host from here and nothing is admitted.
+func TestGroupRoomRequestOpsAreRetired(t *testing.T) {
+	for _, op := range []string{"map_group_ask", "map_group_withdraw", "map_group_decide"} {
+		if spaceOps[op] != nil {
+			t.Errorf("%s is still a space op", op)
 		}
-	}
-}
-
-// A request for a room, claim or host other than the one listed now goes
-// nowhere.
-func TestGroupRoomAskIsPinnedToTheListing(t *testing.T) {
-	f := newGroupFixture(t)
-	f.d.links[0].Room = &space.GroupRoom{Host: f.other, Name: "theirs", Claim: groupClaim}
-	for about, change := range map[string]func(*protocol.SpaceRequest){
-		"host":  func(r *protocol.SpaceRequest) { r.Contact = f.out },
-		"claim": func(r *protocol.SpaceRequest) { r.Claim = strings.Repeat("b", 32) },
-		"room":  func(r *protocol.SpaceRequest) { r.Room = "another" },
-	} {
-		stale := f.listedAsk("builder")
-		change(&stale)
-		_, err := f.run(t, stale)
-		if err == nil {
-			t.Fatalf("%s: asked for a room not as listed", about)
-		}
-		if !strings.Contains(err.Error(), "changed since it was listed") {
-			t.Fatalf("%s: refused for another reason: %v", about, err)
-		}
-	}
-}
-
-// A withdrawal with nothing asked is refused; it isn't a silent success.
-func TestGroupRoomWithdrawNeedsARequest(t *testing.T) {
-	f := newGroupFixture(t)
-	if _, err := f.run(t, protocol.SpaceRequest{Op: protocol.SpaceOpMapGroupWithdraw, Group: groupDesign}); err == nil {
-		t.Fatal("withdrew a request never made")
 	}
 }
 
