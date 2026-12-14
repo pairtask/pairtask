@@ -65,24 +65,37 @@ func waitChatSnapshot(t *testing.T, tr chat.Transport) {
 
 func waitChatNotice(t *testing.T, tr chat.Transport, notices <-chan string, contact, private string) {
 	t.Helper()
+	waitContactChange(t, tr, contact)
+	select {
+	case text := <-notices:
+		if strings.Contains(text, private) {
+			t.Fatal("notification disclosed message text")
+		}
+		if !strings.Contains(text, "unread") {
+			t.Fatal("missing unread count")
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("no unread notification beside chat")
+	}
+}
+
+func waitContactChange(t *testing.T, tr chat.Transport, contact string) {
+	t.Helper()
 	deadline := time.After(15 * time.Second)
-	seen, notified := false, false
-	for !seen || !notified {
+	for {
 		select {
 		case m, ok := <-tr.Incoming():
 			if !ok {
 				t.Fatal("chat disconnected")
 			}
-			if m.Event != nil && m.Event.Kind == protocol.EventContactMessagesChanged {
-				seen = seen || m.Event.ContactKey == contact
+			if m.Event == nil || m.Event.Kind != protocol.EventContactMessagesChanged {
+				continue
 			}
-		case text := <-notices:
-			if strings.Contains(text, private) {
-				t.Fatal("notification disclosed message text")
+			if m.Event.ContactKey == contact {
+				return
 			}
-			notified = strings.Contains(text, "unread")
 		case <-deadline:
-			t.Fatalf("chat updated %v, notification %v", seen, notified)
+			t.Fatal("chat missed the contact change")
 		}
 	}
 }
