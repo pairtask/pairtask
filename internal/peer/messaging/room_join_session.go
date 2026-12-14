@@ -81,7 +81,6 @@ func (s Session) sendRoomJoin(ctx context.Context, js RoomJoinStore, n RoomJoin)
 // receiveRoomJoins takes the peer's join notices, answering each, until
 // its End.
 func (s Session) receiveRoomJoins(ctx context.Context, r *Result) error {
-	js, _ := s.roomJoins()
 	for count := 0; ; count++ {
 		frame, err := s.Frames.Recv()
 		if err != nil {
@@ -94,7 +93,7 @@ func (s Session) receiveRoomJoins(ctx context.Context, r *Result) error {
 		if count >= 2*SessionMessages {
 			return fmt.Errorf("%w: more room joins and leaves than a session carries", ErrProtocol)
 		}
-		if err := s.answerJoinPhase(ctx, js, kind, frame, r); err != nil {
+		if err := s.answerJoinPhase(ctx, kind, frame, r); err != nil {
 			return err
 		}
 	}
@@ -102,10 +101,11 @@ func (s Session) receiveRoomJoins(ctx context.Context, r *Result) error {
 
 // answerJoinPhase answers one frame of the join phase: a join notice, or
 // from RoomLeaveVersion a leave.
-func (s Session) answerJoinPhase(ctx context.Context, js RoomJoinStore, kind byte, frame []byte, r *Result) error {
+func (s Session) answerJoinPhase(ctx context.Context, kind byte, frame []byte, r *Result) error {
 	if kind == FrameRoomLeave {
 		return s.answerRoomLeave(ctx, frame, r)
 	}
+	js, _ := s.roomJoins()
 	return s.answerRoomJoin(ctx, js, frame, r)
 }
 
