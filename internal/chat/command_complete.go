@@ -8,7 +8,7 @@ import (
 )
 
 // PickerArgument completes a command's argument: room names and the words
-// of /room, agent mentions in /room add|remove and /chat (#164), and the
+// of /rooms, agent mentions in /rooms add|remove and /chat (#164), and the
 // words and listed review IDs of /review status|cancel (#208).
 const PickerArgument = "argument"
 
@@ -51,7 +51,7 @@ func (m *Model) argumentCandidates(l argLine) []string {
 
 // argumentChoices offer each command's arguments.
 var argumentChoices = map[string]func(*Model, argLine) []string{
-	"room": (*Model).roomCompletions, "rooms": (*Model).roomsCompletions,
+	"rooms": (*Model).roomsCompletions,
 	"chat":  (*Model).chatCompletions,
 	"ack":   (*Model).ackCompletions,
 	"reply": (*Model).replyCompletions, "r": (*Model).replyCompletions,
@@ -123,18 +123,18 @@ func (m *Model) reviewIDs() []string {
 	return ids
 }
 
-// roomsCompletions are /room's, and as the first word in a team space's
+// roomsCompletions are /rooms': rooms and verbs, and as the first word in a team space's
 // tab the words for its groups' rooms (#643).
 //
-// The menu goes room first: /rooms offers the rooms (and, in a team
-// space's tab, groups), a room offers its actions, and an action offers
-// what it takes. The verb-first forms complete as /room's do. The legacy
-// group words (ask, withdraw, admit, decline, unoffer) run when typed but
-// aren't offered.
+// The menu goes room first: /rooms offers the rooms (in a team space's
+// tab also groups, and in a paired machine's tab post and leave, for its
+// rooms), a room offers its actions, and an action offers what it takes.
+// The verb-first forms complete too. The legacy group words (ask,
+// withdraw, admit, decline, unoffer) run when typed but aren't offered.
 func (m *Model) roomsCompletions(l argLine) []string {
 	switch {
 	case len(l.words) == 0:
-		return withPrefix(append(m.menuRooms(), m.groupsWord()...), l.current)
+		return withPrefix(slices.Concat(m.menuRooms(), m.groupsWord(), m.hostedWords()), l.current)
 	case isRoomsWord(l.words[0]):
 		if _, group := roomsSpec(l.words[0]); group {
 			return nil
@@ -147,9 +147,19 @@ func (m *Model) roomsCompletions(l argLine) []string {
 }
 
 // menuRooms are the rooms the /rooms menu lists: all but those named like
-// a /rooms word, which /room NAME still opens, so no entry is two things.
+// a /rooms word, which /rooms open NAME opens, so no entry is two things.
 func (m *Model) menuRooms() []string {
 	return slices.DeleteFunc(m.roomNames(), isRoomsWord)
+}
+
+// hostedWords are what the menu offers for the rooms of the machine whose
+// tab this is: post to one, or leave it. A room there is never in the
+// list of rooms here, so its word comes first.
+func (m *Model) hostedWords() []string {
+	if m.conv.selected.isContact() {
+		return []string{actionPost, actionLeave}
+	}
+	return nil
 }
 
 // groupsWord is the one group word the menu offers, in a team space's tab.
@@ -169,7 +179,7 @@ func (m *Model) actionsHere() []string {
 	return slices.DeleteFunc(slices.Clone(roomActions), func(a string) bool { return a == "offer" })
 }
 
-// roomActionCompletions complete /rooms ROOM ACTION ... as /room ACTION
+// roomActionCompletions complete /rooms ROOM ACTION ... as /rooms ACTION
 // ROOM ... does; offer's group is typed.
 func (m *Model) roomActionCompletions(l argLine) []string {
 	room, action := l.words[0], l.words[1]
@@ -216,13 +226,11 @@ func (m *Model) roomCompletions(l argLine) []string {
 	}
 	switch {
 	case len(l.words) == 0:
-		return withPrefix(append([]string{"add", "remove", "delete"}, m.roomNames()...), l.current)
-	case roomVerbArgs[l.words[0]] == 0:
-		return nil // /room NAME takes nothing more
+		return nil
 	case len(l.words) == 1:
 		return withPrefix(m.roomNames(), l.current)
-	case l.words[0] == "delete":
-		return nil // /room delete NAME takes nothing more
+	case l.words[0] == "delete" || l.words[0] == actionOpen:
+		return nil // /rooms delete NAME and /rooms open NAME take nothing more
 	}
 	room := l.words[1]
 	if l.words[0] == "remove" {

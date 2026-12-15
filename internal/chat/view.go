@@ -469,7 +469,7 @@ func (m *Model) audienceText(a audience) string {
 		r := m.compose.reply
 		return fmt.Sprintf("reply to #%d → %s · Esc cancels", r.seq, safe(r.sender))
 	case a.room != "":
-		return fmt.Sprintf("to #%s (%s)", safe(a.room), memberCount(m.roomInfo(a.room))) + addressedNote(a.mentions)
+		return fmt.Sprintf("to #%s (%s)", safe(a.room), memberCount(m.roomInfo(a.room))) + m.addressedIn(a.room, a.mentions)
 	case a.everyone:
 		return fmt.Sprintf("to everyone (%d online%s)", len(m.agents.list), m.partialNote())
 	}

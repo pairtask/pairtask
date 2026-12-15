@@ -13,8 +13,8 @@ func TestRoomsReplaceGroupVerbsInDiscovery(t *testing.T) {
 	m.conv.selected = spaceKey("0123456789abcdef0123456789abcdef")
 	names := m.commandCandidates("")
 	help := strings.Join(m.helpRows(), "\n")
-	if !slices.Contains(names, "rooms") && !slices.Contains(names, "room") {
-		t.Fatal("no room entry in the command picker")
+	if !slices.Contains(names, "rooms") || slices.Contains(names, "room") {
+		t.Fatalf("the command picker offers one room entry, /rooms: %v", names)
 	}
 	if !strings.Contains(help, "/rooms") {
 		t.Error("help does not mention /rooms")

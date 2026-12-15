@@ -37,7 +37,7 @@ func roomEntryViews(e *entry) []viewKey {
 
 // roomsCommand is /room: open a room's tab (creating the room when new), or
 // add or remove members.
-// roomsCommand is /rooms: /room's words, and in a team space's tab the
+// roomsCommand is /rooms: the room words, and in a team space's tab the
 // words for its groups' rooms (#643).
 func (m *Model) roomsCommand(arg argument) tea.Cmd {
 	fields := roomFirst(strings.Fields(string(arg)))
@@ -76,7 +76,7 @@ func (m *Model) openRoom(room string) tea.Cmd {
 
 func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 	if len(fields) < 3 {
-		m.status = "usage: /room " + fields[0] + " ROOM @agent …"
+		m.status = "usage: /rooms " + fields[0] + " ROOM @agent …"
 		return nil
 	}
 	op := protocol.RoomOpAdd
@@ -145,7 +145,7 @@ func (m *Model) roomInfo(id string) protocol.RoomInfo {
 func (m *Model) roomRows() []string {
 	rows := []string{titleStyle.Render("Rooms") + mutedStyle.Render("  (Esc closes)")}
 	if len(m.rooms) == 0 {
-		rows = append(rows, "  no rooms yet; /room NAME creates one and opens its tab")
+		rows = append(rows, "  no rooms yet; /rooms NAME creates one and opens its tab")
 	}
 	for _, r := range m.rooms {
 		members := "no members"
@@ -163,11 +163,15 @@ func (m *Model) roomRows() []string {
 	if m.roomsCut {
 		rows = append(rows, "  (room list is partial: more rooms exist than shown)")
 	}
-	return append(rows, mutedStyle.Render("  /rooms NAME opens a room · /rooms NAME add @a @b@machine · /rooms NAME add-person MACHINE · /rooms NAME remove @a"))
+	rows = append(rows, mutedStyle.Render("  /rooms NAME opens a room · /rooms NAME add @a @b@machine · /rooms NAME add-person MACHINE · /rooms NAME remove @a"))
+	if m.conv.selected.isContact() {
+		rows = append(rows, mutedStyle.Render("  this machine's rooms you're in: /rooms post ROOM TEXT · /rooms leave ROOM"))
+	}
+	return rows
 }
 
-// roomArg checks /room: nothing, a room name, or add/remove with a room and
-// agents.
+// roomArg checks a verb-first /rooms line: nothing, a room name, or a
+// verb with what it takes.
 func roomArg(a argument) error {
 	fields := strings.Fields(string(a))
 	if len(fields) == 0 {
@@ -183,17 +187,18 @@ func roomArg(a argument) error {
 	return protocol.ValidateRoomID(fields[0])
 }
 
-const roomUsage = "usage: /rooms NAME, /rooms add NAME @a, /rooms remove NAME @a, /rooms add-person NAME MACHINE, /rooms delete NAME, /rooms leave NAME"
+const roomUsage = "usage: /rooms NAME, /rooms open NAME, /rooms add NAME @a, /rooms remove NAME @a, /rooms add-person NAME MACHINE, /rooms delete NAME, /rooms post NAME TEXT, /rooms leave NAME"
 
-// roomVerbArgs is how many words each /room verb needs, itself included;
+// roomVerbArgs is how many words each /rooms verb needs, itself included;
 // add and remove take any number of members after the room, add-person
 // and remove-person any number of machines, and leave any number of
 // your agents, none for you (#643).
-var roomVerbArgs = map[string]int{"add": 3, "remove": 3, "delete": 2, actionAddPerson: 3, actionRemovePerson: 3, actionLeave: 2, actionPost: 3}
+var roomVerbArgs = map[string]int{"add": 3, "remove": 3, "delete": 2, actionOpen: 2, actionAddPerson: 3, actionRemovePerson: 3, actionLeave: 2, actionPost: 3}
 
 // roomVerbUsage is how a verb's line is written, for its refusal.
 var roomVerbUsage = map[string]string{
 	"delete":           "usage: /rooms delete NAME",
+	actionOpen:         "usage: /rooms open NAME",
 	actionAddPerson:    "usage: /rooms NAME add-person MACHINE …",
 	actionRemovePerson: "usage: /rooms NAME remove-person MACHINE …",
 	actionLeave:        "usage: /rooms leave NAME [@agent …], in the tab of the machine whose room it is",
@@ -208,10 +213,11 @@ func roomVerbArg(fields []string) error {
 	return protocol.ValidateRoomID(fields[1])
 }
 
-// roomVerbCount: n words are enough for verb, and for delete exactly so.
+// roomVerbCount: n words are enough for verb, and for delete and open
+// exactly so.
 func roomVerbCount(verb string, n int) bool {
 	want := roomVerbArgs[verb]
-	if verb == "delete" {
+	if verb == "delete" || verb == actionOpen {
 		return n == want
 	}
 	return n >= want

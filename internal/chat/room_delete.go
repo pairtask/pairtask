@@ -15,7 +15,7 @@ func (m *Model) deleteRoom(room string) tea.Cmd {
 
 // roomDeleted installs the rooms and hides the deleted room's tab like
 // /close: its messages stay in All, and an unsent draft stays with the
-// tab, which /room NAME reopens.
+// tab, which /rooms NAME reopens.
 func (m *Model) roomDeleted(req pendingRequest, resp protocol.Message) tea.Cmd {
 	if resp.Type != protocol.TypeOperatorRoomResult || resp.RoomList == nil {
 		m.status = "room delete refused: " + brokerReason(resp)
