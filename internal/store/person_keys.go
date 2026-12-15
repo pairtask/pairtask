@@ -34,7 +34,8 @@ func (s *Store) PersonKeys(ctx context.Context, m protocol.Message, auditID int6
 	if err := applyKeyRequest(ctx, tx, m, keyIntent{view.Pairing, auditID, link}); err != nil {
 		return view, err
 	}
-	view.Keys, err = readKeys(ctx, tx, view, link.space != "")
+	view.PairbookSelf = link.space != ""
+	view.Keys, err = readKeys(ctx, tx, view)
 	if err != nil {
 		return view, err
 	}
@@ -76,7 +77,7 @@ const personKeyRows = `SELECT k.key_id, COALESCE(r.approved,0), COALESCE(r.appro
  LEFT JOIN roster_tasks g ON g.contact=k.contact AND g.key_id=k.key_id AND g.pairing_epoch=?2
  WHERE k.contact=?1`
 
-func readKeys(ctx context.Context, tx *sql.Tx, v protocol.PersonKeys, roster bool) ([]protocol.PersonKey, error) {
+func readKeys(ctx context.Context, tx *sql.Tx, v protocol.PersonKeys) ([]protocol.PersonKey, error) {
 	rows, err := tx.QueryContext(ctx, personKeyRows+" ORDER BY k.first_seen,k.key_id", v.Contact, v.Pairing, time.Now().UnixMilli())
 	if err != nil {
 		return nil, err
@@ -88,7 +89,7 @@ func readKeys(ctx context.Context, tx *sql.Tx, v protocol.PersonKeys, roster boo
 		if err := rows.Scan(&k.KeyID, &k.Accepted, &k.Self, &k.Tasks, &k.TasksPaused); err != nil {
 			return nil, err
 		}
-		k.PairbookSelf = roster
+		k.PairbookSelf = v.PairbookSelf
 		keys = append(keys, k)
 	}
 	return keys, rows.Err()

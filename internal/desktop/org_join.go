@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/enroll"
-	"github.com/pairtask/pairtask/internal/personkey"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/space"
 	"github.com/pairtask/pairtask/internal/spaceowner"
@@ -266,15 +265,8 @@ func (n *Node) person() (spaceowner.Me, error) {
 	if n.joins.person != nil {
 		return *n.joins.person, nil
 	}
-	dir := filepath.Join(n.cfg.Dir, PersonDir)
-	keys, err := personkey.Load(dir)
-	if errors.Is(err, personkey.ErrNoKeys) {
-		keys, err = personkey.Create(dir)
-	}
+	keys, err := EnsurePersonKeys(filepath.Join(n.cfg.Dir, PersonDir))
 	if err != nil {
-		return spaceowner.Me{}, err
-	}
-	if err := ensureAnchor(dir, keys); err != nil {
 		return spaceowner.Me{}, err
 	}
 	me, err := spaceowner.Load(keys)
@@ -282,19 +274,6 @@ func (n *Node) person() (spaceowner.Me, error) {
 		n.joins.person = &me
 	}
 	return me, err
-}
-
-// ensureAnchor makes the person's anchor, without recovery, if it has none
-// yet (also after a start that stopped between the keys and the anchor).
-func ensureAnchor(dir string, keys *personkey.Keys) error {
-	if _, err := keys.Anchor(); err == nil {
-		return nil
-	}
-	_, _, err := personkey.CreateAnchor(dir, false, time.Now())
-	if errors.Is(err, personkey.ErrAnchorExists) {
-		return nil
-	}
-	return err
 }
 
 func enrollmentGuidance(state enrollState) string {

@@ -1104,7 +1104,29 @@ A message that crosses a pairing link carries its sender's seal end to end, and 
   - For a signed remote operator message, a supporting broker includes the current person root in `signing_roots` on delivery. This overrides the welcome for this message only. Older adapters need a reconnect to refresh their roots.
   - The adapter reports `verification.signer.same_person` with `by: "accepted"` and the local mark time in `since` only for a verified operator under a marked person key from this pairing. The signer key ID identifies the signing device. The mark binds its certificate issuer.
   - `verification.operator_delegate: true` permits task steering only. The message must be signed and staged after the current local opt-in, which must still hold at delivery, including on inbox recovery. Origin remains `remote`. Neither field comes from the paired sender.
-- **Local key controls.** Use `operator_contact` with `contact_op: "person_keys"`, a message ID and `contact_key`. The result carries `contact_page.person_keys` with `contact`, `pairing` and `keys`. Each entry has `key_id`, `accepted`, `self` and `tasks`. Mutations use `pin_person`, `remove_person`, `mark_self`, `clear_self`, `allow_tasks` or `deny_tasks`. Send protocol version 29 or later with the exact `contact_epoch` shown and the full person key ID in `contact_text`. A stale pairing or mismatched key state is refused.
+- **Local key controls.** Use `operator_contact` with `contact_op: "person_keys"`, a message ID and `contact_key`. The result carries `contact_page.person_keys` with `contact`, `pairing` and `keys`. Each entry has `key_id`, `accepted`, `self` and `tasks`. Mutations use `pin_person`, `remove_person`, `mark_self`, `clear_self`, `allow_tasks`, `allow_pairbook_tasks` or `deny_tasks`. Send protocol version 29 or later with the exact `contact_epoch` shown and the full person key ID in `contact_text`. A stale pairing or mismatched key state is refused.
+
+### Pairbook attribution and task permission
+
+The optional top-level `pairbook_self: true` means a current, verified
+Pairbook roster binds both workspaces to the same person. This can appear
+with `keys: []` before any signed message arrives. Names play no part in
+the match. A missing flag means there is no current confirmation.
+
+A directory that controls the signed roster can mislabel a machine as
+yours. Check the machine and signing key before enabling tasks. The
+directory cannot sign messages with your private key or grant tasks on
+your Mac. A misleading label could lead you to trust somebody else's
+key. Apps and agents also use the paired connection, so the connection
+alone cannot identify a personal message.
+
+`allow_pairbook_tasks` accepts the selected signing key and turns on
+tasks for that pairing in one local action. The receiver checks the
+direct operator signature, including the workspace, recipients, reply,
+message and time. Relayed authors and agent messages cannot qualify.
+An expired roster pauses this permission (`tasks_paused`). You can
+still turn it off. A suspension or loss of the binding ends the grant.
+Approvals, permissions and trust decisions stay local.
 
 ## Group room joins (peer v16)
 
