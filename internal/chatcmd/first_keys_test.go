@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 
 // identityBroker answers the person key registration as a broker would,
 // and counts the requests.
-func identityBroker(t *testing.T) (socket string, asked *int) {
+func identityBroker(t *testing.T) (socket string, asked *atomic.Int32) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "chatcmd")
 	if err != nil {
@@ -31,7 +32,7 @@ func identityBroker(t *testing.T) (socket string, asked *int) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
-	asked = new(int)
+	asked = new(atomic.Int32)
 	go func() {
 		for {
 			conn, err := l.Accept()
@@ -40,7 +41,7 @@ func identityBroker(t *testing.T) (socket string, asked *int) {
 			}
 			var req protocol.Message
 			if protocol.ReadFrame(bufio.NewReader(conn), &req) == nil {
-				*asked++
+				asked.Add(1)
 				protocol.WriteFrame(conn, protocol.Message{Type: protocol.TypeOperatorIdentityResult, MessageID: req.MessageID,
 					Identity: &protocol.IdentityView{Workspace: "sha256:" + strings.Repeat("a", 64)}})
 			}
@@ -91,8 +92,8 @@ func TestUnsignedMakesNoKeys(t *testing.T) {
 	if _, err := personkey.Load(keys); !errors.Is(err, personkey.ErrNoKeys) {
 		t.Fatalf("keys were made: %v", err)
 	}
-	if *asked != 0 {
-		t.Fatalf("asked the broker %d times", *asked)
+	if n := asked.Load(); n != 0 {
+		t.Fatalf("asked the broker %d times", n)
 	}
 }
 
@@ -178,7 +179,7 @@ func TestKeysWithoutAnAnchorStillSign(t *testing.T) {
 	if seal, err := launchWith(socket, keys).sealer(context.Background(), &bytes.Buffer{}); err != nil || seal == nil {
 		t.Fatalf("no sealer: %v", err)
 	}
-	if *asked != 1 {
-		t.Fatalf("asked the broker %d times", *asked)
+	if n := asked.Load(); n != 1 {
+		t.Fatalf("asked the broker %d times", n)
 	}
 }
