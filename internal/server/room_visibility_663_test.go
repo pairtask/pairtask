@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -19,35 +20,10 @@ func TestRoomVisibility663(t *testing.T) {
 			worker := mcpAgent(t, sides[1].f.agent, "worker")
 			host, guest, _ := remoteRoomPairFrom(t, sides, room, "worker")
 			mcpTool(t, worker, "join_room", map[string]any{"room": room})
+			visibility := roomVisibility{guest, worker, room}
 			check := func(person, agent bool) {
 				t.Helper()
-				deadline := time.Now().Add(4 * time.Second)
-				for {
-					reply := guest.f.send(protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpHostedRooms, ContactKey: guest.key})
-					if reply.HostedRooms == nil || reply.HostedRooms.Contact != guest.key {
-						t.Fatalf("missing hosted list for guest: %+v", reply.HostedRooms)
-					}
-					people := reply.HostedRooms.Rooms
-					rows := mcpTool(t, worker, "list_rooms", map[string]any{})
-					local, _ := rows["rooms"].([]any)
-					if len(local) != 1 || local[0] != room {
-						t.Fatalf("local namesake changed: %v", rows)
-					}
-					hosted, _ := rows["hosted_rooms"].([]any)
-					hasPerson := len(people) == 1 && people[0].Room == room
-					hasAgent := false
-					if len(hosted) == 1 {
-						row, _ := hosted[0].(map[string]any)
-						hasAgent = row["room"] == room && row["workspace"] == guest.key
-					}
-					if hasPerson == person && hasAgent == agent && (person || len(people) == 0) && (agent || len(hosted) == 0) {
-						return
-					}
-					if time.Now().After(deadline) {
-						t.Fatalf("want person=%t agent=%t, got person=%+v agent=%v", person, agent, people, rows)
-					}
-					time.Sleep(50 * time.Millisecond)
-				}
+				visibility.wait(t, person, agent)
 			}
 			leavePerson := func() { guest.personRoomChange("leave_hosted", room); waitForGuestExit(t, host, room, "") }
 			leaveAgent := func() {
@@ -78,4 +54,64 @@ func TestRoomVisibility663(t *testing.T) {
 			check(false, false)
 		})
 	}
+}
+
+type roomVisibility struct {
+	guest  instantSide
+	worker *mcp.ClientSession
+	room   string
+}
+
+func (v roomVisibility) wait(t *testing.T, person, agent bool) {
+	t.Helper()
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		people := v.personRooms(t)
+		rows := v.agentRooms(t)
+		if v.personMatches(people, person) && v.agentMatches(rows, agent) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("want person=%t agent=%t, got person=%+v agent=%v", person, agent, people, rows)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func (v roomVisibility) personRooms(t *testing.T) []protocol.HostedRoom {
+	t.Helper()
+	reply := v.guest.f.send(protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpHostedRooms, ContactKey: v.guest.key})
+	if reply.HostedRooms == nil || reply.HostedRooms.Contact != v.guest.key {
+		t.Fatalf("missing hosted list for guest: %+v", reply.HostedRooms)
+	}
+	return reply.HostedRooms.Rooms
+}
+
+func (v roomVisibility) agentRooms(t *testing.T) map[string]any {
+	t.Helper()
+	rows := mcpTool(t, v.worker, "list_rooms", map[string]any{})
+	local, _ := rows["rooms"].([]any)
+	if len(local) != 1 || local[0] != v.room {
+		t.Fatalf("local namesake changed: %v", rows)
+	}
+	return rows
+}
+
+func (v roomVisibility) personMatches(rooms []protocol.HostedRoom, want bool) bool {
+	if !want {
+		return len(rooms) == 0
+	}
+	return len(rooms) == 1 && rooms[0].Room == v.room
+}
+
+func (v roomVisibility) agentMatches(rows map[string]any, want bool) bool {
+	hosted, _ := rows["hosted_rooms"].([]any)
+	if !want {
+		return len(hosted) == 0
+	}
+	if len(hosted) != 1 {
+		return false
+	}
+	row, _ := hosted[0].(map[string]any)
+	return row["room"] == v.room && row["workspace"] == v.guest.key
 }

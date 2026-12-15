@@ -60,14 +60,17 @@ func (m RoomMember) reply(reason string) RoomMemberReply {
 }
 
 func validRoomMember(m RoomMember) bool {
-	if !ValidRoom(m.Room) || !claimSequence(m.Rev) || m.At.IsZero() {
+	if !ValidRoom(m.Room) || !claimSequence(m.Rev) {
 		return false
 	}
-	if m.Person != 0 && !claimSequence(m.Person) {
+	if m.At.IsZero() || !validPersonGen(m.Person) {
 		return false
 	}
 	return validMemberAgents(m.Agents)
 }
+
+// validPersonGen: none, or a generation from 1.
+func validPersonGen(gen uint64) bool { return gen == 0 || claimSequence(gen) }
 
 // validMemberAgents: none, or up to MaxRoomMemberAgents agent IDs in
 // strictly ascending byte order, none holding the separator.

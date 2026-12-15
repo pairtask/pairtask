@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -24,6 +25,14 @@ func answer(t *testing.T, f *roomCopyFixture, contact string, states []messaging
 	for _, m := range states {
 		pairOK(t, f.db.PeerMessages().SettleRoomMember(context.Background(), contact, messaging.RoomMemberReply{Room: m.Room, Rev: m.Rev}))
 	}
+}
+
+// summary is the one state told, as text; "" for none or more.
+func summary(states []messaging.RoomMember) string {
+	if len(states) != 1 {
+		return ""
+	}
+	return stateOf(states[0]) + fmt.Sprintf(" rev=%d", states[0].Rev)
 }
 
 func stateOf(m messaging.RoomMember) string {
@@ -54,9 +63,7 @@ func TestRoomMembershipIsToldWithoutAPost(t *testing.T) {
 	f := newRoomCopyFixture(t, 1)
 	c := f.contacts[0]
 	states := told(t, f, c)
-	if len(states) != 1 || stateOf(states[0]) != copyRoom+" person=0 agents=worker" || states[0].Rev != 1 {
-		t.Fatalf("told %+v", states)
-	}
+	pairEqual(t, summary(states), copyRoom+" person=0 agents=worker rev=1")
 	answer(t, f, c, states)
 	if again := told(t, f, c); len(again) != 0 {
 		t.Fatalf("told again after the answer: %+v", again)
@@ -100,9 +107,7 @@ func TestRevisionsOutliveTheRoom(t *testing.T) {
 	pairOK(t, err)
 	pairOK(t, f.db.JoinRemoteRoom(ctx, store.RemoteRoomMember{Room: copyRoom, Contact: c, Agent: "worker"}))
 	back := told(t, f, c)
-	if len(back) != 1 || back[0].Rev <= gone[0].Rev || back[0].Out() {
-		t.Fatalf("re-created room told as %+v after %+v", back, gone)
-	}
+	pairEqual(t, summary(back), copyRoom+" person=0 agents=worker"+fmt.Sprintf(" rev=%d", gone[0].Rev+1))
 }
 
 // A state that wasn't answered is told again, the latest one only.
@@ -150,9 +155,7 @@ func TestMemberSideKeepsTheNewestState(t *testing.T) {
 	pairEqual(t, slices.Equal(hostedRooms(t, f, host), []string{"design"}), true)
 	agentRooms, err := f.db.AgentHostedRooms(ctx, "sender")
 	pairOK(t, err)
-	if len(agentRooms) != 1 || agentRooms[0].Room != "design" || agentRooms[0].Contact != host {
-		t.Fatalf("agent's rooms %+v", agentRooms)
-	}
+	pairEqual(t, fmt.Sprint(agentRooms), fmt.Sprint([]store.AgentHostedRoom{{Room: "design", Contact: host, Label: agentRooms[0].Label}}))
 	pairEqual(t, receive(t, f, host, messaging.RoomMember{Room: "design", Rev: 1, Agents: []string{"filler"}, At: at}), messaging.RoomMemberStale)
 	pairEqual(t, receive(t, f, host, messaging.RoomMember{Room: "design", Rev: 2, Person: 1, Agents: []string{"sender"}, At: at}), "")
 	pairEqual(t, receive(t, f, host, messaging.RoomMember{Room: "design", Rev: 3, At: at.Add(time.Minute)}), "")

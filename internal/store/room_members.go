@@ -163,22 +163,40 @@ type change struct {
 	have   bool
 	want   memberState
 	opened bool // the pairing's person was added to the room before states were told
+	now    time.Time
+}
+
+// unchanged: the state told is the state now.
+func (c change) unchanged() bool { return c.have && c.held.same(c.want) }
+
+// never: as far as this side can tell, the contact was never in the room.
+func (c change) never() bool {
+	if c.have || c.opened {
+		return false
+	}
+	return c.want.out()
+}
+
+// next is the row the change leads to, under the next revision.
+func (c change) next(k pairingKey) sentState {
+	s := sentState{memberState: c.want, rev: c.held.rev + 1, acked: c.held.acked, ackedEpoch: c.held.ackedEpoch, sentEpoch: c.held.sentEpoch, at: stamp(c.now)}
+	if c.opened && !c.have {
+		s.sentEpoch = k.epoch // its copies may have opened the room there
+	}
+	return s
 }
 
 // reconcile brings the host side's row for room to want, under a new
 // revision when it changed. A room the contact was never in, as far as
 // this side can tell, gets no row.
-func reconcile(ctx context.Context, tx *sql.Tx, k pairingKey, c change, now time.Time) (sentState, bool, error) {
-	if c.have && c.held.same(c.want) {
+func reconcile(ctx context.Context, tx *sql.Tx, k pairingKey, c change) (sentState, bool, error) {
+	if c.unchanged() {
 		return c.held, true, nil
 	}
-	if !c.have && c.want.out() && !c.opened {
+	if c.never() {
 		return sentState{}, false, nil
 	}
-	next := sentState{memberState: c.want, rev: c.held.rev + 1, acked: c.held.acked, ackedEpoch: c.held.ackedEpoch, sentEpoch: c.held.sentEpoch, at: stamp(now)}
-	if !c.have && c.opened {
-		next.sentEpoch = k.epoch // its copies may have opened the room there
-	}
+	next := c.next(k)
 	_, err := tx.ExecContext(ctx, `INSERT INTO room_member_states (contact, room, rev, person, agents, at, sent_epoch) VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (contact, room) DO UPDATE SET rev = excluded.rev, person = excluded.person, agents = excluded.agents, at = excluded.at,
     sent_epoch = MAX(room_member_states.sent_epoch, excluded.sent_epoch)`,
@@ -226,7 +244,8 @@ func (p *PeerMessages) PendingRoomMembers(ctx context.Context, contact string, m
 		if err != nil {
 			return err
 		}
-		out, err = pendingStates(ctx, tx, k, stateSets{want, held, opened}, max)
+		run := pendingRun{tx: tx, k: k, max: max}
+		out, err = run.states(ctx, stateSets{want, held, opened})
 		return err
 	})
 	return out, err
@@ -256,29 +275,51 @@ func (s stateSets) rooms() []string {
 	return slices.Compact(rooms)
 }
 
-func (s stateSets) change(room string) change {
+func (s stateSets) change(room string, now time.Time) change {
 	held, have := s.held[room]
-	return change{room: room, held: held, have: have, want: s.want[room], opened: s.opened[room]}
+	return change{room: room, held: held, have: have, want: s.want[room], opened: s.opened[room], now: now}
 }
 
-func pendingStates(ctx context.Context, tx *sql.Tx, k pairingKey, sets stateSets, max int) ([]messaging.RoomMember, error) {
-	var out []messaging.RoomMember
+// pendingRun is one PendingRoomMembers: the transaction, the contact at
+// its pairing, and how many states it may return.
+type pendingRun struct {
+	tx  *sql.Tx
+	k   pairingKey
+	max int
+	out []messaging.RoomMember
+}
+
+// states reconciles every room and returns the states still owed.
+func (r *pendingRun) states(ctx context.Context, sets stateSets) ([]messaging.RoomMember, error) {
+	now := time.Now()
 	for _, room := range sets.rooms() {
-		s, kept, err := reconcile(ctx, tx, k, sets.change(room), time.Now())
+		s, kept, err := reconcile(ctx, r.tx, r.k, sets.change(room, now))
 		if err != nil {
 			return nil, err
 		}
-		if !kept || !s.pending(k.epoch) || len(out) >= max {
-			continue
+		if kept {
+			err = r.offer(ctx, room, s)
 		}
-		if !s.out() {
-			if err := handOut(ctx, tx, k, room); err != nil {
-				return nil, err
-			}
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, s.message(room))
 	}
-	return out, nil
+	return r.out, nil
+}
+
+// offer adds the room's state when it is owed and there is room for it,
+// marking a state with someone in as handed out first.
+func (r *pendingRun) offer(ctx context.Context, room string, s sentState) error {
+	if !s.pending(r.k.epoch) || len(r.out) >= r.max {
+		return nil
+	}
+	if !s.out() {
+		if err := handOut(ctx, r.tx, r.k, room); err != nil {
+			return err
+		}
+	}
+	r.out = append(r.out, s.message(room))
+	return nil
 }
 
 // message is the state as it is sent.
@@ -318,10 +359,10 @@ func (p *PeerMessages) ReceiveRoomMember(ctx context.Context, contact string, m 
 		case m.Rev == held:
 			return nil // told again: kept already
 		}
-		if err := keepMemberState(ctx, tx, h, m, at); err != nil {
+		if err := keepMemberState(ctx, tx, memberArrival{h, m, at}); err != nil {
 			return err
 		}
-		return applyPersonState(ctx, tx, h, m.Person, at)
+		return applyPersonState(ctx, tx, personCopy{h, m.Person, at})
 	})
 	return reason, err
 }
@@ -336,26 +377,34 @@ func heldRev(ctx context.Context, tx *sql.Tx, h hostedRoom) (uint64, error) {
 	return uint64(rev), err
 }
 
-func keepMemberState(ctx context.Context, tx *sql.Tx, h hostedRoom, m messaging.RoomMember, at time.Time) error {
+// memberArrival is a state the contact told, for one of its rooms, and
+// when it arrived.
+type memberArrival struct {
+	h  hostedRoom
+	m  messaging.RoomMember
+	at time.Time
+}
+
+func keepMemberState(ctx context.Context, tx *sql.Tx, a memberArrival) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO hosted_room_members (contact, pairing_epoch, room, rev, person, agents, at) VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (contact, pairing_epoch, room) DO UPDATE SET rev = excluded.rev, person = excluded.person, agents = excluded.agents, at = excluded.at`,
-		h.contact, h.epoch, h.room, int64(m.Rev), int64(m.Person), joinAgents(m.Agents), stamp(at))
+		a.h.contact, a.h.epoch, a.h.room, int64(a.m.Rev), int64(a.m.Person), joinAgents(a.m.Agents), stamp(a.at))
 	return err
 }
 
 // applyPersonState opens the person's presence under the generation the
 // host names, as a copy for it would, or closes an open one when the
-// host names none: removed there, or the room is gone.
-func applyPersonState(ctx context.Context, tx *sql.Tx, h hostedRoom, gen uint64, at time.Time) error {
-	if gen != 0 {
-		_, err := notePersonCopy(ctx, tx, personCopy{h, gen, at})
+// host names none (gen 0): removed there, or the room is gone.
+func applyPersonState(ctx context.Context, tx *sql.Tx, c personCopy) error {
+	if c.gen != 0 {
+		_, err := notePersonCopy(ctx, tx, c)
 		return err
 	}
-	p, err := readPresence(ctx, tx, h)
+	p, err := readPresence(ctx, tx, c.hostedRoom)
 	if err != nil || !p.open() {
 		return err
 	}
-	_, err = leavePresence(ctx, tx, h, at)
+	_, err = leavePresence(ctx, tx, c.hostedRoom, c.at)
 	return err
 }
 
@@ -368,6 +417,15 @@ func dropRoomMemberStates(ctx context.Context, tx execer, contact string) error 
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE room_member_states SET acked_rev = 0, acked_epoch = 0, sent_epoch = 0 WHERE contact = ?`, contact)
 	return err
+}
+
+// dropRoomTies ends the contact's leaves and membership states, in the
+// transaction that ends or replaces its pairing.
+func dropRoomTies(ctx context.Context, tx execer, contact string) error {
+	if err := dropRoomMemberStates(ctx, tx, contact); err != nil { // #663
+		return err
+	}
+	return dropRoomLeaves(ctx, tx, contact) // #643
 }
 
 // RoomMemberContacts are the paired workspaces that are, or were told

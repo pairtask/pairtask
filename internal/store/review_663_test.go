@@ -2,8 +2,9 @@ package store_test
 
 import (
 	"context"
-	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"testing"
+
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 )
 
 func TestReview663DroppedFirstReply(t *testing.T) {
@@ -28,7 +29,14 @@ func TestReview663DroppedFirstReply(t *testing.T) {
 	pairEqual(t, reason, "")
 	next, err := host.PendingRoomMembers(ctx, key, 10)
 	pairOK(t, err)
-	if len(next) != 1 || !next[0].Out() || next[0].Rev <= initial[0].Rev {
-		t.Fatalf("guest holds rev %d but host offers no removal after lost reply: %v", initial[0].Rev, next)
+	checkRemovalAfterLostReply(t, initial[0].Rev, next)
+}
+
+func checkRemovalAfterLostReply(t *testing.T, rev uint64, next []messaging.RoomMember) {
+	t.Helper()
+	pairEqual(t, len(next), 1)
+	pairEqual(t, next[0].Out(), true)
+	if next[0].Rev <= rev {
+		t.Fatalf("guest holds rev %d but removal after lost reply has rev %d", rev, next[0].Rev)
 	}
 }

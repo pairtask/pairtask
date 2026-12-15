@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ func hostedModel() *Model {
 		m.pairing.snapshot.Contacts[i].Confirmed = true
 	}
 	m.keepHosted([]protocol.HostedRoomList{{Contact: homeKey, Pairing: 3, Rooms: []protocol.HostedRoom{{Room: "studio", Gen: 1}}}})
+	m.transport, m.baseline = noRoomWrites{}, true // connected; requests are built, never run
 	return m
 }
 
@@ -27,11 +29,14 @@ func TestARoomOnAnotherMachineHasItsOwnTab(t *testing.T) {
 	m := hostedModel()
 	m.refreshDirectory()
 	k := hostedKey(homeKey, "studio")
-	if !slices.Contains(m.conv.order, k) || !slices.Contains(m.conv.order, roomKey("studio")) {
-		t.Fatalf("tabs %v", m.conv.order)
+	for _, want := range []viewKey{k, roomKey("studio")} {
+		if !slices.Contains(m.conv.order, want) {
+			t.Fatalf("no tab %+v in %v", want, m.conv.order)
+		}
 	}
-	if k.isRoom() || !k.isHosted() || !k.isContact() || roomKey("studio").isHosted() {
-		t.Fatal("a room tab on another machine is not a room here")
+	kinds := []bool{k.isRoom(), k.isHosted(), k.isContact(), roomKey("studio").isHosted()}
+	if !slices.Equal(kinds, []bool{false, true, true, false}) {
+		t.Fatalf("a room tab on another machine is not a room here: %v", kinds)
 	}
 	if got := m.conversationView(k).Label; got != "#studio · "+contactLabel(homeKey) {
 		t.Fatalf("label %q", got)
@@ -85,7 +90,8 @@ func TestTypingInTheRoomTabPostsToTheRoom(t *testing.T) {
 		t.Fatalf("nothing sent: %s", m.status)
 	}
 	got := op.msg
-	if got.ContactOp != protocol.ContactOpRoomPost || got.ContactKey != homeKey || got.Room != "studio" || got.ContactEpoch != 3 || got.ContactText != "hello room" {
+	sent := []any{got.ContactOp, got.ContactKey, got.Room, got.ContactEpoch, got.ContactText}
+	if fmt.Sprint(sent) != fmt.Sprint([]any{protocol.ContactOpRoomPost, homeKey, "studio", int64(3), "hello room"}) {
 		t.Fatalf("sent %+v", got)
 	}
 }
