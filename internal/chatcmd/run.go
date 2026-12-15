@@ -120,26 +120,19 @@ func (l Launch) sealer(ctx context.Context, stderr io.Writer) (func(protocol.Mes
 // check first, before anything is registered with the broker: keys under
 // an anchor that isn't theirs are refused, as they are when made. Keys
 // from before anchors, with none, sign as they did.
+// The keys are loaded once: the ones checked are the ones registered.
 func (l Launch) ownSealer(ctx context.Context) (func(protocol.Message) string, error) {
-	if l.MakeKeys != nil {
-		if err := anchorsOwnKeys(l.KeysDir); err != nil {
-			return nil, err
-		}
+	if l.MakeKeys == nil {
+		return Sealer(ctx, l.Socket, l.KeysDir)
 	}
-	return Sealer(ctx, l.Socket, l.KeysDir)
-}
-
-// anchorsOwnKeys: the keys in dir load, and an anchor beside them, if
-// any, is theirs.
-func anchorsOwnKeys(dir string) error {
-	keys, err := personkey.Load(dir)
+	keys, err := personkey.Load(l.KeysDir)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if _, err := keys.Anchor(); !errors.Is(err, personkey.ErrNoAnchor) {
-		return err
+	if _, err := keys.Anchor(); err != nil && !errors.Is(err, personkey.ErrNoAnchor) {
+		return nil, err
 	}
-	return nil
+	return registerSealer(ctx, l.Socket, keys)
 }
 
 // keysNotReady: there are no keys yet, or another process is between
