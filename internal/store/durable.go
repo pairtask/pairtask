@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -254,7 +255,16 @@ const groupColumn = `COALESCE((SELECT o.members FROM operator_requests o WHERE o
 // remoteColumns are where a message from a paired workspace came from.
 const remoteColumns = `mm.remote_contact, (SELECT pc.name FROM peer_contacts pc WHERE pc.identity_key = mm.remote_contact),
     mm.remote_sender, mm.remote_reply_id, mm.remote_reply_author,
-    (SELECT ri.remote_id FROM remote_imports ri WHERE ri.local_id = mm.message_id AND mm.remote_contact IS NOT NULL)`
+    (SELECT ri.remote_id FROM remote_imports ri WHERE ri.local_id = mm.message_id AND mm.remote_contact IS NOT NULL),
+    ` + remoteRoomColumn
+
+// remoteRoomColumn is the room there a copy belongs to, and who wrote a
+// relayed one, as a JSON object (#622, #643); NULL for a message that is
+// no copy of a room there.
+const remoteRoomColumn = `(SELECT json_object('room', pr.room, 'contact', pr.author_contact, 'agent', pr.author_agent, 'label', pr.author_label,
+        'person', pr.author_person != 0) FROM remote_imports ri
+    JOIN peer_message_rooms pr ON pr.contact = ri.contact AND pr.pairing_epoch = ri.pairing_epoch AND pr.direction = 'in' AND pr.message_id = ri.remote_id
+    WHERE ri.local_id = mm.message_id AND mm.remote_contact IS NOT NULL AND COALESCE(mm.room, '') = '')`
 
 func readPending(ctx context.Context, tx *sql.Tx, id string, shows replayable) ([]protocol.Message, error) {
 	query := `SELECT ` + durableColumns + ` FROM durable_inbox i JOIN message_metadata mm USING(message_id) JOIN messages m USING(seq) WHERE i.agent_id = ? AND i.acknowledged_at IS NULL AND (? OR mm.origin IS NULL OR mm.origin != 'operator') AND (? OR mm.room IS NULL) AND (? OR mm.origin IS NULL OR mm.origin != 'remote') ORDER BY m.seq LIMIT ?`
@@ -312,7 +322,7 @@ func scanDurableMessage(row scanner) (protocol.Message, error) {
 	var origin, group, room, mentions, reviewID, outcome, seal sql.NullString
 	var remote remoteFields
 	err := row.Scan(&msg.MessageID, &msg.Seq, &msg.TS, &msg.From, &msg.SessionID, &msg.To, &payload, &msg.InReplyTo, &origin, &group, &room, &mentions, &reviewID,
-		&outcome, &remote.contact, &remote.label, &remote.sender, &remote.replyID, &remote.replyAuthor, &remote.messageID, &seal)
+		&outcome, &remote.contact, &remote.label, &remote.sender, &remote.replyID, &remote.replyAuthor, &remote.messageID, &remote.room, &seal)
 	if err != nil {
 		return msg, err
 	}
@@ -361,14 +371,36 @@ func groupList(group sql.NullString) ([]string, error) {
 // remoteFields are a message's remote columns, all NULL unless it came
 // from a paired workspace.
 type remoteFields struct {
-	contact, label, sender, replyID, messageID sql.NullString
-	replyAuthor                                sql.NullInt64
+	contact, label, sender, replyID, messageID, room sql.NullString
+	replyAuthor                                      sql.NullInt64
 }
 
 func (r remoteFields) view() *protocol.Remote {
 	if !r.contact.Valid {
 		return nil
 	}
-	return &protocol.Remote{Contact: r.contact.String, MessageID: r.messageID.String, Label: r.label.String, Sender: r.sender.String,
+	v := &protocol.Remote{Contact: r.contact.String, MessageID: r.messageID.String, Label: r.label.String, Sender: r.sender.String,
 		ReplyID: r.replyID.String, ReplyAuthor: byte(r.replyAuthor.Int64)}
+	keptRoom(v, r.room)
+	return v
+}
+
+// keptRoom gives v the room there its copy belongs to and its relayed
+// author, as placeInRoom gave them when it was imported.
+func keptRoom(v *protocol.Remote, kept sql.NullString) {
+	var room struct {
+		Room                  string
+		Contact, Agent, Label string
+		Person                int // SQLite's JSON has no booleans
+	}
+	if !kept.Valid || json.Unmarshal([]byte(kept.String), &room) != nil {
+		return
+	}
+	v.Room = room.Room
+	switch {
+	case room.Person != 0:
+		v.Author, v.AuthorPerson = personLabel(messaging.RoomAuthor{Contact: room.Contact, Label: room.Label}), true
+	case room.Agent != "":
+		v.Author = room.Agent + "@" + room.Label
+	}
 }

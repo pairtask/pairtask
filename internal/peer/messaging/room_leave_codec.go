@@ -29,11 +29,15 @@ const (
 	RoomLeaveStale     = "stale"      // a leave with this number or a later one was already applied
 )
 
-// RoomLeave is one agent leaving the room the receiver hosts.
+// RoomLeave is one agent leaving the room the receiver hosts, or, from
+// RoomPersonVersion, the sender's person leaving it: Person is the
+// membership generation it leaves, Agent is then empty. Person leaves
+// count their own Seq, as an agent's do.
 type RoomLeave struct {
 	Room, Agent string
 	Seq         uint64
 	At          time.Time
+	Person      uint64
 }
 
 // RoomLeaveReply answers a leave, naming all of what it answers.
@@ -41,20 +45,24 @@ type RoomLeaveReply struct {
 	Room, Agent string
 	Seq         uint64
 	Reason      string
+	Person      uint64
 }
 
 var roomLeaveReasons = map[string]bool{"": true, RoomLeaveNotMember: true, RoomLeaveStale: true}
 
 func validRoomLeave(n RoomLeave) bool {
-	return validLeaveKey(n.Room, n.Agent, n.Seq) && !n.At.IsZero()
+	return validLeaveKey(n.Room, n.Agent, n.Seq, n.Person) && !n.At.IsZero()
 }
 
 func validRoomLeaveReply(r RoomLeaveReply) bool {
-	return validLeaveKey(r.Room, r.Agent, r.Seq) && roomLeaveReasons[r.Reason]
+	return validLeaveKey(r.Room, r.Agent, r.Seq, r.Person) && roomLeaveReasons[r.Reason]
 }
 
-func validLeaveKey(room, agent string, seq uint64) bool {
-	return ValidRoom(room) && ValidAgent(agent) && claimSequence(seq)
+// validLeaveKey: an agent's leave names it and no generation; a person's
+// names no agent and a generation from 1.
+func validLeaveKey(room, agent string, seq, person uint64) bool {
+	who := ValidAgent(agent) && person == 0 || agent == "" && claimSequence(person)
+	return ValidRoom(room) && who && claimSequence(seq)
 }
 
 var (
@@ -72,17 +80,56 @@ var (
 		validRoomLeaveReply}
 )
 
-func EncodeRoomLeave(n RoomLeave) ([]byte, error) { return roomLeaveCodec.encode(n) }
+// A person's leave and its answer have a fifth field, the generation
+// (version 18).
+var (
+	personLeaveCodec = fieldCodec[RoomLeave]{shape{FrameRoomLeave, 5}, "room person leave",
+		func(n RoomLeave) []string { return append(roomLeaveCodec.fields(n), seqText(n.Person)) },
+		func(f []string) RoomLeave {
+			n := roomLeaveCodec.build(f[:4])
+			n.Person = claimSeq(f[4])
+			return n
+		},
+		func(n RoomLeave) bool { return n.Person != 0 && validRoomLeave(n) }}
+	personLeaveReplyCodec = fieldCodec[RoomLeaveReply]{shape{FrameRoomLeaveReply, 5}, "room person leave reply",
+		func(r RoomLeaveReply) []string { return append(roomLeaveReplyCodec.fields(r), seqText(r.Person)) },
+		func(f []string) RoomLeaveReply {
+			r := roomLeaveReplyCodec.build(f[:4])
+			r.Person = claimSeq(f[4])
+			return r
+		},
+		func(r RoomLeaveReply) bool { return r.Person != 0 && validRoomLeaveReply(r) }}
+)
 
-func DecodeRoomLeave(frame []byte) (RoomLeave, error) { return roomLeaveCodec.decode(frame) }
+func EncodeRoomLeave(n RoomLeave) ([]byte, error) {
+	if n.Person != 0 {
+		return personLeaveCodec.encode(n)
+	}
+	return roomLeaveCodec.encode(n)
+}
 
-func EncodeRoomLeaveReply(r RoomLeaveReply) ([]byte, error) { return roomLeaveReplyCodec.encode(r) }
+func DecodeRoomLeave(frame []byte) (RoomLeave, error) {
+	if n, err := personLeaveCodec.decode(frame); err == nil {
+		return n, nil
+	}
+	return roomLeaveCodec.decode(frame)
+}
+
+func EncodeRoomLeaveReply(r RoomLeaveReply) ([]byte, error) {
+	if r.Person != 0 {
+		return personLeaveReplyCodec.encode(r)
+	}
+	return roomLeaveReplyCodec.encode(r)
+}
 
 func DecodeRoomLeaveReply(frame []byte) (RoomLeaveReply, error) {
+	if r, err := personLeaveReplyCodec.decode(frame); err == nil {
+		return r, nil
+	}
 	return roomLeaveReplyCodec.decode(frame)
 }
 
 // reply answers n: kept, or changed nothing for reason.
 func (n RoomLeave) reply(reason string) RoomLeaveReply {
-	return RoomLeaveReply{Room: n.Room, Agent: n.Agent, Seq: n.Seq, Reason: reason}
+	return RoomLeaveReply{Room: n.Room, Agent: n.Agent, Seq: n.Seq, Reason: reason, Person: n.Person}
 }

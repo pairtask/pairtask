@@ -64,7 +64,7 @@ type ImportResult struct {
 	Recipients []protocol.Recipient // its inbox rows, for live delivery
 	ReviewID   string               // the review a request became, when it did
 	Assigned   []string             // the recipients a room copy assigns its reply to (#622)
-	Excluded   []string             // a guest's room post's members it missed: full here, or past the copy bound (#622)
+	Excluded   []string             // room members missed at import or while staging copies
 }
 
 // pendingImport is an inbound row whose message isn't imported yet: its
@@ -79,15 +79,11 @@ func stageImport(ctx context.Context, tx *sql.Tx, r newRow) error {
 	if !forAgents(r.m) {
 		return nil
 	}
-	if len(r.m.To) == 0 {
-		members, err := roomPostAudience(ctx, tx, r.m.Room) // a guest's room post (#622)
-		if err != nil {
-			return err
-		}
-		r.m.To = members
-	}
 	src, err := currentPairing(ctx, tx, r.key.contact)
 	if err != nil {
+		return err
+	}
+	if r.m.To, err = importRecipients(ctx, tx, src, r); err != nil {
 		return err
 	}
 	state, err := insertStaged(ctx, tx, r, src)
@@ -95,6 +91,20 @@ func stageImport(ctx context.Context, tx *sql.Tx, r newRow) error {
 		return err
 	}
 	return stagedAsk(ctx, tx, r, staged{RemoteImport{Contact: src.contact, Epoch: src.epoch, RemoteID: r.m.ID}, state})
+}
+
+// importRecipients are who here an inbound message for agents goes to:
+// for a copy for this side's person (#643), its agents and the operator;
+// for a guest's room post, its agent's or its person's, the room's
+// audience here (#622); else the agents it names.
+func importRecipients(ctx context.Context, tx *sql.Tx, src pairingKey, r newRow) ([]string, error) {
+	switch {
+	case r.m.PersonCopy():
+		return personCopyRecipients(ctx, tx, src, r)
+	case len(r.m.To) == 0:
+		return roomPostAudience(ctx, tx, r.m.Room)
+	}
+	return r.m.To, nil
 }
 
 // insertStaged writes a staged message's import row in its pairing, and
@@ -389,7 +399,7 @@ func persistImport(ctx context.Context, tx *sql.Tx, imp RemoteImport, at importS
 	if err := persistMessage(ctx, tx, route); err != nil {
 		return ImportResult{}, err
 	}
-	assigned, err := importAssignments(ctx, tx, imp, msg)
+	assigned, err := importAssignments(ctx, tx, imp, route)
 	if err != nil {
 		return ImportResult{}, err
 	}

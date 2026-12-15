@@ -76,10 +76,22 @@ func validAuthorLabel(label string) bool {
 	return utf8.ValidString(label) && !strings.ContainsFunc(label, unicode.IsControl)
 }
 
-// roomCarriable: m's room is valid, and so are its author and assignees,
-// if any.
+// roomCarriable: m's room is valid, and so are its author, assignees and
+// person flags, if any. A person author has no agent (version 18).
 func roomCarriable(m Message) bool {
-	return ValidRoom(m.Room) && (m.Author == nil || m.Author.Valid()) && validAssigned(m)
+	return ValidRoom(m.Room) && validAuthor(m) && validAssigned(m) && validPerson(m)
+}
+
+// validAuthor: no author, an agent author, or, flagged as one, a person.
+func validAuthor(m Message) bool {
+	a := m.Author
+	switch {
+	case a == nil:
+		return true
+	case m.Person != nil && m.Person.Author:
+		return a.Agent == "" && validRoomContact(a.Contact) && validAuthorLabel(a.Label)
+	}
+	return a.Valid()
 }
 
 // MaxRoomAssigned bounds a room post's assignees, as the operator's
@@ -120,7 +132,9 @@ func assignedParts(assigned []string) []string {
 }
 
 // hasRoom: a message with room fields, valid or not.
-func hasRoom(m Message) bool { return m.Room != "" || m.Author != nil || len(m.Assigned) > 0 }
+func hasRoom(m Message) bool {
+	return m.Room != "" || m.Author != nil || len(m.Assigned) > 0 || m.Person != nil
+}
 
 // roomParts is what Hash covers of a message's room and author, in order;
 // none for a message without either, which hashes as it always did.
@@ -135,7 +149,11 @@ func roomParts(m Message) []string {
 	return parts
 }
 
-var roomShape = shape{FrameRoom, 4}
+// A room frame has four fields, five with a person (version 18).
+var (
+	roomShape       = shape{FrameRoom, 4}
+	roomPersonShape = shape{FrameRoom, 5}
+)
 
 // roomCarriers are the frames a room may wrap, each with its decoder: a
 // message to the operator or to agents, with or without file references,
@@ -148,17 +166,22 @@ var roomCarriers = map[byte]func([]byte) (Message, error){
 // its room, author and assignees, the room, the author as its contact,
 // label and agent, each with its length (an empty field for none), then
 // the assignees, each with its length (an empty field for none).
+// From version 18, a fifth field carries the person flags, when set.
 func EncodeRoom(m Message) ([]byte, error) {
 	if m.Review != nil || !roomCarriable(m) {
 		return nil, fmt.Errorf("%w: room", ErrProtocol)
 	}
 	bare := m
-	bare.Room, bare.Author, bare.Assigned = "", nil, nil
+	bare.Room, bare.Author, bare.Assigned, bare.Person = "", nil, nil, nil
 	inner, err := encoderOf(bare)(bare)
 	if err != nil {
 		return nil, err
 	}
-	return encode(FrameRoom, inner, []byte(m.Room), authorField(m.Author), assignedField(m.Assigned))
+	fields := [][]byte{inner, []byte(m.Room), authorField(m.Author), assignedField(m.Assigned)}
+	if m.Person != nil {
+		fields = append(fields, personField(*m.Person))
+	}
+	return encode(FrameRoom, fields...)
 }
 
 // assignedField is a room post's assignees as a frame carries them, each
@@ -202,13 +225,18 @@ func authorField(a *RoomAuthor) []byte {
 // DecodeRoom reads a message with a room; a frame outside the bounds is a
 // protocol error.
 func DecodeRoom(frame []byte) (Message, error) {
-	f, err := decode(frame, roomShape)
+	f, err := decodeRoomFields(frame)
 	if err != nil {
 		return Message{}, err
 	}
 	m, err := roomInner(f[0])
 	if err != nil {
 		return Message{}, err
+	}
+	if len(f) == roomPersonShape.fields {
+		if m.Person, err = decodePerson(f[4]); err != nil {
+			return Message{}, err
+		}
 	}
 	if m.Author, err = decodeAuthor(f[2]); err != nil {
 		return Message{}, err
@@ -220,6 +248,14 @@ func DecodeRoom(frame []byte) (Message, error) {
 		return Message{}, fmt.Errorf("%w: room", ErrProtocol)
 	}
 	return m, nil
+}
+
+// decodeRoomFields splits a room frame of either shape.
+func decodeRoomFields(frame []byte) ([][]byte, error) {
+	if f, err := decode(frame, roomPersonShape); err == nil {
+		return f, nil
+	}
+	return decode(frame, roomShape)
 }
 
 // roomInner reads the frame a room wraps, one of roomCarriers.
@@ -236,7 +272,8 @@ func roomInner(frame []byte) (Message, error) {
 }
 
 // decodeAuthor reads the author field: empty for none, else exactly three
-// fields and nothing after.
+// fields and nothing after. Whether its agent may be empty, for a person,
+// is roomCarriable's to say.
 func decodeAuthor(b []byte) (*RoomAuthor, error) {
 	if len(b) == 0 {
 		return nil, nil
@@ -253,11 +290,7 @@ func decodeAuthor(b []byte) (*RoomAuthor, error) {
 	if len(rest) != 0 {
 		return nil, fmt.Errorf("%w: room author trailing bytes", ErrProtocol)
 	}
-	a := &RoomAuthor{Contact: fields[0], Label: fields[1], Agent: fields[2]}
-	if !a.Valid() {
-		return nil, fmt.Errorf("%w: room author", ErrProtocol)
-	}
-	return a, nil
+	return &RoomAuthor{Contact: fields[0], Label: fields[1], Agent: fields[2]}, nil
 }
 
 // RoomStore is a store that keeps a message's room and author: Queue and
@@ -279,10 +312,22 @@ func keepsRooms(st Store) bool {
 // session's version doesn't carry. The store never offers one there; this
 // is the last check that none travels without them.
 func (s Session) carriesRoom(_ context.Context, m Message) error {
-	if hasRoom(m) && s.Version < RoomVersion {
+	if s.Version < roomVersionOf(m) {
 		return fmt.Errorf("%w: room at version %d", ErrProtocol, s.Version)
 	}
 	return nil
+}
+
+// roomVersionOf is the first version that carries m's room fields: 0 for
+// a message without any.
+func roomVersionOf(m Message) byte {
+	switch {
+	case m.Person != nil:
+		return RoomPersonVersion
+	case hasRoom(m):
+		return RoomVersion
+	}
+	return 0
 }
 
 // roomDomain separates what RoomDigest hashes from any other use of
@@ -303,6 +348,10 @@ func RoomDigest(m Message) string {
 	a := authorField(m.Author)
 	b = binary.BigEndian.AppendUint16(b, uint16(len(a)))
 	b = append(b, a...)
-	sum := sha512.Sum512(append(b, assignedField(m.Assigned)...))
+	b = append(b, assignedField(m.Assigned)...)
+	if m.Person != nil { // version 18: a seal binds the person too
+		b = append(append(b, "person"...), personField(*m.Person)...)
+	}
+	sum := sha512.Sum512(b)
 	return hex.EncodeToString(sum[:])
 }

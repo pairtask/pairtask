@@ -242,7 +242,7 @@ func (h *Hub) operatorRoom(ctx context.Context, _ map[string]*Client, req operat
 func (h *Hub) changeRooms(ctx context.Context, msg protocol.Message) *routingError {
 	op, ok := roomOps[msg.RoomOp]
 	if !ok {
-		return &routingError{protocol.ErrMalformedFrame, "room_op must be list, create, add, remove or delete"}
+		return &routingError{protocol.ErrMalformedFrame, "room_op must be list, create, add, remove, delete, leave_hosted, add_person or remove_person"}
 	}
 	if rerr := op.check(msg); rerr != nil {
 		return rerr
@@ -291,8 +291,10 @@ var roomOps = map[string]roomOp{
 		}
 		return h.store.LeaveRoom(ctx, store.RoomMember{Room: msg.Room, Agent: msg.AgentID})
 	}},
-	protocol.RoomOpDelete:      {roomOnly, deleteRoom},
-	protocol.RoomOpLeaveHosted: {memberArgs, operatorLeaveHosted},
+	protocol.RoomOpDelete:       {roomOnly, deleteRoom},
+	protocol.RoomOpLeaveHosted:  {leaveHostedArgs, operatorLeaveHosted},
+	protocol.RoomOpAddPerson:    {personArgs, addRoomPerson},
+	protocol.RoomOpRemovePerson: {personArgs, removeRoomPerson},
 }
 
 // remoteMember is the paired workspace's agent operator_room names with
@@ -328,6 +330,7 @@ var remoteRoomRefusals = []struct {
 }{
 	{store.ErrNotSharedHere, "that workspace doesn't share this agent with you"},
 	{store.ErrRoomPeerTooOld, "that workspace runs an older Pairtask without rooms; it needs to upgrade first"},
+	{store.ErrRoomPeopleUnsupported, "that workspace runs an older Pairtask without people in rooms; it needs to upgrade first"},
 	{store.ErrPaused, "that workspace is paused; resume it first"},
 	{store.ErrUnpaired, "that workspace is unpaired"},
 	{messaging.ErrUnknownContact, "no paired workspace with that key"},

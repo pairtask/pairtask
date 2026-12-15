@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS room_copies_pending (
     reply_id       TEXT NOT NULL DEFAULT '',
     reply_author   INTEGER NOT NULL DEFAULT 0,
     staged_at      TEXT NOT NULL,
+    to_person      INTEGER NOT NULL DEFAULT 0,
+    author_person  INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (contact, message_id)
 );
 `
@@ -65,37 +67,94 @@ const (
 )
 
 // stageRoomCopies stages the post's copies for its room's remote members,
-// in the post's transaction: one per workspace, to its members there, the
-// author left out. This side's agent's post goes only to workspaces it is
-// shared with, as checked now; the drain checks again. A post without
-// text or remote members stages none. missed are the members, as
-// AGENT@WORKSPACE, of workspaces whose staged copies are at their bound.
+// in the post's transaction: one per workspace, to its members there, its
+// agents and its person (#643), the author left out. This side's agent's
+// post goes only to workspaces it is shared with, as checked now; the
+// drain checks again. A post without text or remote members stages none.
+// missed are the members, as AGENT@WORKSPACE or WORKSPACE's person, of
+// workspaces whose staged copies are at their bound.
 func stageRoomCopies(ctx context.Context, tx *sql.Tx, p roomPost) (missed []string, err error) {
 	text, ok := postText(p.msg)
 	if !ok {
 		return nil, nil
 	}
-	members, err := roomAudience(ctx, tx, p.msg.Room)
-	if err != nil || len(members) == 0 {
+	a, err := roomCopyAudience(ctx, tx, p)
+	if err != nil || a.empty() {
 		return nil, err
 	}
 	author, err := wireAuthor(ctx, tx, p.author)
 	if err != nil {
 		return nil, err
 	}
-	for contact, to := range copyAudience(members, p.author) {
+	for contact, t := range a.targets(p.author) {
 		c := stagedCopy{contact: contact, id: p.msg.MessageID, room: p.msg.Room, from: copySender(p), text: text,
-			to: to, assigned: assignedAt(p.assigned, contact), author: author}
+			to: t.agents, person: t.person, assigned: assignedAt(p.assigned, contact), author: author, authorPerson: p.author.isPerson()}
 		staged, err := c.stageChecked(ctx, tx, p.msg)
 		if err != nil {
 			return nil, err
 		}
 		if !staged {
-			missed = append(missed, qualified(to, members, contact)...)
+			missed = append(missed, a.qualified(t, contact)...)
 		}
 	}
 	return missed, nil
 }
+
+// copyAudience is who a room post's copies go to: the room's remote
+// agents still shared here, and its remote people.
+type copyAudience struct {
+	members []protocol.RoomRemoteMember
+	persons map[string]personMember
+}
+
+// roomCopyAudience reads the post's room's audience now.
+func roomCopyAudience(ctx context.Context, tx *sql.Tx, p roomPost) (copyAudience, error) {
+	members, err := roomAudience(ctx, tx, p.msg.Room)
+	if err != nil {
+		return copyAudience{}, err
+	}
+	persons, err := roomPersons(ctx, tx, p.msg.Room)
+	return copyAudience{members, persons}, err
+}
+
+func (a copyAudience) empty() bool { return len(a.members) == 0 && len(a.persons) == 0 }
+
+// copyTarget is one workspace's part of a post: its agents, sorted, and
+// its person's generation, 0 for none.
+type copyTarget struct {
+	agents []string
+	person uint64
+}
+
+// targets is each workspace's part of the post, the author left out.
+func (a copyAudience) targets(author *RemoteRoomMember) map[string]copyTarget {
+	out := map[string]copyTarget{}
+	for contact, agents := range agentAudience(a.members, author) {
+		out[contact] = copyTarget{agents: agents}
+	}
+	for contact, m := range a.persons {
+		if author.isPerson() && author.Contact == contact {
+			continue
+		}
+		t := out[contact]
+		t.person = m.gen
+		out[contact] = t
+	}
+	return out
+}
+
+// qualified are a workspace's members in t, as AGENT@WORKSPACE, and its
+// person as WORKSPACE's person.
+func (a copyAudience) qualified(t copyTarget, contact string) []string {
+	out := qualified(t.agents, a.members, contact)
+	if m, ok := a.persons[contact]; ok && t.person != 0 {
+		out = append(out, m.workspace+"'s person")
+	}
+	return out
+}
+
+// isPerson: the author is a paired workspace's person (#643), not an agent.
+func (m *RemoteRoomMember) isPerson() bool { return m != nil && m.Agent == "" }
 
 // roomAudience is the room's remote members a post goes to now: its
 // current members whose workspace still shares them here.
@@ -218,9 +277,9 @@ func wireAuthor(ctx context.Context, tx *sql.Tx, author *RemoteRoomMember) (mess
 	return messaging.RoomAuthor{Contact: author.Contact, Label: label, Agent: author.Agent}, err
 }
 
-// copyAudience is each workspace's members of the room, the author left
+// agentAudience is each workspace's agents in the room, the author left
 // out, by contact, sorted.
-func copyAudience(members []protocol.RoomRemoteMember, author *RemoteRoomMember) map[string][]string {
+func agentAudience(members []protocol.RoomRemoteMember, author *RemoteRoomMember) map[string][]string {
 	out := map[string][]string{}
 	for _, m := range members {
 		if !isAuthor(author, m) {
@@ -269,23 +328,27 @@ func copyReply(ctx context.Context, tx *sql.Tx, contact, parent string) (messagi
 	return messaging.ReplyRef{ID: remoteID, Author: messaging.ReplyByReceiver}, nil
 }
 
-// stagedCopy is one copy as staged.
+// stagedCopy is one copy as staged: person is the generation a copy for
+// the workspace's person goes under, 0 for none; authorPerson says the
+// relayed author is a person.
 type stagedCopy struct {
 	contact, id, room, from, text string
 	epoch                         int64
 	to, assigned                  []string
 	author                        messaging.RoomAuthor
 	reply                         messaging.ReplyRef
+	person                        uint64
+	authorPerson                  bool
 }
 
 // stage keeps the copy under the contact's current pairing; a copy staged
 // already stays as it was.
 func (c stagedCopy) stage(ctx context.Context, tx *sql.Tx, at time.Time) error {
 	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO room_copies_pending (contact, pairing_epoch, message_id, room, from_agent, text,
-    to_agents, assigned, author_contact, author_label, author_agent, reply_id, reply_author, staged_at)
-VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
+    to_agents, assigned, author_contact, author_label, author_agent, reply_id, reply_author, staged_at, to_person, author_person)
+VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
 		c.contact, c.id, c.room, c.from, c.text, strings.Join(c.to, "\n"), strings.Join(c.assigned, "\n"),
-		c.author.Contact, c.author.Label, c.author.Agent, c.reply.ID, int(c.reply.Author), msgStamp(at))
+		c.author.Contact, c.author.Label, c.author.Agent, c.reply.ID, int(c.reply.Author), msgStamp(at), int64(c.person), c.authorPerson)
 	return err
 }
 
@@ -298,9 +361,12 @@ func (c stagedCopy) signed() bool {
 // message is the copy as it is queued.
 func (c stagedCopy) message() messaging.Message {
 	m := messaging.Message{ID: c.id, Text: c.text, From: c.from, To: c.to, Room: c.room, Assigned: c.assigned, ReplyTo: c.reply}
-	if c.author.Agent != "" {
+	if c.author.Contact != "" {
 		author := c.author
 		m.Author = &author
+	}
+	if c.person != 0 || c.authorPerson {
+		m.Person = &messaging.RoomPerson{To: c.person != 0, Gen: c.person, Author: c.authorPerson}
 	}
 	return m
 }
@@ -381,7 +447,7 @@ func appendOnce(list []string, s string) []string {
 }
 
 // definiteRefusals end a copy: it can never be queued.
-var definiteRefusals = []error{ErrUnpaired, ErrUnpairedByThem, ErrRoomsUnsupported, messaging.ErrNotShared,
+var definiteRefusals = []error{ErrUnpaired, ErrUnpairedByThem, ErrRoomsUnsupported, ErrRoomPeopleUnsupported, messaging.ErrNotShared,
 	messaging.ErrUnknownContact, messaging.ErrInvalid, messaging.ErrConflict, errCopyStale}
 
 // errCopyStale is a copy staged under a pairing that has since ended.
@@ -395,7 +461,7 @@ func definiteRefusal(err error) bool {
 // first.
 func (s *Store) stagedCopies(ctx context.Context, contact string) ([]stagedCopy, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT contact, pairing_epoch, message_id, room, from_agent, text, to_agents, assigned,
-    author_contact, author_label, author_agent, reply_id, reply_author FROM room_copies_pending WHERE contact = ?
+    author_contact, author_label, author_agent, reply_id, reply_author, to_person, author_person FROM room_copies_pending WHERE contact = ?
 ORDER BY staged_at, rowid LIMIT ?`, contact, drainBatch)
 	if err != nil {
 		return nil, err
@@ -407,7 +473,7 @@ ORDER BY staged_at, rowid LIMIT ?`, contact, drainBatch)
 		var to, assigned string
 		var author int
 		if err := rows.Scan(&c.contact, &c.epoch, &c.id, &c.room, &c.from, &c.text, &to, &assigned,
-			&c.author.Contact, &c.author.Label, &c.author.Agent, &c.reply.ID, &author); err != nil {
+			&c.author.Contact, &c.author.Label, &c.author.Agent, &c.reply.ID, &author, &c.person, &c.authorPerson); err != nil {
 			return nil, err
 		}
 		c.to, c.assigned, c.reply.Author = splitList(to), splitList(assigned), byte(author)
@@ -455,17 +521,8 @@ func (d *drainer) queueCopy(ctx context.Context, tx *sql.Tx, c stagedCopy) error
 	if epoch != c.epoch {
 		return errCopyStale
 	}
-	// The audience is checked again here: a copy can wait staged while its
-	// workspace stops sharing an agent.
-	shared, err := storedDirectory(ctx, tx, c.contact)
-	if err != nil {
+	if c, err = c.audienceNow(ctx, tx); err != nil {
 		return err
-	}
-	keep := func(agents []string) []string {
-		return slices.DeleteFunc(slices.Clone(agents), func(a string) bool { return !slices.Contains(shared, a) })
-	}
-	if c.to, c.assigned = keep(c.to), keep(c.assigned); len(c.to) == 0 {
-		return messaging.ErrNotShared
 	}
 	m := c.message()
 	if !validOutgoing(m) {
@@ -478,6 +535,42 @@ func (d *drainer) queueCopy(ctx context.Context, tx *sql.Tx, c stagedCopy) error
 	}
 	_, err = queueIn(ctx, tx, o)
 	return err
+}
+
+// audienceNow is the copy with its audience checked again: a copy can
+// wait staged while its workspace stops sharing an agent, or while its
+// person leaves or is removed. A copy for the person goes only while it is
+// still in the room under the generation it was staged for. ErrNotShared
+// when nobody is left.
+func (c stagedCopy) audienceNow(ctx context.Context, tx *sql.Tx) (stagedCopy, error) {
+	shared, err := storedDirectory(ctx, tx, c.contact)
+	if err != nil {
+		return c, err
+	}
+	keep := func(agents []string) []string {
+		return slices.DeleteFunc(slices.Clone(agents), func(a string) bool { return !slices.Contains(shared, a) })
+	}
+	c.to, c.assigned = keep(c.to), keep(c.assigned)
+	if c.person, err = stillInRoom(ctx, tx, c); err != nil {
+		return c, err
+	}
+	if len(c.to) == 0 && c.person == 0 {
+		return c, messaging.ErrNotShared
+	}
+	return c, nil
+}
+
+// stillInRoom is the generation the copy's person is still in its room
+// under: the one it was staged for, else 0.
+func stillInRoom(ctx context.Context, tx *sql.Tx, c stagedCopy) (uint64, error) {
+	if c.person == 0 {
+		return 0, nil
+	}
+	gen, err := memberGen(ctx, tx, hostedRoom{pairingKey{c.contact, c.epoch}, c.room})
+	if err != nil || gen != c.person {
+		return 0, err
+	}
+	return gen, nil
 }
 
 // copyEpoch is a contact's current pairing epoch, as a copy is staged
@@ -499,6 +592,19 @@ func stageGuestPost(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg proto
 	return stageRoomCopies(ctx, tx, roomPost{msg: msg, author: author})
 }
 
+// A room copy addressed to both this person and their agents has one
+// import ID. A stalled agent must not block the person (#460). Preserve
+// the original group for replay and record the actual delivery separately.
+// Direct messages and copies for agents alone keep their existing rules.
+func guestCopyRoute(ctx context.Context, tx *sql.Tx, route routedMessage) (routedMessage, error) {
+	if !slices.Contains(route.msg.Group, protocol.OperatorID) || route.msg.Remote.Room == "" {
+		return route, nil
+	}
+	audience, err := publicAudience(ctx, tx, route.msg, route.recipients)
+	route.recipients, route.excluded = audience.Recipients, audience.Excluded
+	return route, err
+}
+
 // importRoute is how an import is kept: as it came, or, for a guest's post
 // to a room here, as a "*" to that room is (#622): to the members whose
 // inboxes have room and the operator, the full ones excluded, with copies
@@ -506,7 +612,7 @@ func stageGuestPost(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg proto
 // there, is recorded with it, and the guest who wrote it is told.
 func importRoute(ctx context.Context, tx *sql.Tx, imp RemoteImport, route routedMessage) (routedMessage, error) {
 	if route.msg.Room == "" {
-		return route, nil
+		return guestCopyRoute(ctx, tx, route)
 	}
 	audience, err := publicAudience(ctx, tx, route.msg, route.recipients)
 	if err != nil {

@@ -103,23 +103,37 @@ func Open(path string) (*Store, error) {
 // refused transition leaves no new schema object behind; then the
 // one-time and every-open steps that need them.
 func afterTransition(db *sql.DB) error {
-	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + roomRemoteMembersSchema + peerRoomsSchema + roomJoinsSchema + roomLeavesSchema + roomCopiesSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema + inboundHoldsSchema + spaceLabelsSchema + peerPresenceSchema + machineNamesSchema + givenNamesSchema + requestStatusIndexes); err != nil {
+	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + roomRemoteMembersSchema + peerRoomsSchema + roomJoinsSchema + roomLeavesSchema + roomCopiesSchema + roomPeopleSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema + inboundHoldsSchema + spaceLabelsSchema + peerPresenceSchema + machineNamesSchema + givenNamesSchema + requestStatusIndexes); err != nil {
 		return fmt.Errorf("apply classifier schema: %w", err)
 	}
-	if err := resetAttentionEnforcement(db); err != nil {
-		return fmt.Errorf("reset attention enforcement: %w", err)
+	for _, step := range afterSchemaSteps {
+		if err := step.run(db); err != nil {
+			return fmt.Errorf("%s: %w", step.what, err)
+		}
 	}
-	if err := seedSpaceRefusals(db); err != nil {
-		return fmt.Errorf("seed space refusals: %w", err)
-	}
-	if err := classifyRefusals(db); err != nil {
-		return fmt.Errorf("classify space refusals: %w", err)
-	}
-	if err := seedDetaches(db); err != nil {
-		return fmt.Errorf("seed detaches: %w", err)
-	}
-	if err := clearConsentOwner(db); err != nil {
-		return fmt.Errorf("clear session consent: %w", err)
+	return nil
+}
+
+// afterSchemaSteps run in order once afterTransition's tables exist.
+var afterSchemaSteps = []struct {
+	what string
+	run  func(*sql.DB) error
+}{
+	{"add room people columns", addRoomPeopleColumns},
+	{"reset attention enforcement", resetAttentionEnforcement},
+	{"seed space refusals", seedSpaceRefusals},
+	{"classify space refusals", classifyRefusals},
+	{"seed detaches", seedDetaches},
+	{"clear session consent", clearConsentOwner},
+}
+
+// addRoomPeopleColumns adds the person columns (#643) to room tables that
+// lack them; their tables exist only once afterTransition made them.
+func addRoomPeopleColumns(db *sql.DB) error {
+	for _, c := range roomPeopleColumns {
+		if err := addMissingColumn(db, c); err != nil {
+			return err
+		}
 	}
 	return nil
 }

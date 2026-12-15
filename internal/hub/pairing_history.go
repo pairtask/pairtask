@@ -35,13 +35,15 @@ func contactEpochRefused(msg protocol.Message) *routingError {
 }
 
 // namesHistory: the request names a pairing to read or acknowledge. An
-// unpair's, a block's and a use_space's epoch is the one shown, checked
-// against the current pairing, not a pairing to read (#585).
+// unpair's, a block's, a use_space's and a room post's epoch is the one
+// shown, checked against the current pairing, not a pairing to read (#585,
+// #643).
 func namesHistory(msg protocol.Message) bool {
 	return msg.ContactEpoch != 0 && !epochShownOps[msg.ContactOp]
 }
 
-var epochShownOps = map[string]bool{protocol.ContactOpUnpair: true, protocol.ContactOpBlock: true, protocol.ContactOpUseSpace: true}
+var epochShownOps = map[string]bool{protocol.ContactOpUnpair: true, protocol.ContactOpBlock: true, protocol.ContactOpUseSpace: true,
+	protocol.ContactOpRoomPost: true}
 
 // refsEpochRefused refuses refs naming a pairing from a client at version
 // that can't.

@@ -49,6 +49,9 @@ func (s Session) sendRoomLeaves(ctx context.Context, r *Result) error {
 		return err
 	}
 	for _, n := range pending {
+		if n.Person != 0 && s.Version < RoomPersonVersion {
+			continue // a person's leave waits for a session that carries it
+		}
 		if err := s.sendRoomLeave(ctx, ls, n); err != nil {
 			return err
 		}
@@ -84,6 +87,9 @@ func (s Session) answerRoomLeave(ctx context.Context, frame []byte, r *Result) e
 	n, err := DecodeRoomLeave(frame)
 	if err != nil {
 		return err
+	}
+	if n.Person != 0 && s.Version < RoomPersonVersion {
+		return fmt.Errorf("%w: a person's room leave before version %d", ErrProtocol, RoomPersonVersion)
 	}
 	reason, err := ls.ReceiveRoomLeave(ctx, s.Contact, n, s.Now())
 	if err != nil {
