@@ -63,7 +63,7 @@ func TestContactLayoutVisibilityAcceptanceSeparatorAloneNeverMarksRead(t *testin
 		t.Fatal("messages have no blank separator before unread header")
 	}
 	showContactVisibilityLine(m, key, header-1)
-	_, start, end := m.contactWindow(key, m.layout().transcript)
+	_, start, end := m.contactWindow(contactKey(key), m.layout().transcript)
 	if end-start != 1 {
 		t.Fatalf("fixture shows %d message lines, want 1", end-start)
 	}
