@@ -174,6 +174,14 @@ func (path keyFile) syncDir() error {
 	return errors.Join(d.Sync(), d.Close())
 }
 
+// HasAnchor: dir holds an identity anchor, whoever's it is. Keys are
+// always written before their anchor, so an anchor without keys means the
+// keys were lost, never that none were made yet.
+func HasAnchor(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, anchorFile))
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
 // Anchor is the stored identity anchor: checked to be private, intact,
 // signed and this person's.
 func (k *Keys) Anchor() ([]byte, error) {

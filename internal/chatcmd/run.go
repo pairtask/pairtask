@@ -102,27 +102,39 @@ func (l Launch) sealer(ctx context.Context, stderr io.Writer) (func(protocol.Mes
 	ctx, cancel := context.WithTimeout(ctx, l.Timeout)
 	defer cancel()
 	seal, err := Sealer(ctx, l.Socket, l.KeysDir)
-	if errors.Is(err, personkey.ErrNoKeys) && l.MakeKeys != nil {
-		seal, err = l.firstKeys(ctx, stderr)
-	}
 	switch {
+	case l.MakeKeys != nil && keysNotReady(err):
+		seal, err = l.firstKeys(ctx, stderr)
 	case errors.Is(err, personkey.ErrNoKeys):
+		// Only a chat that makes no keys goes unsigned for want of them.
 		fmt.Fprintf(stderr, "%s: your messages go unsigned%s\n", l.Name, l.NoKeysHint)
 		return nil, nil
-	case err != nil:
+	}
+	if err != nil {
 		return nil, fmt.Errorf("can't sign: %w%s", err, l.UnsignedHint)
 	}
 	return seal, nil
 }
 
-// firstKeys makes the person keys on first use and says so, then signs
-// with them.
+// keysNotReady: there are no keys yet, or another process is between
+// making the two of them.
+func keysNotReady(err error) bool {
+	return errors.Is(err, personkey.ErrNoKeys) || errors.Is(err, personkey.ErrIncomplete)
+}
+
+// firstKeys has the person keys made, or waits for the process making
+// them, and signs with them. Keys still missing after that are an error:
+// a chat that makes its keys never starts unsigned for want of them.
 func (l Launch) firstKeys(ctx context.Context, stderr io.Writer) (func(protocol.Message) string, error) {
 	if err := l.MakeKeys(); err != nil {
 		return nil, fmt.Errorf("making your signing key: %w", err)
 	}
-	fmt.Fprintf(stderr, "%s: made this machine's signing key; what you write here is signed as you from now on\n", l.Name)
-	return Sealer(ctx, l.Socket, l.KeysDir)
+	seal, err := Sealer(ctx, l.Socket, l.KeysDir)
+	if err != nil {
+		return nil, fmt.Errorf("the signing key isn't usable after it was made: %w", err)
+	}
+	fmt.Fprintf(stderr, "%s: this machine has its signing key; what you write here is signed as you\n", l.Name)
+	return seal, nil
 }
 
 // ChangeLookup looks a change up with this operator's own code host

@@ -34,19 +34,52 @@ const (
 	personKeyWait  = 50 * time.Millisecond
 )
 
+// ErrPersonKeysLost: the keys are gone though their anchor remains, so
+// this Mac was set up before. No other key is put under that anchor.
+var ErrPersonKeysLost = errors.New("this Mac's signing key is missing though it was set up before; restore its person folder from a backup, or remove that folder to start over as a new identity")
+
 func loadOrCreate(dir string) (*personkey.Keys, error) {
 	var keys *personkey.Keys
 	var err error
 	for range personKeyTries {
-		if keys, err = personkey.Load(dir); errors.Is(err, personkey.ErrNoKeys) {
-			keys, err = personkey.Create(dir)
-		}
-		if !beingMade(err) {
+		if keys, err = loadOrFirst(dir); !beingMade(err) {
 			return keys, err
 		}
 		time.Sleep(personKeyWait)
 	}
 	return keys, err
+}
+
+// loadOrFirst loads the keys, or makes them when there never were any.
+// Whether an anchor is there is read before the keys: an anchor that was
+// there first, with no keys after, is of keys that were lost.
+func loadOrFirst(dir string) (*personkey.Keys, error) {
+	anchored := personkey.HasAnchor(dir)
+	keys, err := personkey.Load(dir)
+	if !errors.Is(err, personkey.ErrNoKeys) {
+		return keys, err
+	}
+	if anchored {
+		return nil, ErrPersonKeysLost
+	}
+	return personkey.Create(dir)
+}
+
+// ensureAnchor makes the keys' anchor, without recovery, only when there
+// is none (also after a start that stopped between the keys and the
+// anchor). An anchor that is there must be these keys': one that isn't, or
+// can't be read, is an error, never replaced or passed over. One another
+// process made meanwhile is checked the same.
+func ensureAnchor(dir string, keys *personkey.Keys) error {
+	_, err := keys.Anchor()
+	if !errors.Is(err, personkey.ErrNoAnchor) {
+		return err
+	}
+	_, _, err = personkey.CreateAnchor(dir, false, time.Now())
+	if errors.Is(err, personkey.ErrAnchorExists) {
+		_, err = keys.Anchor()
+	}
+	return err
 }
 
 // beingMade: another process is making the keys right now: it has one

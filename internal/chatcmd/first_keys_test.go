@@ -67,7 +67,7 @@ func TestFirstUseMakesTheKeysAndSigns(t *testing.T) {
 	if err != nil || seal == nil {
 		t.Fatalf("no sealer: %v", err)
 	}
-	if !strings.Contains(said.String(), "made this machine's signing key") {
+	if !strings.Contains(said.String(), "this machine has its signing key") {
 		t.Fatalf("said %q", said.String())
 	}
 	if seal(protocol.Message{Type: protocol.TypeOperatorSend, MessageID: "m1", To: "*"}) == "" {
@@ -111,7 +111,7 @@ func TestExistingKeysAreKept(t *testing.T) {
 		t.Fatalf("no sealer: %v", err)
 	}
 	now, _ := personkey.Load(keys)
-	if !bytes.Equal(had.PersonPublic(), now.PersonPublic()) || strings.Contains(said.String(), "made") {
+	if !bytes.Equal(had.PersonPublic(), now.PersonPublic()) || strings.Contains(said.String(), "signing key") {
 		t.Fatalf("the key changed, or the chat said it made one: %q", said.String())
 	}
 }
@@ -136,5 +136,27 @@ func TestAFailedFirstKeyDoesNotStartUnsigned(t *testing.T) {
 	l.MakeKeys = func() error { return errors.New("disk full") }
 	if _, err := l.sealer(context.Background(), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// A chat that opens while the node is between making the two key files
+// waits for them through MakeKeys, and signs.
+func TestKeysHalfMadeAreWaitedFor(t *testing.T) {
+	socket, _ := identityBroker(t)
+	keys := filepath.Join(t.TempDir(), "person")
+	if _, err := personkey.Create(keys); err != nil {
+		t.Fatal(err)
+	}
+	device, err := os.ReadFile(filepath.Join(keys, "device.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(keys, "device.key")); err != nil {
+		t.Fatal(err)
+	}
+	l := launchWith(socket, keys)
+	l.MakeKeys = func() error { return os.WriteFile(filepath.Join(keys, "device.key"), device, 0o600) } // the other process finishes
+	if seal, err := l.sealer(context.Background(), &bytes.Buffer{}); err != nil || seal == nil {
+		t.Fatalf("no sealer: %v", err)
 	}
 }
