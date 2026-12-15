@@ -100,3 +100,71 @@ func checkKeyChange(t *testing.T, req protocol.Message, op, contact string) {
 		}
 	}
 }
+
+// A machine the space binds to you: tasks on points at trust; trust needs
+// the key typed in full and sends it as listed.
+func TestPairTasksTrustNamesTheKeyOfAMachineTheSpaceBindsToYou(t *testing.T) {
+	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, PairbookSelf: true})
+	if !strings.Contains(screenOf(h), "the space says this machine is yours") {
+		t.Fatalf("card:\n%s", screenOf(h))
+	}
+	v2Command(h, "/pair tasks on")
+	if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "/pair tasks trust KEY") {
+		t.Fatalf("tasks on: in flight %d, status %q", h.m.State().InFlight, h.m.State().Status)
+	}
+	v2Command(h, "/pair tasks trust")
+	if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "name the key in full") {
+		t.Fatalf("trust without a key: %q", h.m.State().Status)
+	}
+	v2Command(h, "/pair tasks trust "+mineKey)
+	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpAllowPairbookTasks, contact)
+}
+
+// A paused grant says so on the card and can still be turned off.
+func TestAPausedGrantSaysSoAndTurnsOff(t *testing.T) {
+	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true, Tasks: true, TasksPaused: true})
+	if !strings.Contains(screenOf(h), "tasks paused until Pairbook confirms") {
+		t.Fatalf("card:\n%s", screenOf(h))
+	}
+	v2Command(h, "/pair tasks off")
+	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpDenyTasks, contact)
+}
+
+// sendsNothing: each line, typed and entered once, sends no request.
+func sendsNothing(t *testing.T, lines ...string) {
+	t.Helper()
+	for _, line := range lines {
+		h, _ := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, PairbookSelf: true})
+		v2Command(h, line)
+		if h.m.State().InFlight != 0 {
+			t.Errorf("%q sent a request; status %q", line, h.m.State().Status)
+		}
+	}
+}
+
+// A partial, empty, doubled or overlong key sends nothing.
+func TestPairTasksTrustRefusesAnyButTheWholeKey(t *testing.T) {
+	for _, arg := range []string{"", "sha256:", "s", mineKey[:25], mineKey + " " + mineKey, mineKey + "a"} {
+		sendsNothing(t, "/pair tasks trust "+arg)
+	}
+}
+
+// However the words are spaced, the completing Enter sends nothing.
+func TestPairTasksTrustIgnoresSpacing(t *testing.T) {
+	sendsNothing(t, "/pair tasks  trust s", "/pair  tasks trust "+mineKey[:25], "/pair tasks   trust   "+mineKey[:25])
+}
+
+// Trusting a key never happens on the Enter that completed it: a completed
+// key waits for a second Enter.
+func TestPairTasksTrustNeedsTheWholeKeyAndASecondEnter(t *testing.T) {
+	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, PairbookSelf: true})
+	v2Command(h, "/pair tasks trust "+mineKey[:25])
+	if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "press Enter to trust it") {
+		t.Fatalf("completion ran the trust: status %q", h.m.State().Status)
+	}
+	if line := h.m.State().CommandLine; line == nil || !strings.Contains(line.Text, mineKey) {
+		t.Fatalf("the completed key isn't on the line: %+v", line)
+	}
+	h.input(chatKey(tea.KeyEnter, 0))
+	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpAllowPairbookTasks, contact)
+}

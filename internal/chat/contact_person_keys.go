@@ -53,8 +53,16 @@ var personKeyChanges = map[string]personKeyChange{
 		"your messages from this machine can set and steer tasks here; approvals, permissions and trust stay here"},
 	pairTasks + " off": {protocol.ContactOpDenyTasks,
 		"tasks aren't on for this workspace",
-		"tasks off: your messages from this machine show as you and set nothing here"},
+		"tasks off: your messages from this machine set nothing here"},
+	pairTasksTrust: {protocol.ContactOpAllowPairbookTasks,
+		"no key of this workspace awaits trust: the space doesn't say this machine is yours, or its key is accepted already (/pair tasks on)",
+		"key trusted and tasks on: your messages from this machine can set and steer tasks here; approvals, permissions and trust stay here"},
 }
+
+// pairTasksTrust trusts a key of a machine the space binds to you and
+// allows tasks, in one step (#636). It names the key in full, always:
+// typing it is the confirmation.
+const pairTasksTrust = pairTasks + " trust"
 
 // personKeyWord is the change a /pair line asks for, and the key it names,
 // if any.
@@ -76,13 +84,17 @@ func (m *Model) personKeyCommand(fields pairWords) tea.Cmd {
 		m.status = "open the workspace's ⇄ tab, then /pair " + word
 		return nil
 	case !ok:
-		m.status = "usage: /pair tasks on|off [KEY]"
+		m.status = "usage: /pair tasks on|off [KEY] | /pair tasks trust KEY"
 		return nil
 	}
 	keys := m.contacts.thread(key.contact).personKeys
+	if word == pairTasksTrust && len(args) == 0 {
+		m.status = "name the key in full, after comparing it with your own: /pair tasks trust KEY (Tab lists it)"
+		return nil
+	}
 	k, problem := chosenPersonKey(keys, change, args)
 	if problem != "" {
-		m.status = problem
+		m.status = problem + trustHint(keys, word)
 		return nil
 	}
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: change.op, ContactKey: key.contact,
@@ -162,7 +174,7 @@ func (m *Model) personKeyChoices(l argLine) []string {
 		return nil
 	}
 	if l.words[0] == pairTasks && len(l.words) == 1 {
-		return withPrefix([]string{"on", "off"}, l.current)
+		return withPrefix([]string{"on", "off", "trust"}, l.current)
 	}
 	word, args := personKeyWord(pairWords(l.words))
 	change, ok := personKeyChanges[word]
@@ -187,12 +199,26 @@ func personKeyLines(t *contactThread) []string {
 	return lines
 }
 
+// trustHint points /pair tasks on at /pair tasks trust when the only key
+// it could apply to is a machine's the space binds to you, not yet
+// trusted here.
+func trustHint(keys *protocol.PersonKeys, word string) string {
+	if word != pairTasks+" on" || len(eligibleKeys(keys, personKeyChanges[pairTasksTrust])) == 0 {
+		return ""
+	}
+	return " · the space says this machine is yours, but its key isn't trusted here yet: /pair tasks trust KEY"
+}
+
 func personKeyLine(k protocol.PersonKey) string {
 	short := protocol.ShortKey(k.KeyID)
 	switch {
+	case k.TasksPaused:
+		return "person key " + short + " accepted · tasks paused until Pairbook confirms this machine is yours again (/pair tasks off)"
+	case k.PairbookSelf && !k.Accepted:
+		return "the space says this machine is yours · its key " + short + " isn't trusted here yet (/pair tasks trust KEY, after comparing it)"
 	case k.Tasks:
 		return "person key " + short + " is yours · your messages from here can set and steer tasks (/pair tasks off)"
-	case k.Self:
+	case k.Self || k.PairbookSelf:
 		return "person key " + short + " is yours · its messages show as you and set nothing here (/pair tasks on to allow)"
 	case k.Accepted:
 		return "person key " + short + " accepted · /pair mine if this machine is yours"
@@ -265,5 +291,7 @@ func (t *contactThread) marksAsYours(key string) bool {
 	if t == nil || t.personKeys == nil {
 		return false
 	}
-	return slices.ContainsFunc(t.personKeys.Keys, func(k protocol.PersonKey) bool { return k.Self && k.KeyID == key })
+	return slices.ContainsFunc(t.personKeys.Keys, func(k protocol.PersonKey) bool {
+		return k.KeyID == key && k.Accepted && (k.Self || k.PairbookSelf)
+	})
 }
