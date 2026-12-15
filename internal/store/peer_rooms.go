@@ -315,7 +315,7 @@ func personLabel(a messaging.RoomAuthor) string {
 	if a.Label != "" {
 		return a.Label
 	}
-	return a.Contact[:min(len(a.Contact), 15)]
+	return protocol.ShortKey(a.Contact)
 }
 
 // importAssignments assigns a room copy's reply to the recipients here
