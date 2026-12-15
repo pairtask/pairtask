@@ -33,11 +33,17 @@ func historyOf(messages ...protocol.Message) *protocol.HistoryPage {
 // inbox message: one of them must never refuse the whole page, which
 // stopped All and every room from loading.
 func TestGuestRoomPostsPassThePageChecks(t *testing.T) {
-	agent, person := guestMessage("worker", 2), guestMessage(protocol.OperatorID, 1)
-	if err := CheckHistory(protocol.PageRequest{}, historyOf(agent, person)); err != nil {
+	pagesPass(t, guestMessage(protocol.OperatorID, 1), guestMessage("worker", 2))
+}
+
+// pagesPass: the two messages, older first, pass the chat's checks as a
+// history page and as an inbox page.
+func pagesPass(t *testing.T, older, newer protocol.Message) {
+	t.Helper()
+	if err := CheckHistory(protocol.PageRequest{}, historyOf(newer, older)); err != nil {
 		t.Fatalf("history refused: %v", err)
 	}
-	inbox := &protocol.OperatorPage{Messages: []protocol.Message{person, agent}, UpperSeq: 2, NextAfterSeq: 2}
+	inbox := &protocol.OperatorPage{Messages: []protocol.Message{older, newer}, UpperSeq: newer.Seq, NextAfterSeq: newer.Seq}
 	if err := CheckInbox(protocol.PageRequest{}, inbox); err != nil {
 		t.Fatalf("inbox refused: %v", err)
 	}
@@ -57,15 +63,9 @@ func copyMessage(seq uint64) protocol.Message {
 // passes the page checks too, with or without the machine named: an
 // older broker's history names none.
 func TestPairedGroupMessagesPassThePageChecks(t *testing.T) {
-	named, legacy := copyMessage(2), copyMessage(1)
+	legacy := copyMessage(1)
 	legacy.MessageID, legacy.Remote = "legacy", nil
-	if err := CheckHistory(protocol.PageRequest{}, historyOf(named, legacy)); err != nil {
-		t.Fatalf("history refused: %v", err)
-	}
-	inbox := &protocol.OperatorPage{Messages: []protocol.Message{legacy, named}, UpperSeq: 2, NextAfterSeq: 2}
-	if err := CheckInbox(protocol.PageRequest{}, inbox); err != nil {
-		t.Fatalf("inbox refused: %v", err)
-	}
+	pagesPass(t, legacy, copyMessage(2))
 }
 
 // A remote group the operator isn't in never reaches the operator.
