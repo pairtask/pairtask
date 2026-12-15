@@ -10,9 +10,11 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
-// RoomsResult is the agent's rooms after a room call.
+// RoomsResult is the agent's rooms after a room call: its rooms here, and
+// the rooms paired workspaces host that it is in (#663).
 type RoomsResult struct {
-	Rooms []string `json:"rooms"`
+	Rooms       []string                   `json:"rooms"`
+	HostedRooms []protocol.AgentHostedRoom `json:"hosted_rooms"`
 }
 
 type roomClient interface {
@@ -39,7 +41,7 @@ func addRoomTools(s *mcp.Server, c roomClient) {
 			out, err := c.Room(ctx, protocol.Message{Type: protocol.TypeRoomLeave, Room: args.Room, Workspace: args.Workspace})
 			return nil, out, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "list_rooms", Description: "List the rooms you are in, as the broker has them now." + roomsMeaning},
+	mcp.AddTool(s, &mcp.Tool{Name: "list_rooms", Description: "List the rooms you are in, as the broker has them now: rooms here, and under hosted_rooms the rooms of paired workspaces you were added to, each with the host's workspace key (post there with send's workspace and room)." + roomsMeaning},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, RoomsResult, error) {
 			out, err := c.Room(ctx, protocol.Message{Type: protocol.TypeRoomList})
 			return nil, out, err
@@ -84,11 +86,14 @@ func (c *Client) Room(ctx context.Context, msg protocol.Message) (RoomsResult, e
 	if out.Type == protocol.TypeError {
 		return RoomsResult{}, fmt.Errorf("%s: %s", out.Code, out.Detail)
 	}
-	rooms := out.Rooms
+	rooms, hosted := out.Rooms, out.MemberRooms
 	if rooms == nil {
 		rooms = []string{}
 	}
-	return RoomsResult{Rooms: rooms}, nil
+	if hosted == nil {
+		hosted = []protocol.AgentHostedRoom{}
+	}
+	return RoomsResult{Rooms: rooms, HostedRooms: hosted}, nil
 }
 
 func (c *LazyClient) Room(ctx context.Context, msg protocol.Message) (RoomsResult, error) {

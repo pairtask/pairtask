@@ -57,6 +57,9 @@ func (s Session) sendRoomJoins(ctx context.Context, r *Result) error {
 	if err := s.sendRoomLeaves(ctx, r); err != nil {
 		return err
 	}
+	if err := s.sendRoomMembers(ctx, r); err != nil {
+		return err
+	}
 	return s.send(EncodeEnd())
 }
 
@@ -90,8 +93,8 @@ func (s Session) receiveRoomJoins(ctx context.Context, r *Result) error {
 		if kind == FrameEnd {
 			return DecodeEnd(frame)
 		}
-		if count >= 2*SessionMessages {
-			return fmt.Errorf("%w: more room joins and leaves than a session carries", ErrProtocol)
+		if count >= 3*SessionMessages {
+			return fmt.Errorf("%w: more room joins, leaves and memberships than a session carries", ErrProtocol)
 		}
 		if err := s.answerJoinPhase(ctx, kind, frame, r); err != nil {
 			return err
@@ -99,11 +102,14 @@ func (s Session) receiveRoomJoins(ctx context.Context, r *Result) error {
 	}
 }
 
-// answerJoinPhase answers one frame of the join phase: a join notice, or
-// from RoomLeaveVersion a leave.
+// answerJoinPhase answers one frame of the join phase: a join notice,
+// from RoomLeaveVersion a leave, from RoomMemberVersion a membership.
 func (s Session) answerJoinPhase(ctx context.Context, kind byte, frame []byte, r *Result) error {
-	if kind == FrameRoomLeave {
+	switch kind {
+	case FrameRoomLeave:
 		return s.answerRoomLeave(ctx, frame, r)
+	case FrameRoomMember:
+		return s.answerRoomMember(ctx, frame, r)
 	}
 	js, _ := s.roomJoins()
 	return s.answerRoomJoin(ctx, js, frame, r)
@@ -151,11 +157,13 @@ type (
 		nameSessionStore
 		joinHalf
 		leaveHalf
+		memberHalf
 	}
 	identityJoinSessionStore struct {
 		identitySessionStore
 		joinHalf
 		leaveHalf
+		memberHalf
 	}
 )
 
@@ -168,14 +176,18 @@ func wrapNamed(st Store, named nameSessionStore) Store {
 	if keepsRoomLeaves(st) {
 		leaves.ls = st.(RoomLeaveStore)
 	}
+	members := memberHalf{}
+	if keepsRoomMembers(st) {
+		members.ms = st.(RoomMemberStore)
+	}
 	is, ok := st.(IdentityStore)
 	switch {
 	case ok && joins:
-		return identityJoinSessionStore{identitySessionStore{named, is}, joinHalf{js}, leaves}
+		return identityJoinSessionStore{identitySessionStore{named, is}, joinHalf{js}, leaves, members}
 	case ok:
 		return identitySessionStore{named, is}
 	case joins:
-		return joinSessionStore{named, joinHalf{js}, leaves}
+		return joinSessionStore{named, joinHalf{js}, leaves, members}
 	}
 	return named
 }

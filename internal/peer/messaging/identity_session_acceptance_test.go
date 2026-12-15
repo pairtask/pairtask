@@ -21,7 +21,8 @@ func TestIdentityExchangeDefaultsToRoomPersonVersion(t *testing.T) {
 		{16, messaging.RoomJoinVersion},
 		{17, messaging.RoomLeaveVersion},
 		{18, messaging.RoomPersonVersion},
-		{19, messaging.RoomPersonVersion},
+		{19, messaging.RoomMemberVersion},
+		{20, messaging.RoomMemberVersion},
 	} {
 		db, _ := sessionFixture(t)
 		bound, err := db.PeerMessages().Admit(context.Background(), sessionContact)

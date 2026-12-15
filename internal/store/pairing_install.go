@@ -260,6 +260,9 @@ func installContact(ctx context.Context, tx *sql.Tx, p installedPairing) error {
 	if err := dropRemoteMemberships(ctx, tx, p.x.IdentityKey); err != nil { // #622: a new pairing starts outside every room
 		return err
 	}
+	if err := dropRoomMemberStates(ctx, tx, p.x.IdentityKey); err != nil { // #663
+		return err
+	}
 	if err := dropRoomLeaves(ctx, tx, p.x.IdentityKey); err != nil { // #643
 		return err
 	}

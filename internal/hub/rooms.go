@@ -150,7 +150,22 @@ func (h *Hub) agentRoom(ctx context.Context, in Inbound) protocol.Message {
 	if err != nil {
 		return statusError(msg.RequestID, protocol.ErrInternal, "rooms unavailable")
 	}
-	return protocol.Message{Type: protocol.TypeRoomResult, RequestID: msg.RequestID, Rooms: rooms}
+	hosted, err := h.agentHostedRooms(ctx, in.From.ID)
+	if err != nil {
+		return statusError(msg.RequestID, protocol.ErrInternal, "rooms unavailable")
+	}
+	return protocol.Message{Type: protocol.TypeRoomResult, RequestID: msg.RequestID, Rooms: rooms, MemberRooms: hosted}
+}
+
+// agentHostedRooms are the rooms paired workspaces host that agent is in
+// (#663), as each told this side.
+func (h *Hub) agentHostedRooms(ctx context.Context, agent string) ([]protocol.AgentHostedRoom, error) {
+	rows, err := h.store.AgentHostedRooms(ctx, agent)
+	out := make([]protocol.AgentHostedRoom, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, protocol.AgentHostedRoom{Room: r.Room, Workspace: r.Contact, Label: r.Label})
+	}
+	return out, err
 }
 
 func (h *Hub) changeOwnRoom(ctx context.Context, agent string, msg protocol.Message) *routingError {
@@ -273,8 +288,25 @@ func (h *Hub) changeRooms(ctx context.Context, msg protocol.Message) *routingErr
 	}
 	if msg.RoomOp != protocol.RoomOpList {
 		h.emit(protocol.SessionEvent{Kind: protocol.EventRoomsChanged, AgentID: msg.AgentID})
+		h.tellRoomMembers(ctx, msg.Room)
 	}
 	return nil
+}
+
+// tellRoomMembers asks for a session with every paired workspace that is,
+// or was told it is, in room: whatever changed, its new membership is
+// reconciled and told at that session (#663).
+func (h *Hub) tellRoomMembers(ctx context.Context, room string) {
+	if room == "" {
+		return
+	}
+	contacts, err := h.store.RoomMemberContacts(ctx, room)
+	if err != nil {
+		return // told at the next session anyway
+	}
+	for _, c := range contacts {
+		h.SyncMessages(c)
+	}
 }
 
 type roomOp struct {

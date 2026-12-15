@@ -48,7 +48,7 @@ func TestNamesCrossARoundEitherWay(t *testing.T) {
 	desk, sandbox := machine(1), machine(2)
 	dialer := namedSide(t, sandbox, func() []byte { return desk.record("siamion-home-desktop", 1) })
 	server := namedSide(t, desk, func() []byte { return sandbox.record("siamion-home-sandbox", 1) })
-	if v, result := exchangeResult(t, dialer, server); v != messaging.RoomPersonVersion || !result.NameChanged {
+	if v, result := exchangeResult(t, dialer, server); v != messaging.RoomMemberVersion || !result.NameChanged {
 		t.Fatalf("agreed %d, name changed %v", v, result.NameChanged)
 	}
 	if got := keptName(t, server, desk); got != "siamion-home-desktop" {
@@ -69,7 +69,7 @@ func TestANameThatDoesNotVerifyChangesNothing(t *testing.T) {
 	}
 	dialer := namedSide(t, sandbox, forged)
 	server := namedSide(t, desk, func() []byte { return nil })
-	if v := exchange(t, dialer, server); v != messaging.RoomPersonVersion {
+	if v := exchange(t, dialer, server); v != messaging.RoomMemberVersion {
 		t.Fatalf("agreed %d", v)
 	}
 	if got := keptName(t, server, desk); got != "" {
