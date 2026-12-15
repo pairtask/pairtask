@@ -387,11 +387,14 @@ func postMembership(ctx context.Context, tx *sql.Tx, p RoomPost) (pairingKey, pr
 		return k, presence{}, ErrNotInHostedRoom
 	}
 	in, err := readPresence(ctx, tx, hostedRoom{k, p.Room})
-	if err == nil && (!in.open() || !p.sameMembership(in)) {
+	if err == nil && !p.takenBy(in) {
 		err = ErrNotInHostedRoom
 	}
 	return k, in, err
 }
+
+// takenBy: the presence is open, in the membership the post names.
+func (p RoomPost) takenBy(in presence) bool { return in.open() && p.sameMembership(in) }
 
 // roomPostMessage is the post as it travels: the person's own, under its
 // open generation, answering the host's message its parent is a copy of.
