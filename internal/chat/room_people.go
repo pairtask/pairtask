@@ -165,10 +165,11 @@ func (m *Model) hostedRooms(contact string) []string {
 	return slices.Sorted(maps.Keys(rooms))
 }
 
-// personCopyIn: v is a copy of a room there for you, in pairing epoch.
+// personCopyIn: v is a copy of a room there for you, in pairing epoch,
+// which is known: a pairing that carries people (v18) always names one.
 func personCopyIn(v protocol.ContactMessageView, epoch int64) bool {
 	forYou := v.Direction == "in" && v.Person != nil && v.Person.To
-	return forYou && v.PairingEpoch == epoch
+	return forYou && epoch > 0 && v.PairingEpoch == epoch
 }
 
 // contactEpoch is the contact's current pairing, 0 before one is known.

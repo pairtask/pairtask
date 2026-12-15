@@ -10,25 +10,31 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
-// roomCopyHarness opens a paired machine's tab whose page holds a copy of
-// its room "engineering" for this side's person (#643).
-func roomCopyHarness(t *testing.T) (*chatHarness, string) {
+// roomCopyHarness opens a paired machine's tab, at pairing contactEpoch,
+// whose page holds copies for this side's person (#643): of its room
+// "engineering" in that pairing, and of "design" in pairing copyEpoch.
+func roomCopyHarness(t *testing.T, contactEpoch, copyEpoch int64) (*chatHarness, string) {
 	t.Helper()
 	contact := "sha256:" + strings.Repeat("a", 64)
-	h := contactChatHarness(t, contactChatRow(contact, "Peer", true))
+	row := contactChatRow(contact, "Peer", true)
+	row.PairingEpoch = contactEpoch
+	h := contactChatHarness(t, row)
 	h.input(chatKey(tea.KeyTab, 0))
 	req := h.take(protocol.TypeOperatorContact)
-	copy := protocol.ContactMessageView{ID: "host-post", Contact: contact, Direction: "in", Seq: 1, CreatedAt: time.Now(), Text: "hello room",
-		Cursor: 1, Room: "engineering", Person: &messaging.RoomPerson{To: true, Gen: 1}}
+	copy := func(id, room string, epoch int64, n int64) protocol.ContactMessageView {
+		return protocol.ContactMessageView{ID: id, Contact: contact, Direction: "in", Seq: uint64(n), CreatedAt: time.Now(), Text: "hello room",
+			Cursor: n, Room: room, PairingEpoch: epoch, Person: &messaging.RoomPerson{To: true, Gen: 1}}
+	}
 	h.reply(req, protocol.Message{Type: protocol.TypeOperatorContactResult,
-		ContactPage: &protocol.ContactMessagePage{Contact: contact, OwnIdentity: "sha256:" + strings.Repeat("b", 64), Messages: []protocol.ContactMessageView{copy}}})
+		ContactPage: &protocol.ContactMessagePage{Contact: contact, OwnIdentity: "sha256:" + strings.Repeat("b", 64),
+			Messages: []protocol.ContactMessageView{copy("host-post", "engineering", contactEpoch, 1), copy("old-post", "design", copyEpoch, 2)}}})
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	return h, contact
 }
 
 // The copy shows which room of the machine's it came from.
 func TestRoomCopyShowsItsRoom(t *testing.T) {
-	h, _ := roomCopyHarness(t)
+	h, _ := roomCopyHarness(t, 7, 7)
 	if !strings.Contains(screenOf(h), "#engineering") {
 		t.Fatalf("copy doesn't name its room:\n%s", screenOf(h))
 	}
@@ -38,10 +44,10 @@ func TestRoomCopyShowsItsRoom(t *testing.T) {
 // machine's as you, in the pairing shown; a draft that merely starts with
 // "#" goes as written.
 func TestRoomPostFromTheMachinesTab(t *testing.T) {
-	h, contact := roomCopyHarness(t)
+	h, contact := roomCopyHarness(t, 7, 6)
 	v2Command(h, "/rooms post engineering hi there")
 	req := h.take(protocol.TypeOperatorContact)
-	if req.ContactOp != protocol.ContactOpRoomPost || req.ContactKey != contact || req.Room != "engineering" || req.ContactText != "hi there" {
+	if req.ContactOp != protocol.ContactOpRoomPost || req.ContactKey != contact || req.Room != "engineering" || req.ContactText != "hi there" || req.ContactEpoch != 7 {
 		t.Fatalf("room post: %+v", req)
 	}
 	h.reply(req, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpRoomPost, ContactKey: contact,
@@ -55,19 +61,27 @@ func TestRoomPostFromTheMachinesTab(t *testing.T) {
 	}
 }
 
-// A room only agents got copies of is no room you can post to.
-func TestRoomPostNeedsACopyForYou(t *testing.T) {
-	h, _ := roomCopyHarness(t)
-	v2Command(h, "/rooms post design hello")
-	if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "no copies from #design") {
-		t.Fatalf("status %q", h.m.State().Status)
+// A room whose copies for you came in an earlier pairing, or none, is no
+// room you can post to; nor is any while the pairing isn't known.
+func TestRoomPostNeedsACopyForYouInThisPairing(t *testing.T) {
+	h, _ := roomCopyHarness(t, 7, 6)
+	for _, room := range []string{"design", "lobby"} {
+		v2Command(h, "/rooms post "+room+" hello")
+		if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "no copies from #"+room) {
+			t.Fatalf("%s: status %q", room, h.m.State().Status)
+		}
+	}
+	unknown, _ := roomCopyHarness(t, 0, 0)
+	v2Command(unknown, "/rooms post engineering hello")
+	if unknown.m.State().InFlight != 0 {
+		t.Fatalf("posted without a known pairing: %q", unknown.m.State().Status)
 	}
 }
 
 // /rooms leave ROOM in the machine's tab leaves its room as you; with an
 // agent, that agent leaves instead.
 func TestLeaveTheMachinesRoom(t *testing.T) {
-	h, contact := roomCopyHarness(t)
+	h, contact := roomCopyHarness(t, 7, 7)
 	v2Command(h, "/rooms leave engineering")
 	req := h.take(protocol.TypeOperatorRoom)
 	if req.RoomOp != protocol.RoomOpLeaveHosted || !req.RoomPerson || req.ContactKey != contact || req.Room != "engineering" || req.AgentID != "" {
