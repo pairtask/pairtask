@@ -12,6 +12,16 @@ import (
 
 const guestRoom, hostWorkspace = "engineering", "sha256:" + "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
 
+// sampleFile is a file reference a post can name.
+var sampleFile = protocol.FileRef{Path: "/unavailable/opaque-reference.bin", Size: 123, SHA256: "bb" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+
+// withFiles gives the fixture's post the files its seal named.
+func withFiles(f bridgeSignedFixture, files ...protocol.FileRef) bridgeSignedFixture {
+	body, _ := json.Marshal(map[string]any{"text": "guest progress", "files": files})
+	f.message.Payload = body
+	return f
+}
+
 // guestPostFixture is a paired workspace's agent's post to a room here,
 // as its broker signs it: for this workspace and that room, naming no
 // agent here, and as this side's broker hands it to a member of the room.
@@ -99,4 +109,29 @@ func TestGuestRoomPostWithoutOwnWorkspaceStaysInvalid(t *testing.T) {
 	f := guestPostFixture(t, roomLinkHere())
 	f.client.ownWorkspace = ""
 	requireBridgeState(t, f.deliver(t), signing.Invalid)
+}
+
+// A post naming files is read with them: the seal binds exactly those.
+func TestGuestRoomPostWithFilesVerifies(t *testing.T) {
+	link := roomLinkHere()
+	link.Files = []protocol.FileRef{sampleFile}
+	requireBridgeState(t, withFiles(guestPostFixture(t, link), sampleFile).deliver(t), signing.Verified)
+}
+
+// A file reference changed, added or dropped on the way is refused.
+func TestGuestRoomPostFilesAreTheOnesSigned(t *testing.T) {
+	link := roomLinkHere()
+	link.Files = []protocol.FileRef{sampleFile}
+	changed := sampleFile
+	changed.Size = 124
+	for name, files := range map[string][]protocol.FileRef{
+		"changed": {changed},
+		"added":   {sampleFile, changed},
+		"dropped": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			requireBridgeState(t, withFiles(guestPostFixture(t, link), files...).deliver(t), signing.Invalid)
+		})
+	}
+	requireBridgeState(t, withFiles(guestPostFixture(t, roomLinkHere()), sampleFile).deliver(t), signing.Invalid)
 }
