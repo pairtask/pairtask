@@ -24,8 +24,11 @@ import (
 // a post is told on the first session after the upgrade. The revision
 // only grows, also across a delete and a re-create, so an older state
 // never replaces a newer one there. A state is sent until answered at the
-// contact's current pairing; nobody-in is sent only to a pairing that was
-// told someone was in.
+// contact's current pairing. Nobody-in is sent only to a pairing that may
+// hold someone-in: one a state with someone in was handed to, answered or
+// not (the answer can be lost after the contact kept it), or one whose
+// person was added to the room before this side told states (its copies
+// opened the room there).
 //
 // The member side ('hosted_room_members') keeps the newest revision per
 // (contact, pairing, room): its person's generation and its agents. The
@@ -41,6 +44,7 @@ CREATE TABLE IF NOT EXISTS room_member_states (
     at          TEXT NOT NULL,
     acked_rev   INTEGER NOT NULL DEFAULT 0,
     acked_epoch INTEGER NOT NULL DEFAULT 0,
+    sent_epoch  INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (contact, room)
 );
 CREATE TABLE IF NOT EXISTS hosted_room_members (
@@ -114,21 +118,26 @@ WHERE contact = ? AND pairing_epoch = ? ORDER BY room_id, agent_id`, k.contact, 
 // sentState is a room's row on the host side.
 type sentState struct {
 	memberState
-	rev, acked uint64
-	ackedEpoch int64
-	at         string
+	rev, acked            uint64
+	ackedEpoch, sentEpoch int64
+	at                    string
 }
 
 // pending: the contact's current pairing still has to be told this state.
 func (s sentState) pending(epoch int64) bool {
 	if s.out() {
-		return s.ackedEpoch == epoch && s.acked < s.rev
+		return s.exposed(epoch) && s.acked < s.rev
 	}
 	return s.ackedEpoch != epoch || s.acked < s.rev
 }
 
+// exposed: the pairing may hold someone-in for the room.
+func (s sentState) exposed(epoch int64) bool {
+	return s.sentEpoch == epoch || s.ackedEpoch == epoch
+}
+
 func sentStates(ctx context.Context, tx *sql.Tx, contact string) (map[string]sentState, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT room, rev, person, agents, at, acked_rev, acked_epoch FROM room_member_states WHERE contact = ?`, contact)
+	rows, err := tx.QueryContext(ctx, `SELECT room, rev, person, agents, at, acked_rev, acked_epoch, sent_epoch FROM room_member_states WHERE contact = ?`, contact)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +147,7 @@ func sentStates(ctx context.Context, tx *sql.Tx, contact string) (map[string]sen
 		var room, agents string
 		var s sentState
 		var rev, person, acked int64
-		if err := rows.Scan(&room, &rev, &person, &agents, &s.at, &acked, &s.ackedEpoch); err != nil {
+		if err := rows.Scan(&room, &rev, &person, &agents, &s.at, &acked, &s.ackedEpoch, &s.sentEpoch); err != nil {
 			return nil, err
 		}
 		s.rev, s.person, s.agents, s.acked = uint64(rev), uint64(person), splitAgents(agents), uint64(acked)
@@ -147,21 +156,53 @@ func sentStates(ctx context.Context, tx *sql.Tx, contact string) (map[string]sen
 	return out, rows.Err()
 }
 
+// change is one room's reconciliation: as last told, and as it is now.
+type change struct {
+	room   string
+	held   sentState
+	have   bool
+	want   memberState
+	opened bool // the pairing's person was added to the room before states were told
+}
+
 // reconcile brings the host side's row for room to want, under a new
-// revision when it changed; none is made for a room the contact was
-// never in.
-func reconcile(ctx context.Context, tx *sql.Tx, k pairingKey, room string, held sentState, have bool, want memberState, now time.Time) (sentState, bool, error) {
-	if have && held.same(want) {
-		return held, true, nil
+// revision when it changed. A room the contact was never in, as far as
+// this side can tell, gets no row.
+func reconcile(ctx context.Context, tx *sql.Tx, k pairingKey, c change, now time.Time) (sentState, bool, error) {
+	if c.have && c.held.same(c.want) {
+		return c.held, true, nil
 	}
-	if !have && want.out() {
+	if !c.have && c.want.out() && !c.opened {
 		return sentState{}, false, nil
 	}
-	next := sentState{memberState: want, rev: held.rev + 1, acked: held.acked, ackedEpoch: held.ackedEpoch, at: stamp(now)}
-	_, err := tx.ExecContext(ctx, `INSERT INTO room_member_states (contact, room, rev, person, agents, at) VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT (contact, room) DO UPDATE SET rev = excluded.rev, person = excluded.person, agents = excluded.agents, at = excluded.at`,
-		k.contact, room, int64(next.rev), int64(want.person), joinAgents(want.agents), next.at)
+	next := sentState{memberState: c.want, rev: c.held.rev + 1, acked: c.held.acked, ackedEpoch: c.held.ackedEpoch, sentEpoch: c.held.sentEpoch, at: stamp(now)}
+	if !c.have && c.opened {
+		next.sentEpoch = k.epoch // its copies may have opened the room there
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO room_member_states (contact, room, rev, person, agents, at, sent_epoch) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (contact, room) DO UPDATE SET rev = excluded.rev, person = excluded.person, agents = excluded.agents, at = excluded.at,
+    sent_epoch = MAX(room_member_states.sent_epoch, excluded.sent_epoch)`,
+		k.contact, c.room, int64(next.rev), int64(c.want.person), joinAgents(c.want.agents), next.at, next.sentEpoch)
 	return next, true, err
+}
+
+// handOut marks a state with someone in as handed to the contact's
+// current pairing, before it is sent: from then on, nobody-in is owed
+// there, whether or not its answer comes back.
+func handOut(ctx context.Context, tx *sql.Tx, k pairingKey, room string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE room_member_states SET sent_epoch = ? WHERE contact = ? AND room = ?`, k.epoch, k.contact, room)
+	return err
+}
+
+// openedRooms are the rooms the contact's person was added to at its
+// current pairing: before states were told, its copies opened them there.
+func openedRooms(ctx context.Context, tx *sql.Tx, k pairingKey) (map[string]bool, error) {
+	rooms, err := queryStrings(ctx, tx, `SELECT room FROM room_person_gens WHERE contact = ? AND pairing_epoch = ?`, k.contact, k.epoch)
+	out := map[string]bool{}
+	for _, r := range rooms {
+		out[r] = true
+	}
+	return out, err
 }
 
 // PendingRoomMembers reconciles the contact's states with the rooms here
@@ -181,42 +222,61 @@ func (p *PeerMessages) PendingRoomMembers(ctx context.Context, contact string, m
 		if err != nil {
 			return err
 		}
-		out, err = pendingStates(ctx, tx, k, roomsOf(want, held), stateSets{want, held}, max)
+		opened, err := openedRooms(ctx, tx, k)
+		if err != nil {
+			return err
+		}
+		out, err = pendingStates(ctx, tx, k, stateSets{want, held, opened}, max)
 		return err
 	})
 	return out, err
 }
 
-// stateSets are the contact's memberships as they are and as last told.
+// stateSets are the contact's memberships as they are and as last told,
+// and the rooms its person was ever added to at this pairing.
 type stateSets struct {
-	want map[string]memberState
-	held map[string]sentState
+	want   map[string]memberState
+	held   map[string]sentState
+	opened map[string]bool
 }
 
-// roomsOf are the rooms either set names, sorted.
-func roomsOf(want map[string]memberState, held map[string]sentState) []string {
-	rooms := make([]string, 0, len(want)+len(held))
-	for r := range want {
+// rooms are the rooms any set names, sorted.
+func (s stateSets) rooms() []string {
+	rooms := make([]string, 0, len(s.want)+len(s.held)+len(s.opened))
+	for r := range s.want {
 		rooms = append(rooms, r)
 	}
-	for r := range held {
+	for r := range s.held {
+		rooms = append(rooms, r)
+	}
+	for r := range s.opened {
 		rooms = append(rooms, r)
 	}
 	slices.Sort(rooms)
 	return slices.Compact(rooms)
 }
 
-func pendingStates(ctx context.Context, tx *sql.Tx, k pairingKey, rooms []string, sets stateSets, max int) ([]messaging.RoomMember, error) {
+func (s stateSets) change(room string) change {
+	held, have := s.held[room]
+	return change{room: room, held: held, have: have, want: s.want[room], opened: s.opened[room]}
+}
+
+func pendingStates(ctx context.Context, tx *sql.Tx, k pairingKey, sets stateSets, max int) ([]messaging.RoomMember, error) {
 	var out []messaging.RoomMember
-	for _, room := range rooms {
-		held, have := sets.held[room]
-		s, kept, err := reconcile(ctx, tx, k, room, held, have, sets.want[room], time.Now())
+	for _, room := range sets.rooms() {
+		s, kept, err := reconcile(ctx, tx, k, sets.change(room), time.Now())
 		if err != nil {
 			return nil, err
 		}
-		if kept && s.pending(k.epoch) && len(out) < max {
-			out = append(out, s.message(room))
+		if !kept || !s.pending(k.epoch) || len(out) >= max {
+			continue
 		}
+		if !s.out() {
+			if err := handOut(ctx, tx, k, room); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, s.message(room))
 	}
 	return out, nil
 }
@@ -306,7 +366,7 @@ func dropRoomMemberStates(ctx context.Context, tx execer, contact string) error 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM hosted_room_members WHERE contact = ?`, contact); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE room_member_states SET acked_rev = 0, acked_epoch = 0 WHERE contact = ?`, contact)
+	_, err := tx.ExecContext(ctx, `UPDATE room_member_states SET acked_rev = 0, acked_epoch = 0, sent_epoch = 0 WHERE contact = ?`, contact)
 	return err
 }
 

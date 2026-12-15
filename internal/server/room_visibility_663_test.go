@@ -38,7 +38,7 @@ func TestRoomVisibility663(t *testing.T) {
 					hasAgent := false
 					if len(hosted) == 1 {
 						row, _ := hosted[0].(map[string]any)
-						hasAgent = row["room"] == room
+						hasAgent = row["room"] == room && row["workspace"] == guest.key
 					}
 					if hasPerson == person && hasAgent == agent && (person || len(people) == 0) && (agent || len(hosted) == 0) {
 						return
