@@ -101,7 +101,7 @@ func (l Launch) sealer(ctx context.Context, stderr io.Writer) (func(protocol.Mes
 	}
 	ctx, cancel := context.WithTimeout(ctx, l.Timeout)
 	defer cancel()
-	seal, err := Sealer(ctx, l.Socket, l.KeysDir)
+	seal, err := l.ownSealer(ctx)
 	switch {
 	case l.MakeKeys != nil && keysNotReady(err):
 		seal, err = l.firstKeys(ctx, stderr)
@@ -114,6 +114,32 @@ func (l Launch) sealer(ctx context.Context, stderr io.Writer) (func(protocol.Mes
 		return nil, fmt.Errorf("can't sign: %w%s", err, l.UnsignedHint)
 	}
 	return seal, nil
+}
+
+// ownSealer is Sealer, and for a chat that makes its own keys (#654) a
+// check first, before anything is registered with the broker: keys under
+// an anchor that isn't theirs are refused, as they are when made. Keys
+// from before anchors, with none, sign as they did.
+func (l Launch) ownSealer(ctx context.Context) (func(protocol.Message) string, error) {
+	if l.MakeKeys != nil {
+		if err := anchorsOwnKeys(l.KeysDir); err != nil {
+			return nil, err
+		}
+	}
+	return Sealer(ctx, l.Socket, l.KeysDir)
+}
+
+// anchorsOwnKeys: the keys in dir load, and an anchor beside them, if
+// any, is theirs.
+func anchorsOwnKeys(dir string) error {
+	keys, err := personkey.Load(dir)
+	if err != nil {
+		return err
+	}
+	if _, err := keys.Anchor(); !errors.Is(err, personkey.ErrNoAnchor) {
+		return err
+	}
+	return nil
 }
 
 // keysNotReady: there are no keys yet, or another process is between
@@ -129,7 +155,7 @@ func (l Launch) firstKeys(ctx context.Context, stderr io.Writer) (func(protocol.
 	if err := l.MakeKeys(); err != nil {
 		return nil, fmt.Errorf("making your signing key: %w", err)
 	}
-	seal, err := Sealer(ctx, l.Socket, l.KeysDir)
+	seal, err := l.ownSealer(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("the signing key isn't usable after it was made: %w", err)
 	}

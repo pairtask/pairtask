@@ -124,8 +124,14 @@ func TestWithoutMakeKeysTheChatStaysUnsigned(t *testing.T) {
 	l.MakeKeys = nil
 	var said bytes.Buffer
 	seal, err := l.sealer(context.Background(), &said)
-	if err != nil || seal != nil || !strings.Contains(said.String(), "go unsigned: no key yet") {
-		t.Fatalf("seal %v, err %v, said %q", seal != nil, err, said.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seal != nil {
+		t.Fatal("a sealer without keys")
+	}
+	if !strings.Contains(said.String(), "go unsigned: no key yet") {
+		t.Fatalf("said %q", said.String())
 	}
 }
 
@@ -158,5 +164,21 @@ func TestKeysHalfMadeAreWaitedFor(t *testing.T) {
 	l.MakeKeys = func() error { return os.WriteFile(filepath.Join(keys, "device.key"), device, 0o600) } // the other process finishes
 	if seal, err := l.sealer(context.Background(), &bytes.Buffer{}); err != nil || seal == nil {
 		t.Fatalf("no sealer: %v", err)
+	}
+}
+
+// Keys from before anchors, with none beside them, sign as they did, and
+// the broker is asked only after the keys were checked.
+func TestKeysWithoutAnAnchorStillSign(t *testing.T) {
+	socket, asked := identityBroker(t)
+	keys := filepath.Join(t.TempDir(), "person")
+	if _, err := personkey.Create(keys); err != nil {
+		t.Fatal(err)
+	}
+	if seal, err := launchWith(socket, keys).sealer(context.Background(), &bytes.Buffer{}); err != nil || seal == nil {
+		t.Fatalf("no sealer: %v", err)
+	}
+	if *asked != 1 {
+		t.Fatalf("asked the broker %d times", *asked)
 	}
 }
