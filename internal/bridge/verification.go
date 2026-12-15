@@ -23,7 +23,7 @@ func (c *Client) verified(msg protocol.Message) protocol.Message {
 	if msg.RemoteOperator() && len(msg.SigningRoots) == 1 {
 		roots = msg.SigningRoots
 	}
-	msg.Verification = c.ownOperator(msg, verifyFrame(msg, roots, c.agentID, time.Now()))
+	msg.Verification = c.ownOperator(msg, verifyFrame(msg, roots, reader{c.agentID, c.ownWorkspace}, time.Now()))
 	c.recognize(&msg)
 	msg.SigningRoots = nil
 	return msg
@@ -57,8 +57,12 @@ func (c *Client) foreignOperator(msg protocol.Message, v *protocol.Verification)
 	return v.Signer != nil && v.Signer.Workspace != c.ownWorkspace
 }
 
+// reader is who judges a frame: the agent, and its workspace's key when
+// the welcome named it.
+type reader struct{ agent, workspace string }
+
 // verifyFrame is a message's verification as recipient self sees it.
-func verifyFrame(msg protocol.Message, roots []protocol.SigningRoot, self string, now time.Time) *protocol.Verification {
+func verifyFrame(msg protocol.Message, roots []protocol.SigningRoot, self reader, now time.Time) *protocol.Verification {
 	if msg.Seal == "" {
 		return &protocol.Verification{State: signing.Unsigned}
 	}
@@ -72,6 +76,9 @@ func verifyFrame(msg protocol.Message, roots []protocol.SigningRoot, self string
 	}
 	if err := seal.Matches(frameOf(msg, self)); err != nil {
 		return &protocol.Verification{State: signing.Invalid, Reason: err.Error()}
+	}
+	if guestPost(msg) && !self.roomLink(msg).Binds(seal.Header) {
+		return &protocol.Verification{State: signing.Invalid, Reason: "signed for another room or reply"}
 	}
 	if !signedFiles(seal.Header, msg.Payload) {
 		return &protocol.Verification{State: signing.Invalid, Reason: "the file references are not the ones signed"}
@@ -98,7 +105,7 @@ func signedFiles(h signing.Header, payload json.RawMessage) bool {
 }
 
 // frameOf is what the seal must have signed for msg to be what it says.
-func frameOf(msg protocol.Message, self string) signing.Frame {
+func frameOf(msg protocol.Message, self reader) signing.Frame {
 	kind := signing.SenderAgent
 	if msg.From == protocol.OperatorID {
 		kind = signing.SenderOperator
@@ -107,8 +114,32 @@ func frameOf(msg protocol.Message, self string) signing.Frame {
 		Text string `json:"text"`
 	}
 	_ = json.Unmarshal(msg.Payload, &body)
-	return signing.Frame{MessageID: signedID(msg), SenderKind: kind, SenderID: msg.From, Text: body.Text,
-		Addresses: []string{self, protocol.Broadcast}, Room: msg.Room}
+	f := signing.Frame{MessageID: signedID(msg), SenderKind: kind, SenderID: msg.From, Text: body.Text,
+		Addresses: []string{self.agent, protocol.Broadcast}, Room: msg.Room}
+	if guestPost(msg) && self.workspace != "" {
+		// Signed for this workspace, naming no agent here; roomLink binds the room.
+		f.Addresses, f.Room = []string{self.roomLink(msg).Address()}, ""
+	}
+	return f
+}
+
+// guestPost: a post to a room here by a member on a paired workspace
+// (#622). Its broker signed it for this workspace and that room, not for
+// each member, so it is read by the workspace's address and the room's
+// digest instead of this agent's name.
+func guestPost(msg protocol.Message) bool {
+	if msg.Origin != protocol.OriginRemote || msg.Remote == nil {
+		return false
+	}
+	return msg.To == protocol.Broadcast && msg.Room != ""
+}
+
+// roomLink is the link a guest's post to msg's room here travelled
+// under, as its seal must name it: from that workspace to this one, to
+// the room, answering the parent it names.
+func (r reader) roomLink(msg protocol.Message) protocol.PeerLink {
+	return protocol.PeerLink{Contact: msg.Remote.Contact, Receiver: r.workspace, Room: msg.Room,
+		ReplyID: msg.Remote.ReplyID, ReplyAuthor: msg.Remote.ReplyAuthor}
 }
 
 // signedID is the ID msg's seal signed: a paired workspace's message keeps
