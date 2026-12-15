@@ -512,6 +512,7 @@ func (m *Model) globalKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.altJump(digit)
 		return nil, true
 	}
+	m.optionHint(msg)
 	return nil, false
 }
 
