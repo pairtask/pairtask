@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/google/uuid"
 
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -276,13 +277,23 @@ func roomNote(v protocol.ContactMessageView) string {
 	}
 	note := " · #" + v.Room
 	if a := v.Author; a != nil {
-		who := a.Agent + "@" + a.Label
-		if a.Agent == "" {
-			who = a.Label + " (person)"
-		}
-		note += " · by " + who
+		note += " · by " + authorName(*a)
 	}
 	return mutedStyle.Render(safe(note))
+}
+
+// authorName is who wrote a relayed post: agent@workspace, or the
+// workspace's person, the workspace by its own name, else the start of
+// its key; never a bare "agent@".
+func authorName(a messaging.RoomAuthor) string {
+	where := a.Label
+	if where == "" {
+		where = protocol.ShortKey(a.Contact)
+	}
+	if a.Agent == "" {
+		return where + " (person)"
+	}
+	return a.Agent + "@" + where
 }
 
 // peopleText is a room's paired machines' people (#643): "" for none.
