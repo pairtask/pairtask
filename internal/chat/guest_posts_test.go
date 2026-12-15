@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -38,6 +40,71 @@ func TestGuestRoomPostsPassThePageChecks(t *testing.T) {
 	inbox := &protocol.OperatorPage{Messages: []protocol.Message{person, agent}, UpperSeq: 2, NextAfterSeq: 2}
 	if err := CheckInbox(protocol.PageRequest{}, inbox); err != nil {
 		t.Fatalf("inbox refused: %v", err)
+	}
+}
+
+// copyMessage is the copy of a post in a room on the other machine, for
+// this side's person and an agent together: a "*" with them as its group,
+// no room here, and the room there only named.
+func copyMessage(seq uint64) protocol.Message {
+	msg := guestMessage(protocol.OperatorID, seq)
+	msg.MessageID, msg.Room, msg.Group = "copy", "", []string{protocol.OperatorID, "worker"}
+	msg.Remote.Sender, msg.Remote.Room = "", "engineering"
+	return msg
+}
+
+// A paired machine's message to several here, the operator among them,
+// passes the page checks too, with or without the machine named: an
+// older broker's history names none.
+func TestPairedGroupMessagesPassThePageChecks(t *testing.T) {
+	named, legacy := copyMessage(2), copyMessage(1)
+	legacy.MessageID, legacy.Remote = "legacy", nil
+	if err := CheckHistory(protocol.PageRequest{}, historyOf(named, legacy)); err != nil {
+		t.Fatalf("history refused: %v", err)
+	}
+	inbox := &protocol.OperatorPage{Messages: []protocol.Message{legacy, named}, UpperSeq: 2, NextAfterSeq: 2}
+	if err := CheckInbox(protocol.PageRequest{}, inbox); err != nil {
+		t.Fatalf("inbox refused: %v", err)
+	}
+}
+
+// A remote group the operator isn't in never reaches the operator.
+func TestPairedGroupWithoutTheOperatorIsRefused(t *testing.T) {
+	stray := copyMessage(1)
+	stray.Group = []string{"worker", "tester"}
+	if err := CheckHistory(protocol.PageRequest{}, historyOf(stray)); err == nil {
+		t.Fatal("history took a remote group without the operator")
+	}
+}
+
+// A copy of a room there reads: who sent it, to you and the agents here,
+// and the room on that machine. Never "everyone", never a room here.
+func TestRoomCopyReadsItsAudienceAndTheRoomThere(t *testing.T) {
+	m := remoteModel("home", "study")
+	msg := copyMessage(1)
+	if got := ansi.Strip(receivedAudience(msg)); got != "you, worker" {
+		t.Errorf("audience %q", got)
+	}
+	if got := m.thereNote(msg); got != " · #engineering on home" {
+		t.Errorf("room there %q", got)
+	}
+	if got := m.thereNote(guestMessage("worker", 1)); got != "" {
+		t.Errorf("a post to a room here names no room there: %q", got)
+	}
+}
+
+// A post the machine only relays reads by its author, via the machine,
+// so the relay isn't credited with it.
+func TestRelayedCopyReadsByItsAuthor(t *testing.T) {
+	m := remoteModel("home", "study")
+	msg := copyMessage(1)
+	msg.Remote.Author = "tester@lab"
+	if got := m.senderName(msg); got != "tester@lab via home" {
+		t.Errorf("agent author: %q", got)
+	}
+	msg.Remote.Author, msg.Remote.AuthorPerson = "lab", true
+	if got := m.senderName(msg); got != "lab (person) via home" {
+		t.Errorf("person author: %q", got)
 	}
 }
 

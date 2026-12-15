@@ -182,7 +182,22 @@ func scanHistoryRow(rows *sql.Rows) (historyRow, error) {
 	if origin.String == protocol.OriginOperator {
 		row.entry.Direction = "sent"
 	}
+	keepOperatorGroup(m)
 	return row, err
+}
+
+// keepOperatorGroup gives a paired workspace's message to several here
+// the one recipient still known once its import was collected. Its group
+// went with the import; what put it in this history is the operator's
+// inbox row, so the operator got it. Without that the entry is a "*" to
+// nobody, which no reader can place.
+func keepOperatorGroup(m *protocol.Message) {
+	if m.To != protocol.Broadcast || m.Origin != protocol.OriginRemote {
+		return
+	}
+	if m.Room == "" && len(m.Group) == 0 {
+		m.Group = []string{protocol.OperatorID}
+	}
 }
 
 // attachHistoryStages adds current recipient stages to sent entries and the
