@@ -322,6 +322,10 @@ type RoomPost struct {
 	OperationID, Contact, Room, Text string
 	// Epoch is the pairing the post was written for: 0 for the current one.
 	Epoch int64
+	// Gen is the membership the post was written in: 0 for the current
+	// one. A post written before a removal never goes into the next
+	// membership (#663).
+	Gen uint64
 	// InReplyTo is a copy from that room that came here, by its ID here;
 	// "" for none.
 	InReplyTo string
@@ -331,7 +335,7 @@ type RoomPost struct {
 
 // fingerprint is what the post's operation ID stands for.
 func (p RoomPost) fingerprint() []byte {
-	return operationFingerprint("room post", p.Contact, p.Room, p.Text, p.InReplyTo, strconv.FormatInt(p.Epoch, 10))
+	return operationFingerprint("room post", p.Contact, p.Room, p.Text, p.InReplyTo, strconv.FormatInt(p.Epoch, 10), strconv.FormatUint(p.Gen, 10))
 }
 
 // OperatorRoomPost queues the person's post for the room's host, under
@@ -354,6 +358,10 @@ func (s *Store) OperatorRoomPost(ctx context.Context, p RoomPost) (ContactSent, 
 	})
 	return sent, err
 }
+
+// sameMembership: the post was written in the membership open now, or
+// names none.
+func (p RoomPost) sameMembership(in presence) bool { return p.Gen == 0 || p.Gen == in.gen }
 
 // heldSend is a replayed send as it was queued.
 func heldSend(ctx context.Context, tx *sql.Tx, key messageKey, sent *ContactSent) error {
@@ -381,7 +389,7 @@ func roomPostMessage(ctx context.Context, tx *sql.Tx, p RoomPost) (messaging.Mes
 	if err != nil {
 		return messaging.Message{}, err
 	}
-	if !in.open() {
+	if !in.open() || !p.sameMembership(in) {
 		return messaging.Message{}, ErrNotInHostedRoom
 	}
 	reply, err := roomCopyParent(ctx, tx, k, p)

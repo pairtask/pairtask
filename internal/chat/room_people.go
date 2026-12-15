@@ -252,7 +252,7 @@ func (m *Model) roomPostCommand(p roomPostLine) tea.Cmd {
 	}
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpRoomPost, ContactKey: key.contact,
 		ContactEpoch: m.contactEpoch(key), MessageID: uuid.NewString(), Room: room, ContactText: text}
-	m.contacts.send = &contactOp{msg: msg}
+	m.contacts.send = &contactOp{msg: msg, view: key}
 	m.status = "posting to #" + safe(room) + " on that machine, as you…"
 	return m.request(kindContactSend, msg, key.contact, msg.MessageID)
 }

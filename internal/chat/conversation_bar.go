@@ -52,7 +52,7 @@ func (m *Model) conversationView(key viewKey) ConversationView {
 	case key.isSpace():
 		v.Label = m.spaceTitle(key.spaceID)
 	case key.isHosted():
-		v.Label = hostedLabel(key)
+		v.Label = m.hostedTabLabel(key)
 		v.Unread = m.hostedUnread(key)
 	case key.isContact() && m.pendingPairing(key) != notPending:
 		v.Label = "⇄ " + safe(m.contactLabelOf(key)) + " · " + m.pendingPairing(key).words()

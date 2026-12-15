@@ -17,8 +17,29 @@ import (
 // never a room here: a room of the same name here is another tab, and
 // /rooms NAME never opens or makes this one.
 
-// hostedKey is the tab of room on the paired machine contact.
+// hostedKey is the tab of room on the paired machine contact, in no
+// particular membership: what a command names before it is looked up.
 func hostedKey(contact, room string) viewKey { return viewKey{contact: contact, room: room} }
+
+// hostedTab is the tab of room on contact in the membership open now;
+// the zero key when this side's person isn't in it.
+func (m *Model) hostedTab(contact, room string) viewKey {
+	list := m.hosted[contact]
+	if !m.knowsHosted(contactKey(contact)) {
+		return viewKey{}
+	}
+	for _, r := range list.Rooms {
+		if r.Room == room {
+			return viewKey{contact: contact, room: room, hostEpoch: list.Pairing, hostGen: r.Gen}
+		}
+	}
+	return viewKey{}
+}
+
+// current: the tab's membership is the one open now.
+func (m *Model) current(k viewKey) bool {
+	return k.isHosted() && m.hostedTab(k.contact, k.room) == k
+}
 
 // isHosted: the tab of a room on a paired machine.
 func (k viewKey) isHosted() bool { return k.contact != "" && k.room != "" }
@@ -54,12 +75,13 @@ func (m *Model) knowsHosted(k viewKey) bool {
 	return ok && list.Pairing == m.contactEpoch(k)
 }
 
-// hostedViews are the tabs of rooms on paired machines.
+// hostedViews are the tabs of rooms on paired machines, each in the
+// membership open now.
 func (m *Model) hostedViews() []viewKey {
 	var keys []viewKey
 	for _, c := range m.contactsNow() {
 		for _, room := range m.listedHosted(contactKey(c.IdentityKey)) {
-			keys = append(keys, hostedKey(c.IdentityKey, room))
+			keys = append(keys, m.hostedTab(c.IdentityKey, room))
 		}
 	}
 	return keys
@@ -70,23 +92,31 @@ func hostedLabel(k viewKey) string {
 	return "#" + safe(k.room) + " · " + contactLabel(k.contact)
 }
 
+// hostedTabLabel is hostedLabel, marked when the tab's membership ended.
+func (m *Model) hostedTabLabel(k viewKey) string {
+	if m.current(k) {
+		return hostedLabel(k)
+	}
+	return hostedLabel(k) + " (ended)"
+}
+
 // inHostedRoom: a row of a paired machine's thread belongs to the tab of
-// its room there, in the pairing shown.
+// its room there, in the tab's pairing.
 func (m *Model) inHostedRoom(k viewKey, v protocol.ContactMessageView) bool {
-	return v.Room == k.room && v.PairingEpoch == m.contactEpoch(k)
+	return v.Room == k.room && v.PairingEpoch == k.hostEpoch
 }
 
 // hostedPostProblem is why a room tab can't post now, "" when it can.
 func (m *Model) hostedPostProblem(k viewKey) string {
 	switch {
+	case !m.current(k):
+		return "this tab is from an earlier membership of #" + safe(k.room) + "; its draft stays here and isn't sent"
 	case !m.ready():
 		return "not connected; the draft is kept"
 	case m.contacts.send != nil:
 		return "the previous message to a workspace is still being sent"
-	case !slices.Contains(m.hostedRooms(k), k.room):
-		return "you aren't in #" + safe(k.room) + " on that machine any more"
 	}
-	return ""
+	return m.sendRefusal(k.contact)
 }
 
 // hostedSubmit posts the draft to the open room tab's room on its
@@ -99,10 +129,13 @@ func (m *Model) hostedSubmit(k viewKey) tea.Cmd {
 		m.status = problem
 		return nil
 	}
+	if m.guardSend() || m.contactSendHeld(k.contact) {
+		return nil // pasted command text, or the machine's sends are held
+	}
 	draft := m.compose.editor.Value()
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpRoomPost, ContactKey: k.contact,
-		ContactEpoch: m.contactEpoch(k), MessageID: uuid.NewString(), Room: k.room, ContactText: draft}
-	m.contacts.send = &contactOp{msg: msg, draft: draft}
+		ContactEpoch: k.hostEpoch, RoomGen: k.hostGen, MessageID: uuid.NewString(), Room: k.room, ContactText: draft}
+	m.contacts.send = &contactOp{msg: msg, draft: draft, view: k}
 	m.status = "posting to " + hostedLabel(k) + " as you…"
 	return m.request(kindContactSend, msg, k.contact, msg.MessageID)
 }
@@ -172,7 +205,11 @@ func (m *Model) openNamed(name string) tea.Cmd {
 	if !remote {
 		return m.openRoom(name)
 	}
-	k := hostedKey(m.machineNamed(machine), room)
+	contact := m.machineNamed(machine)
+	k := m.hostedTab(contact, room)
+	if k.contact == "" {
+		k = hostedKey(contact, room) // for the refusal: no such machine, or not in it
+	}
 	if problem := m.openProblem(k, machine); problem != "" {
 		m.status = problem
 		return nil
