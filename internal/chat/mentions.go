@@ -47,7 +47,7 @@ func (m *Model) checkMentions(ids []string) string {
 		return "" // a partial list leaves the check to the broker
 	}
 	for _, id := range ids {
-		if problem := m.roomTagProblem(members, id); problem != "" {
+		if problem := m.roomTagProblem(members, parseTag(id)); problem != "" {
 			return problem
 		}
 	}
@@ -103,7 +103,8 @@ func (m *Model) mentionCandidates(fragment string) []string {
 // the line, as agent@machine, starting with fragment.
 func (m *Model) unnamedRemote(fragment string) []string {
 	typed := m.namedBefore()
-	return slices.DeleteFunc(withPrefix(m.remoteTags(), fragment), func(tag string) bool { return slices.Contains(typed, tag) })
+	tags := m.guests(m.conv.selected).tags()
+	return slices.DeleteFunc(withPrefix(tags, fragment), func(tag string) bool { return slices.Contains(typed, tag) })
 }
 
 // sharedByContact is the directory a paired workspace shares with this
@@ -151,7 +152,7 @@ func addressedNote(ids []string) string {
 // one being typed.
 func (m *Model) namedBefore() []string {
 	value := m.compose.editor.Value()
-	tokens := m.prefixOf(value).tokens
+	tokens := m.draftPrefix().tokens
 	if typingLast(value, tokens) {
 		tokens = tokens[:len(tokens)-1]
 	}

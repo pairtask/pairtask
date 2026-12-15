@@ -34,8 +34,8 @@ func guestPost(msg protocol.Message) bool {
 // for someone here. Without the machine, as in an older broker's history,
 // the ID stands, with its origin beside it.
 func (m *Model) senderName(msg protocol.Message) string {
-	r := msg.Remote
-	if msg.Origin != protocol.OriginRemote || r == nil || r.Contact == "" {
+	r := cameFrom(msg)
+	if r == nil {
 		return msg.From
 	}
 	machine := m.machineName(r)
@@ -43,6 +43,18 @@ func (m *Model) senderName(msg protocol.Message) string {
 		return machine + " (person)"
 	}
 	return msg.From + "@" + machine
+}
+
+// cameFrom is the paired machine a message came from, nil for a message
+// written here or one that names no machine.
+func cameFrom(msg protocol.Message) *protocol.Remote {
+	if msg.Origin != protocol.OriginRemote || msg.Remote == nil {
+		return nil
+	}
+	if msg.Remote.Contact == "" {
+		return nil
+	}
+	return msg.Remote
 }
 
 // machineName is what this side calls the machine a message came from:

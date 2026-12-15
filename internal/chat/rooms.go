@@ -163,11 +163,17 @@ func (m *Model) roomRows() []string {
 	if m.roomsCut {
 		rows = append(rows, "  (room list is partial: more rooms exist than shown)")
 	}
-	rows = append(rows, mutedStyle.Render("  /rooms NAME opens a room · /rooms NAME add @a @b@machine · /rooms NAME add-person MACHINE · /rooms NAME remove @a"))
+	return append(rows, m.roomHints()...)
+}
+
+// roomHints are the lines under the room list: what /rooms takes, and in
+// a paired machine's tab how to post to or leave a room of its.
+func (m *Model) roomHints() []string {
+	hints := []string{mutedStyle.Render("  /rooms NAME opens a room · /rooms NAME add @a @b@machine · /rooms NAME add-person MACHINE · /rooms NAME remove @a")}
 	if m.conv.selected.isContact() {
-		rows = append(rows, mutedStyle.Render("  this machine's rooms you're in: /rooms post ROOM TEXT · /rooms leave ROOM"))
+		hints = append(hints, mutedStyle.Render("  this machine's rooms you're in: /rooms post ROOM TEXT · /rooms leave ROOM"))
 	}
-	return rows
+	return hints
 }
 
 // roomArg checks a verb-first /rooms line: nothing, a room name, or a

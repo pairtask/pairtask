@@ -22,9 +22,34 @@ func roomToken(token string) bool {
 	return t.qualified() && !strings.Contains(t.scope, "@")
 }
 
-// prefixOf reads a draft's leading mentions as the selected tab takes
-// them: in a room also a member on a paired machine.
-func (m *Model) prefixOf(draft string) prefix {
+// parseLeading is parsePrefix with what counts as a mention given.
+func parseLeading(draft string, mention func(string) bool) prefix {
+	rest := strings.TrimLeft(draft, " \t")
+	if strings.HasPrefix(rest, `\@`) {
+		return prefix{body: rest[1:], escaped: true}
+	}
+	var p prefix
+	for strings.HasPrefix(rest, "@") {
+		end := strings.IndexAny(rest, " \t\n")
+		if end < 0 {
+			end = len(rest)
+		}
+		token := rest[1:end]
+		if !mention(token) {
+			p.partial = rest[:end]
+			break
+		}
+		p.tokens = append(p.tokens, token)
+		rest = strings.TrimLeft(rest[end:], " \t")
+	}
+	p.body = rest
+	return p
+}
+
+// draftPrefix reads the draft's leading mentions as the selected tab
+// takes them: in a room also a member on a paired machine.
+func (m *Model) draftPrefix() prefix {
+	draft := m.compose.editor.Value()
 	if m.conv.selected.isRoom() {
 		return parseLeading(draft, roomToken)
 	}
@@ -40,40 +65,78 @@ func remoteAgents(members []protocol.RoomRemoteMember) []remoteAgent {
 	return agents
 }
 
-// remoteTags are the selected room's remote members as the @ picker
-// offers them, agent@machine, sorted; none outside a room.
-func (m *Model) remoteTags() []string {
-	agents := remoteAgents(m.roomInfo(m.conv.selected.room).RemoteMembers)
-	owners := labelOwners(agents)
-	tags := make([]string, 0, len(agents))
-	for _, a := range agents {
-		tags = append(tags, a.agent+"@"+a.where(owners))
+// roomGuests are a room's remote members and the machines their labels
+// name, for the words that tag them.
+type roomGuests struct {
+	agents []remoteAgent
+	owners map[string]map[string]bool
+}
+
+// guests are the remote members of the room whose tab key is; none for
+// any other tab.
+func (m *Model) guests(key viewKey) roomGuests {
+	agents := remoteAgents(m.roomInfo(key.room).RemoteMembers)
+	return roomGuests{agents, labelOwners(agents)}
+}
+
+// tags are the guests as the @ picker offers them, agent@machine, sorted.
+func (g roomGuests) tags() []string {
+	tags := make([]string, 0, len(g.agents))
+	for _, a := range g.agents {
+		tags = append(tags, a.agent+"@"+a.where(g.owners))
 	}
 	slices.Sort(tags)
 	return tags
 }
 
-// wireTag is the selected room's remote member a tag names, as the
-// broker reads it, AGENT@KEY: by the word the picker offers it under, or
-// by its machine's whole key. "" when it names none.
-func (m *Model) wireTag(tag string) string {
-	agents := remoteAgents(m.roomInfo(m.conv.selected.room).RemoteMembers)
-	owners := labelOwners(agents)
-	t := parseTag(tag)
-	for _, a := range agents {
-		if a.agent == t.name && (t.scope == a.where(owners) || t.scope == a.contact) {
-			return a.agent + "@" + a.contact
+// named is the guest a tag names: by the word the picker offers it
+// under, or by its machine's whole key.
+func (g roomGuests) named(t tagWord) (remoteAgent, bool) {
+	for _, a := range g.agents {
+		if a.agent != t.name {
+			continue
+		}
+		if t.scope == a.where(g.owners) || t.scope == a.contact {
+			return a, true
 		}
 	}
-	return ""
+	return remoteAgent{}, false
+}
+
+// wire is the guest a tag names as the broker reads it, AGENT@KEY; ""
+// when it names none.
+func (g roomGuests) wire(t tagWord) string {
+	a, ok := g.named(t)
+	if !ok {
+		return ""
+	}
+	return a.agent + "@" + a.contact
+}
+
+// shown is a stored mention as it reads: a guest by the word the picker
+// offers it under, and a machine no longer in the room by what was
+// stored; a key by its short form, never the whole one.
+func (g roomGuests) shown(t tagWord) string {
+	if !t.qualified() {
+		return t.word
+	}
+	where := t.scope
+	if a, ok := g.named(t); ok {
+		where = a.where(g.owners)
+	}
+	if fullKey(where) {
+		where = protocol.ShortKey(where)
+	}
+	return t.name + "@" + where
 }
 
 // wireTags are a room draft's mentions as sent: remote members by their
 // machine's key, the rest as typed.
 func (m *Model) wireTags(ids []string) []string {
+	g := m.guests(m.conv.selected)
 	out := make([]string, 0, len(ids))
 	for _, id := range ids {
-		if wire := m.wireTag(id); wire != "" {
+		if wire := g.wire(parseTag(id)); wire != "" {
 			id = wire
 		}
 		out = append(out, id)
@@ -82,51 +145,31 @@ func (m *Model) wireTags(ids []string) []string {
 	return slices.Compact(out)
 }
 
-// roomTagProblem is why id can't be tagged in the selected room or
+// roomTagProblem is why a tag can't be used in the selected room or
 // group, "" when it can: members are who it holds, and a room also takes
 // its remote members.
-func (m *Model) roomTagProblem(members []string, id string) string {
-	if slices.Contains(members, id) || m.wireTag(id) != "" {
+func (m *Model) roomTagProblem(members []string, t tagWord) string {
+	key := m.conv.selected
+	if slices.Contains(members, t.word) || m.guests(key).wire(t) != "" {
 		return ""
 	}
-	where := m.conv.selected.label()
-	if key := m.conv.selected; key.isRoom() && parseTag(id).qualified() {
-		return safe(id) + " isn't in " + where + "; add it with /rooms " + safe(key.room) + " add @" + safe(id)
+	problem := safe(t.word) + " isn't in " + key.label()
+	if key.isRoom() && t.qualified() {
+		problem += "; add it with /rooms " + safe(key.room) + " add @" + safe(t.word)
 	}
-	return safe(id) + " isn't in " + where
+	return problem
 }
 
-// shownTag is a room's mention as it reads: a remote member by the word
-// the picker offers it under, and a machine no longer in the room by its
-// short key, never the whole one.
-func (m *Model) shownTag(room, id string) string {
-	t := parseTag(id)
-	if room == "" || !t.qualified() {
-		return id
+// addressedIn is addressedNote for the mentions of a message in the room
+// whose tab key is, each as it reads; outside a room, as stored.
+func (m *Model) addressedIn(key viewKey, ids []string) string {
+	if !key.isRoom() {
+		return addressedNote(ids)
 	}
-	agents := remoteAgents(m.roomInfo(room).RemoteMembers)
-	owners := labelOwners(agents)
-	for _, a := range agents {
-		if a.agent == t.name && a.contact == t.scope {
-			return a.agent + "@" + shortWhere(a.where(owners))
-		}
-	}
-	return t.name + "@" + shortWhere(t.scope)
-}
-
-// shortWhere is a machine as a mention shows it: a key by its short form.
-func shortWhere(where string) string {
-	if fullKey(where) {
-		return protocol.ShortKey(where)
-	}
-	return where
-}
-
-// addressedIn is addressedNote for a room's mentions, each as it reads.
-func (m *Model) addressedIn(room string, ids []string) string {
+	g := m.guests(key)
 	shown := make([]string, len(ids))
 	for i, id := range ids {
-		shown[i] = m.shownTag(room, id)
+		shown[i] = g.shown(parseTag(id))
 	}
 	return addressedNote(shown)
 }
