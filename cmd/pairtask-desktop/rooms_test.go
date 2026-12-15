@@ -31,6 +31,11 @@ func TestRoomsOperatorBoundary(t *testing.T) {
 		{roomsRequest{Op: "remove_person", Room: "engineering", Contact: contact}, protocol.Message{RoomOp: protocol.RoomOpRemovePerson, Room: "engineering", ContactKey: contact}},
 		{roomsRequest{Op: "leave", Room: "engineering", Contact: contact}, protocol.Message{RoomOp: protocol.RoomOpLeaveHosted, Room: "engineering", ContactKey: contact, RoomPerson: true}},
 		{roomsRequest{Op: "hosted", Contact: contact}, protocol.Message{RoomOp: protocol.RoomOpHostedRooms, ContactKey: contact}},
+		{roomsRequest{Op: "create", Room: "engineering"}, protocol.Message{RoomOp: protocol.RoomOpCreate, Room: "engineering"}},
+		{roomsRequest{Op: "delete", Room: "engineering"}, protocol.Message{RoomOp: protocol.RoomOpDelete, Room: "engineering"}},
+		{roomsRequest{Op: "add", Room: "engineering", Agent: "worker"}, protocol.Message{RoomOp: protocol.RoomOpAdd, Room: "engineering", AgentID: "worker"}},
+		{roomsRequest{Op: "add", Room: "engineering", Agent: "worker", Contact: contact}, protocol.Message{RoomOp: protocol.RoomOpAdd, Room: "engineering", AgentID: "worker", ContactKey: contact}},
+		{roomsRequest{Op: "remove", Room: "engineering", Agent: "worker", Contact: contact}, protocol.Message{RoomOp: protocol.RoomOpRemove, Room: "engineering", AgentID: "worker", ContactKey: contact}},
 	} {
 		data, _ := json.Marshal(c.req)
 		var out bytes.Buffer
@@ -61,17 +66,30 @@ func answered(out, op string) bool {
 }
 
 func sameRoomRequest(m, want protocol.Message) bool {
-	return m.Type == protocol.TypeOperatorRoom && m.RoomOp == want.RoomOp && m.Room == want.Room &&
-		m.ContactKey == want.ContactKey && m.RoomPerson == want.RoomPerson && m.AgentID == ""
+	sent := protocol.Message{RoomOp: m.RoomOp, Room: m.Room, ContactKey: m.ContactKey, AgentID: m.AgentID, RoomPerson: m.RoomPerson}
+	return m.Type == protocol.TypeOperatorRoom && roomFields(sent) == roomFields(want)
+}
+
+// roomFields is what a room request says, to compare.
+func roomFields(m protocol.Message) [5]string {
+	person := ""
+	if m.RoomPerson {
+		person = "person"
+	}
+	return [5]string{m.RoomOp, m.Room, m.ContactKey, m.AgentID, person}
 }
 
 // Nothing is sent for an op, field or machine the command doesn't take.
 func TestRoomsRejectInvalidInput(t *testing.T) {
 	contact := "sha256:" + strings.Repeat("b", 64)
-	for _, raw := range []string{`null`, `{}`, `{"op":"delete","room":"engineering"}`, `{"op":"add","room":"engineering","contact":"` + contact + `"}`,
+	for _, raw := range []string{`null`, `{}`, `{"op":"post","room":"engineering"}`, `{"op":"add","room":"engineering","contact":"` + contact + `"}`,
 		`{"op":"add_person","room":"engineering"}`, `{"op":"add_person","contact":"` + contact + `"}`, `{"op":"add_person","room":"engineering","contact":"studio"}`,
 		`{"op":"add_person","room":"Bad Room","contact":"` + contact + `"}`, `{"op":"list","room":"engineering"}`, `{"op":"leave","room":"engineering","contact":"` + contact + `","agent_id":"worker"}`,
-		`{"op":"list"}{}`, strings.Repeat(" ", 65537)} {
+		`{"op":"list"}{}`, strings.Repeat(" ", 65537),
+		`{"op":"create"}`, `{"op":"create","room":"engineering","contact":"` + contact + `"}`, `{"op":"create","room":"square"}`, `{"op":"delete","room":"engineering","agent":"worker"}`,
+		`{"op":"add","room":"engineering"}`, `{"op":"add","room":"engineering","agent":"operator"}`, `{"op":"add","room":"engineering","agent":"worker","contact":"studio"}`,
+		`{"op":"add_person","room":"engineering","contact":"` + contact + `","agent":"worker"}`, `{"op":"leave","room":"engineering","contact":"` + contact + `","agent":"worker"}`,
+		`{"op":"hosted","contact":"` + contact + `","agent":"worker"}`} {
 		r, err := readDesktopRequest[roomsRequest](strings.NewReader(raw))
 		if err == nil {
 			_, err = r.roomMessage()

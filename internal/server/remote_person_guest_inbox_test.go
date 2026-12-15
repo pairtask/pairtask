@@ -5,6 +5,7 @@ package server
 import (
 	"testing"
 
+	"github.com/pairtask/pairtask/internal/chat"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -24,6 +25,15 @@ func TestRoomPersonCopyPastFullGuestInboxes(t *testing.T) {
 	nextMessage(local)
 	person := guest.awaitPersonRoomCopy(room, "for-guests")
 	healthy := nextMessage(worker)
+	// The copy for the person and agents shares a group envelope.
+	// Its room belongs to the host, so the local room field is empty.
+	history, inbox := guest.operatorPages()
+	if err := chat.CheckHistory(protocol.PageRequest{}, &history); err != nil {
+		t.Errorf("guest history after a mixed room copy: %v", err)
+	}
+	if err := chat.CheckInbox(protocol.PageRequest{}, &inbox); err != nil {
+		t.Errorf("guest inbox after a mixed room copy: %v", err)
+	}
 	operatorEqual(t, "healthy copy", healthy.MessageID, person.MessageID)
 	if healthy.Assignment == nil {
 		t.Fatal("healthy member has no assignment")

@@ -34,11 +34,7 @@ type remoteAgent struct{ agent, label, contact string }
 
 // memberChoices are a room's remote members.
 func memberChoices(members []protocol.RoomRemoteMember) map[string]string {
-	agents := make([]remoteAgent, 0, len(members))
-	for _, r := range members {
-		agents = append(agents, remoteAgent{r.Agent, r.Workspace, r.Contact})
-	}
-	return labelled(agents)
+	return labelled(remoteAgents(members))
 }
 
 // sharedChoices are the agents paired machines share here, less members.

@@ -74,10 +74,10 @@ Pairtask app and run it again.
 
 ### People in rooms for the app
 
-`pairtask-desktop rooms` is how the app puts a paired machine's person in a room here, and leaves a room of that machine's as you (#643). Like `groups`, it is not an MCP tool, and a machine is never named by its label. Posting to a room stays in the chat.
+`pairtask-desktop rooms` is how the app makes and deletes rooms here, puts agents and a paired machine's person in or out of them, and leaves a room of that machine's as you (#643, #656). Like `groups`, it is not an MCP tool, and a machine is never named by its label. Posting to a room stays in the chat.
 
-- It reads one JSON request on standard input and writes one JSON answer. The request is `{"op": "list"}`, `{"op": "add_person" | "remove_person" | "leave", "room": …, "contact": …}` or `{"op": "hosted", "contact": …}`, with `contact` the machine's whole key. Any other operation or field, a second value or more than 64 KiB is refused before Pairtask is asked.
-- For `list`, `add_person`, `remove_person` and `leave`, the answer is the rooms here afterwards: `{"rooms": […], "rooms_total": …, "rooms_truncated": …}`, each room with its `people`.
+- It reads one JSON request on standard input and writes one JSON answer. The request is `{"op": "list"}`, `{"op": "create" | "delete", "room": …}`, `{"op": "add" | "remove", "room": …, "agent": …}` (with `contact` for a paired machine's agent, without it for one of this machine's), `{"op": "add_person" | "remove_person" | "leave", "room": …, "contact": …}` or `{"op": "hosted", "contact": …}`, with `contact` the machine's whole key. Any other operation or field, a second value or more than 64 KiB is refused before Pairtask is asked.
+- For `list` and every change, the answer is the rooms here afterwards: `{"rooms": […], "rooms_total": …, "rooms_truncated": …}`, each room with its `people`.
 - For `hosted`, the answer is that machine's rooms you are in: `{"contact": …, "pairing": …, "rooms": [{"room", "gen", "since"}], "total": …, "truncated": …}`, for the current pairing only. It is what this Mac knows from the room copies that came: a removal on the host's side may not show here until a post is refused. The host checks every post.
 - A refusal is `{"error": …}`, with a non-zero exit.
 

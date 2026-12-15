@@ -16,7 +16,7 @@ import (
 // Group rooms (#628). A space's Pairbook lists, as an unsigned hint, the
 // groups this workspace's person is in and the room one member's workspace
 // hosts for each. Nothing here joins anything by itself: hosting a room is
-// the operator's claim, and the host adds whom it wants with /room add;
+// the operator's claim, and the host adds whom it wants with /rooms add;
 // an agent added can leave (#643). Asking to join and admitting were
 // retired (#643): a group is the host's list of people to add from. A hint
 // is shown only as far as the verified map backs it: the group by name
