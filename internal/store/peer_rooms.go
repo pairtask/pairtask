@@ -296,9 +296,16 @@ func placeInRoom(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg *protoco
 	case r.authorPerson:
 		msg.Remote.Author, msg.Remote.AuthorPerson = personLabel(r.author), true
 	case r.author.Agent != "":
-		msg.Remote.Author = r.author.Agent + "@" + r.author.Label
+		msg.Remote.Author = agentLabel(r.author)
 	}
 	return nil
+}
+
+// agentLabel names a relayed agent author as agent@workspace: by the name
+// its workspace gave itself, else the start of its key, never a bare
+// "agent@".
+func agentLabel(a messaging.RoomAuthor) string {
+	return a.Agent + "@" + personLabel(a)
 }
 
 // personLabel names a relayed person author: the name its workspace gave

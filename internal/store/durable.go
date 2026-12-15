@@ -401,6 +401,6 @@ func keptRoom(v *protocol.Remote, kept sql.NullString) {
 	case room.Person != 0:
 		v.Author, v.AuthorPerson = personLabel(messaging.RoomAuthor{Contact: room.Contact, Label: room.Label}), true
 	case room.Agent != "":
-		v.Author = room.Agent + "@" + room.Label
+		v.Author = agentLabel(messaging.RoomAuthor{Contact: room.Contact, Label: room.Label, Agent: room.Agent})
 	}
 }
