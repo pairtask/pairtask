@@ -113,6 +113,16 @@ func (g roomGuests) wire(t tagWord) string {
 	return a.agent + "@" + a.contact
 }
 
+// takes: the tag names a guest, or may name one the listing left out: a
+// room lists at most ListedRoomMembers guests and doesn't say when it has
+// more, so from there on the broker decides.
+func (g roomGuests) takes(t tagWord) bool {
+	if g.wire(t) != "" {
+		return true
+	}
+	return t.qualified() && len(g.agents) >= protocol.ListedRoomMembers
+}
+
 // shown is a stored mention as it reads: a guest by the word the picker
 // offers it under, and a machine no longer in the room by what was
 // stored; a key by its short form, never the whole one.
@@ -150,7 +160,7 @@ func (m *Model) wireTags(ids []string) []string {
 // its remote members.
 func (m *Model) roomTagProblem(members []string, t tagWord) string {
 	key := m.conv.selected
-	if slices.Contains(members, t.word) || m.guests(key).wire(t) != "" {
+	if slices.Contains(members, t.word) || m.guests(key).takes(t) {
 		return ""
 	}
 	problem := safe(t.word) + " isn't in " + key.label()

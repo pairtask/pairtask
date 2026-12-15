@@ -217,7 +217,7 @@ func (m *Model) entryHeader(e *entry) []renderLine {
 	} else {
 		from := m.senderName(e.msg)
 		who = agentStyle(from).Render(safe(from)) + " → " + receivedAudience(e.msg) +
-			mutedStyle.Render(m.addressedIn(roomKey(e.msg.Room), e.msg.Mentions)+" ["+protocol.DisplayOrigin(e.msg.Origin)+"]")
+			mutedStyle.Render(m.thereNote(e.msg)+m.addressedIn(roomKey(e.msg.Room), e.msg.Mentions)+" ["+protocol.DisplayOrigin(e.msg.Origin)+"]")
 	}
 	left := mutedStyle.Render(stamp) + who
 	seq := mutedStyle.Render(fmt.Sprintf("#%d", e.msg.Seq))
@@ -233,7 +233,10 @@ func (m *Model) entryHeader(e *entry) []renderLine {
 // receivedAudience names who a received message went to: everyone for an
 // agent's public "*" (v7), otherwise the operator.
 func receivedAudience(msg protocol.Message) string {
-	if msg.To == protocol.Broadcast {
+	switch {
+	case pairedGroup(msg):
+		return pairedAudience(msg) // several here, never everyone
+	case msg.To == protocol.Broadcast:
 		return roomAudience(msg)
 	}
 	return youStyle.Render("you")

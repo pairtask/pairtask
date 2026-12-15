@@ -3,8 +3,11 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/chat"
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -22,24 +25,45 @@ func (side instantSide) operatorPages() (protocol.HistoryPage, protocol.Operator
 	return sessionDecode[protocol.HistoryPage](t, history, "history"), sessionDecode[protocol.OperatorPage](t, inbox, "page")
 }
 
-// checkChatTakes holds what the broker gave its operator against the
-// checks the chat runs on every page, and returns the post named.
-func checkChatTakes(t *testing.T, side instantSide, text string) protocol.Message {
+// chatReads holds what the broker gives the side's operator against the
+// checks the chat runs on every page, and returns its history.
+func chatReads(t *testing.T, side instantSide) []protocol.HistoryEntry {
 	t.Helper()
 	history, inbox := side.operatorPages()
 	if err := chat.CheckHistory(protocol.PageRequest{}, &history); err != nil {
-		t.Fatalf("the chat refuses the host's history: %v", err)
+		t.Fatalf("the chat refuses this operator's history: %v", err)
 	}
 	if err := chat.CheckInbox(protocol.PageRequest{}, &inbox); err != nil {
-		t.Fatalf("the chat refuses the host's inbox: %v", err)
+		t.Fatalf("the chat refuses this operator's inbox: %v", err)
 	}
-	for _, e := range history.Entries {
+	return history.Entries
+}
+
+// checkChatTakes is chatReads, returning the post with that text.
+func checkChatTakes(t *testing.T, side instantSide, text string) protocol.Message {
+	t.Helper()
+	entries := chatReads(t, side)
+	for _, e := range entries {
 		if payloadText(t, e.Message) == text {
 			return e.Message
 		}
 	}
-	t.Fatalf("no %q in the host's history: %+v", text, history.Entries)
+	t.Fatalf("no %q in the history: %+v", text, entries)
 	return protocol.Message{}
+}
+
+// historyGroup is chatReads, returning who the message with that ID went
+// to here, as its history entry says.
+func historyGroup(t *testing.T, side instantSide, id string) string {
+	t.Helper()
+	entries := chatReads(t, side)
+	for _, e := range entries {
+		if e.Message.MessageID == id {
+			return strings.Join(e.Message.Group, ",")
+		}
+	}
+	t.Fatalf("no %s in the history: %+v", id, entries)
+	return ""
 }
 
 // cameFrom is the machine and sender a message says it came from, "" for
@@ -109,4 +133,28 @@ func TestGuestPersonPostKeepsTheHostsChatReadable(t *testing.T) {
 	post := checkChatTakes(t, host, "reply from person")
 	operatorEqual(t, "a person posts as its machine's operator", post.From, protocol.OperatorID)
 	operatorEqual(t, "history says which machine's person posted", cameFrom(post), host.key+" ")
+}
+
+// On the receiving machine, the copy of a room post for its person and an
+// agent together is one message to both: the chat must take it, and still
+// take it once the copy's import was collected and only the operator's
+// own receipt says who got it.
+func TestRoomCopyForPersonAndAgentKeepsTheGuestsChatReadable(t *testing.T) {
+	const room = "engineering"
+	sides := newInstantPair(t).sides()
+	roomPeer(sides[1].f.operatorFixture, "worker", protocol.Version)
+	host, guest, local := remoteRoomPairFrom(t, sides, room, "worker")
+	host.personRoomChange("add_person", room)
+	got := roomOperator(host.f.operatorFixture, roomOperatorMessage("for-both", room))
+	operatorEqual(t, "host post", got.text("stage"), "accepted")
+	nextMessage(local)
+	copy := guest.awaitPersonRoomCopy(room, "for-both")
+	operatorEqual(t, "one message to the person and the agent", historyGroup(t, guest, copy.MessageID), "worker,operator")
+
+	_, err := guest.f.db.Exec("UPDATE durable_inbox SET acknowledged_at=CURRENT_TIMESTAMP WHERE message_id=?", copy.MessageID)
+	operatorNoError(t, err)
+	guest.f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpRead,
+		ContactKey: guest.key, MessageID: "read-copy", ContactRead: []string{"for-both"}})
+	operatorNoError(t, guest.f.st.PeerMessages().Collect(context.Background(), time.Now().Add(45*24*time.Hour)))
+	operatorEqual(t, "collected: the operator still got it", historyGroup(t, guest, copy.MessageID), "operator")
 }
