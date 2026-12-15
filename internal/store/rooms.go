@@ -135,6 +135,8 @@ func (s *Store) roomInfo(ctx context.Context, id string) (protocol.RoomInfo, err
 	if err != nil {
 		return room, err
 	}
-	room.RemoteMembers, err = s.remoteMemberInfo(ctx, id)
-	return room, err
+	if room.RemoteMembers, err = s.remoteMemberInfo(ctx, id); err != nil {
+		return room, err
+	}
+	return room, s.peopleInfo(ctx, &room)
 }
