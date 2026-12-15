@@ -331,6 +331,7 @@ type Message struct {
 	ContactBefore       int64                    `json:"contact_before,omitempty"`        // operator_contact list: a cursor, 0 for the newest
 	ContactAfter        *int64                   `json:"contact_after,omitempty"`         // operator_contact list: the oldest messages above this cursor, 0 for the very oldest (#425)
 	ContactEpoch        int64                    `json:"contact_epoch,omitempty"`         // operator_contact read and ack: the pairing, 0 for the current one; unpair: the epoch shown (#276)
+	RoomGen             uint64                   `json:"room_gen,omitempty"`              // operator_contact room_post: the membership the draft was written in, 0 for any (#663)
 	ContactMessage      *ContactMessageView      `json:"contact_message,omitempty"`       // operator_contact_result for send
 	ContactPage         *ContactMessagePage      `json:"contact_page,omitempty"`          // operator_contact_result for list and read
 	ContactSync         *ContactSyncView         `json:"contact_sync,omitempty"`          // operator_contact_result for sync

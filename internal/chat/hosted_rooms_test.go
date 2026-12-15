@@ -28,7 +28,7 @@ func hostedModel() *Model {
 func TestARoomOnAnotherMachineHasItsOwnTab(t *testing.T) {
 	m := hostedModel()
 	m.refreshDirectory()
-	k := hostedKey(homeKey, "studio")
+	k := m.hostedTab(homeKey, "studio")
 	for _, want := range []viewKey{k, roomKey("studio")} {
 		if !slices.Contains(m.conv.order, want) {
 			t.Fatalf("no tab %+v in %v", want, m.conv.order)
@@ -56,7 +56,7 @@ func TestNoTabForAnotherPairing(t *testing.T) {
 // The tab shows that room's rows of the machine's thread, this pairing.
 func TestTheRoomTabShowsItsRoomAlone(t *testing.T) {
 	m := hostedModel()
-	k := hostedKey(homeKey, "studio")
+	k := m.hostedTab(homeKey, "studio")
 	th := m.contacts.thread(homeKey)
 	for _, v := range []protocol.ContactMessageView{
 		{ID: "a", Cursor: 1, Direction: "in", Room: "studio", PairingEpoch: 3},
@@ -81,7 +81,7 @@ func TestTheRoomTabShowsItsRoomAlone(t *testing.T) {
 // Typing in the tab posts to that room on that machine, as you.
 func TestTypingInTheRoomTabPostsToTheRoom(t *testing.T) {
 	m := hostedModel()
-	k := hostedKey(homeKey, "studio")
+	k := m.hostedTab(homeKey, "studio")
 	m.conv.selected = k
 	m.compose.editor.SetValue("hello room")
 	m.hostedSubmit(k)
@@ -99,11 +99,11 @@ func TestTypingInTheRoomTabPostsToTheRoom(t *testing.T) {
 // A room you were taken out of refuses the post and keeps the draft.
 func TestTheRoomTabRefusesWhenYouAreOut(t *testing.T) {
 	m := hostedModel()
-	k := hostedKey(homeKey, "studio")
+	k := m.hostedTab(homeKey, "studio")
 	m.keepHosted([]protocol.HostedRoomList{{Contact: homeKey, Pairing: 3, Rooms: []protocol.HostedRoom{}}})
 	m.compose.editor.SetValue("still here?")
 	m.hostedSubmit(k)
-	if m.contacts.send != nil || !strings.Contains(m.status, "aren't in #studio") {
+	if m.contacts.send != nil || !strings.Contains(m.status, "earlier membership of #studio") {
 		t.Fatalf("sent anyway: %+v %q", m.contacts.send, m.status)
 	}
 }
@@ -120,7 +120,7 @@ func TestRoomsOpensARoomOnAnotherMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.openNamed("studio@home")
-	if m.conv.selected != hostedKey(homeKey, "studio") {
+	if m.conv.selected != m.hostedTab(homeKey, "studio") {
 		t.Fatalf("selected %+v (%s)", m.conv.selected, m.status)
 	}
 	m.openNamed("design@home")

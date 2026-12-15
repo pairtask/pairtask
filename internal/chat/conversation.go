@@ -28,6 +28,11 @@ type viewKey struct {
 	room    string // a room (#153); empty otherwise
 	contact string // a paired workspace's identity fingerprint (#178); empty otherwise
 	spaceID string // a pinned Pairbook space; empty otherwise
+	// A room on a paired machine (#663) is contact and room, in the
+	// membership it was opened in: that pairing and generation. A tab of
+	// an ended membership keeps its draft, and never posts.
+	hostEpoch int64
+	hostGen   uint64
 }
 
 var allKey = viewKey{}

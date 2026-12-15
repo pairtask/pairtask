@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -211,4 +212,23 @@ func TestAHandedOutStateOwesItsRemoval(t *testing.T) {
 	if len(states) != 1 || !states[0].Out() {
 		t.Fatalf("told %+v", states)
 	}
+}
+
+// A post written in an earlier membership never goes into the next one:
+// the generation it names must be the one open now.
+func TestARoomPostKeepsToItsMembership(t *testing.T) {
+	f := newRoomCopyFixture(t, 1)
+	ctx, host := context.Background(), f.contacts[0]
+	receive(t, f, host, messaging.RoomMember{Room: "design", Rev: 1, Person: 2, At: messageAt})
+	post := func(id string, gen uint64) error {
+		audit, err := f.db.RecordOperatorAudit(ctx, store.OperatorAudit{Action: "contact room_post", MessageID: id, Scope: host, Result: store.AuditPending})
+		pairOK(t, err)
+		_, err = f.db.OperatorRoomPost(ctx, store.RoomPost{OperationID: id, Contact: host, Room: "design", Text: "hello", Gen: gen, AuditID: audit, Now: messageAt})
+		return err
+	}
+	if err := post("00000000-0000-4000-8000-000000000001", 1); !errors.Is(err, store.ErrNotInHostedRoom) {
+		t.Fatalf("an older membership's post: %v", err)
+	}
+	pairOK(t, post("00000000-0000-4000-8000-000000000002", 2))
+	pairOK(t, post("00000000-0000-4000-8000-000000000003", 0)) // names none: the open one
 }

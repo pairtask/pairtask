@@ -42,6 +42,9 @@ func (m *Model) ackCommand(arg argument) tea.Cmd {
 	switch {
 	case arg == "contacts":
 		return m.ackContacts()
+	case m.conv.selected.isHosted():
+		m.status = "acknowledge in the machine's ⇄ tab; a room tab acknowledges nothing for the machine's other messages"
+		return nil
 	case m.conv.selected.isContact():
 		return m.contactAckCommand(arg)
 	case arg.empty():
