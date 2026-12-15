@@ -65,6 +65,8 @@ Pairtask app and run it again.
 
 `pairtask-desktop groups` is how the Pairtask app does what you do with a group's room. It is not an MCP tool, so an agent session connected to this Mac's Pairtask can't host a room, ask to join one or admit a request through it.
 
+`pairtask-desktop rooms` is how the app puts a paired machine's person in a room here, or leaves a room of theirs as you (#643): one JSON request on standard input, `{"op": …}` with `room` and `contact` (the machine's whole key) where the op takes them. Ops: `list` (the rooms here, with their people), `add_person`, `remove_person`, `leave` (you leave that machine's room), and `hosted` (that machine's rooms you are in, current pairing only). It answers the list itself, its rooms under `rooms`: the rooms here (`rooms_total`, `rooms_truncated`), or for `hosted` that machine's rooms (`contact`, `pairing`, `total`, `truncated`); or `{"error": …}`. Like `groups`, it is not an MCP tool, and a machine is never named by its label. Posting to a room stays in the chat.
+
 - It reads one JSON request on standard input and writes one JSON answer: `{"op": "list" | "host" | "unhost" | "ask" | "withdraw" | "decide", "space": …}` with the fields that operation takes. Any other operation, an unknown field, a second value or more than 64 KiB is refused before Pairtask is asked.
 - The answer is `{"groups": […]}`, with `unread` when a change was made but the list couldn't be read afterwards, or `error` and a non-zero exit when the request wasn't carried out.
 - It talks to the running Pairtask through the same private socket as the chat. Any program running as your user can do the same: it keeps agent sessions out, and proves no click.

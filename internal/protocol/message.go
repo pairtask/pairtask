@@ -240,6 +240,7 @@ type Message struct {
 	Rooms               []string            `json:"rooms,omitempty"`                // v9 hello: rooms to join; welcome, room_result: the agent's rooms
 	RoomOp              string              `json:"room_op,omitempty"`              // operator_room: what to do
 	RoomPerson          bool                `json:"person,omitempty"`               // operator_room leave_hosted: this workspace's person leaves, not an agent (#643)
+	HostedRooms         *HostedRoomList     `json:"hosted_rooms,omitempty"`         // operator_room_result for hosted_rooms
 	RoomList            *RoomList           `json:"room_list,omitempty"`            // operator_room_result
 	UpdateNotice        *UpdateNotice       `json:"update_notice,omitempty"`        // operator_update_notice and its result
 	PairingOp           string              `json:"pairing_op,omitempty"`           // operator_pairing: what to do (#178)
