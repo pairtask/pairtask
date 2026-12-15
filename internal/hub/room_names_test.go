@@ -29,8 +29,12 @@ func TestRoomPersonNameOnlyFromGrant(t *testing.T) {
 		rooms := []protocol.RoomInfo{{People: []protocol.RoomPerson{{Contact: target, Workspace: "home"}, {Contact: "unknown"}}}}
 		h.nameRoomPeople(ctx, local, rooms)
 		people := rooms[0].People
-		if people[0].PersonName != want || people[0].Workspace != "home" || people[0].Contact != target || people[1].PersonName != "" {
-			t.Fatalf("people %+v, want %q", people, want)
+		expected := protocol.RoomPerson{Contact: target, Workspace: "home", PersonName: want}
+		if people[0] != expected {
+			t.Fatalf("bound contact got %+v, want %+v", people[0], expected)
+		}
+		if people[1].PersonName != "" {
+			t.Fatalf("unknown contact got name %q", people[1].PersonName)
 		}
 	}
 	check(self, "Owner")
