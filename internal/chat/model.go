@@ -200,6 +200,7 @@ type Model struct {
 	termWidth      int                    // the terminal's width
 	sidebar        bool                   // the conversations are wanted in a sidebar (Ctrl+B)
 	jump           navJump                // the last Alt+digit, for a two-digit number
+	optionHinted   bool                   // the Option-key hint was shown this session
 	navWidth       int                    // the sidebar's width as dragged; 0 for the default
 	dragging       bool                   // the divider is being dragged
 	sel            *selection             // the conversation text being selected, while the button is down
