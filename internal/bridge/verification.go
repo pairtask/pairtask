@@ -136,10 +136,20 @@ func guestPost(msg protocol.Message) bool {
 
 // roomLink is the link a guest's post to msg's room here travelled
 // under, as its seal must name it: from that workspace to this one, to
-// the room, answering the parent it names.
+// the room, with the files it names, answering the parent it names.
 func (r reader) roomLink(msg protocol.Message) protocol.PeerLink {
-	return protocol.PeerLink{Contact: msg.Remote.Contact, Receiver: r.workspace, Room: msg.Room,
+	return protocol.PeerLink{Contact: msg.Remote.Contact, Receiver: r.workspace, Room: msg.Room, Files: payloadFiles(msg.Payload),
 		ReplyID: msg.Remote.ReplyID, ReplyAuthor: msg.Remote.ReplyAuthor}
+}
+
+// payloadFiles are the file references a payload names, none for a
+// payload without them; signedFiles refuses any other shape.
+func payloadFiles(payload json.RawMessage) []protocol.FileRef {
+	var body struct {
+		Files []protocol.FileRef `json:"files"`
+	}
+	_ = json.Unmarshal(payload, &body)
+	return body.Files
 }
 
 // signedID is the ID msg's seal signed: a paired workspace's message keeps
