@@ -1179,6 +1179,17 @@ A room's host adds a paired workspace's agents, and from v18 its person, to a ro
 - **Never a local room.** A copy or a post names the host's room, never one on the receiving side: a room there with the same name neither gets a copy nor lets a post through.
 - **Not the operator's own.** A person's post goes unsigned, and a relayed one names its author, so neither stands for the receiving side's operator or counts as the same person's message (#636).
 
+## Room membership across workspaces (peer v19)
+
+A room's host tells each paired workspace in it its membership there, so the room is a room on that workspace's side too, from the moment it is added, before any post (#663). The operator's side is in [Rooms on other machines](operator-chat.md#rooms-on-other-machines).
+
+- **Peer messaging v19** (`RoomMemberVersion`): the identity phase moves to v20. A store that keeps no membership states stops at v18.
+  - **`FrameRoomMember` (44)**, five text fields: room (the host's name for it), revision, the person's generation (empty for none), the agents (sorted, at most 64, newline-separated) and time. Neither person nor agents means the receiving workspace is out of the room. **`FrameRoomMemberReply` (45)**: room, revision and reason: empty when kept, else `stale`.
+  - States travel in the join phase, after the leaves, each answered before the next.
+- **The host's side.** A state is the receiving workspace's whole membership in the room, recomputed from the room's members at every session, so whatever changed it (an add or removal, a leave from there, the room's deletion) is told, and on the first v19 session every room it is in is told, posts or not. The revision only grows for the pair (workspace, room), across a delete and a re-create and across pairings. A state is sent until answered at the current pairing.
+- **Out, only where it may matter.** Nobody-in is sent to a pairing that was handed a state with someone in, answered or not (the answer can be lost after the state was kept), and to one whose person was added to the room under v18, whose copies may have opened it there. A new pairing never hears an old pairing's rooms.
+- **The member's side** keeps the newest revision per (host, pairing, room); an older one is `stale`, the same one is kept again without change. The person's generation opens its presence as a copy would; none closes an open one, so a late copy never reopens it. Agents read the rooms they are in with `list_rooms` (`hosted_rooms`).
+
 ## Finding a paired workspace that moved (#284)
 
 Two `operator_contact` operations take no `contact_key` and serve a host
