@@ -43,26 +43,7 @@ type prefix struct {
 // Leading spaces are ignored; spaces or tabs separate tokens; the first
 // non-mention or a line break ends the prefix. `\@` escapes a literal "@".
 func parsePrefix(draft string) prefix {
-	rest := strings.TrimLeft(draft, " \t")
-	if strings.HasPrefix(rest, `\@`) {
-		return prefix{body: rest[1:], escaped: true}
-	}
-	var p prefix
-	for strings.HasPrefix(rest, "@") {
-		end := strings.IndexAny(rest, " \t\n")
-		if end < 0 {
-			end = len(rest)
-		}
-		token := rest[1:end]
-		if !mentionID.MatchString(token) {
-			p.partial = rest[:end]
-			break
-		}
-		p.tokens = append(p.tokens, token)
-		rest = strings.TrimLeft(rest[end:], " \t")
-	}
-	p.body = rest
-	return p
+	return parseLeading(draft, mentionID.MatchString)
 }
 
 // resolveAudience applies the addressing rules to the composer. In All a
@@ -79,7 +60,7 @@ func (m *Model) resolveAudience() audience {
 	if c.pasted {
 		return m.explicitAudience()
 	}
-	p := parsePrefix(c.editor.Value())
+	p := m.draftPrefix()
 	if p.partial != "" {
 		return audience{err: m.partialProblem(p.partial)}
 	}
@@ -240,5 +221,5 @@ func (m *Model) draftBody() bool {
 	if m.compose.pasted {
 		return strings.TrimSpace(text) != ""
 	}
-	return strings.TrimSpace(parsePrefix(text).body) != ""
+	return strings.TrimSpace(m.draftPrefix().body) != ""
 }

@@ -18,9 +18,11 @@ import (
 
 // People in rooms for the app (#643): one request in, one answer out, as
 // JSON, through the running node's operator socket. The app lists the
-// rooms here with their people, adds or removes a paired machine's person
-// by its key, reads the rooms of a paired machine's this side's person is
-// in, and leaves one of them as this side's person.
+// rooms here with their members, makes or deletes a room, adds or removes
+// an agent of this machine's or of a paired machine's (#656), adds or
+// removes a paired machine's person by its key, reads the rooms of a
+// paired machine's this side's person is in, and leaves one of them as
+// this side's person.
 // None of it is an MCP tool, so no agent session connected to the node
 // can do it. The socket is open to any process of the same user, as the
 // chat's is; this proves no click.
@@ -30,23 +32,37 @@ type roomsRequest struct {
 	Op      string `json:"op"`
 	Room    string `json:"room,omitempty"`
 	Contact string `json:"contact,omitempty"`
+	Agent   string `json:"agent,omitempty"`
 }
 
-// roomsOp is what one op the app may name sends, and what it needs.
+// Whether an op takes a field: never, always, or either way.
+const (
+	never = iota
+	always
+	either
+)
+
+// roomsOp is what one op the app may name sends, and what it takes: a
+// room, a paired machine by its key, an agent. An agent with a machine is
+// that machine's agent; without one, this machine's own.
 type roomsOp struct {
-	roomOp       string
-	room, person bool // needs a room; names a paired machine's person
-	leave        bool // this side's person leaves the contact's room
+	roomOp               string
+	room, machine, agent int
+	leave                bool // this side's person leaves the machine's room
 }
 
 // roomsOps are the only operations this command sends, by the name the
 // app gives each.
 var roomsOps = map[string]roomsOp{
 	"list":          {roomOp: protocol.RoomOpList},
-	"add_person":    {roomOp: protocol.RoomOpAddPerson, room: true, person: true},
-	"remove_person": {roomOp: protocol.RoomOpRemovePerson, room: true, person: true},
-	"leave":         {roomOp: protocol.RoomOpLeaveHosted, room: true, person: true, leave: true},
-	"hosted":        {roomOp: protocol.RoomOpHostedRooms, person: true},
+	"create":        {roomOp: protocol.RoomOpCreate, room: always},
+	"delete":        {roomOp: protocol.RoomOpDelete, room: always},
+	"add":           {roomOp: protocol.RoomOpAdd, room: always, machine: either, agent: always},
+	"remove":        {roomOp: protocol.RoomOpRemove, room: always, machine: either, agent: always},
+	"add_person":    {roomOp: protocol.RoomOpAddPerson, room: always, machine: always},
+	"remove_person": {roomOp: protocol.RoomOpRemovePerson, room: always, machine: always},
+	"leave":         {roomOp: protocol.RoomOpLeaveHosted, room: always, machine: always, leave: true},
+	"hosted":        {roomOp: protocol.RoomOpHostedRooms, machine: always},
 }
 
 // roomsAnswer is what the app gets back: the rooms here as they stand,
@@ -77,21 +93,38 @@ func (r roomsRequest) roomMessage() (protocol.Message, error) {
 		return protocol.Message{}, err
 	}
 	return protocol.Message{Type: protocol.TypeOperatorRoom, MessageID: uuid.NewString(), RoomOp: op.roomOp,
-		Room: r.Room, ContactKey: r.Contact, RoomPerson: op.leave}, nil
+		Room: r.Room, ContactKey: r.Contact, AgentID: r.Agent, RoomPerson: op.leave}, nil
 }
 
-// check: the room and the machine exactly when the op takes them, each
-// valid; a machine only by its whole key.
+// check: the room, the machine and the agent exactly as the op takes
+// them, each valid; a machine only by its whole key.
 func (op roomsOp) check(r roomsRequest) error {
-	if (r.Room != "") != op.room || (r.Contact != "") != op.person {
-		return errors.New("the request names a room or machine its op doesn't take, or lacks one it needs")
+	if !op.takes(r) {
+		return errors.New("the request names a room, machine or agent its op doesn't take, or lacks one it needs")
 	}
-	if op.room {
-		if err := protocol.ValidateRoomID(r.Room); err != nil {
-			return err
-		}
+	return errors.Join(validIf(r.Room, protocol.ValidateRoomID), validIf(r.Contact, validMachine), validIf(r.Agent, protocol.ValidateAgentID))
+}
+
+// takes: r has exactly the fields the op takes.
+func (op roomsOp) takes(r roomsRequest) bool {
+	return taken(op.room, r.Room) && taken(op.machine, r.Contact) && taken(op.agent, r.Agent)
+}
+
+// taken: value is there or not as takes says.
+func taken(takes int, value string) bool {
+	return takes == either || (takes == always) == (value != "")
+}
+
+// validIf checks a field that is there.
+func validIf(value string, valid func(string) error) error {
+	if value == "" {
+		return nil
 	}
-	if op.person && !wholeKey(r.Contact) {
+	return valid(value)
+}
+
+func validMachine(key string) error {
+	if !wholeKey(key) {
 		return errors.New("a machine is named by its whole key")
 	}
 	return nil

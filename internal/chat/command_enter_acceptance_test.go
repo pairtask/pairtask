@@ -8,7 +8,7 @@ import (
 )
 
 func TestCommandEnterAcceptanceIncompleteCommandsKeepInputAndOfferChoices(t *testing.T) {
-	for _, line := range []string{"room", "rooms", "room add", "room remove", "room delete", "room add alpha", "room remove alpha", "chat", "review", "review owner/repo#1", "ack from"} {
+	for _, line := range []string{"rooms", "rooms add", "rooms remove", "rooms delete", "rooms open", "rooms add alpha", "rooms remove alpha", "chat", "review", "review owner/repo#1", "ack from"} {
 		t.Run(line, func(t *testing.T) {
 			h := commandCompleteHarness(t)
 			v2Type(h, "unsent draft")

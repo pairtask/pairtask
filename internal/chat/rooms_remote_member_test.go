@@ -6,7 +6,7 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
-// #622: /room add NAME @agent@workspace names a paired workspace's agent.
+// #622: /rooms add NAME @agent@workspace names a paired workspace's agent.
 func TestRoomMemberRequestSplitsWorkspace(t *testing.T) {
 	for id, want := range map[string][2]string{
 		"worker":        {"worker", ""},

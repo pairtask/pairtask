@@ -109,7 +109,7 @@ func (m *Model) forgetCommand(argument) tea.Cmd {
 		m.status = "Pinned space tabs follow membership"
 		return nil
 	case key.isRoom():
-		m.status = "use /close, or /room delete " + key.room
+		m.status = "use /close, or /rooms delete " + key.room
 		return nil
 	}
 	if len(m.conv.forgot) >= maxForgotten && !m.conv.forgot[key] {

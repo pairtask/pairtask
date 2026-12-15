@@ -124,7 +124,7 @@ func TestAckPickerAcceptanceAllIsExplicitAndLabelsGlobalScope(t *testing.T) {
 				v2Command(h, "/chat author")
 			}
 			if view == "room" {
-				v2Command(h, "/room alpha")
+				v2Command(h, "/rooms alpha")
 				req := h.take(protocol.TypeOperatorRoom)
 				h.reply(req, protocol.Message{Type: protocol.TypeOperatorRoomResult, RoomList: &protocol.RoomList{Rooms: []protocol.RoomInfo{{ID: "alpha"}}, Total: 1}})
 				h.await(func() bool { return h.m.State().InFlight == 0 })

@@ -25,6 +25,9 @@ const (
 	actionRemovePerson = "remove-person"
 	actionLeave        = "leave"
 	actionPost         = "post"
+	// actionOpen opens a room by its exact name, for one named like a
+	// /rooms word ("groups", "leave"), which the menu can't offer.
+	actionOpen = "open"
 )
 
 // personAction: the word adds or removes a person.

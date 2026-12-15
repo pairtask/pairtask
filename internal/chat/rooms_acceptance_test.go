@@ -61,7 +61,7 @@ func roomChatHarness(t *testing.T) *chatHarness {
 }
 func roomChatOpen(h *chatHarness, room string) {
 	h.t.Helper()
-	v2Command(h, "/room "+room)
+	v2Command(h, "/rooms "+room)
 	v3Contains(h.t, h.m.State().Hint, "#"+room)
 }
 func TestRoomsChatAcceptanceTabsFilterAndCompose(t *testing.T) {
@@ -103,7 +103,7 @@ func TestRoomsChatAcceptanceRoomReplyKeepsAudienceFromAll(t *testing.T) {
 }
 func TestRoomsChatAcceptanceUnlistedRoomRemainsOpenable(t *testing.T) {
 	h := roomChatHarness(t)
-	v2Command(h, "/room z-last")
+	v2Command(h, "/rooms z-last")
 	// Unknown/omitted names are opened through idempotent create.
 	req := h.take("operator_room")
 	h.reply(req, roomChatJSON(t, `{"type":"operator_room_result","room_list":{"rooms":[{"id":"alpha","members":[]}],"rooms_total":65,"rooms_truncated":true}}`))

@@ -144,7 +144,9 @@ as addressed while the message still reaches the whole room or group. An `@` lat
   scroll, PgUp at the top loads older messages, Ctrl+End jumps to the newest
   message, Ctrl+R replies to the newest message to you, F1 shows help, Ctrl+Q
   quits. Tab and Shift+Tab switch between the common chat ("All") and one
-  conversation per agent, Alt+1..9 jump to a position in the bar, `/chat`
+  conversation per agent, Alt+1..9 jump to a position in the bar (on a Mac
+  whose terminal types a character for Option+N instead, `/jump N` does it,
+  or turn on "Use Option as Meta key"; the chat says so the first time), `/chat`
   does the same by name; each conversation keeps its own draft, and a plain
   message to an agent acknowledges what it sent you so far. The mouse wheel
   scrolls the transcript (hold Shift, or Option on macOS, to select text in

@@ -140,7 +140,7 @@ func entrySize(entry protocol.HistoryEntry) (int, error) {
 }
 
 func historyRows(ctx context.Context, tx *sql.Tx, scan historyScan) ([]historyRow, error) {
-	query := `SELECT mm.message_id, m.seq, m.ts, m.sender, mm.sender_session, m.recipient, m.payload, mm.in_reply_to, mm.ack_requested, mm.origin, ` + groupColumn + `, mm.room, mm.mentions, mm.review_id
+	query := `SELECT mm.message_id, m.seq, m.ts, m.sender, mm.sender_session, m.recipient, m.payload, mm.in_reply_to, mm.ack_requested, mm.origin, ` + groupColumn + `, mm.room, mm.mentions, mm.review_id, ` + remoteColumns + `
 	 FROM message_metadata mm JOIN messages m USING(seq)
 	 WHERE ` + historyScope + ` AND m.seq <= ? AND (? = 0 OR m.seq < ?) ORDER BY m.seq DESC LIMIT ?`
 	rows, err := tx.QueryContext(ctx, query, scan.upper, scan.before, scan.before, scan.limit)
@@ -162,11 +162,14 @@ func historyRows(ctx context.Context, tx *sql.Tx, scan historyScan) ([]historyRo
 func scanHistoryRow(rows *sql.Rows) (historyRow, error) {
 	var row historyRow
 	var origin, group, room, mentions, reviewID sql.NullString
+	var remote remoteFields
 	m := &row.entry.Message
-	err := rows.Scan(&m.MessageID, &m.Seq, &m.TS, &m.From, &row.entry.SenderSession, &m.To, &row.payload, &m.InReplyTo, &m.AckRequested, &origin, &group, &room, &mentions, &reviewID)
+	err := rows.Scan(&m.MessageID, &m.Seq, &m.TS, &m.From, &row.entry.SenderSession, &m.To, &row.payload, &m.InReplyTo, &m.AckRequested, &origin, &group, &room, &mentions, &reviewID,
+		&remote.contact, &remote.label, &remote.sender, &remote.replyID, &remote.replyAuthor, &remote.messageID, &remote.room)
 	if err != nil {
 		return row, err
 	}
+	m.Remote = remote.view() // which machine a paired workspace's message came from
 	m.Room, m.ReviewID = room.String, reviewID.String
 	if m.Mentions, err = groupList(mentions); err != nil {
 		return row, err
@@ -179,7 +182,22 @@ func scanHistoryRow(rows *sql.Rows) (historyRow, error) {
 	if origin.String == protocol.OriginOperator {
 		row.entry.Direction = "sent"
 	}
+	keepOperatorGroup(m)
 	return row, err
+}
+
+// keepOperatorGroup gives a paired workspace's message to several here
+// the one recipient still known once its import was collected. Its group
+// went with the import; what put it in this history is the operator's
+// inbox row, so the operator got it. Without that the entry is a "*" to
+// nobody, which no reader can place.
+func keepOperatorGroup(m *protocol.Message) {
+	if m.To != protocol.Broadcast || m.Origin != protocol.OriginRemote {
+		return
+	}
+	if m.Room == "" && len(m.Group) == 0 {
+		m.Group = []string{protocol.OperatorID}
+	}
 }
 
 // attachHistoryStages adds current recipient stages to sent entries and the
