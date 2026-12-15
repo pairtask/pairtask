@@ -42,6 +42,15 @@ func checkChatTakes(t *testing.T, side instantSide, text string) protocol.Messag
 	return protocol.Message{}
 }
 
+// cameFrom is the machine and sender a message says it came from, "" for
+// a message that names none.
+func cameFrom(msg protocol.Message) string {
+	if msg.Remote == nil {
+		return ""
+	}
+	return msg.Remote.Contact + " " + msg.Remote.Sender
+}
+
 func payloadText(t *testing.T, msg protocol.Message) string {
 	t.Helper()
 	var payload struct{ Text string }
@@ -76,9 +85,7 @@ func TestGuestAgentPostKeepsTheHostsChatReadable(t *testing.T) {
 	post := checkChatTakes(t, host, "guest progress")
 	operatorEqual(t, "to the room", post.To+" #"+post.Room, "* #"+room)
 	operatorEqual(t, "origin", post.Origin, protocol.OriginRemote)
-	if post.Remote == nil || post.Remote.Contact != host.key || post.Remote.Sender != "first" {
-		t.Fatalf("history doesn't say which machine and agent posted: %+v", post.Remote)
-	}
+	operatorEqual(t, "history says which machine and agent posted", cameFrom(post), host.key+" first")
 }
 
 // The same for another machine's person.
@@ -101,7 +108,5 @@ func TestGuestPersonPostKeepsTheHostsChatReadable(t *testing.T) {
 	nextMessage(local)
 	post := checkChatTakes(t, host, "reply from person")
 	operatorEqual(t, "a person posts as its machine's operator", post.From, protocol.OperatorID)
-	if post.Remote == nil || post.Remote.Contact != host.key {
-		t.Fatalf("history doesn't say which machine's person posted: %+v", post.Remote)
-	}
+	operatorEqual(t, "history says which machine's person posted", cameFrom(post), host.key+" ")
 }

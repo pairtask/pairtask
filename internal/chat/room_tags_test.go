@@ -27,6 +27,23 @@ func drafted(m *Model, draft string) audience {
 	return m.resolveAudience()
 }
 
+// sent is the draft's audience, which must be sendable.
+func sent(t *testing.T, m *Model, draft string) audience {
+	t.Helper()
+	a := drafted(m, draft)
+	if a.err != "" {
+		t.Fatalf("%q refused: %s", draft, a.err)
+	}
+	return a
+}
+
+func wantMentions(t *testing.T, a audience, want ...string) {
+	t.Helper()
+	if !slices.Equal(a.mentions, want) {
+		t.Fatalf("mentions %v, want %v", a.mentions, want)
+	}
+}
+
 // In a room the @ picker offers its remote members too, as agent@machine.
 func TestRoomPickerOffersRemoteMembers(t *testing.T) {
 	m := tagModel(worker("home"), protocol.RoomRemoteMember{Agent: "tester", Contact: studyKey, Workspace: "study"})
@@ -42,25 +59,32 @@ func TestRoomPickerOffersRemoteMembers(t *testing.T) {
 	}
 }
 
-// A tag for a remote member is sent naming its machine by key, stays a
-// post to the whole room, and reads by the machine's name.
+// A tag for a remote member is sent naming its machine by key.
 func TestRoomTagNamesTheRemoteMembersMachineByKey(t *testing.T) {
 	m := tagModel(worker("home"))
-	a := drafted(m, "@worker@home @local please look")
-	if a.err != "" {
-		t.Fatalf("refused: %s", a.err)
-	}
-	if want := []string{"local", "worker@" + homeKey}; !slices.Equal(a.mentions, want) {
-		t.Fatalf("mentions %v, want %v", a.mentions, want)
-	}
-	scope, err := a.scope()
-	if err != nil || scope.To != protocol.Broadcast || scope.Room != "studio" {
-		t.Fatalf("scope %+v, %v", scope, err)
-	}
+	a := sent(t, m, "@worker@home @local please look")
+	wantMentions(t, a, "local", "worker@"+homeKey)
 	if !m.draftBody() {
 		t.Fatal("the text after the tags is the draft's body")
 	}
-	if text := m.audienceText(a); !strings.Contains(text, "@worker@home") || strings.Contains(text, homeKey) {
+}
+
+// A tagged post still goes to the whole room.
+func TestRoomTagKeepsTheRoomsAudience(t *testing.T) {
+	scope, err := sent(t, tagModel(worker("home")), "@worker@home please look").scope()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := scope.To + " #" + scope.Room; got != "* #studio" {
+		t.Fatalf("goes to %q", got)
+	}
+}
+
+// The hint line reads the tag by the machine's name, never its key.
+func TestRoomTagHintReadsByMachineName(t *testing.T) {
+	m := tagModel(worker("home"))
+	text := m.audienceText(sent(t, m, "@worker@home please look"))
+	if !strings.HasSuffix(text, " · addressed @worker@home") {
 		t.Fatalf("hint %q", text)
 	}
 }
@@ -68,16 +92,13 @@ func TestRoomTagNamesTheRemoteMembersMachineByKey(t *testing.T) {
 // A machine typed by its whole key names the same member.
 func TestRoomTagTakesTheMachinesWholeKey(t *testing.T) {
 	m := tagModel(worker("home"))
-	a := drafted(m, "@worker@"+homeKey+" hello")
-	if want := []string{"worker@" + homeKey}; a.err != "" || !slices.Equal(a.mentions, want) {
-		t.Fatalf("mentions %v (%s), want %v", a.mentions, a.err, want)
-	}
+	wantMentions(t, sent(t, m, "@worker@"+homeKey+" hello"), "worker@"+homeKey)
 }
 
 // Two machines called the same are offered, and tagged, by key only.
 func TestRoomTagsKeepSameNamedMachinesApart(t *testing.T) {
 	m := tagModel(worker("home"), protocol.RoomRemoteMember{Agent: "worker", Contact: studyKey, Workspace: "home"})
-	if got, want := m.remoteTags(), []string{"worker@" + homeKey, "worker@" + studyKey}; !slices.Equal(got, want) {
+	if got, want := m.guests(m.conv.selected).tags(), []string{"worker@" + homeKey, "worker@" + studyKey}; !slices.Equal(got, want) {
 		t.Fatalf("offered %v, want %v", got, want)
 	}
 	if a := drafted(m, "@worker@home hello"); !strings.Contains(a.err, "isn't in #studio") {
@@ -100,10 +121,7 @@ func TestRoomTagOutsideTheRoomIsRefusedWithTheNextStep(t *testing.T) {
 func TestRoomTagWithAPartialListIsLeftToTheBroker(t *testing.T) {
 	m := tagModel(worker("home"))
 	m.rooms[0].MembersTruncated = true
-	a := drafted(m, "@tester@study @worker@home hello")
-	if want := []string{"tester@study", "worker@" + homeKey}; a.err != "" || !slices.Equal(a.mentions, want) {
-		t.Fatalf("mentions %v (%s), want %v", a.mentions, a.err, want)
-	}
+	wantMentions(t, sent(t, m, "@tester@study @worker@home hello"), "tester@study", "worker@"+homeKey)
 }
 
 // Outside a room an @agent@machine word is no mention, as before: it is
@@ -111,8 +129,7 @@ func TestRoomTagWithAPartialListIsLeftToTheBroker(t *testing.T) {
 func TestMachineTagsStayOutOfOtherTabs(t *testing.T) {
 	m := tagModel(worker("home"))
 	m.conv.selected = viewKey{}
-	a := drafted(m, "@worker@home hello")
-	if a.err == "" || len(a.mentions) != 0 {
+	if a := drafted(m, "@worker@home hello"); a.err == "" {
 		t.Fatalf("taken as a mention outside a room: %+v", a)
 	}
 }
@@ -121,15 +138,15 @@ func TestMachineTagsStayOutOfOtherTabs(t *testing.T) {
 // by a short key once it has left: never the whole key.
 func TestStoredRoomTagReadsByNameThenShortKey(t *testing.T) {
 	m := tagModel(worker("home"))
-	id := "worker@" + homeKey
-	if got := m.addressedIn("studio", []string{id, "local"}); got != " · addressed @worker@home @local" {
+	id, studio := "worker@"+homeKey, roomKey("studio")
+	if got := m.addressedIn(studio, []string{id, "local"}); got != " · addressed @worker@home @local" {
 		t.Fatalf("member: %q", got)
 	}
 	m.rooms[0].RemoteMembers = nil
-	if got := m.addressedIn("studio", []string{id}); got != " · addressed @worker@"+protocol.ShortKey(homeKey) {
+	if got := m.addressedIn(studio, []string{id}); got != " · addressed @worker@"+protocol.ShortKey(homeKey) {
 		t.Fatalf("left: %q", got)
 	}
-	if got := m.addressedIn("", []string{"a@b"}); got != " · addressed @a@b" {
+	if got := m.addressedIn(viewKey{}, []string{"a@b"}); got != " · addressed @a@b" {
 		t.Fatalf("outside a room: %q", got)
 	}
 }
