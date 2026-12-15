@@ -55,7 +55,7 @@ var pairUsages = map[string]string{
 	pairRequireSeals: "require-seals on|off: in a ⇄ tab, refuse that workspace's unsigned messages, or take them again marked unsigned",
 	pairMine:         "mine [KEY]: in a ⇄ tab, mark that machine's accepted person key as yours: its signed messages show as you",
 	pairNotMine:      "not-mine [KEY]: take that mark back; tasks go with it",
-	pairTasks:        "tasks on|off [KEY]: on a key marked as yours, let its messages set and steer tasks here; approvals, permissions and trust stay here",
+	pairTasks:        "tasks on|off [KEY] | trust KEY: on a key that's yours, let its messages set and steer tasks here; trust KEY first trusts a key of a machine the space says is yours. Approvals, permissions and trust stay here",
 	pairRemoveKey:    "remove-key [KEY]: take back acceptance of that machine's person key, and the mark with it",
 	"consent":        "consent [ID | contact:NAME | on NAME | off NAME | reset NAME AGENT OPERATION]: what paired workspaces wait for you to decide",
 }
