@@ -31,6 +31,13 @@ func Sealer(ctx context.Context, socket, dir string) (func(protocol.Message) str
 	if err != nil {
 		return nil, err
 	}
+	return registerSealer(ctx, socket, keys)
+}
+
+// registerSealer registers exactly these keys' person key with the broker
+// and returns what seals with them: what a caller checked is what is
+// registered and signs.
+func registerSealer(ctx context.Context, socket string, keys *personkey.Keys) (func(protocol.Message) string, error) {
 	view, err := RegisterPerson(ctx, socket, keys)
 	if err != nil {
 		return nil, err

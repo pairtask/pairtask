@@ -19,9 +19,12 @@ const (
 
 // PersonKeys is the receiving operator's view of one pairing.
 type PersonKeys struct {
-	Contact string      `json:"contact"`
-	Pairing int64       `json:"pairing"`
-	Keys    []PersonKey `json:"keys"`
+	// PairbookSelf describes the two workspaces even before a signature
+	// arrives. It never accepts a key or enables tasks.
+	PairbookSelf bool        `json:"pairbook_self,omitempty"`
+	Contact      string      `json:"contact"`
+	Pairing      int64       `json:"pairing"`
+	Keys         []PersonKey `json:"keys"`
 }
 
 type PersonKey struct {

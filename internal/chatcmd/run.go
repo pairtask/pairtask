@@ -33,6 +33,10 @@ type Launch struct {
 	KeysDir                  string
 	Unsigned                 bool
 	UnsignedHint, NoKeysHint string
+	// MakeKeys makes the person keys in KeysDir on first use (#654), so
+	// nobody makes a key by hand; nil leaves a chat without keys unsigned.
+	// It never runs for Unsigned.
+	MakeKeys func() error
 	// HistoryHint says where a send of unknown outcome can be looked up.
 	HistoryHint string
 	// SpaceAction runs a team space tab's commands; nil offers none.
@@ -97,14 +101,58 @@ func (l Launch) sealer(ctx context.Context, stderr io.Writer) (func(protocol.Mes
 	}
 	ctx, cancel := context.WithTimeout(ctx, l.Timeout)
 	defer cancel()
-	seal, err := Sealer(ctx, l.Socket, l.KeysDir)
+	seal, err := l.ownSealer(ctx)
 	switch {
+	case l.MakeKeys != nil && keysNotReady(err):
+		seal, err = l.firstKeys(ctx, stderr)
 	case errors.Is(err, personkey.ErrNoKeys):
+		// Only a chat that makes no keys goes unsigned for want of them.
 		fmt.Fprintf(stderr, "%s: your messages go unsigned%s\n", l.Name, l.NoKeysHint)
 		return nil, nil
-	case err != nil:
+	}
+	if err != nil {
 		return nil, fmt.Errorf("can't sign: %w%s", err, l.UnsignedHint)
 	}
+	return seal, nil
+}
+
+// ownSealer is Sealer, and for a chat that makes its own keys (#654) a
+// check first, before anything is registered with the broker: keys under
+// an anchor that isn't theirs are refused, as they are when made. Keys
+// from before anchors, with none, sign as they did.
+// The keys are loaded once: the ones checked are the ones registered.
+func (l Launch) ownSealer(ctx context.Context) (func(protocol.Message) string, error) {
+	if l.MakeKeys == nil {
+		return Sealer(ctx, l.Socket, l.KeysDir)
+	}
+	keys, err := personkey.Load(l.KeysDir)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := keys.Anchor(); err != nil && !errors.Is(err, personkey.ErrNoAnchor) {
+		return nil, err
+	}
+	return registerSealer(ctx, l.Socket, keys)
+}
+
+// keysNotReady: there are no keys yet, or another process is between
+// making the two of them.
+func keysNotReady(err error) bool {
+	return errors.Is(err, personkey.ErrNoKeys) || errors.Is(err, personkey.ErrIncomplete)
+}
+
+// firstKeys has the person keys made, or waits for the process making
+// them, and signs with them. Keys still missing after that are an error:
+// a chat that makes its keys never starts unsigned for want of them.
+func (l Launch) firstKeys(ctx context.Context, stderr io.Writer) (func(protocol.Message) string, error) {
+	if err := l.MakeKeys(); err != nil {
+		return nil, fmt.Errorf("making your signing key: %w", err)
+	}
+	seal, err := l.ownSealer(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("the signing key isn't usable after it was made: %w", err)
+	}
+	fmt.Fprintf(stderr, "%s: this machine has its signing key; what you write here is signed as you\n", l.Name)
 	return seal, nil
 }
 
