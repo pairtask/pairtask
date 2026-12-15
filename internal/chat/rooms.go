@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -40,6 +41,9 @@ func roomEntryViews(e *entry) []viewKey {
 // words for its groups' rooms (#643).
 func (m *Model) roomsCommand(arg argument) tea.Cmd {
 	fields := roomFirst(strings.Fields(string(arg)))
+	if len(fields) > 0 && fields[0] == actionPost {
+		return m.roomCommand(arg) // a post's text goes exactly as typed
+	}
 	if len(fields) > 0 {
 		if s, ok := roomsSpec(fields[0]); ok {
 			return m.roomsGroupCommand(s, argument(strings.Join(fields[1:], " ")))
@@ -118,7 +122,10 @@ func (m *Model) roomResult(req pendingRequest, resp protocol.Message) tea.Cmd {
 func memberCount(r protocol.RoomInfo) string {
 	local := fmt.Sprintf("%d members", len(r.Members))
 	if remote := len(r.RemoteMembers); remote > 0 {
-		return local + fmt.Sprintf(", %d remote", remote)
+		local += fmt.Sprintf(", %d remote", remote)
+	}
+	if r.PeopleTotal > 0 {
+		local += fmt.Sprintf(", %d people", r.PeopleTotal) // paired machines' people (#643)
 	}
 	return local
 }
@@ -144,19 +151,19 @@ func (m *Model) roomRows() []string {
 		members := "no members"
 		if len(r.Members) > 0 {
 			members = safe(strings.Join(r.Members, ", "))
-		} else if len(r.RemoteMembers) > 0 {
+		} else if len(r.RemoteMembers)+len(r.People) > 0 {
 			members = "no members here"
 		}
 		if r.MembersTruncated {
 			members += fmt.Sprintf(" (+%d more)", r.MembersTotal-len(r.Members))
 		}
-		members += remoteMemberText(r.RemoteMembers)
+		members += remoteMemberText(r.RemoteMembers) + m.peopleText(r)
 		rows = append(rows, fmt.Sprintf("  #%s  %s", safe(r.ID), members))
 	}
 	if m.roomsCut {
 		rows = append(rows, "  (room list is partial: more rooms exist than shown)")
 	}
-	return append(rows, mutedStyle.Render("  /room NAME opens a room · /room add NAME @a @b@workspace · /room remove NAME @a"))
+	return append(rows, mutedStyle.Render("  /rooms NAME opens a room · /rooms NAME add @a @b@machine · /rooms NAME add-person MACHINE · /rooms NAME remove @a"))
 }
 
 // roomArg checks /room: nothing, a room name, or add/remove with a room and
@@ -176,21 +183,38 @@ func roomArg(a argument) error {
 	return protocol.ValidateRoomID(fields[0])
 }
 
-const roomUsage = "usage: /rooms NAME, /rooms add NAME @a, /rooms remove NAME @a, /rooms delete NAME"
+const roomUsage = "usage: /rooms NAME, /rooms add NAME @a, /rooms remove NAME @a, /rooms add-person NAME MACHINE, /rooms delete NAME, /rooms leave NAME"
 
 // roomVerbArgs is how many words each /room verb needs, itself included;
-// add and remove take any number of members after the room.
-var roomVerbArgs = map[string]int{"add": 3, "remove": 3, "delete": 2}
+// add and remove take any number of members after the room, add-person
+// and remove-person any number of machines, and leave any number of
+// your agents, none for you (#643).
+var roomVerbArgs = map[string]int{"add": 3, "remove": 3, "delete": 2, actionAddPerson: 3, actionRemovePerson: 3, actionLeave: 2, actionPost: 3}
+
+// roomVerbUsage is how a verb's line is written, for its refusal.
+var roomVerbUsage = map[string]string{
+	"delete":           "usage: /rooms delete NAME",
+	actionAddPerson:    "usage: /rooms NAME add-person MACHINE …",
+	actionRemovePerson: "usage: /rooms NAME remove-person MACHINE …",
+	actionLeave:        "usage: /rooms leave NAME [@agent …], in the tab of the machine whose room it is",
+	actionPost:         "usage: /rooms post NAME TEXT, in the tab of the machine whose room it is",
+}
 
 func roomVerbArg(fields []string) error {
-	verb, want := fields[0], roomVerbArgs[fields[0]]
-	switch {
-	case verb == "delete" && len(fields) != want:
-		return errors.New("usage: /room delete NAME")
-	case len(fields) < want:
-		return fmt.Errorf("usage: /room %s ROOM @agent …", verb)
+	verb := fields[0]
+	if !roomVerbCount(verb, len(fields)) {
+		return errors.New(cmp.Or(roomVerbUsage[verb], "usage: /rooms "+verb+" ROOM @agent …"))
 	}
 	return protocol.ValidateRoomID(fields[1])
+}
+
+// roomVerbCount: n words are enough for verb, and for delete exactly so.
+func roomVerbCount(verb string, n int) bool {
+	want := roomVerbArgs[verb]
+	if verb == "delete" {
+		return n == want
+	}
+	return n >= want
 }
 
 // memberRequest is the room change for one member word. An agent of a

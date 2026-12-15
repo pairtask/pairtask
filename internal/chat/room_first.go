@@ -12,8 +12,9 @@ import (
 // line /room already takes, and the group words belong to /rooms alone.
 
 // roomActions are what /rooms ROOM ACTION does to a room, as the room's
-// own menu offers them; offer needs a team space's tab.
-var roomActions = []string{"add", "remove", "delete", "offer"}
+// own menu offers them; offer needs a team space's tab. add-person and
+// remove-person act on a paired machine's person (#643).
+var roomActions = []string{"add", "remove", "delete", actionAddPerson, actionRemovePerson, "offer"}
 
 // roomFirst turns the room-first form, /rooms ROOM ACTION ..., into the
 // verb-first one both commands already take: ACTION ROOM ..., and for
@@ -53,6 +54,12 @@ func (m *Model) roomCommand(arg argument) tea.Cmd {
 		return nil
 	case fields[0] == "add" || fields[0] == "remove":
 		return m.roomMembersCommand(fields)
+	case personAction(fields[0]):
+		return m.roomPeopleCommand(fields)
+	case fields[0] == actionLeave:
+		return m.leaveHostedCommand(fields)
+	case fields[0] == actionPost:
+		return m.roomPostCommand(roomPostLine{fields[1], afterWords(string(arg), 2)})
 	case fields[0] == "delete":
 		return m.deleteRoom(fields[1])
 	}

@@ -201,6 +201,9 @@ type ContactMessageView struct {
 	// Author who wrote a post its sender relayed on; data, as stated.
 	Room   string                `json:"room,omitempty"`
 	Author *messaging.RoomAuthor `json:"author,omitempty"`
+	// Person is what of a room message is a person's (#643): a copy for
+	// this side's person, its own post, or a person author.
+	Person *messaging.RoomPerson `json:"person,omitempty"`
 	// Assigned are the recipients the room post assigns its reply to.
 	Assigned []string `json:"assigned,omitempty"`
 	// A review request (#235): what it asks, and for one the contact sent

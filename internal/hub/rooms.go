@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 
@@ -236,7 +237,21 @@ func (h *Hub) operatorRoom(ctx context.Context, _ map[string]*Client, req operat
 		return (&routingError{protocol.ErrInternal, "rooms unavailable"}).frame(msg.MessageID)
 	}
 	h.finishAudit(ctx, auditID, store.AuditOutcome{Result: store.AuditAccepted})
+	list = fitRoomList(list, msg.MessageID)
 	return protocol.Message{Type: protocol.TypeOperatorRoomResult, MessageID: msg.MessageID, RoomList: &list}
+}
+
+// fitRoomList keeps the listing within one frame: rooms are dropped from
+// the end, the total and the truncation flag keeping the omission visible.
+func fitRoomList(list protocol.RoomList, id string) protocol.RoomList {
+	for len(list.Rooms) > 0 {
+		data, err := json.Marshal(protocol.Message{Type: protocol.TypeOperatorRoomResult, MessageID: id, RoomList: &list})
+		if err != nil || len(data)+snapshotReserve <= protocol.MaxFrameBytes {
+			return list
+		}
+		list.Rooms, list.Truncated = list.Rooms[:len(list.Rooms)-1], true
+	}
+	return list
 }
 
 func (h *Hub) changeRooms(ctx context.Context, msg protocol.Message) *routingError {
