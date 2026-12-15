@@ -173,7 +173,7 @@ func (h *Hub) buildSnapshot(ctx context.Context, clients map[string]*Client, ver
 		return snap, err
 	}
 	snap.ClaimsTruncated = snap.ClaimsTotal > len(snap.Claims)
-	rooms, err := h.store.Rooms(ctx)
+	rooms, err := h.operatorRooms(ctx)
 	if err != nil {
 		return snap, err
 	}

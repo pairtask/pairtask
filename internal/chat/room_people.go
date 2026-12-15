@@ -291,7 +291,11 @@ func (m *Model) peopleText(r protocol.RoomInfo) string {
 	owners := labelOwners(append(peopleMachines(r.People), m.pairedMachines()...))
 	names := make([]string, 0, len(r.People))
 	for _, p := range r.People {
-		names = append(names, personName(p, owners))
+		label := personName(p, owners)
+		if p.PersonName != "" {
+			label = p.PersonName + " (" + label + ")"
+		}
+		names = append(names, label)
 	}
 	text := "  · people: " + safe(strings.Join(names, ", "))
 	if r.PeopleTruncated {

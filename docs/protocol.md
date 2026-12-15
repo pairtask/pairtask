@@ -1124,6 +1124,19 @@ A workspace asks the host of a group's room to admit some of its agents, and the
   - A member keeps an outcome only for its own request as it stands: asked, at that request_seq, for that room, adding no agent it didn't name.
 - **Nothing is admitted on receipt.** A kept request waits for the host's operator. Notices hold only for the contact's current pairing.
 
+## Local view of hosted rooms
+
+An operator can send `operator_room` with `room_op: "hosted_rooms"` and the
+host's full `contact_key`. The result's `hosted_rooms` object names the
+`contact`, current `pairing`, and up to 64 `rooms` in name order. Each entry
+has `room`, membership number `gen`, and `since`. Check `total` and `truncated`
+before treating the list as complete.
+
+The list reflects copies received for this person and leaves recorded here.
+It excludes local rooms, agent-only memberships and earlier pairings.
+Reading it sends nothing to the host. A host may have since removed this
+person, and checks membership again when a post arrives.
+
 ## Leaving another workspace's room (peer v17) and people in rooms (peer v18)
 
 A room's host adds a paired workspace's agents, and from v18 its person, to a room without asking; that workspace can take them out again (#643). The operator's side is in [Remote room members](operator-chat.md#remote-room-members).

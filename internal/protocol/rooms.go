@@ -81,9 +81,10 @@ type RoomInfo struct {
 // RoomPerson is a paired workspace's person in a local room (#643): the
 // workspace's key, what this side calls it, and since when.
 type RoomPerson struct {
-	Contact   string `json:"contact"`
-	Workspace string `json:"workspace,omitempty"`
-	Since     string `json:"since,omitempty"`
+	PersonName string `json:"person_name,omitempty"` // Pairbook display name only, never an address
+	Contact    string `json:"contact"`
+	Workspace  string `json:"workspace,omitempty"`
+	Since      string `json:"since,omitempty"`
 }
 
 // RoomRemoteMember is a paired workspace's agent in a local room (#622):
