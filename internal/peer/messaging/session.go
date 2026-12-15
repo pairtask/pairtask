@@ -479,7 +479,11 @@ func (s Session) decodeMessage(kind byte, frame []byte) (Message, error) {
 		return s.decodeSealed(frame)
 	}
 	if decode := frameDecoders[kind]; decode.version != 0 && s.Version >= decode.version {
-		return decode.decode(frame)
+		m, err := decode.decode(frame)
+		if err != nil {
+			return m, err
+		}
+		return m, s.carriesRoom(context.Background(), m) // a person only from RoomPersonVersion
 	}
 	return DecodeMessage(frame)
 }

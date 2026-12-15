@@ -1124,6 +1124,26 @@ A workspace asks the host of a group's room to admit some of its agents, and the
   - A member keeps an outcome only for its own request as it stands: asked, at that request_seq, for that room, adding no agent it didn't name.
 - **Nothing is admitted on receipt.** A kept request waits for the host's operator. Notices hold only for the contact's current pairing.
 
+## Leaving another workspace's room (peer v17) and people in rooms (peer v18)
+
+A room's host adds a paired workspace's agents, and from v18 its person, to a room without asking; that workspace can take them out again (#643). The operator's side is in [Remote room members](operator-chat.md#remote-room-members).
+
+- **Peer messaging v17** (`RoomLeaveVersion`): leaves travel in the join phase, after the join notices, each answered before the next. A store that keeps no leaves stops at v16.
+  - **`FrameRoomLeave` (42)**, four text fields: room (the host's name for it), agent, seq and time. **`FrameRoomLeaveReply` (43)**: room, agent, seq and reason: empty when the agent left, else `not_member` or `stale`.
+  - Each (room, agent) counts its leaves from 1, and the host keeps the highest it applied, so a leave sent again never undoes a later add.
+- **Peer messaging v18** (`RoomPersonVersion`): the identity phase moves to v19. A store that keeps no people in rooms stops at v17.
+  - **The person is a member of its own.** Adding an agent never adds its workspace's person, nor the reverse. The person is that workspace's operator, named by no agent ID: messages say which part is the person's with explicit flags.
+  - **`FrameRoom` (39)** takes a fifth field, the person: one flag byte (`1` a copy for the receiving workspace's person, `2` the sending workspace's person's own post, `4` a relayed author who is a person) and the membership generation, a big-endian uint64. The frame keeps four fields for a message without one, so earlier versions hash and decode as before. Hash and the seal's room digest cover it.
+    - A copy for the person may name agents too; one copy reaches both.
+    - A post has no sender, recipients, author or assignees, and carries the generation the person is in the room under.
+    - A person author has an empty agent, and only when flagged.
+  - **`FrameRoomLeave`** and its reply take a fifth field, the generation a person leaves; the agent is then empty.
+- **Generations.** Each add of a person numbers the membership one higher, and the host never reuses a number for that pairing and room, whether the person was removed, left, or the room was deleted and made again. The person's side keeps the highest generation its copies came under and the one it left at.
+  - A copy at or below the generation the person left goes to nobody there; one for the person alone is refused `not_member`. A late or replayed copy never reopens a room the person left.
+  - The host takes a post or a leave only at the current generation, and checks the membership on every post, whatever the person's side believes.
+- **Never a local room.** A copy or a post names the host's room, never one on the receiving side: a room there with the same name neither gets a copy nor lets a post through.
+- **Not the operator's own.** A person's post goes unsigned, and a relayed one names its author, so neither stands for the receiving side's operator or counts as the same person's message (#636).
+
 ## Finding a paired workspace that moved (#284)
 
 Two `operator_contact` operations take no `contact_key` and serve a host

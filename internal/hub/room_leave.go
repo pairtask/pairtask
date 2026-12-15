@@ -31,7 +31,7 @@ func (h *Hub) leaveHostedRoom(ctx context.Context, agent string, msg protocol.Me
 
 // leaveRefusal is why a leave wasn't queued, as the agent is told.
 func leaveRefusal(err error) *routingError {
-	for _, plain := range []error{store.ErrRoomLeavesUnsupported, store.ErrRoomLeavesFull, store.ErrInvalidRoomLeave} {
+	for _, plain := range []error{store.ErrRoomLeavesUnsupported, store.ErrRoomLeavesFull, store.ErrInvalidRoomLeave, store.ErrNotInHostedRoom, store.ErrRoomPeopleUnsupported} {
 		if errors.Is(err, plain) {
 			return &routingError{protocol.ErrRoomRemote, err.Error()}
 		}
@@ -57,7 +57,8 @@ func operatorLeaveHosted(h *Hub, ctx context.Context, msg protocol.Message) erro
 			return &routingError{protocol.ErrRoomRemote, workspaceRefusal(msg.Workspace, err)}
 		}
 	}
-	if err := h.store.LeaveHostedRoom(ctx, store.RoomLeave{Contact: contact, Room: msg.Room, Agent: msg.AgentID}, h.authority.now()); err != nil {
+	leave := store.RoomLeave{Contact: contact, Room: msg.Room, Agent: msg.AgentID, Person: msg.RoomPerson}
+	if err := h.store.LeaveHostedRoom(ctx, leave, h.authority.now()); err != nil {
 		return leaveRefusal(err)
 	}
 	h.SyncMessages(contact)
