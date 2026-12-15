@@ -13,7 +13,12 @@ func TestRoomPersonNamesKeepMachines(t *testing.T) {
 		t.Fatal(got)
 	}
 	choices := m.personChoiceMap(personLine{actionRemovePerson, "engineering"})
-	if choices["Sam"] != "" || choices["home"] != houseKey || choices["studio"] != studioKey {
-		t.Fatal(choices)
+	if _, ok := choices["Sam"]; ok {
+		t.Fatal("display name became a destination")
+	}
+	for machine, want := range map[string]string{"home": houseKey, "studio": studioKey} {
+		if got := choices[machine]; got != want {
+			t.Fatalf("%s resolved to %q, want %q", machine, got, want)
+		}
 	}
 }
