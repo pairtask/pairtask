@@ -46,21 +46,27 @@ func TestPersonKeysMadeOnceWhenTwoStartTogether(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			k, err := EnsurePersonKeys(dir)
-			if errs[i] = err; err == nil {
-				keys[i] = k.PersonPublic()
-			}
+			keys[i], errs[i] = personPublic(dir)
 		}()
 	}
 	wg.Wait()
-	for i := range starters {
-		if errs[i] != nil {
-			t.Fatalf("starter %d: %v", i, errs[i])
-		}
-		if !bytes.Equal(keys[i], keys[0]) {
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+	for i, key := range keys {
+		if !bytes.Equal(key, keys[0]) {
 			t.Fatalf("starter %d has another key", i)
 		}
 	}
+}
+
+// personPublic is the person key first use gives a starter.
+func personPublic(dir string) ([]byte, error) {
+	k, err := EnsurePersonKeys(dir)
+	if err != nil {
+		return nil, err
+	}
+	return k.PersonPublic(), nil
 }
 
 // Keys that aren't the anchor's own are refused, and the anchor stays.
