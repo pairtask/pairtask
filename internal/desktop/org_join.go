@@ -266,15 +266,8 @@ func (n *Node) person() (spaceowner.Me, error) {
 	if n.joins.person != nil {
 		return *n.joins.person, nil
 	}
-	dir := filepath.Join(n.cfg.Dir, PersonDir)
-	keys, err := personkey.Load(dir)
-	if errors.Is(err, personkey.ErrNoKeys) {
-		keys, err = personkey.Create(dir)
-	}
+	keys, err := EnsurePersonKeys(filepath.Join(n.cfg.Dir, PersonDir))
 	if err != nil {
-		return spaceowner.Me{}, err
-	}
-	if err := ensureAnchor(dir, keys); err != nil {
 		return spaceowner.Me{}, err
 	}
 	me, err := spaceowner.Load(keys)
