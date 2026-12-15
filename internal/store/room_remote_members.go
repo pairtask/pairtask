@@ -32,8 +32,10 @@ const currentEpochOf2 = `COALESCE((SELECT ce.pairing_epoch FROM peer_contacts ce
 // dropRemoteMemberships ends a contact's room memberships, in the
 // transaction that ends or replaces its pairing.
 func dropRemoteMemberships(ctx context.Context, tx execer, contact string) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM room_remote_members WHERE contact = ?`, contact)
-	return err
+	if _, err := tx.ExecContext(ctx, `DELETE FROM room_remote_members WHERE contact = ?`, contact); err != nil {
+		return err
+	}
+	return dropRoomPeople(ctx, tx, contact)
 }
 
 // RemoteRoomMember is one paired workspace's agent in one local room.
@@ -169,7 +171,7 @@ func (s *Store) currentRemoteMembers(ctx context.Context, room string, limit int
 // currentRemoteMembersIn is currentRemoteMembers inside q.
 func currentRemoteMembersIn(ctx context.Context, q rowsQuerier, room string, limit int) ([]protocol.RoomRemoteMember, error) {
 	rows, err := q.QueryContext(ctx, `SELECT r.agent_id, r.contact, COALESCE(NULLIF(c.local_name, ''), c.name) FROM room_remote_members r `+currentMemberJoin+`
-WHERE r.room_id = ? ORDER BY r.contact, r.agent_id LIMIT ?`, room, limit)
+WHERE r.room_id = ? AND r.agent_id != '' ORDER BY r.contact, r.agent_id LIMIT ?`, room, limit)
 	if err != nil {
 		return nil, err
 	}

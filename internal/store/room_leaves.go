@@ -47,9 +47,20 @@ const MaxPendingRoomLeaves = 64
 var ErrRoomLeavesUnsupported = errors.New("that workspace's pairtask predates leaving its rooms; ask its operator to remove you, or wait for it to update")
 
 // RoomLeave is one of this workspace's agents leaving a room the contact
-// hosts, by the host's name for the room.
+// hosts, by the host's name for the room; or, with Person and no Agent,
+// this workspace's person leaving it (#643).
 type RoomLeave struct {
 	Contact, Room, Agent string
+	Person               bool
+}
+
+// valid: a room a leave can carry, and an agent, or the person and no
+// agent.
+func (l RoomLeave) valid() bool {
+	if l.Person {
+		return l.Agent == "" && messaging.ValidRoom(l.Room)
+	}
+	return messaging.ValidRoom(l.Room) && messaging.ValidAgent(l.Agent)
 }
 
 // KeepsRoomLeaves: this store keeps leaves, so its sessions speak
@@ -66,8 +77,11 @@ func dropRoomLeaves(ctx context.Context, tx execer, contact string) error {
 // LeaveHostedRoom queues l, sent at the next session with the contact.
 // It changes nothing here: the room is the host's, and only the host's
 // answer says whether the agent was in it.
+//
+// A person's leave closes its presence here at once, so no copy that
+// arrives later reopens it, and names the generation it leaves.
 func (s *Store) LeaveHostedRoom(ctx context.Context, l RoomLeave, at time.Time) error {
-	if !messaging.ValidRoom(l.Room) || !messaging.ValidAgent(l.Agent) {
+	if !l.valid() {
 		return ErrInvalidRoomLeave
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -79,10 +93,17 @@ func (s *Store) LeaveHostedRoom(ctx context.Context, l RoomLeave, at time.Time) 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO room_leaves (contact, pairing_epoch, direction, room, agent, seq, at, pending)
-VALUES (?1, ?2, 'out', ?3, ?4, 1, ?5, 1)
-ON CONFLICT (contact, pairing_epoch, direction, room, agent) DO UPDATE SET seq = room_leaves.seq + 1, at = excluded.at, pending = 1, reason = ''`,
-		k.contact, k.epoch, l.Room, l.Agent, stamp(at)); err != nil {
+	var gen uint64
+	if l.Person {
+		if gen, err = leavePresence(ctx, tx, hostedRoom{k, l.Room}, at); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO room_leaves (contact, pairing_epoch, direction, room, agent, seq, at, pending, person)
+VALUES (?1, ?2, 'out', ?3, ?4, 1, ?5, 1, ?6)
+ON CONFLICT (contact, pairing_epoch, direction, room, agent) DO UPDATE SET seq = room_leaves.seq + 1, at = excluded.at, pending = 1, reason = '',
+    person = excluded.person`,
+		k.contact, k.epoch, l.Room, l.Agent, stamp(at), int64(gen)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -96,6 +117,11 @@ func leavePairing(ctx context.Context, tx *sql.Tx, l RoomLeave) (pairingKey, err
 	}
 	if err := carriesRoomLeaves(ctx, tx, l.Contact); err != nil {
 		return pairingKey{}, err
+	}
+	if l.Person {
+		if err := requirePeopleVersion(ctx, tx, l.Contact); err != nil {
+			return pairingKey{}, err
+		}
 	}
 	k, err := currentPairing(ctx, tx, l.Contact)
 	if err != nil {
@@ -140,7 +166,7 @@ func carriesRoomLeaves(ctx context.Context, tx *sql.Tx, contact string) error {
 func (p *PeerMessages) PendingRoomLeaves(ctx context.Context, contact string, max int) ([]messaging.RoomLeave, error) {
 	var out []messaging.RoomLeave
 	err := p.inTx(ctx, contact, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT room, agent, seq, at FROM room_leaves
+		rows, err := tx.QueryContext(ctx, `SELECT room, agent, seq, at, person FROM room_leaves
 WHERE contact = ? AND pairing_epoch = `+currentEpoch+` AND direction = 'out' AND pending = 1 ORDER BY at, rowid LIMIT ?`,
 			contact, contact, sessionBudget.clamp(budget{max, 0}).count)
 		if err != nil {
@@ -162,7 +188,7 @@ WHERE contact = ? AND pairing_epoch = `+currentEpoch+` AND direction = 'out' AND
 func scanRoomLeave(rows *sql.Rows) (messaging.RoomLeave, error) {
 	var n messaging.RoomLeave
 	var at string
-	if err := rows.Scan(&n.Room, &n.Agent, &n.Seq, &at); err != nil {
+	if err := rows.Scan(&n.Room, &n.Agent, &n.Seq, &at, &n.Person); err != nil {
 		return n, err
 	}
 	var err error
@@ -224,11 +250,13 @@ func leaveOutdated(ctx context.Context, tx *sql.Tx, k pairingKey, n messaging.Ro
 	return "", nil
 }
 
-// leaveMembership ends the agent's membership of the room; not_member when
-// it had none at this pairing.
+// leaveMembership ends the agent's membership of the room, or the
+// person's at the generation it leaves (#643); not_member when it had none
+// at this pairing, or, for the person, at that generation.
 func leaveMembership(ctx context.Context, tx *sql.Tx, k pairingKey, n messaging.RoomLeave) (string, error) {
-	res, err := tx.ExecContext(ctx, `DELETE FROM room_remote_members WHERE room_id = ? AND contact = ? AND agent_id = ? AND pairing_epoch = ?`,
-		n.Room, k.contact, n.Agent, k.epoch)
+	res, err := tx.ExecContext(ctx, `DELETE FROM room_remote_members WHERE room_id = ? AND contact = ? AND agent_id = ? AND pairing_epoch = ?
+    AND (?5 = 0 OR member_gen = ?5)`,
+		n.Room, k.contact, n.Agent, k.epoch, int64(n.Person))
 	if err != nil {
 		return "", err
 	}

@@ -13,14 +13,15 @@ type identityEnabled struct{ *store.PeerMessages }
 
 func (identityEnabled) ExchangesIdentity() bool { return true }
 
-// A default store supports room leaves, but never negotiates the
+// A default store supports room people, but never negotiates the
 // experimental identity phase. Room-only peers must still agree on v15.
-func TestIdentityExchangeDefaultsToRoomLeaveVersion(t *testing.T) {
+func TestIdentityExchangeDefaultsToRoomPersonVersion(t *testing.T) {
 	for _, tc := range []struct{ offer, want byte }{
 		{15, messaging.RoomVersion},
 		{16, messaging.RoomJoinVersion},
 		{17, messaging.RoomLeaveVersion},
-		{18, messaging.RoomLeaveVersion},
+		{18, messaging.RoomPersonVersion},
+		{19, messaging.RoomPersonVersion},
 	} {
 		db, _ := sessionFixture(t)
 		bound, err := db.PeerMessages().Admit(context.Background(), sessionContact)

@@ -23,11 +23,13 @@ const contactPage = 64
 // contactChanges are the operations that change something, each committed
 // with its audit row.
 var contactChanges = map[string]func(*Hub, context.Context, operatorRequest, int64) (protocol.Message, error){
-	protocol.ContactOpSend:    (*Hub).contactSend,
-	protocol.ContactOpRead:    (*Hub).contactRead,
-	protocol.ContactOpSync:    (*Hub).contactSync,
-	protocol.ContactOpShare:   (*Hub).contactShare,
-	protocol.ContactOpUnshare: (*Hub).contactShare,
+	protocol.ContactOpSend: (*Hub).contactSend,
+	// A person's post to a room a contact hosts (#643).
+	protocol.ContactOpRoomPost: (*Hub).contactRoomPost,
+	protocol.ContactOpRead:     (*Hub).contactRead,
+	protocol.ContactOpSync:     (*Hub).contactSync,
+	protocol.ContactOpShare:    (*Hub).contactShare,
+	protocol.ContactOpUnshare:  (*Hub).contactShare,
 	// Review requests (#235).
 	protocol.ContactOpReviewGrant:  (*Hub).contactReviewGrant,
 	protocol.ContactOpReviewAsk:    (*Hub).contactReviewAsk,

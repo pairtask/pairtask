@@ -43,7 +43,7 @@ func TestRoomVersionNeedsAStoreThatKeepsRooms(t *testing.T) {
 		{"off-identity", func(t *testing.T) presenceSide { return off(t, sessionContact, true) },
 			func(t *testing.T) presenceSide { return newPresenceSide(t, presencePeer, true, presence) }, messaging.NameVersion},
 		{"on-on", func(t *testing.T) presenceSide { return newPresenceSide(t, sessionContact, false, presence) },
-			func(t *testing.T) presenceSide { return newPresenceSide(t, presencePeer, false, presence) }, messaging.RoomLeaveVersion},
+			func(t *testing.T) presenceSide { return newPresenceSide(t, presencePeer, false, presence) }, messaging.RoomPersonVersion},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if v := exchange(t, c.dialer(t), c.server(t)); v != c.want {

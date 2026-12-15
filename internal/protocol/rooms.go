@@ -31,6 +31,12 @@ const (
 	// leaves a room the paired workspace named by contact_key or workspace
 	// hosts (#643). Rooms here are untouched.
 	RoomOpLeaveHosted = "leave_hosted"
+	// People in rooms (#643), operator only: add or remove the person of
+	// the paired workspace named by contact_key or workspace, apart from
+	// its agents; agent_id is refused. leave_hosted with person: true is
+	// this workspace's person leaving a room the paired workspace hosts.
+	RoomOpAddPerson    = "add_person"
+	RoomOpRemovePerson = "remove_person"
 
 	ErrRoomDenied     = "room_denied"     // posting to a room the agent isn't in
 	ErrInvalidRoom    = "invalid_room"    // malformed, reserved or unknown room
@@ -79,6 +85,11 @@ type RoomRemoteMember struct {
 // takes an agent send with room and workspace as a post to that
 // workspace's room (#622).
 const CapabilityRemoteRooms = "remote_rooms"
+
+// CapabilityRoomPeople: operator_room takes add_person, remove_person and
+// leave_hosted with person, and operator_contact room_post posts to a
+// room a paired workspace hosts as this workspace's person (#643).
+const CapabilityRoomPeople = "room_people"
 
 var roomID = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 

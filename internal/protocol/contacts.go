@@ -29,6 +29,11 @@ const (
 	// ContactOpSend queues contact_text for contact_key under message_id,
 	// which names the message: a retry with the same text returns it again.
 	ContactOpSend = "send"
+	// ContactOpRoomPost posts contact_text to room, a room contact_key
+	// hosts and this workspace's person is in, under message_id, in the
+	// pairing contact_epoch names (0 for the current one); in_reply_to is
+	// a copy of that room's that came here (#643).
+	ContactOpRoomPost = "room_post"
 	// ContactOpList pages one contact's messages, both directions, newest
 	// first, before contact_before (0 for the newest). With contact_after
 	// instead, the page is the oldest messages above that cursor (#425),
@@ -480,6 +485,9 @@ var contactFields = map[string]contactFieldSet{
 	ContactOpClearSelf:          {key: true, id: true, text: true, epoch: true},
 	ContactOpAcceptKey:          {key: true, id: true, text: true},
 	ContactOpRequireSeals:       {key: true, id: true, text: true},
+	// A post to a room the contact hosts, as this workspace's person (#643):
+	// room and in_reply_to ride as on any message.
+	ContactOpRoomPost: {key: true, id: true, text: true, epoch: true},
 	// Pending consent (#293): the list spans every contact without a key.
 	ContactOpConsentList:   {anyKey: true, consentBefore: true},
 	ContactOpConsentDecide: {key: true, id: true, decide: true},
@@ -505,7 +513,7 @@ type contactFieldSet struct {
 func ValidateContactRequest(msg Message) error {
 	allowed, ok := contactFields[msg.ContactOp]
 	if !ok {
-		return errors.New("contact_op must be send, list, read, sync, share, unshare, review_grant, review_ask, review_decide, name, address, pause, resume, ack, unpair, block, allow, use_space, person_keys, pin_person, remove_person, mark_self, clear_self, allow_tasks, allow_pairbook_tasks, deny_tasks, accept_key, require_seals, " +
+		return errors.New("contact_op must be send, list, read, sync, share, unshare, review_grant, review_ask, review_decide, name, address, pause, resume, ack, unpair, block, allow, use_space, person_keys, pin_person, remove_person, mark_self, clear_self, allow_tasks, allow_pairbook_tasks, deny_tasks, accept_key, require_seals, room_post, " +
 			"consent_list, consent_decide, consent_opt, consent_reset, discovery, candidates or find")
 	}
 	if err := contactFieldsPresent(msg, allowed); err != nil {
@@ -598,7 +606,7 @@ var foreignFields = []func(Message) bool{
 	func(m Message) bool { return m.ReviewOp != "" || m.ReviewID != "" || m.ReviewSpec != nil },
 	func(m Message) bool { return m.PairingOp != "" || m.PairingTarget != "" },
 	func(m Message) bool { return m.PairingCode != "" || m.PairingDestination != "" },
-	func(m Message) bool { return m.RoomOp != "" || m.Room != "" },
+	func(m Message) bool { return m.RoomOp != "" || m.Room != "" && m.ContactOp != ContactOpRoomPost }, // a room post names its room (#643)
 	func(m Message) bool { return m.To != "" || m.Group != nil || len(m.Payload) != 0 },
 }
 
