@@ -174,7 +174,7 @@ func (m *Model) actionsHere() []string {
 func (m *Model) roomActionCompletions(l argLine) []string {
 	room, action := l.words[0], l.words[1]
 	if personAction(action) {
-		return m.personChoices(room, action, l)
+		return m.personChoices(personLine{action, room}, l)
 	}
 	if action != "add" && action != "remove" {
 		return nil
@@ -379,10 +379,12 @@ func (m *Model) completeArgument() {
 
 // personChoices are the machines /rooms ROOM add-person or remove-person
 // can name, less those already on the line.
-func (m *Model) personChoices(room, action string, l argLine) []string {
+func (m *Model) personChoices(pl personLine, l argLine) []string {
+	choices := m.personChoiceMap(pl)
 	var out []string
-	for _, w := range slices.Sorted(maps.Keys(m.personChoiceMap(room, action))) {
+	for _, w := range slices.Sorted(maps.Keys(choices)) {
 		if !slices.Contains(l.words, w) && strings.HasPrefix(w, l.current) {
+			m.rememberPick(w, choices[w]) // the word stays pinned to this machine
 			out = append(out, w)
 		}
 	}
@@ -395,7 +397,7 @@ func (m *Model) leaveCompletions(l argLine) []string {
 	if len(l.words) != 1 || !m.conv.selected.isContact() {
 		return nil
 	}
-	return withPrefix(m.hostedRooms(m.conv.selected.contact), l.current)
+	return withPrefix(m.hostedRooms(m.conv.selected), l.current)
 }
 
 // peopleCompletions complete the verb-first people words (#643): leave's
@@ -407,7 +409,7 @@ func (m *Model) peopleCompletions(l argLine) ([]string, bool) {
 	case verb == actionLeave || verb == actionPost:
 		return m.leaveCompletions(l), true
 	case personAction(verb) && len(l.words) > 1:
-		return m.personChoices(l.words[1], verb, l), true
+		return m.personChoices(personLine{verb, l.words[1]}, l), true
 	}
 	return nil, false
 }

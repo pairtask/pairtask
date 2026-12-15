@@ -48,7 +48,7 @@ func TestPersonChoicesKeepSameNamesApart(t *testing.T) {
 	m := peopleModel(t)
 	m.pairing.snapshot.Contacts[1].Name = "studio"
 	m.rooms[0].People = []protocol.RoomPerson{{Contact: houseKey, Workspace: "studio"}}
-	choices := m.personChoiceMap("engineering", actionAddPerson)
+	choices := m.personChoiceMap(personLine{actionAddPerson, "engineering"})
 	if len(choices) != 1 || choices[studioKey] != studioKey {
 		t.Fatalf("same-named machine not named by key: %v", choices)
 	}
@@ -62,7 +62,7 @@ func TestPersonChoicesKeepSameNamesApart(t *testing.T) {
 // another machine.
 func TestPersonContact(t *testing.T) {
 	m := peopleModel(t)
-	choices := m.personChoiceMap("engineering", actionAddPerson)
+	choices := m.personChoiceMap(personLine{actionAddPerson, "engineering"})
 	if personContact(choices, "studio") != studioKey || personContact(choices, "nowhere") != "" {
 		t.Fatalf("choices %v", choices)
 	}
@@ -89,5 +89,43 @@ func TestLeaveNeedsTheMachinesTab(t *testing.T) {
 	m := peopleModel(t)
 	if cmd := m.leaveHostedCommand([]string{actionLeave, "engineering"}); cmd != nil || !strings.Contains(m.status, "open the tab") {
 		t.Fatalf("status %q", m.status)
+	}
+}
+
+// A word the picker offered stays pinned to that machine: when its name
+// moves to another machine, the line is refused, not sent to the other.
+func TestPersonPickStaysWithTheMachineOffered(t *testing.T) {
+	m := peopleModel(t)
+	a, _ := splitArgLine("rooms engineering add-person ")
+	if got := m.argumentCandidates(a); !slices.Equal(got, []string{"studio"}) {
+		t.Fatalf("offered %v", got)
+	}
+	m.pairing.snapshot.Contacts[0].Name = "old-studio"
+	m.pairing.snapshot.Contacts = append(m.pairing.snapshot.Contacts, protocol.PairingContactView{IdentityKey: "sha256:" + strings.Repeat("f", 64), Name: "studio", Confirmed: true})
+	if _, ok := m.pickedPerson(m.personChoiceMap(personLine{actionAddPerson, "engineering"}), "studio"); ok {
+		t.Fatal("a moved name still resolved")
+	}
+}
+
+// A label shaped like a key is offered as its machine's own key.
+func TestKeyShapedLabelIsOfferedAsItsOwnKey(t *testing.T) {
+	m := peopleModel(t)
+	m.pairing.snapshot.Contacts[0].Name = houseKey
+	choices := m.personChoiceMap(personLine{actionAddPerson, "engineering"})
+	if choices[studioKey] != studioKey || len(choices) != 1 {
+		t.Fatalf("choices %v", choices)
+	}
+}
+
+// A post's text keeps its inner spacing and line breaks.
+func TestAfterWordsKeepsTheText(t *testing.T) {
+	for raw, want := range map[string]string{
+		"post engineering  two  spaces":    "two  spaces",
+		"  post   engineering line\nnext ": "line\nnext ",
+		"post engineering":                 "",
+	} {
+		if got := afterWords(raw, 2); got != want {
+			t.Errorf("%q: %q, want %q", raw, got, want)
+		}
 	}
 }
