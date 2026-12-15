@@ -356,8 +356,6 @@ func (m *Model) contactSubmit() tea.Cmd {
 	switch {
 	case m.compose.draftEmpty():
 		return m.emptySubmit(m.conv.selected)
-	case m.conv.selected.isHosted() && m.contacts.send == nil && m.ready():
-		return m.hostedSubmit(m.conv.selected)
 	case !m.contactsAvailable():
 		m.status = "this broker doesn't carry contact messages; upgrade it"
 		return nil

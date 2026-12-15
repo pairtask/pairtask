@@ -195,8 +195,8 @@ func (m *Model) leaveHostedCommand(fields []string) tea.Cmd {
 // hostedRooms are the rooms of the contact's that copies for you came
 // from in the current pairing, sorted.
 func (m *Model) hostedRooms(key viewKey) []string {
-	if m.knowsHosted(key.contact) {
-		return m.listedHosted(key.contact) // as the machine told it (#663)
+	if m.knowsHosted(key) {
+		return m.listedHosted(key) // as the machine told it (#663)
 	}
 	t := m.contacts.threads[key.contact]
 	if t == nil {

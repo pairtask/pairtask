@@ -34,11 +34,11 @@ func (m *Model) keepHosted(lists []protocol.HostedRoomList) {
 
 // listedHosted are the rooms of contact this side's person is in, as the
 // broker last said, in the pairing shown; none for another pairing.
-func (m *Model) listedHosted(contact string) []string {
-	list, ok := m.hosted[contact]
-	if !ok || list.Pairing != m.contactEpoch(contactKey(contact)) {
+func (m *Model) listedHosted(k viewKey) []string {
+	if !m.knowsHosted(k) {
 		return nil
 	}
+	list := m.hosted[k.contact]
 	rooms := make([]string, 0, len(list.Rooms))
 	for _, r := range list.Rooms {
 		rooms = append(rooms, r.Room)
@@ -49,16 +49,16 @@ func (m *Model) listedHosted(contact string) []string {
 // knowsHosted: the broker listed contact's rooms for the pairing shown.
 // An older machine never tells its rooms; then they are read from the
 // copies that came.
-func (m *Model) knowsHosted(contact string) bool {
-	list, ok := m.hosted[contact]
-	return ok && list.Pairing == m.contactEpoch(contactKey(contact))
+func (m *Model) knowsHosted(k viewKey) bool {
+	list, ok := m.hosted[k.contact]
+	return ok && list.Pairing == m.contactEpoch(k)
 }
 
 // hostedViews are the tabs of rooms on paired machines.
 func (m *Model) hostedViews() []viewKey {
 	var keys []viewKey
 	for _, c := range m.contactsNow() {
-		for _, room := range m.listedHosted(c.IdentityKey) {
+		for _, room := range m.listedHosted(contactKey(c.IdentityKey)) {
 			keys = append(keys, hostedKey(c.IdentityKey, room))
 		}
 	}
@@ -76,11 +76,27 @@ func (m *Model) inHostedRoom(k viewKey, v protocol.ContactMessageView) bool {
 	return v.Room == k.room && v.PairingEpoch == m.contactEpoch(k)
 }
 
+// hostedPostProblem is why a room tab can't post now, "" when it can.
+func (m *Model) hostedPostProblem(k viewKey) string {
+	switch {
+	case !m.ready():
+		return "not connected; the draft is kept"
+	case m.contacts.send != nil:
+		return "the previous message to a workspace is still being sent"
+	case !slices.Contains(m.hostedRooms(k), k.room):
+		return "you aren't in #" + safe(k.room) + " on that machine any more"
+	}
+	return ""
+}
+
 // hostedSubmit posts the draft to the open room tab's room on its
 // machine, as this side's person. A refusal keeps the draft.
 func (m *Model) hostedSubmit(k viewKey) tea.Cmd {
-	if !slices.Contains(m.hostedRooms(k), k.room) {
-		m.status = "you aren't in #" + safe(k.room) + " on that machine any more"
+	if m.compose.draftEmpty() {
+		return m.emptySubmit(k)
+	}
+	if problem := m.hostedPostProblem(k); problem != "" {
+		m.status = problem
 		return nil
 	}
 	draft := m.compose.editor.Value()
@@ -110,11 +126,19 @@ func (m *Model) hostedUnread(k viewKey) int {
 	}
 	n := 0
 	for _, v := range t.rows {
-		if v.Direction == "in" && unreadHere(v) && m.inHostedRoom(k, v) {
+		if m.unreadInRoom(k, v) {
 			n++
 		}
 	}
 	return n
+}
+
+// unreadInRoom: v is an unread post of the room tab's room.
+func (m *Model) unreadInRoom(k viewKey, v protocol.ContactMessageView) bool {
+	if v.Direction != "in" || !unreadHere(v) {
+		return false
+	}
+	return m.inHostedRoom(k, v)
 }
 
 // hostedRows are the /rooms panel's rooms on paired machines, each with
@@ -126,19 +150,19 @@ func (m *Model) hostedRows() []string {
 	}
 	rows := []string{"", titleStyle.Render("On other machines")}
 	for _, k := range keys {
-		rows = append(rows, "  "+hostedLabel(k)+mutedStyle.Render("  /rooms open "+safe(k.room)+"@"+safe(m.openWord(k.contact))))
+		rows = append(rows, "  "+hostedLabel(k)+mutedStyle.Render("  /rooms open "+safe(k.room)+"@"+safe(m.openWord(k))))
 	}
 	return rows
 }
 
 // openWord names a machine in /rooms open: what the chat calls it, or its
 // key where that is no one word.
-func (m *Model) openWord(contact string) string {
-	c, _ := m.contact(contact)
-	if m.machineNamed(pickLabel(c)) != contact {
-		return contact // shared with another machine, or no one word
+func (m *Model) openWord(k viewKey) string {
+	c, _ := m.contact(k.contact)
+	if m.machineNamed(pickLabel(c)) != k.contact {
+		return k.contact // shared with another machine, or no one word
 	}
-	return remoteAgent{label: pickLabel(c), contact: contact}.where(nil)
+	return remoteAgent{label: pickLabel(c), contact: k.contact}.where(nil)
 }
 
 // openNamed is /rooms open NAME: a room here by that exact name, or with
@@ -148,18 +172,26 @@ func (m *Model) openNamed(name string) tea.Cmd {
 	if !remote {
 		return m.openRoom(name)
 	}
-	contact := m.machineNamed(machine)
-	if contact == "" {
-		m.status = "no paired machine is called " + safe(machine) + "; /pair status lists them"
-		return nil
-	}
-	if !slices.Contains(m.listedHosted(contact), room) {
-		m.status = "you aren't in #" + safe(room) + " on " + contactLabel(contact) + "; its host adds you"
+	k := hostedKey(m.machineNamed(machine), room)
+	if problem := m.openProblem(k, machine); problem != "" {
+		m.status = problem
 		return nil
 	}
 	m.refreshDirectory()
-	m.selectView(hostedKey(contact, room))
+	m.selectView(k)
 	return nil
+}
+
+// openProblem is why the room tab k, asked for by the machine word typed,
+// can't open; "" when it can.
+func (m *Model) openProblem(k viewKey, typed string) string {
+	switch {
+	case k.contact == "":
+		return "no paired machine is called " + safe(typed) + "; /pair status lists them"
+	case !slices.Contains(m.listedHosted(k), k.room):
+		return "you aren't in #" + safe(k.room) + " on " + contactLabel(k.contact) + "; its host adds you"
+	}
+	return ""
 }
 
 // machineNamed is the paired machine a word names: by its whole key, or

@@ -2,6 +2,7 @@ package messaging_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -24,11 +25,11 @@ func TestRoomMemberRoundTrips(t *testing.T) {
 			t.Fatalf("encode %+v: %v", s, err)
 		}
 		got, err := m.DecodeRoomMember(frame)
-		if err != nil || got.Room != s.Room || got.Rev != s.Rev || got.Person != s.Person || !slices.Equal(got.Agents, s.Agents) || !got.At.Equal(s.At) {
-			t.Fatalf("decoded %+v (%v), want %+v", got, err, s)
+		if err != nil {
+			t.Fatalf("decode %+v: %v", s, err)
 		}
-		if got.Out() != (s.Person == 0 && len(s.Agents) == 0) {
-			t.Fatalf("out %v for %+v", got.Out(), s)
+		if fmt.Sprint(got) != fmt.Sprint(s) {
+			t.Fatalf("decoded %+v, want %+v", got, s)
 		}
 	}
 	reply := m.RoomMemberReply{Room: "studio", Rev: 7, Reason: m.RoomMemberStale}
@@ -64,7 +65,15 @@ func TestRoomMemberRefusesWhatItCannotSay(t *testing.T) {
 
 // Versions: membership states from 19; identity moved past them.
 func TestRoomMemberVersions(t *testing.T) {
-	if m.RoomMemberVersion != 19 || m.IdentityVersion != 20 || m.MaxVersion != m.RoomMemberVersion {
-		t.Fatalf("versions %d %d %d", m.RoomMemberVersion, m.IdentityVersion, m.MaxVersion)
+	if got := []byte{m.RoomMemberVersion, m.IdentityVersion, m.MaxVersion}; !slices.Equal(got, []byte{19, 20, 19}) {
+		t.Fatalf("versions %v", got)
+	}
+}
+
+// Out: a state that names nobody.
+func TestRoomMemberOut(t *testing.T) {
+	outs := []bool{m.RoomMember{}.Out(), m.RoomMember{Person: 1}.Out(), m.RoomMember{Agents: []string{"a"}}.Out()}
+	if !slices.Equal(outs, []bool{true, false, false}) {
+		t.Fatalf("out %v", outs)
 	}
 }
