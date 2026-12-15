@@ -366,10 +366,14 @@ func validInboxMessage(msg protocol.Message) bool {
 	return msg.Type == protocol.TypeMsg && reachesOperator(msg) && msg.MessageID != "" && len(msg.Payload) > 0
 }
 
-// reachesOperator: a message to the operator, or an agent's public "*" (v7),
-// whose frozen recipients include the operator inbox.
+// reachesOperator: a message to the operator, or a public "*" whose frozen
+// recipients include the operator inbox: an agent's (v7), or a post to a
+// room here by a member on a paired machine (#622).
 func reachesOperator(msg protocol.Message) bool {
-	return msg.To == protocol.OperatorID || (msg.To == protocol.Broadcast && msg.Origin == protocol.OriginAgent)
+	if msg.To != protocol.Broadcast {
+		return msg.To == protocol.OperatorID
+	}
+	return msg.Origin == protocol.OriginAgent || guestPost(msg)
 }
 
 // validateHistory checks a whole history page before anything is inserted.
