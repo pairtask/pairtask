@@ -63,11 +63,20 @@ Pairtask app and run it again.
 
 ### Group rooms for the app
 
-`pairtask-desktop groups` is how the Pairtask app does what you do with a group's room. It is not an MCP tool, so an agent session connected to this Mac's Pairtask can't host a room, ask to join one or admit a request through it.
+`pairtask-desktop groups` is how the Pairtask app does what you do with a group's room. It is not an MCP tool, so an agent session connected to this Mac's Pairtask can't host a room or stop hosting one through it.
 
-- It reads one JSON request on standard input and writes one JSON answer: `{"op": "list" | "host" | "unhost" | "ask" | "withdraw" | "decide", "space": …}` with the fields that operation takes. Any other operation, an unknown field, a second value or more than 64 KiB is refused before Pairtask is asked.
+- It reads one JSON request on standard input and writes one JSON answer: `{"op": "list" | "host" | "unhost", "space": …}` with the fields that operation takes. Asking to join and admitting were retired (#643). Any other operation, an unknown field, a second value or more than 64 KiB is refused before Pairtask is asked.
 - The answer is `{"groups": […]}`, with `unread` when a change was made but the list couldn't be read afterwards, or `error` and a non-zero exit when the request wasn't carried out.
 - It talks to the running Pairtask through the same private socket as the chat. Any program running as your user can do the same: it keeps agent sessions out, and proves no click.
+
+### People in rooms for the app
+
+`pairtask-desktop rooms` is how the app puts a paired machine's person in a room here, and leaves a room of that machine's as you (#643). Like `groups`, it is not an MCP tool, and a machine is never named by its label. Posting to a room stays in the chat.
+
+- It reads one JSON request on standard input and writes one JSON answer. The request is `{"op": "list"}`, `{"op": "add_person" | "remove_person" | "leave", "room": …, "contact": …}` or `{"op": "hosted", "contact": …}`, with `contact` the machine's whole key. Any other operation or field, a second value or more than 64 KiB is refused before Pairtask is asked.
+- For `list`, `add_person`, `remove_person` and `leave`, the answer is the rooms here afterwards: `{"rooms": […], "rooms_total": …, "rooms_truncated": …}`, each room with its `people`.
+- For `hosted`, the answer is that machine's rooms you are in: `{"contact": …, "pairing": …, "rooms": [{"room", "gen", "since"}], "total": …, "truncated": …}`, for the current pairing only. It is what this Mac knows from the room copies that came: a removal on the host's side may not show here until a post is refused. The host checks every post.
+- A refusal is `{"error": …}`, with a non-zero exit.
 
 Call `local_agents` from a Desktop agent session to find local agent IDs for
 `send`. A `listening` entry has an active channel with delivery to the host

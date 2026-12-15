@@ -219,19 +219,21 @@ func (h *Hub) requireRoom(ctx context.Context, room string) *routingError {
 	return nil
 }
 
-// operatorRoom serves operator_room: list, create, add, remove and delete,
-// each audited; the answer is every room afterwards.
+// operatorRoom audits local room changes and both kinds of room listing.
 func (h *Hub) operatorRoom(ctx context.Context, _ map[string]*Client, req operatorRequest) protocol.Message {
 	msg := req.msg
 	auditID, err := h.store.RecordOperatorAudit(ctx, store.OperatorAudit{Action: "room " + msg.RoomOp, PrincipalUID: req.uid, MessageID: msg.MessageID, Scope: msg.Room, Result: store.AuditPending})
 	if err != nil {
 		return (&routingError{protocol.ErrInternal, "operator audit unavailable; rooms unchanged"}).frame(msg.MessageID)
 	}
+	if msg.RoomOp == protocol.RoomOpHostedRooms {
+		return h.hostedRooms(ctx, msg, auditID)
+	}
 	if rerr := h.changeRooms(ctx, msg); rerr != nil {
 		h.finishAudit(ctx, auditID, store.AuditOutcome{Result: store.AuditRejected, Detail: rerr.code})
 		return rerr.frame(msg.MessageID)
 	}
-	list, err := h.store.Rooms(ctx)
+	list, err := h.operatorRooms(ctx)
 	if err != nil {
 		h.finishAudit(ctx, auditID, store.AuditOutcome{Result: store.AuditRejected, Detail: protocol.ErrInternal})
 		return (&routingError{protocol.ErrInternal, "rooms unavailable"}).frame(msg.MessageID)
@@ -257,7 +259,7 @@ func fitRoomList(list protocol.RoomList, id string) protocol.RoomList {
 func (h *Hub) changeRooms(ctx context.Context, msg protocol.Message) *routingError {
 	op, ok := roomOps[msg.RoomOp]
 	if !ok {
-		return &routingError{protocol.ErrMalformedFrame, "room_op must be list, create, add, remove, delete, leave_hosted, add_person or remove_person"}
+		return &routingError{protocol.ErrMalformedFrame, "room_op must be list, create, add, remove, delete, leave_hosted, add_person, remove_person or hosted_rooms"}
 	}
 	if rerr := op.check(msg); rerr != nil {
 		return rerr

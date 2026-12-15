@@ -59,6 +59,7 @@ var subcommands = map[string]func(args []string, log *slog.Logger) error{
 	"chat":        func(args []string, _ *slog.Logger) error { return runChat(args, os.Stdout, os.Stderr) },
 	"person-keys": func(args []string, _ *slog.Logger) error { return runPersonKeys(args, os.Stdin, os.Stdout, os.Stderr) },
 	"groups":      func(args []string, _ *slog.Logger) error { return groupsCommand(args) },
+	"rooms":       func(args []string, _ *slog.Logger) error { return runRooms(args, os.Stdin, os.Stdout, os.Stderr) },
 	"codex": func(args []string, _ *slog.Logger) error {
 		os.Exit(codexlaunch.Main(args, []string{"codex"}))
 		return nil
