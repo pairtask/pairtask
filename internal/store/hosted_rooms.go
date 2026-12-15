@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -39,4 +40,25 @@ func (s *Store) HostedRooms(ctx context.Context, contact string) (protocol.Hoste
 	}
 	list.Truncated = list.Total > len(list.Rooms)
 	return list, nil
+}
+
+// MemberRooms are HostedRooms for every confirmed paired workspace, in key
+// order (#663).
+func (s *Store) MemberRooms(ctx context.Context) ([]protocol.HostedRoomList, error) {
+	contacts, err := s.confirmedContacts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]protocol.HostedRoomList, 0, len(contacts))
+	for _, c := range contacts {
+		list, err := s.HostedRooms(ctx, c.IdentityKey)
+		if errors.Is(err, messaging.ErrUnknownContact) {
+			continue // unpaired since it was listed
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, list)
+	}
+	return out, nil
 }

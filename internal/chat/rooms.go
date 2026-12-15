@@ -24,7 +24,7 @@ const (
 // roomKey is a room's conversation.
 func roomKey(room string) viewKey { return viewKey{room: room} }
 
-func (k viewKey) isRoom() bool { return k.room != "" }
+func (k viewKey) isRoom() bool { return k.room != "" && k.contact == "" }
 
 // roomEntryViews is a "*" message's conversation: its room's tab, or none
 // beyond All for the Square.
@@ -163,6 +163,7 @@ func (m *Model) roomRows() []string {
 	if m.roomsCut {
 		rows = append(rows, "  (room list is partial: more rooms exist than shown)")
 	}
+	rows = append(rows, m.hostedRows()...)
 	return append(rows, m.roomHints()...)
 }
 
@@ -204,7 +205,7 @@ var roomVerbArgs = map[string]int{"add": 3, "remove": 3, "delete": 2, actionOpen
 // roomVerbUsage is how a verb's line is written, for its refusal.
 var roomVerbUsage = map[string]string{
 	"delete":           "usage: /rooms delete NAME",
-	actionOpen:         "usage: /rooms open NAME",
+	actionOpen:         "usage: /rooms open NAME, or NAME@MACHINE for a room on a paired machine",
 	actionAddPerson:    "usage: /rooms NAME add-person MACHINE …",
 	actionRemovePerson: "usage: /rooms NAME remove-person MACHINE …",
 	actionLeave:        "usage: /rooms leave NAME [@agent …], in the tab of the machine whose room it is",
@@ -215,6 +216,10 @@ func roomVerbArg(fields []string) error {
 	verb := fields[0]
 	if !roomVerbCount(verb, len(fields)) {
 		return errors.New(cmp.Or(roomVerbUsage[verb], "usage: /rooms "+verb+" ROOM @agent …"))
+	}
+	if verb == actionOpen {
+		room, _, _ := strings.Cut(fields[1], "@") // a room on a paired machine: ROOM@MACHINE (#663)
+		return protocol.ValidateRoomID(room)
 	}
 	return protocol.ValidateRoomID(fields[1])
 }

@@ -70,6 +70,8 @@ func (k viewKey) label() string {
 		return "All"
 	case k.isRoom():
 		return "#" + safe(k.room)
+	case k.isHosted():
+		return hostedLabel(k)
 	case k.isContact():
 		return contactLabel(k.contact)
 	case k.isSpace():
@@ -215,6 +217,7 @@ func (m *Model) liveViews() keySet {
 		live.add(roomKey(r.ID))
 	}
 	live.addAll(m.contactViews())
+	live.addAll(m.hostedViews())
 	live.addAll(m.requestViews())
 	live.addAll(m.spaceViews())
 	live.add(m.conv.selected)
