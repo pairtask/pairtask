@@ -44,9 +44,17 @@ func roomLinkHere() protocol.PeerLink {
 func TestGuestRoomPostVerifiesForAMemberHere(t *testing.T) {
 	verdict := guestPostFixture(t, roomLinkHere()).deliver(t)
 	requireBridgeState(t, verdict, signing.Verified)
-	if verdict.Signer == nil || verdict.Signer.ID != "worker" || verdict.Signer.Basis != signing.BasisWorkspace {
-		t.Fatalf("signer %+v", verdict.Signer)
+	if got := signerOf(verdict); got != "worker "+string(signing.BasisWorkspace) {
+		t.Fatalf("signer %q", got)
 	}
+}
+
+// signerOf is who a verdict says signed, and on what basis; "" for none.
+func signerOf(v *protocol.Verification) string {
+	if v.Signer == nil {
+		return ""
+	}
+	return v.Signer.ID + " " + string(v.Signer.Basis)
 }
 
 // A reply's seal binds the parent it answers.
