@@ -59,7 +59,7 @@ func (m *Model) roomCommand(arg argument) tea.Cmd {
 	case fields[0] == actionLeave:
 		return m.leaveHostedCommand(fields)
 	case fields[0] == actionPost:
-		return m.roomPostCommand(fields)
+		return m.roomPostCommand(roomPostLine{fields[1], afterWords(string(arg), 2)})
 	case fields[0] == "delete":
 		return m.deleteRoom(fields[1])
 	}

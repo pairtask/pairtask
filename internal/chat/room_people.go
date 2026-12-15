@@ -30,13 +30,17 @@ const (
 // personAction: the word adds or removes a person.
 func personAction(w string) bool { return w == actionAddPerson || w == actionRemovePerson }
 
+// personLine is a person change a /rooms line asks for: add-person or
+// remove-person, and the room.
+type personLine struct{ action, room string }
+
 // personChoiceMap is what /rooms ROOM add-person or remove-person can
 // name: each machine's word and its key. remove-person offers the room's
 // people; add-person the paired machines whose person isn't in it.
-func (m *Model) personChoiceMap(room, action string) map[string]string {
-	people := m.roomInfo(room).People
+func (m *Model) personChoiceMap(pl personLine) map[string]string {
+	people := m.roomInfo(pl.room).People
 	owners := labelOwners(append(peopleMachines(people), m.pairedMachines()...))
-	if action == actionRemovePerson {
+	if pl.action == actionRemovePerson {
 		return machineWords(peopleMachines(people), owners)
 	}
 	return machineWords(m.machinesOutside(people), owners)
@@ -74,9 +78,18 @@ func (m *Model) machinesOutside(people []protocol.RoomPerson) []remoteAgent {
 func machineWords(machines []remoteAgent, owners map[string]map[string]bool) map[string]string {
 	out := map[string]string{}
 	for _, a := range machines {
-		out[a.where(owners)] = a.contact
+		out[a.machineWord(owners)] = a.contact
 	}
 	return out
+}
+
+// machineWord is where, except that a label shaped like a key names the
+// machine by its own key, so no label can read as another machine's.
+func (a remoteAgent) machineWord(owners map[string]map[string]bool) string {
+	if fullKey(a.label) {
+		return a.contact
+	}
+	return a.where(owners)
 }
 
 // personContact is the machine a word names: a full key as typed, which
@@ -88,6 +101,28 @@ func personContact(choices map[string]string, word string) string {
 	return choices[word]
 }
 
+// pickedPerson is the machine a person word names for a room change: the
+// one the picker offered it for, while the word still names that machine
+// now; ok is false when the word moved to another machine since, or names
+// none.
+func (m *Model) pickedPerson(choices map[string]string, word string) (contact string, ok bool) {
+	now := personContact(choices, word)
+	if m.pickMoved(personPick{word, now}) {
+		return "", false
+	}
+	return now, now != ""
+}
+
+// personPick is a machine word and the machine it names now.
+type personPick struct{ word, now string }
+
+// pickMoved: the picker offered the word for another machine than it
+// names now; a full key never moves.
+func (m *Model) pickMoved(p personPick) bool {
+	picked, offered := m.roomPicks[p.word]
+	return offered && !fullKey(p.word) && p.now != picked
+}
+
 // fullKey: word is a machine's whole key.
 func fullKey(word string) bool {
 	return protocol.ValidateContactRequest(protocol.Message{ContactOp: protocol.ContactOpList, ContactKey: word}) == nil
@@ -96,28 +131,33 @@ func fullKey(word string) bool {
 // roomPeopleCommand runs add-person or remove-person ROOM MACHINE …: every
 // machine is read first, so one unknown sends none.
 func (m *Model) roomPeopleCommand(fields []string) tea.Cmd {
-	action, room := fields[0], fields[1]
+	pl := personLine{action: fields[0], room: fields[1]}
 	op := protocol.RoomOpAddPerson
-	if action == actionRemovePerson {
+	if pl.action == actionRemovePerson {
 		op = protocol.RoomOpRemovePerson
 	}
-	choices := m.personChoiceMap(room, action)
-	reqs := make([]tea.Cmd, 0, len(fields)-2)
+	choices := m.personChoiceMap(pl)
+	// Every machine is read first: one unknown sends none.
+	msgs := make([]protocol.Message, 0, len(fields)-2)
 	for _, w := range fields[2:] {
-		contact := personContact(choices, w)
-		if contact == "" {
-			m.status = safe(w) + ": no paired machine by that name or key " + personScope(action)
+		contact, ok := m.pickedPerson(choices, w)
+		if !ok {
+			m.status = safe(w) + ": no paired machine by that name or key " + pl.scope() + ", or its name changed since it was offered; pick it again"
 			return nil
 		}
-		reqs = append(reqs, m.request(kindRoom, protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: room, ContactKey: contact}))
+		msgs = append(msgs, protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: op, Room: pl.room, ContactKey: contact})
 	}
-	m.status = action + " in #" + safe(room) + "…"
-	return tea.Batch(reqs...)
+	cmds := make([]tea.Cmd, 0, len(msgs))
+	for _, msg := range msgs {
+		cmds = append(cmds, m.request(kindRoom, msg))
+	}
+	m.status = pl.action + " in #" + safe(pl.room) + "…"
+	return tea.Batch(cmds...)
 }
 
-// personScope says where a machine word is looked for.
-func personScope(action string) string {
-	if action == actionRemovePerson {
+// scope says where a machine word is looked for.
+func (pl personLine) scope() string {
+	if pl.action == actionRemovePerson {
 		return "among this room's people"
 	}
 	return "to add"
@@ -150,12 +190,12 @@ func (m *Model) leaveHostedCommand(fields []string) tea.Cmd {
 
 // hostedRooms are the rooms of the contact's that copies for you came
 // from in the current pairing, sorted.
-func (m *Model) hostedRooms(contact string) []string {
-	t := m.contacts.threads[contact]
+func (m *Model) hostedRooms(key viewKey) []string {
+	t := m.contacts.threads[key.contact]
 	if t == nil {
 		return nil
 	}
-	epoch := m.contactEpoch(contact)
+	epoch := m.contactEpoch(key)
 	rooms := map[string]bool{}
 	for _, v := range t.rows {
 		if personCopyIn(v, epoch) {
@@ -173,26 +213,30 @@ func personCopyIn(v protocol.ContactMessageView, epoch int64) bool {
 }
 
 // contactEpoch is the contact's current pairing, 0 before one is known.
-func (m *Model) contactEpoch(contact string) int64 {
+func (m *Model) contactEpoch(key viewKey) int64 {
 	for _, c := range m.contactsNow() {
-		if c.IdentityKey == contact {
+		if c.IdentityKey == key.contact {
 			return c.PairingEpoch
 		}
 	}
 	return 0
 }
 
+// roomPostLine is /rooms post ROOM TEXT: the room, and the text exactly
+// as typed.
+type roomPostLine struct{ room, text string }
+
 // roomPostCommand is /rooms post ROOM TEXT in a paired machine's tab:
 // TEXT goes to that machine's room ROOM as you, in the pairing shown,
 // for a room copies for you came from.
-func (m *Model) roomPostCommand(fields []string) tea.Cmd {
+func (m *Model) roomPostCommand(p roomPostLine) tea.Cmd {
 	key := m.conv.selected
-	room, text := fields[1], strings.Join(fields[2:], " ")
+	room, text := p.room, p.text
 	switch {
 	case !key.isContact():
 		m.status = "open the tab of the machine whose room it is, then /rooms post ROOM TEXT"
 		return nil
-	case !slices.Contains(m.hostedRooms(key.contact), room):
+	case !slices.Contains(m.hostedRooms(key), room):
 		m.status = "no copies from #" + safe(room) + " came here for you from this machine; its host adds you first"
 		return nil
 	case m.contacts.send != nil:
@@ -200,10 +244,25 @@ func (m *Model) roomPostCommand(fields []string) tea.Cmd {
 		return nil
 	}
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpRoomPost, ContactKey: key.contact,
-		ContactEpoch: m.contactEpoch(key.contact), MessageID: uuid.NewString(), Room: room, ContactText: text}
+		ContactEpoch: m.contactEpoch(key), MessageID: uuid.NewString(), Room: room, ContactText: text}
 	m.contacts.send = &contactOp{msg: msg}
 	m.status = "posting to #" + safe(room) + " on that machine, as you…"
 	return m.request(kindContactSend, msg, key.contact, msg.MessageID)
+}
+
+// afterWords is raw past its first n words and the spaces after them:
+// the rest exactly as typed, inner spacing and line breaks kept.
+func afterWords(raw string, n int) string {
+	rest := raw
+	for range n {
+		rest = strings.TrimLeft(rest, " \t\n")
+		if i := strings.IndexAny(rest, " \t\n"); i >= 0 {
+			rest = rest[i:]
+		} else {
+			return ""
+		}
+	}
+	return strings.TrimLeft(rest, " \t")
 }
 
 // roomNote is where a contact's room message belongs, shown after its

@@ -45,9 +45,10 @@ func TestRoomCopyShowsItsRoom(t *testing.T) {
 // "#" goes as written.
 func TestRoomPostFromTheMachinesTab(t *testing.T) {
 	h, contact := roomCopyHarness(t, 7, 6)
-	v2Command(h, "/rooms post engineering hi there")
+	v2Command(h, "/rooms post engineering hi  there")
 	req := h.take(protocol.TypeOperatorContact)
-	if req.ContactOp != protocol.ContactOpRoomPost || req.ContactKey != contact || req.Room != "engineering" || req.ContactText != "hi there" || req.ContactEpoch != 7 {
+	want := roomPost{protocol.ContactOpRoomPost, contact, "engineering", "hi  there", 7}
+	if got := postOf(req); got != want {
 		t.Fatalf("room post: %+v", req)
 	}
 	h.reply(req, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpRoomPost, ContactKey: contact,
@@ -56,7 +57,7 @@ func TestRoomPostFromTheMachinesTab(t *testing.T) {
 	v2Type(h, "#engineering hi again")
 	h.input(chatKey(tea.KeyEnter, 0))
 	plain := h.take(protocol.TypeOperatorContact)
-	if plain.ContactOp != protocol.ContactOpSend || plain.Room != "" || plain.ContactText != "#engineering hi again" {
+	if got := postOf(plain); got != (roomPost{protocol.ContactOpSend, contact, "", "#engineering hi again", 0}) {
 		t.Fatalf("a plain draft became a room post: %+v", plain)
 	}
 }
@@ -84,13 +85,42 @@ func TestLeaveTheMachinesRoom(t *testing.T) {
 	h, contact := roomCopyHarness(t, 7, 7)
 	v2Command(h, "/rooms leave engineering")
 	req := h.take(protocol.TypeOperatorRoom)
-	if req.RoomOp != protocol.RoomOpLeaveHosted || !req.RoomPerson || req.ContactKey != contact || req.Room != "engineering" || req.AgentID != "" {
+	leave := roomLeave{op: protocol.RoomOpLeaveHosted, room: "engineering", contact: contact}
+	if got, want := leaveOf(req), withPerson(leave); got != want {
 		t.Fatalf("person leave: %+v", req)
 	}
 	h.reply(req, protocol.Message{Type: protocol.TypeOperatorRoomResult, RoomList: &protocol.RoomList{}})
 	v2Command(h, "/rooms leave engineering @worker")
 	agent := h.take(protocol.TypeOperatorRoom)
-	if agent.RoomOp != protocol.RoomOpLeaveHosted || agent.RoomPerson || agent.AgentID != "worker" || agent.ContactKey != contact {
+	leave.agent = "worker"
+	if got := leaveOf(agent); got != leave {
 		t.Fatalf("agent leave: %+v", agent)
 	}
+}
+
+// roomPost is what a contact request says of a post: op, machine, room,
+// text and pairing.
+type roomPost struct {
+	op, contact, room, text string
+	epoch                   int64
+}
+
+func postOf(m protocol.Message) roomPost {
+	return roomPost{m.ContactOp, m.ContactKey, m.Room, m.ContactText, m.ContactEpoch}
+}
+
+// roomLeave is what a room request says of a leave: op, room, machine,
+// agent and whether it is the person's.
+type roomLeave struct {
+	op, room, contact, agent string
+	person                   bool
+}
+
+func leaveOf(m protocol.Message) roomLeave {
+	return roomLeave{m.RoomOp, m.Room, m.ContactKey, m.AgentID, m.RoomPerson}
+}
+
+func withPerson(l roomLeave) roomLeave {
+	l.person = true
+	return l
 }

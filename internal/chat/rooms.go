@@ -41,6 +41,9 @@ func roomEntryViews(e *entry) []viewKey {
 // words for its groups' rooms (#643).
 func (m *Model) roomsCommand(arg argument) tea.Cmd {
 	fields := roomFirst(strings.Fields(string(arg)))
+	if len(fields) > 0 && fields[0] == actionPost {
+		return m.roomCommand(arg) // a post's text goes exactly as typed
+	}
 	if len(fields) > 0 {
 		if s, ok := roomsSpec(fields[0]); ok {
 			return m.roomsGroupCommand(s, argument(strings.Join(fields[1:], " ")))
