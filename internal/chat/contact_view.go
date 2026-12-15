@@ -73,7 +73,7 @@ func (m *Model) tabLines(key viewKey) contactLayout {
 		return l
 	}
 	now := time.Now()
-	if t.render.matches(m, renderInput{c, t.revision, key.room}, now) {
+	if t.render.matches(m, renderInput{c, t.revision, key}, now) {
 		l.lines = m.withContactActions(fingerprint, t.render.lines)
 		l.spans = t.render.spans
 		return l
@@ -90,7 +90,7 @@ func (m *Model) tabLines(key viewKey) contactLayout {
 		l.spans = append(l.spans, contactSpan{id: v.ID, direction: v.Direction, epoch: v.PairingEpoch, cursor: v.Cursor, from: from, upto: len(l.lines),
 			unread: v.Direction == "in" && unreadHere(v)})
 	}
-	t.render = &contactRenderCache{key: m.contactRenderKey(renderInput{c, t.revision, key.room}),
+	t.render = &contactRenderCache{key: m.contactRenderKey(renderInput{c, t.revision, key}),
 		checkedAt: now, expiresAt: contactSignaturesExpire(thread, now), lines: slices.Clip(l.lines), spans: l.spans}
 	l.lines = m.withContactActions(fingerprint, l.lines)
 	return l
@@ -119,7 +119,7 @@ type contactRenderCache struct {
 // contactRenderKey names the inputs that can change message rows without a
 // new page. Header and action cards are rendered separately.
 type contactRenderKey struct {
-	room     string // a room tab's room (#663); "" for the machine's tab
+	tab      viewKey // the machine's tab, or one of its room tabs in its membership (#663)
 	revision uint64
 	width    int
 	label    string
@@ -130,11 +130,11 @@ type contactRenderKey struct {
 }
 
 // renderInput is what a tab's rows are drawn from: the machine, the
-// thread's revision, and the room for a room tab.
+// thread's revision, and the tab itself.
 type renderInput struct {
 	contact  protocol.PairingContactView
 	revision uint64
-	room     string
+	tab      viewKey
 }
 
 func (c *contactRenderCache) matches(m *Model, in renderInput, now time.Time) bool {
@@ -149,7 +149,7 @@ func (c *contactRenderCache) matches(m *Model, in renderInput, now time.Time) bo
 
 func (m *Model) contactRenderKey(in renderInput) contactRenderKey {
 	c := in.contact
-	return contactRenderKey{room: in.room, revision: in.revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
+	return contactRenderKey{tab: in.tab, revision: in.revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
 		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, pending: m.pendingAvailable()}
 }
 

@@ -335,7 +335,11 @@ type RoomPost struct {
 
 // fingerprint is what the post's operation ID stands for.
 func (p RoomPost) fingerprint() []byte {
-	return operationFingerprint("room post", p.Contact, p.Room, p.Text, p.InReplyTo, strconv.FormatInt(p.Epoch, 10), strconv.FormatUint(p.Gen, 10))
+	parts := []string{p.Room, p.Text, p.InReplyTo, strconv.FormatInt(p.Epoch, 10)}
+	if p.Gen != 0 { // a post naming no membership keeps the fingerprint it had before (#663)
+		parts = append(parts, strconv.FormatUint(p.Gen, 10))
+	}
+	return operationFingerprint("room post", p.Contact, parts...)
 }
 
 // OperatorRoomPost queues the person's post for the room's host, under
