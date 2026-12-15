@@ -160,18 +160,22 @@ func (m *Model) groupsWord() []string {
 	return nil
 }
 
-// actionsHere are a room's actions this tab can run.
+// actionsHere are a room's actions this tab can run: offer only in a
+// team space's tab.
 func (m *Model) actionsHere() []string {
 	if m.inSpaceTab() {
 		return roomActions
 	}
-	return roomActions[:3]
+	return slices.DeleteFunc(slices.Clone(roomActions), func(a string) bool { return a == "offer" })
 }
 
 // roomActionCompletions complete /rooms ROOM ACTION ... as /room ACTION
 // ROOM ... does; offer's group is typed.
 func (m *Model) roomActionCompletions(l argLine) []string {
 	room, action := l.words[0], l.words[1]
+	if personAction(action) {
+		return m.personChoices(room, action, l)
+	}
 	if action != "add" && action != "remove" {
 		return nil
 	}
@@ -207,6 +211,9 @@ func (m *Model) rememberPick(choice, contact string) {
 }
 
 func (m *Model) roomCompletions(l argLine) []string {
+	if out, ok := m.peopleCompletions(l); ok {
+		return out
+	}
 	switch {
 	case len(l.words) == 0:
 		return withPrefix(append([]string{"add", "remove", "delete"}, m.roomNames()...), l.current)
@@ -368,4 +375,47 @@ func (m *Model) completeArgument() {
 	c.cmd.track(value, false)
 	c.picker = nil
 	m.refreshCommandPicker() // the next word may have candidates of its own
+}
+
+// personChoices are the machines /rooms ROOM add-person or remove-person
+// can name, less those already on the line.
+func (m *Model) personChoices(room, action string, l argLine) []string {
+	var out []string
+	for _, w := range slices.Sorted(maps.Keys(m.personChoiceMap(room, action))) {
+		if !slices.Contains(l.words, w) && strings.HasPrefix(w, l.current) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// leaveCompletions offer leave and post, in a paired machine's tab, the
+// rooms of its that copies for you came from.
+func (m *Model) leaveCompletions(l argLine) []string {
+	if len(l.words) != 1 || !m.conv.selected.isContact() {
+		return nil
+	}
+	return withPrefix(m.hostedRooms(m.conv.selected.contact), l.current)
+}
+
+// peopleCompletions complete the verb-first people words (#643): leave's
+// rooms, and add-person's or remove-person's machines after the room. ok
+// is false for any other line.
+func (m *Model) peopleCompletions(l argLine) ([]string, bool) {
+	verb := firstWord(l)
+	switch {
+	case verb == actionLeave || verb == actionPost:
+		return m.leaveCompletions(l), true
+	case personAction(verb) && len(l.words) > 1:
+		return m.personChoices(l.words[1], verb, l), true
+	}
+	return nil, false
+}
+
+// firstWord is the line's first word, "" for none.
+func firstWord(l argLine) string {
+	if len(l.words) == 0 {
+		return ""
+	}
+	return l.words[0]
 }

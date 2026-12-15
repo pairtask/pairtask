@@ -17,8 +17,11 @@ func TestRoomPeopleListedApartFromAgents(t *testing.T) {
 	pairOK(t, f.db.AddRoomPerson(ctx, copyRoom, key))
 	room := listedRoom(t, f, copyRoom)
 	pairEqual(t, room.PeopleTotal, 1)
-	if len(room.People) != 1 || room.People[0].Contact != key || room.People[0].Since == "" {
+	if !slices.Equal(peopleKeys(room), []string{key}) {
 		t.Fatalf("people: %+v", room.People)
+	}
+	if room.People[0].Since == "" {
+		t.Fatalf("no since: %+v", room.People)
 	}
 	for _, m := range room.RemoteMembers {
 		if m.Agent == "" {
