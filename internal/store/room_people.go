@@ -409,3 +409,28 @@ WHERE ri.contact = ? AND ri.pairing_epoch = ? AND ri.local_id = ? AND ri.state =
 	}
 	return messaging.ReplyRef{ID: remoteID, Author: messaging.ReplyByReceiver}, err
 }
+
+// peopleInfo lists the room's current people, sorted by contact, at most
+// protocol.ListedRoomMembers, with their total.
+func (s *Store) peopleInfo(ctx context.Context, room *protocol.RoomInfo) error {
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_remote_members r `+currentMemberJoin+`
+WHERE r.room_id = ? AND r.agent_id = ''`, room.ID).Scan(&room.PeopleTotal)
+	if err != nil {
+		return err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT r.contact, COALESCE(NULLIF(c.local_name, ''), c.name), r.joined_at FROM room_remote_members r `+currentMemberJoin+`
+WHERE r.room_id = ? AND r.agent_id = '' ORDER BY r.contact LIMIT ?`, room.ID, protocol.ListedRoomMembers)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p protocol.RoomPerson
+		if err := rows.Scan(&p.Contact, &p.Workspace, &p.Since); err != nil {
+			return err
+		}
+		room.People = append(room.People, p)
+	}
+	room.PeopleTruncated = room.PeopleTotal > len(room.People)
+	return rows.Err()
+}
