@@ -25,7 +25,7 @@ func (m *Model) attentionMentions(tokens []string) audience {
 	if err := m.checkMentions(ids); err != "" {
 		return audience{err: err}
 	}
-	a.mentions = ids
+	a.mentions = m.wireTags(ids)
 	return a
 }
 
@@ -43,9 +43,12 @@ func (m *Model) checkMentions(ids []string) string {
 		return problem
 	}
 	members, complete := m.eligibleMembers()
+	if !complete {
+		return "" // a partial list leaves the check to the broker
+	}
 	for _, id := range ids {
-		if complete && !slices.Contains(members, id) {
-			return safe(id) + " isn't in " + m.conv.selected.label()
+		if problem := m.roomTagProblem(members, id); problem != "" {
+			return problem
 		}
 	}
 	return ""
@@ -93,7 +96,14 @@ func (m *Model) mentionCandidates(fragment string) []string {
 		return m.agentCandidates(fragment)
 	}
 	members, _ := m.eligibleMembers()
-	return m.unnamed(members, fragment)
+	return append(m.unnamed(members, fragment), m.unnamedRemote(fragment)...)
+}
+
+// unnamedRemote are the selected room's remote members not yet named on
+// the line, as agent@machine, starting with fragment.
+func (m *Model) unnamedRemote(fragment string) []string {
+	typed := m.namedBefore()
+	return slices.DeleteFunc(withPrefix(m.remoteTags(), fragment), func(tag string) bool { return slices.Contains(typed, tag) })
 }
 
 // sharedByContact is the directory a paired workspace shares with this
@@ -141,7 +151,7 @@ func addressedNote(ids []string) string {
 // one being typed.
 func (m *Model) namedBefore() []string {
 	value := m.compose.editor.Value()
-	tokens := parsePrefix(value).tokens
+	tokens := m.prefixOf(value).tokens
 	if typingLast(value, tokens) {
 		tokens = tokens[:len(tokens)-1]
 	}

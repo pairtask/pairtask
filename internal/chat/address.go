@@ -43,6 +43,11 @@ type prefix struct {
 // Leading spaces are ignored; spaces or tabs separate tokens; the first
 // non-mention or a line break ends the prefix. `\@` escapes a literal "@".
 func parsePrefix(draft string) prefix {
+	return parseLeading(draft, mentionID.MatchString)
+}
+
+// parseLeading is parsePrefix with what counts as a mention given.
+func parseLeading(draft string, mention func(string) bool) prefix {
 	rest := strings.TrimLeft(draft, " \t")
 	if strings.HasPrefix(rest, `\@`) {
 		return prefix{body: rest[1:], escaped: true}
@@ -54,7 +59,7 @@ func parsePrefix(draft string) prefix {
 			end = len(rest)
 		}
 		token := rest[1:end]
-		if !mentionID.MatchString(token) {
+		if !mention(token) {
 			p.partial = rest[:end]
 			break
 		}
@@ -79,7 +84,7 @@ func (m *Model) resolveAudience() audience {
 	if c.pasted {
 		return m.explicitAudience()
 	}
-	p := parsePrefix(c.editor.Value())
+	p := m.prefixOf(c.editor.Value())
 	if p.partial != "" {
 		return audience{err: m.partialProblem(p.partial)}
 	}
@@ -240,5 +245,5 @@ func (m *Model) draftBody() bool {
 	if m.compose.pasted {
 		return strings.TrimSpace(text) != ""
 	}
-	return strings.TrimSpace(parsePrefix(text).body) != ""
+	return strings.TrimSpace(m.prefixOf(text).body) != ""
 }

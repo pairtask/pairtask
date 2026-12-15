@@ -54,14 +54,14 @@ func TestCommandCompleteAcceptancePositionsAndEligibleMembers(t *testing.T) {
 		line string
 		want []string
 	}{
-		{"room ", []string{"add", "remove", "delete", "alpha", "beta"}},
-		{"room a", []string{"add", "alpha"}},
+		{"rooms ", []string{"alpha", "beta"}},
+		{"rooms a", []string{"alpha"}},
 		{"rooms remove al", []string{"alpha"}},
-		{"room add ", []string{"alpha", "beta"}},
-		{"room add alpha @", []string{"@bob", "@carol"}},
-		{"room add alpha @bob @", []string{"@carol"}},
-		{"room remove alpha @", []string{"@alice", "@zoe"}},
-		{"room remove alpha @alice @", []string{"@zoe"}},
+		{"rooms add ", []string{"alpha", "beta"}},
+		{"rooms add alpha @", []string{"@bob", "@carol"}},
+		{"rooms add alpha @bob @", []string{"@carol"}},
+		{"rooms remove alpha @", []string{"@alice", "@zoe"}},
+		{"rooms remove alpha @alice @", []string{"@zoe"}},
 		{"chat @", []string{"@alice", "@bob", "@carol"}},
 		{"chat @alice @", []string{"@bob", "@carol"}},
 		{"chat @c", []string{"@carol"}},
@@ -78,9 +78,9 @@ func TestCommandCompleteAcceptancePositionsAndEligibleMembers(t *testing.T) {
 func TestCommandCompleteAcceptanceTabCompletesAndEnterRunsSelectedAgent(t *testing.T) {
 	h := commandCompleteHarness(t)
 	v2Type(h, "preserved draft")
-	commandCompleteLine(h, "room add al")
+	commandCompleteLine(h, "rooms add al")
 	h.input(chatKey(tea.KeyTab, 0))
-	chatEqual(t, "room token completed", h.m.State().CommandLine.Text, "room add alpha ")
+	chatEqual(t, "rooms token completed", h.m.State().CommandLine.Text, "rooms add alpha ")
 	chatEqual(t, "Tab does not send room request", h.m.State().InFlight, 0)
 	v2Type(h, "@")
 	h.input(chatKey(tea.KeyDown, 0))
@@ -136,11 +136,11 @@ func TestCommandCompleteAcceptanceNameCompletionOpensArgumentsAndUnknownRoomStil
 	h := commandCompleteHarness(t)
 	commandCompleteLine(h, "ro")
 	h.input(chatKey(tea.KeyTab, 0))
-	chatEqual(t, "command name completed", h.m.State().CommandLine.Text, "room ")
-	commandCompleteItems(t, h, []string{"add", "remove", "delete", "alpha", "beta"})
+	chatEqual(t, "command name completed", h.m.State().CommandLine.Text, "rooms ")
+	commandCompleteItems(t, h, []string{"alpha", "beta"})
 	h.input(chatKey(tea.KeyEscape, 0))
 	h.input(chatKey(tea.KeyEscape, 0))
-	commandCompleteLine(h, "room unlisted")
+	commandCompleteLine(h, "rooms unlisted")
 	chatEqual(t, "unknown name needs no picker", h.m.State().Picker, nil)
 	h.input(chatKey(tea.KeyEnter, 0))
 	req := h.take(protocol.TypeOperatorRoom)
@@ -150,14 +150,14 @@ func TestCommandCompleteAcceptanceNameCompletionOpensArgumentsAndUnknownRoomStil
 
 func TestCommandCompleteAcceptancePickerRendersCandidatesAtNarrowWidths(t *testing.T) {
 	h := commandCompleteHarness(t)
-	commandCompleteLine(h, "room add alpha @")
+	commandCompleteLine(h, "rooms add alpha @")
 	for _, width := range []int{120, 60, 30} {
 		h.input(tea.WindowSizeMsg{Width: width, Height: 30})
 		view := ansi.Strip(h.m.View().Content)
 		v3Contains(t, view, "@bob")
 		v3Contains(t, view, "@carol")
 		v2FrameFits(t, h, width, 30)
-		chatEqual(t, "resizing preserves command", h.m.State().CommandLine.Text, "room add alpha @")
+		chatEqual(t, "resizing preserves command", h.m.State().CommandLine.Text, "rooms add alpha @")
 	}
 }
 
@@ -180,19 +180,19 @@ func TestCommandCompleteAcceptanceEscStaysDismissedUntilEdit(t *testing.T) {
 
 func TestCommandCompleteAcceptanceDoesNotReplaceSuffixWhileEditingEarlierToken(t *testing.T) {
 	h := commandCompleteHarness(t)
-	commandCompleteLine(h, "room add alpha @b")
+	commandCompleteLine(h, "rooms add alpha @b")
 	h.input(chatKey(tea.KeyHome, 0))
 	chatEqual(t, "midline picker suppressed", h.m.State().Picker, nil)
 	h.input(chatKey(tea.KeyTab, 0))
-	chatEqual(t, "Tab preserves trailing token", h.m.State().CommandLine.Text, "room add alpha @b")
+	chatEqual(t, "Tab preserves trailing token", h.m.State().CommandLine.Text, "rooms add alpha @b")
 	h.input(chatKey(tea.KeyEnd, 0))
 	commandCompleteItems(t, h, []string{"@bob"})
 	h.input(chatKey(tea.KeyTab, 0))
-	chatEqual(t, "end-of-line completion works", h.m.State().CommandLine.Text, "room add alpha @bob ")
+	chatEqual(t, "end-of-line completion works", h.m.State().CommandLine.Text, "rooms add alpha @bob ")
 }
 
 func TestCommandCompleteAcceptanceUnsupportedAndPastedTextDoNotComplete(t *testing.T) {
-	for _, line := range []string{"chat alice", "chat @missing", "cha @", "room remove missing @", "find @", "room alpha extra", "room add alpha bob"} {
+	for _, line := range []string{"chat alice", "chat @missing", "cha @", "rooms remove missing @", "find @", "rooms alpha extra", "rooms add alpha bob"} {
 		t.Run(line, func(t *testing.T) {
 			h := commandCompleteHarness(t)
 			commandCompleteLine(h, line)
@@ -202,10 +202,10 @@ func TestCommandCompleteAcceptanceUnsupportedAndPastedTextDoNotComplete(t *testi
 		})
 	}
 	h := commandCompleteHarness(t)
-	commandCompleteLine(h, "room add alpha @")
+	commandCompleteLine(h, "rooms add alpha @")
 	h.input(tea.PasteMsg{Content: "bo"})
 	h.input(chatKey(tea.KeyTab, 0))
-	chatEqual(t, "pasted argument is not completed", h.m.State().CommandLine.Text, "room add alpha @bo")
+	chatEqual(t, "pasted argument is not completed", h.m.State().CommandLine.Text, "rooms add alpha @bo")
 	chatEqual(t, "paste opens no completion picker", h.m.State().Picker, nil)
 	chatEqual(t, "paste and Tab do not act", h.m.State().InFlight, 0)
 }

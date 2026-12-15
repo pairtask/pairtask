@@ -9,7 +9,7 @@ import (
 )
 
 // /rooms room first (#643): /rooms ROOM ACTION ... reads as the verb-first
-// line /room already takes, and the group words belong to /rooms alone.
+// line, /rooms ACTION ROOM ..., and the group words are never a room's name.
 
 // roomActions are what /rooms ROOM ACTION does to a room, as the room's
 // own menu offers them; offer needs a team space's tab. add-person and
@@ -44,26 +44,38 @@ func isRoomsWord(w string) bool {
 	return group || roomVerbArgs[w] != 0
 }
 
-// roomCommand is /room: list, open, add, remove, delete. A name that is
-// also a /rooms word is a room's name here.
+// roomCommand is /rooms once its line is verb first and no group word:
+// the list, a verb, or a room's name to open.
 func (m *Model) roomCommand(arg argument) tea.Cmd {
 	fields := strings.Fields(string(arg))
-	switch {
-	case len(fields) == 0:
+	if len(fields) == 0 {
 		m.panel = &panel{kind: panelRooms}
 		return nil
-	case fields[0] == "add" || fields[0] == "remove":
-		return m.roomMembersCommand(fields)
-	case personAction(fields[0]):
-		return m.roomPeopleCommand(fields)
-	case fields[0] == actionLeave:
-		return m.leaveHostedCommand(fields)
-	case fields[0] == actionPost:
-		return m.roomPostCommand(roomPostLine{fields[1], afterWords(string(arg), 2)})
-	case fields[0] == "delete":
-		return m.deleteRoom(fields[1])
+	}
+	if run, ok := roomVerbRuns[fields[0]]; ok {
+		return run(m, roomLine{fields, arg})
 	}
 	return m.openRoom(fields[0])
+}
+
+// roomLine is a verb-first /rooms line: its words, and as typed.
+type roomLine struct {
+	fields []string
+	raw    argument
+}
+
+// roomVerbRuns is what each /rooms verb runs.
+var roomVerbRuns = map[string]func(*Model, roomLine) tea.Cmd{
+	"add":              func(m *Model, l roomLine) tea.Cmd { return m.roomMembersCommand(l.fields) },
+	"remove":           func(m *Model, l roomLine) tea.Cmd { return m.roomMembersCommand(l.fields) },
+	"delete":           func(m *Model, l roomLine) tea.Cmd { return m.deleteRoom(l.fields[1]) },
+	actionOpen:         func(m *Model, l roomLine) tea.Cmd { return m.openRoom(l.fields[1]) },
+	actionAddPerson:    func(m *Model, l roomLine) tea.Cmd { return m.roomPeopleCommand(l.fields) },
+	actionRemovePerson: func(m *Model, l roomLine) tea.Cmd { return m.roomPeopleCommand(l.fields) },
+	actionLeave:        func(m *Model, l roomLine) tea.Cmd { return m.leaveHostedCommand(l.fields) },
+	actionPost: func(m *Model, l roomLine) tea.Cmd {
+		return m.roomPostCommand(roomPostLine{l.fields[1], afterWords(string(l.raw), 2)})
+	},
 }
 
 // roomsArg checks /rooms: a group word's own arguments, else /room's.

@@ -213,10 +213,11 @@ func (m *Model) entryHeader(e *entry) []renderLine {
 	}
 	var who string
 	if e.direction == "sent" {
-		who = youStyle.Render("you") + " → " + recipientsLabel(e.msg) + mutedStyle.Render(addressedNote(e.msg.Mentions))
+		who = youStyle.Render("you") + " → " + recipientsLabel(e.msg) + mutedStyle.Render(m.addressedIn(e.msg.Room, e.msg.Mentions))
 	} else {
-		who = agentStyle(e.msg.From).Render(safe(e.msg.From)) + " → " + receivedAudience(e.msg) +
-			mutedStyle.Render(addressedNote(e.msg.Mentions)+" ["+protocol.DisplayOrigin(e.msg.Origin)+"]")
+		from := m.senderName(e.msg)
+		who = agentStyle(from).Render(safe(from)) + " → " + receivedAudience(e.msg) +
+			mutedStyle.Render(m.addressedIn(e.msg.Room, e.msg.Mentions)+" ["+protocol.DisplayOrigin(e.msg.Origin)+"]")
 	}
 	left := mutedStyle.Render(stamp) + who
 	seq := mutedStyle.Render(fmt.Sprintf("#%d", e.msg.Seq))
