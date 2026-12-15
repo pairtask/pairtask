@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"bytes"
+	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -58,5 +60,47 @@ func TestPersonKeysMadeOnceWhenTwoStartTogether(t *testing.T) {
 		if !bytes.Equal(keys[i], keys[0]) {
 			t.Fatalf("starter %d has another key", i)
 		}
+	}
+}
+
+// Keys that aren't the anchor's own are refused, and the anchor stays.
+func TestPersonKeysUnderAnotherAnchorAreRefused(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), PersonDir)
+	if _, err := EnsurePersonKeys(dir); err != nil {
+		t.Fatal(err)
+	}
+	anchor, err := os.ReadFile(filepath.Join(dir, "anchor.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"person.key", "device.key"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := personkey.Create(dir); err != nil { // other keys, put there by hand
+		t.Fatal(err)
+	}
+	if _, err := EnsurePersonKeys(dir); !errors.Is(err, personkey.ErrAnchorInvalid) {
+		t.Fatalf("other keys under the old anchor: %v", err)
+	}
+	if now, _ := os.ReadFile(filepath.Join(dir, "anchor.bin")); !bytes.Equal(now, anchor) {
+		t.Fatal("the anchor was replaced")
+	}
+}
+
+// Lost keys say so, in words the person can act on.
+func TestLostPersonKeysSayWhatToDo(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), PersonDir)
+	if _, err := EnsurePersonKeys(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"person.key", "device.key"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := EnsurePersonKeys(dir); !errors.Is(err, ErrPersonKeysLost) {
+		t.Fatalf("err %v", err)
 	}
 }
