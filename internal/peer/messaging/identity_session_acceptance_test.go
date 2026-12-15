@@ -15,7 +15,7 @@ func (identityEnabled) ExchangesIdentity() bool { return true }
 
 // A default store supports room people, but never negotiates the
 // experimental identity phase. Room-only peers must still agree on v15.
-func TestIdentityExchangeDefaultsToRoomPersonVersion(t *testing.T) {
+func TestIdentityExchangeDefaultsToRoomMemberVersion(t *testing.T) {
 	for _, tc := range []struct{ offer, want byte }{
 		{15, messaging.RoomVersion},
 		{16, messaging.RoomJoinVersion},
