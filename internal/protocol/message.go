@@ -92,6 +92,9 @@ type Remote struct {
 	// Author is who wrote a room post that workspace relays on: an agent
 	// of a third workspace, as "agent@label". Empty for the sender's own.
 	Author string `json:"author,omitempty"`
+	// AuthorPerson: the Author is a third workspace's person (#643), by
+	// the name that workspace gave itself, not an agent.
+	AuthorPerson bool `json:"author_person,omitempty"`
 }
 
 // Broadcast is the reserved recipient for messages to all connected agents.
@@ -236,6 +239,7 @@ type Message struct {
 	Assignment          *AssignmentView     `json:"assignment,omitempty"`           // operator msg to an agent its tag assigned (#278); set by the broker only
 	Rooms               []string            `json:"rooms,omitempty"`                // v9 hello: rooms to join; welcome, room_result: the agent's rooms
 	RoomOp              string              `json:"room_op,omitempty"`              // operator_room: what to do
+	RoomPerson          bool                `json:"person,omitempty"`               // operator_room leave_hosted: this workspace's person leaves, not an agent (#643)
 	RoomList            *RoomList           `json:"room_list,omitempty"`            // operator_room_result
 	UpdateNotice        *UpdateNotice       `json:"update_notice,omitempty"`        // operator_update_notice and its result
 	PairingOp           string              `json:"pairing_op,omitempty"`           // operator_pairing: what to do (#178)

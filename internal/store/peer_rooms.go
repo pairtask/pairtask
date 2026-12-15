@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS peer_message_rooms (
     author_label   TEXT NOT NULL DEFAULT '',
     author_agent   TEXT NOT NULL DEFAULT '',
     assigned       TEXT NOT NULL DEFAULT '',
+    person_to      INTEGER NOT NULL DEFAULT 0,
+    person_post    INTEGER NOT NULL DEFAULT 0,
+    author_person  INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (contact, pairing_epoch, direction, message_id)
 );
 `
@@ -47,10 +50,41 @@ func keepRoom(ctx context.Context, tx *sql.Tx, key messageKey, m messaging.Messa
 	if m.Room == "" {
 		return nil
 	}
-	a := authorOf(m)
-	_, err := tx.ExecContext(ctx, `INSERT INTO peer_message_rooms (contact, pairing_epoch, direction, message_id, room, author_contact, author_label, author_agent, assigned)
-VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`, key.contact, key.direction, key.id, m.Room, a.Contact, a.Label, a.Agent, strings.Join(m.Assigned, "\n"))
+	a, p := authorOf(m), personOf(m)
+	_, err := tx.ExecContext(ctx, `INSERT INTO peer_message_rooms (contact, pairing_epoch, direction, message_id, room, author_contact, author_label, author_agent, assigned,
+    person_to, person_post, author_person)
+VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`, key.contact, key.direction, key.id, m.Room, a.Contact, a.Label, a.Agent, strings.Join(m.Assigned, "\n"),
+		p.genIf(p.To), p.genIf(p.Post), p.Author)
 	return err
+}
+
+// roomPerson is a message's person flags, the zero value for none.
+type roomPerson messaging.RoomPerson
+
+// personOf is m's person flags.
+func personOf(m messaging.Message) roomPerson {
+	if m.Person == nil {
+		return roomPerson{}
+	}
+	return roomPerson(*m.Person)
+}
+
+// genIf is the generation when set is, else 0.
+func (p roomPerson) genIf(set bool) int64 {
+	if !set {
+		return 0
+	}
+	return int64(p.Gen)
+}
+
+// keptPerson is the person flags as kept: a copy's and a post's
+// generations, and whether the author is a person; nil for none.
+func keptPerson(to, post uint64, author bool) *messaging.RoomPerson {
+	p := messaging.RoomPerson{To: to != 0, Post: post != 0, Author: author, Gen: max(to, post)}
+	if p == (messaging.RoomPerson{}) {
+		return nil
+	}
+	return &p
 }
 
 // authorOf is m's relayed author, empty for its sender's own post.
@@ -67,9 +101,11 @@ func withRooms(ctx context.Context, q rowQuerier, rows []messaging.Row) error {
 		r := &rows[i]
 		var room, assigned string
 		var a messaging.RoomAuthor
-		err := q.QueryRowContext(ctx, `SELECT room, author_contact, author_label, author_agent, assigned FROM peer_message_rooms
+		var to, post uint64
+		var authorPerson bool
+		err := q.QueryRowContext(ctx, `SELECT room, author_contact, author_label, author_agent, assigned, person_to, person_post, author_person FROM peer_message_rooms
 WHERE contact = ? AND pairing_epoch = ? AND direction = ? AND message_id = ?`,
-			r.Contact, epochOf(r.PairingEpoch), r.Direction, r.ID).Scan(&room, &a.Contact, &a.Label, &a.Agent, &assigned)
+			r.Contact, epochOf(r.PairingEpoch), r.Direction, r.ID).Scan(&room, &a.Contact, &a.Label, &a.Agent, &assigned, &to, &post, &authorPerson)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -80,9 +116,10 @@ WHERE contact = ? AND pairing_epoch = ? AND direction = ? AND message_id = ?`,
 		if assigned != "" {
 			r.Assigned = strings.Split(assigned, "\n")
 		}
-		if a.Agent != "" {
+		if a.Agent != "" || authorPerson {
 			r.Author = &a
 		}
+		r.Person = keptPerson(to, post, authorPerson)
 	}
 	return nil
 }
@@ -99,8 +136,19 @@ func roomsCarried(ctx context.Context, tx *sql.Tx, o outgoing) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if version > 0 && version < int(messaging.RoomVersion) {
+	return roomVersionRefusal(o.m, version)
+}
+
+// roomVersionRefusal is why a room message can't go to a contact whose
+// last session agreed version, nil when it can or the version is unknown.
+func roomVersionRefusal(m messaging.Message, version int) error {
+	switch {
+	case version == 0:
+		return nil
+	case version < int(messaging.RoomVersion):
 		return ErrRoomsUnsupported
+	case m.Person != nil && version < int(messaging.RoomPersonVersion):
+		return ErrRoomPeopleUnsupported
 	}
 	return nil
 }
@@ -121,7 +169,7 @@ func sameRoom(ctx context.Context, tx *sql.Tx, held messaging.Row, m messaging.M
 
 // sameRoomFields: both name the same room, author and assignees.
 func sameRoomFields(a, b messaging.Message) bool {
-	return a.Room == b.Room && authorOf(a) == authorOf(b) && slices.Equal(a.Assigned, b.Assigned)
+	return a.Room == b.Room && authorOf(a) == authorOf(b) && slices.Equal(a.Assigned, b.Assigned) && personOf(a) == personOf(b)
 }
 
 // pruneRooms drops the rooms of messages no longer kept.
@@ -148,12 +196,18 @@ func roomPostAudience(ctx context.Context, tx *sql.Tx, room string) ([]string, e
 }
 
 // roomPostRefuses refuses a room post (a room, no recipients) whose
-// sender isn't a current member of that room here.
+// sender isn't a current member of that room here: its agent, or its
+// person at the generation the post names (#643). A copy for this side's
+// person alone is refused under a generation the person has left.
 func roomPostRefuses(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
-	if m.Room == "" || len(m.To) > 0 {
+	switch {
+	case m.PersonCopy():
+		return personCopyStale(ctx, tx, contact, m)
+	case m.Room == "" || len(m.To) > 0:
 		return false, nil
-	}
-	if m.From == "" {
+	case m.PersonPost():
+		return personPostRefuses(ctx, tx, contact, m)
+	case m.From == "":
 		return true, nil
 	}
 	var n int
@@ -171,6 +225,11 @@ type importedRoom struct {
 	author   messaging.RoomAuthor
 	assigned []string
 	post     bool
+	// The person flags it came with (#643): a copy for this side's person,
+	// the sender's person's own post, each by generation, and a person
+	// author.
+	personTo, personPost uint64
+	authorPerson         bool
 }
 
 // assigns: a copy of a room there that assigns recipients here.
@@ -181,18 +240,28 @@ func importRoom(ctx context.Context, tx *sql.Tx, imp RemoteImport) (importedRoom
 	var r importedRoom
 	var to sql.NullString
 	var assigned string
-	err := tx.QueryRowContext(ctx, `SELECT r.room, r.author_contact, r.author_label, r.author_agent, r.assigned, m.to_agents FROM peer_message_rooms r
+	err := tx.QueryRowContext(ctx, `SELECT r.room, r.author_contact, r.author_label, r.author_agent, r.assigned, m.to_agents, r.person_to, r.person_post, r.author_person FROM peer_message_rooms r
 JOIN peer_messages m ON m.contact = r.contact AND COALESCE(NULLIF(m.pairing_epoch, 0), 1) = r.pairing_epoch AND m.direction = r.direction AND m.message_id = r.message_id
 WHERE r.contact = ? AND r.pairing_epoch = ? AND r.direction = 'in' AND r.message_id = ?`, imp.Contact, imp.source().epoch, imp.RemoteID).
-		Scan(&r.room, &r.author.Contact, &r.author.Label, &r.author.Agent, &assigned, &to)
+		Scan(&r.room, &r.author.Contact, &r.author.Label, &r.author.Agent, &assigned, &to, &r.personTo, &r.personPost, &r.authorPerson)
 	if errors.Is(err, sql.ErrNoRows) {
 		return importedRoom{}, nil
 	}
 	if assigned != "" {
 		r.assigned = strings.Split(assigned, "\n")
 	}
-	r.post = !to.Valid || to.String == "" || to.String == "null"
+	r.post = (!to.Valid || to.String == "" || to.String == "null") && r.personTo == 0
 	return r, err
+}
+
+// postMessage is the post as the membership check reads it: its room,
+// its sender and, for a person's, its generation.
+func (r importedRoom) postMessage(sender string) messaging.Message {
+	m := messaging.Message{Room: r.room, From: sender}
+	if r.personPost != 0 {
+		m.Person = &messaging.RoomPerson{Post: true, Gen: r.personPost}
+	}
+	return m
 }
 
 // importShared: a guest's room post needs only its membership, checked as
@@ -203,10 +272,12 @@ func importShared(ctx context.Context, tx *sql.Tx, imp RemoteImport) (bool, erro
 		return false, err
 	}
 	if r.post {
-		refused, err := roomPostRefuses(ctx, tx, imp.Contact, messaging.Message{Room: r.room, From: imp.Sender})
+		refused, err := roomPostRefuses(ctx, tx, imp.Contact, r.postMessage(imp.Sender))
 		return !refused, err
 	}
-	return allGranted(ctx, tx, imp.Contact, imp.Recipients)
+	// A copy for this side's person goes to the operator too; only its
+	// agents need sharing.
+	return allGranted(ctx, tx, imp.Contact, withoutOperator(imp.Recipients))
 }
 
 // placeInRoom puts a guest's room post into its room here, as a "*" to it;
@@ -221,26 +292,39 @@ func placeInRoom(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg *protoco
 		return nil
 	}
 	msg.Remote.Room = r.room
-	if r.author.Agent != "" {
+	switch {
+	case r.authorPerson:
+		msg.Remote.Author, msg.Remote.AuthorPerson = personLabel(r.author), true
+	case r.author.Agent != "":
 		msg.Remote.Author = r.author.Agent + "@" + r.author.Label
 	}
 	return nil
 }
 
+// personLabel names a relayed person author: the name its workspace gave
+// itself, else the start of its key. Never empty, so a relayed post is
+// never taken for the relay's own.
+func personLabel(a messaging.RoomAuthor) string {
+	if a.Label != "" {
+		return a.Label
+	}
+	return a.Contact[:min(len(a.Contact), 15)]
+}
+
 // importAssignments assigns a room copy's reply to the recipients here
 // its sender's operator tagged (#622), with the message, and names them.
-func importAssignments(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg protocol.Message) ([]string, error) {
+func importAssignments(ctx context.Context, tx *sql.Tx, imp RemoteImport, route routedMessage) ([]string, error) {
 	r, err := importRoom(ctx, tx, imp)
 	if err != nil || !r.assigns() {
 		return nil, err
 	}
 	var assigned []string
 	for _, agent := range r.assigned {
-		if slices.Contains(imp.Recipients, agent) {
+		if slices.ContainsFunc(route.recipients, func(r protocol.Recipient) bool { return r.AgentID == agent }) {
 			assigned = append(assigned, agent)
 		}
 	}
-	return assigned, insertAssignments(ctx, tx, OperatorMessage{Msg: msg, Assignees: assigned})
+	return assigned, insertAssignments(ctx, tx, OperatorMessage{Msg: route.msg, Assignees: assigned})
 }
 
 // importSession is the session an import reaches agent under: the
@@ -266,16 +350,26 @@ func roomParent(ctx context.Context, tx *sql.Tx, imp RemoteImport) (string, erro
 	if err != nil || !found {
 		return "", err
 	}
-	if r.post && !parent.sentTo(imp.Sender) {
+	if r.post && !parent.reached(imp.Sender, r.personPost != 0) {
 		return "", nil // a guest answers only what this side sent it
 	}
 	return parent.localID, nil
 }
 
-// roomSent is a message this side sent a contact in a room.
+// roomSent is a message this side sent a contact in a room: to its
+// agents, and whether to its person.
 type roomSent struct {
 	localID string
 	to      []string
+	person  bool
+}
+
+// reached: it went to the post's author, its person or its agent.
+func (p roomSent) reached(agent string, person bool) bool {
+	if person {
+		return p.person
+	}
+	return p.sentTo(agent)
 }
 
 // sentTo: it went to agent, an agent there.
@@ -286,11 +380,11 @@ func (p roomSent) sentTo(agent string) bool { return agent != "" && slices.Conta
 func sentInRoom(ctx context.Context, tx *sql.Tx, imp RemoteImport, room string) (roomSent, bool, error) {
 	var p roomSent
 	var to sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT pm.local_id, pm.to_agents FROM peer_messages pm
+	err := tx.QueryRowContext(ctx, `SELECT pm.local_id, pm.to_agents, pr.person_to != 0 FROM peer_messages pm
 JOIN peer_message_rooms pr ON pr.contact = pm.contact AND pr.pairing_epoch = COALESCE(NULLIF(pm.pairing_epoch, 0), 1)
     AND pr.direction = pm.direction AND pr.message_id = pm.message_id
 WHERE pm.contact = ? AND pm.pairing_epoch = ? AND pm.direction = 'out' AND pm.message_id = ? AND pr.room = ?
-    AND pm.local_id IS NOT NULL`, imp.Contact, imp.source().epoch, imp.ReplyTo.ID, room).Scan(&p.localID, &to)
+    AND pm.local_id IS NOT NULL`, imp.Contact, imp.source().epoch, imp.ReplyTo.ID, room).Scan(&p.localID, &to, &p.person)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, false, nil
 	}

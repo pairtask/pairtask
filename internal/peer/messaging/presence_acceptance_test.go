@@ -174,8 +174,8 @@ func expectPresence(t *testing.T, side presenceSide, want messaging.Presence) {
 	}
 }
 
-// Presence survives negotiation between default room-leave stores (17)
-// and identity-enabled stores (18) in either direction.
+// Presence survives negotiation between default room-person stores (18)
+// and identity-enabled stores (19) in either direction.
 func TestPresenceCrossesARoundEitherWay(t *testing.T) {
 	desk := messaging.Presence{Kind: messaging.KindDesktop, Readers: []string{"Claude Desktop"}}
 	box := messaging.Presence{Kind: messaging.KindBroker, Readers: []string{}}
@@ -184,10 +184,10 @@ func TestPresenceCrossesARoundEitherWay(t *testing.T) {
 		dialerID, serverID bool
 		want               byte
 	}{
-		{"17-17", false, false, messaging.RoomLeaveVersion},
-		{"18-17", true, false, messaging.RoomLeaveVersion},
-		{"17-18", false, true, messaging.RoomLeaveVersion},
-		{"18-18", true, true, messaging.IdentityVersion},
+		{"18-18", false, false, messaging.RoomPersonVersion},
+		{"19-18", true, false, messaging.RoomPersonVersion},
+		{"18-19", false, true, messaging.RoomPersonVersion},
+		{"19-19", true, true, messaging.IdentityVersion},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dialer := newPresenceSide(t, sessionContact, c.dialerID, desk)
