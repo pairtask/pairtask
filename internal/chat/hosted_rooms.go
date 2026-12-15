@@ -36,6 +36,12 @@ func (m *Model) hostedTab(contact, room string) viewKey {
 	return viewKey{}
 }
 
+// endedTab: a room tab of a membership that ended; it acts on nothing.
+func (m *Model) endedTab(k viewKey) bool { return k.isHosted() && !m.current(k) }
+
+// endedTabRefusal is what an ended room tab says to anything that acts.
+const endedTabRefusal = "this tab is from an earlier membership of its room; nothing here acts on the room now"
+
 // current: the tab's membership is the one open now.
 func (m *Model) current(k viewKey) bool {
 	return k.isHosted() && m.hostedTab(k.contact, k.room) == k

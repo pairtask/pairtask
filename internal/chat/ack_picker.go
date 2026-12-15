@@ -17,6 +17,9 @@ import (
 
 // ackCompletions are /ack's choices for the word being typed.
 func (m *Model) ackCompletions(l argLine) []string {
+	if m.conv.selected.isHosted() {
+		return nil // /ack stays in the machine's ⇄ tab (#663)
+	}
 	if m.conv.selected.isContact() {
 		return m.contactAckChoices(l)
 	}

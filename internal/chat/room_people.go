@@ -175,6 +175,10 @@ func (m *Model) leaveHostedCommand(fields []string) tea.Cmd {
 		m.status = "open the tab of the machine whose room you leave, then /rooms leave ROOM"
 		return nil
 	}
+	if m.endedTab(key) {
+		m.status = endedTabRefusal
+		return nil
+	}
 	room := fields[1]
 	req := protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpLeaveHosted, Room: room, ContactKey: key.contact}
 	if len(fields) == 2 {
@@ -243,6 +247,9 @@ func (m *Model) roomPostCommand(p roomPostLine) tea.Cmd {
 	case !key.isContact():
 		m.status = "open the tab of the machine whose room it is, then /rooms post ROOM TEXT"
 		return nil
+	case m.endedTab(key):
+		m.status = endedTabRefusal
+		return nil
 	case !slices.Contains(m.hostedRooms(key), room):
 		m.status = "no copies from #" + safe(room) + " came here for you from this machine; its host adds you first"
 		return nil
@@ -251,7 +258,7 @@ func (m *Model) roomPostCommand(p roomPostLine) tea.Cmd {
 		return nil
 	}
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpRoomPost, ContactKey: key.contact,
-		ContactEpoch: m.contactEpoch(key), MessageID: uuid.NewString(), Room: room, ContactText: text}
+		ContactEpoch: m.contactEpoch(key), RoomGen: m.hostedTab(key.contact, room).hostGen, MessageID: uuid.NewString(), Room: room, ContactText: text}
 	m.contacts.send = &contactOp{msg: msg, view: key}
 	m.status = "posting to #" + safe(room) + " on that machine, as you…"
 	return m.request(kindContactSend, msg, key.contact, msg.MessageID)
