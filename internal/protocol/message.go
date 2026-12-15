@@ -238,6 +238,7 @@ type Message struct {
 	Mentions            []string            `json:"mentions,omitempty"`             // operator msg to a room or group: the members it addresses (#164); attention, not routing
 	Assignment          *AssignmentView     `json:"assignment,omitempty"`           // operator msg to an agent its tag assigned (#278); set by the broker only
 	Rooms               []string            `json:"rooms,omitempty"`                // v9 hello: rooms to join; welcome, room_result: the agent's rooms
+	MemberRooms         []AgentHostedRoom   `json:"member_rooms,omitempty"`         // room_result: rooms paired workspaces host that the agent is in (#663)
 	RoomOp              string              `json:"room_op,omitempty"`              // operator_room: what to do
 	RoomPerson          bool                `json:"person,omitempty"`               // operator_room leave_hosted: this workspace's person leaves, not an agent (#643)
 	HostedRooms         *HostedRoomList     `json:"hosted_rooms,omitempty"`         // operator_room_result for hosted_rooms

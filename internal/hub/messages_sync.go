@@ -151,6 +151,7 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 		h.controlDial(ctx, c, []string{c.Destination}, 0) // D9: the peer may hold no address for this side (#276)
 	}
 	end(result.Moved())
+	h.afterRoomRound(contact, result)
 	h.ConsentConflicts(contact, result.ConsentConflicts)
 	if err != nil {
 		h.log.Info("message sync failed", "class", classifySync(err))
