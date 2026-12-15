@@ -64,6 +64,7 @@ func (m *Model) messageHead(s contactSides, v protocol.ContactMessageView) []ren
 	if v.Direction == "in" {
 		head += mutedStyle.Render(" [remote]") + ackMark(v)
 	}
+	head += roomNote(v)
 	if ansi.StringWidth(head) <= m.transcriptWidth() {
 		return []renderLine{{text: head}}
 	}
