@@ -59,11 +59,17 @@ func (f chatFlags) timeoutOK() bool { return f.timeout > 0 && f.timeout <= 30*ti
 // chatLaunch is the chat against the node in dir: its operator socket,
 // and the person keys the node itself keeps.
 func chatLaunch(f chatFlags, dir string) chatcmd.Launch {
+	keys := filepath.Join(dir, desktop.PersonDir)
 	return chatcmd.Launch{Name: "pairtask chat", Socket: desktop.OperatorSocketPath(dir), Timeout: f.timeout,
-		KeysDir: filepath.Join(dir, desktop.PersonDir), Unsigned: f.unsigned,
+		KeysDir: keys, Unsigned: f.unsigned,
 		UnsignedHint: "; pass --unsigned to send without your signature",
-		NoKeysHint:   ": this Mac has no person key yet (joining a team space creates one)",
-		SpaceAction:  groupAction(desktop.OperatorSocketPath(dir))}
+		// This Mac's signing key is made the first time you write as
+		// yourself (#654); only what you write in this chat is signed.
+		MakeKeys: func() error {
+			_, err := desktop.EnsurePersonKeys(keys)
+			return err
+		},
+		SpaceAction: groupAction(desktop.OperatorSocketPath(dir))}
 }
 
 // groupAction runs a space tab's group room commands (#628) through the

@@ -56,8 +56,11 @@ Pairtask app and run it again.
 - One chat at a time: a second `pairtask-desktop chat` is refused while the
   first is open, and says which session holds the inbox. The app itself
   holds no chat session, so it never stands in the way.
-- Your messages are signed with the person key the node already holds. With
-  no key yet, they go unsigned and the chat says so. `--unsigned` sends
+- Your messages are signed with this Mac's own signing key. Nobody makes it
+  by hand: the first time you open the chat, it is made in the app's data
+  directory and the chat says so (#654). Only what you write in the chat is
+  signed with it; nothing an agent or a connected app sends ever is.
+  `--unsigned` makes no key and sends
   without a signature on purpose.
 - In a team space's tab, the [group room](operator-chat.md#group-rooms) words of `/rooms` work: `groups`, `offer` and `unoffer`. The deprecated `/groups`, `/host` and `/unhost` still run. The space's other commands (`/share`, `/invite`, `/requests`, `/approve`, `/leave`) are not offered here yet.
 

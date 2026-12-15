@@ -33,6 +33,10 @@ type Launch struct {
 	KeysDir                  string
 	Unsigned                 bool
 	UnsignedHint, NoKeysHint string
+	// MakeKeys makes the person keys in KeysDir on first use (#654), so
+	// nobody makes a key by hand; nil leaves a chat without keys unsigned.
+	// It never runs for Unsigned.
+	MakeKeys func() error
 	// HistoryHint says where a send of unknown outcome can be looked up.
 	HistoryHint string
 	// SpaceAction runs a team space tab's commands; nil offers none.
@@ -98,6 +102,9 @@ func (l Launch) sealer(ctx context.Context, stderr io.Writer) (func(protocol.Mes
 	ctx, cancel := context.WithTimeout(ctx, l.Timeout)
 	defer cancel()
 	seal, err := Sealer(ctx, l.Socket, l.KeysDir)
+	if errors.Is(err, personkey.ErrNoKeys) && l.MakeKeys != nil {
+		seal, err = l.firstKeys(ctx, stderr)
+	}
 	switch {
 	case errors.Is(err, personkey.ErrNoKeys):
 		fmt.Fprintf(stderr, "%s: your messages go unsigned%s\n", l.Name, l.NoKeysHint)
@@ -106,6 +113,16 @@ func (l Launch) sealer(ctx context.Context, stderr io.Writer) (func(protocol.Mes
 		return nil, fmt.Errorf("can't sign: %w%s", err, l.UnsignedHint)
 	}
 	return seal, nil
+}
+
+// firstKeys makes the person keys on first use and says so, then signs
+// with them.
+func (l Launch) firstKeys(ctx context.Context, stderr io.Writer) (func(protocol.Message) string, error) {
+	if err := l.MakeKeys(); err != nil {
+		return nil, fmt.Errorf("making your signing key: %w", err)
+	}
+	fmt.Fprintf(stderr, "%s: made this machine's signing key; what you write here is signed as you from now on\n", l.Name)
+	return Sealer(ctx, l.Socket, l.KeysDir)
 }
 
 // ChangeLookup looks a change up with this operator's own code host
