@@ -19,7 +19,9 @@ type relayHealth struct {
 
 // opened: space's slot is open now; a run of failures ends.
 func (r *relayHealth) opened(space string, at time.Time) {
-	r.set(space, protocol.SpaceRelayHealth{LastOpen: &at})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ready()[space] = protocol.SpaceRelayHealth{LastOpen: &at}
 }
 
 // failed: space's slot couldn't open; the run's start and the last open
@@ -27,12 +29,20 @@ func (r *relayHealth) opened(space string, at time.Time) {
 func (r *relayHealth) failed(space string, err error, at time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	h := r.spaces[space]
+	h := r.ready()[space]
 	if h.FailingSince == nil {
 		h.FailingSince = &at
 	}
 	h.Cause = relayCause(err)
-	r.setLocked(space, h)
+	r.spaces[space] = h
+}
+
+// ready is the map, made on first use. Callers hold mu.
+func (r *relayHealth) ready() map[string]protocol.SpaceRelayHealth {
+	if r.spaces == nil {
+		r.spaces = map[string]protocol.SpaceRelayHealth{}
+	}
+	return r.spaces
 }
 
 // forget drops what is known of spaces no longer listened in: left,
@@ -56,19 +66,6 @@ func (r *relayHealth) of(space string) *protocol.SpaceRelayHealth {
 		return nil
 	}
 	return &h
-}
-
-func (r *relayHealth) set(space string, h protocol.SpaceRelayHealth) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.setLocked(space, h)
-}
-
-func (r *relayHealth) setLocked(space string, h protocol.SpaceRelayHealth) {
-	if r.spaces == nil {
-		r.spaces = map[string]protocol.SpaceRelayHealth{}
-	}
-	r.spaces[space] = h
 }
 
 // relayCause is a failure as the window words it: a class, never the

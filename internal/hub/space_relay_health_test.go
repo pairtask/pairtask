@@ -16,33 +16,53 @@ import (
 // as a class; the run's start holds across passes, and an open ends it
 // (desktop#138).
 func TestRelaySlotHealthShowsOnThePin(t *testing.T) {
+	r := newFailingRelay(t)
+	if got := r.health(); got != nil {
+		t.Fatalf("before any try, the pin says %+v", *got)
+	}
+	r.try()
+	first := r.health()
+	if !failingFor(first, protocol.RelayCauseTimeout) {
+		t.Fatalf("after a timed-out try, the pin says %+v", first)
+	}
+	time.Sleep(2 * time.Millisecond)
+	r.try()
+	if again := r.health(); !again.FailingSince.Equal(*first.FailingSince) {
+		t.Errorf("a second failure moved the run's start: %v, then %v", *first.FailingSince, *again.FailingSince)
+	}
+	r.f.f.h.relays.opened(r.id, time.Now())
+	if open := r.health(); !openNow(open) {
+		t.Errorf("once open, the pin says %+v", open)
+	}
+}
+
+// failingRelay is a space whose relay list times out, and its slots.
+type failingRelay struct {
+	f     partialGivenFixture
+	slots relaySlots
+	id    string
+}
+
+func newFailingRelay(t *testing.T) *failingRelay {
 	f := newPartialGivenFixture(t)
 	timeout := fmt.Errorf("get relays: %w", context.DeadlineExceeded)
 	dir := relayListDirectory{partialGivenDirectory: partialGivenDirectory{f.f.d, f.directory}, err: timeout}
 	f.f.h.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) { return dir, nil }})
-	slots := relaySlots{h: f.f.h, live: map[string]*relaySlot{}}
-	id := f.f.pin.Space
+	return &failingRelay{f: f, slots: relaySlots{h: f.f.h, live: map[string]*relaySlot{}}, id: f.f.pin.Space}
+}
 
-	if got := f.f.h.labelledPinView(f.f.pin, nil).Relay; got != nil {
-		t.Fatalf("before any try, the pin says %+v", *got)
-	}
-	slots.keep(context.Background(), id)
-	first := f.f.h.labelledPinView(f.f.pin, nil).Relay
-	if first == nil || first.FailingSince == nil || first.Cause != protocol.RelayCauseTimeout || first.LastOpen != nil {
-		t.Fatalf("after a timed-out try, the pin says %+v", first)
-	}
-	time.Sleep(2 * time.Millisecond)
-	slots.keep(context.Background(), id)
-	again := f.f.h.labelledPinView(f.f.pin, nil).Relay
-	if !again.FailingSince.Equal(*first.FailingSince) {
-		t.Errorf("a second failure moved the run's start: %v, then %v", *first.FailingSince, *again.FailingSince)
-	}
+func (r *failingRelay) try() { r.slots.keep(context.Background(), r.id) }
 
-	f.f.h.relays.opened(id, time.Now())
-	open := f.f.h.labelledPinView(f.f.pin, nil).Relay
-	if open.FailingSince != nil || open.Cause != "" || open.LastOpen == nil {
-		t.Errorf("once open, the pin says %+v", *open)
-	}
+func (r *failingRelay) health() *protocol.SpaceRelayHealth {
+	return r.f.f.h.labelledPinView(r.f.f.pin, nil).Relay
+}
+
+func failingFor(h *protocol.SpaceRelayHealth, cause string) bool {
+	return h != nil && h.FailingSince != nil && h.Cause == cause && h.LastOpen == nil
+}
+
+func openNow(h *protocol.SpaceRelayHealth) bool {
+	return h != nil && h.FailingSince == nil && h.Cause == "" && h.LastOpen != nil
 }
 
 // Causes are classes, never the error's text, which can name hosts.
