@@ -184,7 +184,16 @@ func (m *Model) contactSegments(key viewKey) []hintSegment {
 	}
 	segs := []hintSegment{{"to ⇄ " + safe(m.contactLabelOf(key)) + " · ", titleStyle}}
 	segs = append(segs, m.recipientSegments(key)...)
-	return append(segs, hintSegment{" · " + m.departureNote(key), mutedStyle})
+	return append(segs, m.departureSegment(key))
+}
+
+// departureSegment is when a draft leaves; while the machine's sync is cut,
+// yellow: it is held until sync returns (#673).
+func (m *Model) departureSegment(key viewKey) hintSegment {
+	if c, ok := m.contact(key.contact); ok && stateOf(c).word == wordSyncCut {
+		return hintSegment{" · held until sync with " + safe(navMachineName(c)) + " returns", navAway}
+	}
+	return hintSegment{" · " + m.departureNote(key), mutedStyle}
 }
 
 // refreshContacts quietly reads the pairing state after a baseline, so
