@@ -74,30 +74,52 @@ const (
 // missed are the members, as AGENT@WORKSPACE or WORKSPACE's person, of
 // workspaces whose staged copies are at their bound.
 func stageRoomCopies(ctx context.Context, tx *sql.Tx, p roomPost) (missed []string, err error) {
+	s, err := stageRoomCopiesCounted(ctx, tx, p)
+	return s.missed, err
+}
+
+// stagedPost is what staging a post's copies did: how many it staged, and
+// the members it missed for a bound.
+type stagedPost struct {
+	staged int
+	missed []string
+}
+
+// stageRoomCopiesCounted is stageRoomCopies, also counting the copies it
+// staged.
+func stageRoomCopiesCounted(ctx context.Context, tx *sql.Tx, p roomPost) (stagedPost, error) {
 	text, ok := postText(p.msg)
 	if !ok {
-		return nil, nil
+		return stagedPost{}, nil
 	}
 	a, err := roomCopyAudience(ctx, tx, p)
 	if err != nil || a.empty() {
-		return nil, err
+		return stagedPost{}, err
 	}
 	author, err := wireAuthor(ctx, tx, p.author)
 	if err != nil {
-		return nil, err
+		return stagedPost{}, err
 	}
+	var out stagedPost
 	for contact, t := range a.targets(p.author) {
 		c := stagedCopy{contact: contact, id: p.msg.MessageID, room: p.msg.Room, from: copySender(p), text: text,
 			to: t.agents, person: t.person, assigned: assignedAt(p.assigned, contact), author: author, authorPerson: p.author.isPerson()}
 		staged, err := c.stageChecked(ctx, tx, p.msg)
 		if err != nil {
-			return nil, err
+			return stagedPost{}, err
 		}
-		if !staged {
-			missed = append(missed, a.qualified(t, contact)...)
-		}
+		out.count(staged, a.qualified(t, contact))
 	}
-	return missed, nil
+	return out, nil
+}
+
+// count adds one workspace's copy: staged, or its members missed.
+func (s *stagedPost) count(staged bool, members []string) {
+	if staged {
+		s.staged++
+		return
+	}
+	s.missed = append(s.missed, members...)
 }
 
 // copyAudience is who a room post's copies go to: the room's remote
