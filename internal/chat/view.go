@@ -220,8 +220,10 @@ func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
 	if r.MembersTruncated {
 		names = append(names, fmt.Sprintf("+%d more", r.MembersTotal-len(r.Members)))
 	}
-	for _, rm := range r.RemoteMembers {
-		names = append(names, safe(rm.Agent+"@"+rm.Workspace))
+	agents := remoteAgents(r.RemoteMembers)
+	owners := labelOwners(agents)
+	for _, a := range agents {
+		names = append(names, safe(a.agent+"@"+a.barLabel(owners)))
 	}
 	return append(append(names, m.peopleNames(r)...), "you")
 }

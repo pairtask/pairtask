@@ -49,12 +49,23 @@ func (m *Model) transcript() []renderLine {
 	for _, text := range m.cardLines(m.conv.selected) {
 		lines = append(lines, renderLine{text: text}) // what the operator just did, below the messages (#305)
 	}
+	if len(lines) > 0 && m.layout().transcript >= roomyTranscript {
+		lines = append(lines, renderLine{}) // a row between the last message and the composer (#673)
+	}
 	return lines
 }
 
+// roomyTranscript is the least transcript height that spares a blank row
+// above the composer.
+const roomyTranscript = 12
+
+// readingWidth is the width messages wrap at: the pane's, at most 100
+// columns, so a wide pane keeps lines short enough to read (#673).
+func (m *Model) readingWidth() int { return min(m.transcriptWidth(), 100) }
+
 // entryLines lays out one entry as logical lines, each wrapped to the width.
 func (m *Model) entryLines(e *entry) []renderLine {
-	width := m.transcriptWidth()
+	width := m.readingWidth()
 	b := lineBuilder{id: e.msg.MessageID, seq: e.msg.Seq, renders: e.drawingsFor()}
 	b.add([]string{""}, flush)
 	b.addRows(e.headerAt(headerKey{width - gutterWidth, m.conv.selected.isRoom()}, m.entryHeader))
@@ -240,7 +251,7 @@ func styled(parts []string, style lipgloss.Style) []string {
 }
 
 func (m *Model) entryHeader(e *entry) []renderLine {
-	width := m.transcriptWidth() - gutterWidth
+	width := m.readingWidth() - gutterWidth
 	stamp := ""
 	if e.msg.TS != nil {
 		stamp = e.msg.TS.Local().Format("15:04") + "  "
