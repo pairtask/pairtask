@@ -3,6 +3,9 @@ one group, groups balanced by weight, and a failing group fails the step
 only after every process was reaped."""
 
 import importlib.util
+import sys
+import tarfile
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -38,6 +41,28 @@ class BalanceTest(unittest.TestCase):
             groups.exact(["TestA", "TestB"], [["TestA"]])
         with self.assertRaises(SystemExit):
             groups.exact(["TestA", "TestB"], [["TestA", "TestB"], ["TestA"]])
+
+
+class ListingTest(unittest.TestCase):
+    def test_runnable_names_unicode_included(self):
+        listing = "TestPlain\nTestÉquipe\nFuzzParse\nExampleUse\nBenchmarkHot\nok  \tgithub.com/x/y\t0.1s\n"
+        self.assertEqual(groups.runnable(listing), ["TestPlain", "TestÉquipe", "FuzzParse", "ExampleUse"])
+
+
+class ArchiveTest(unittest.TestCase):
+    """install.sh runs from the image source archive: whatever it calls
+    from infra/image must be in it."""
+
+    def test_archive_carries_the_grouping(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import sandbox_source
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "source.tar"
+            sandbox_source.source_archive(destination, lock={}, ref="working-tree", root=ROOT)
+            with tarfile.open(destination) as archive:
+                names = set(archive.getnames())
+        for path in ("infra/image/go-test-groups.py", "infra/image/server-test-weights.json", "infra/image/install.sh"):
+            self.assertIn(path, names)
 
 
 class RunAllTest(unittest.TestCase):
