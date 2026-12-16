@@ -120,6 +120,10 @@ type OperatorMessage struct {
 	// RemoteAssignees are the room's remote members its tags assign
 	// (#622), whose copies say so.
 	RemoteAssignees []RemoteRoomMember
+	// NeedsReach: a room post the hub admitted with nobody here, on the
+	// strength of the room's members elsewhere (#663); refused with
+	// ErrNoRoomReach when no copy could go to them either.
+	NeedsReach bool
 }
 
 // PersistOperatorMessage commits the message, its frozen scope and the audit
@@ -142,7 +146,7 @@ func (s *Store) PersistOperatorSend(ctx context.Context, m OperatorMessage) (mis
 	if err != nil {
 		return nil, err
 	}
-	if len(m.Recipients) == 0 && copies.staged == 0 {
+	if m.NeedsReach && len(m.Recipients) == 0 && copies.staged == 0 {
 		return nil, ErrNoRoomReach
 	}
 	m.Excluded = append(m.Excluded, copies.missed...)

@@ -226,7 +226,7 @@ func (h *Hub) commitOperator(ctx context.Context, clients map[string]*Client, se
 	}
 	h.seq++
 	missed, err := h.store.PersistOperatorSend(ctx, store.OperatorMessage{Msg: out, Scope: send.scope, Recipients: recipients, Excluded: excluded,
-		AuditID: send.auditID, Assignees: assigned, RemoteAssignees: remoteAssigned})
+		AuditID: send.auditID, Assignees: assigned, RemoteAssignees: remoteAssigned, NeedsReach: send.scope.Kind == store.ScopeAll && len(recipients) == 0})
 	if err != nil {
 		return protocol.Message{}, h.persistenceError(out.MessageID, err)
 	}
