@@ -233,6 +233,10 @@ func (m *Model) contactAckChoices(l argLine) []string {
 	return withPrefix(append([]string{"all"}, rows...), l.current)
 }
 
+// contactWidth is what a ⇄ message is laid out in: the pane less the
+// gutter that goes before every row of it (#673), private cards included.
+func (m *Model) contactWidth() int { return m.transcriptWidth() - gutterWidth }
+
 // contactGutter is a ⇄ message's gutter: the yellow bar while it waits for
 // your ack, as a local message shows it (#673).
 func contactGutter(v protocol.ContactMessageView) string {
