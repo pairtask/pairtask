@@ -202,7 +202,7 @@ type panel struct {
 	// whose details show, the action asked once, and whether history shows.
 	selected int
 	open     string
-	confirm  string
+	confirm  *shareAsk
 	history  bool
 }
 

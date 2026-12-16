@@ -249,7 +249,7 @@ func (m *Model) machineNamed(word string) string {
 		if c.IdentityKey == word {
 			return word
 		}
-		if pickLabel(c) == word {
+		if pickLabel(c) == word || unnamed(c) && machineName(c) == word {
 			found = append(found, c.IdentityKey)
 		}
 	}
