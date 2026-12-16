@@ -59,7 +59,7 @@ func (m *Model) entryLines(e *entry) []renderLine {
 	b.add([]string{""}, flush)
 	b.addRows(e.headerAt(headerKey{width - gutterWidth, m.conv.selected.isRoom()}, m.entryHeader))
 	if e.msg.InReplyTo != "" {
-		b.add([]string{mutedStyle.Render("↳ " + m.replyLabel(e))}, body)
+		b.add([]string{m.replyLine(e)}, body)
 	}
 	if e.omitted {
 		b.add([]string{mutedStyle.Render("[text not available: this message exceeds the history page size]")}, body)
@@ -229,11 +229,7 @@ func (m *Model) statusText(e *entry) string {
 
 // statusLines wraps the delivery state; a sent message's is muted.
 func statusLines(e *entry, text string, width int) []renderLine {
-	parts := wrap(text, width-len(body))
-	if e.direction != "received" {
-		parts = styled(parts, mutedStyle)
-	}
-	return wrappedRows(text, parts, body)
+	return wrappedRows(text, wrap(text, width-len(body)), body) // the text comes styled
 }
 
 func styled(parts []string, style lipgloss.Style) []string {
@@ -309,19 +305,27 @@ func recipientsLabel(msg protocol.Message) string {
 // replyLabel names the message e replies to by number when it is loaded; the
 // ID is a claim by the sender either way.
 func (m *Model) replyLabel(e *entry) string {
-	id := e.msg.InReplyTo
-	if parent := m.timeline.entries[id]; parent != nil {
-		return "re " + m.entryAuthor(parent) + " " + quoteStart(payloadText(parent.msg.Payload))
-	}
-	return "re " + strconv.Quote(safe(id)) + " (claim)"
+	return ansi.Strip(m.replyLine(e))[len("↳ "):]
 }
 
-// entryAuthor is who wrote an entry, as a header names them.
+// replyLine is "↳ re AUTHOR "start of what it answers"", the author in
+// their header colour (#673); a parent not loaded here is named by its ID.
+func (m *Model) replyLine(e *entry) string {
+	id := e.msg.InReplyTo
+	parent := m.timeline.entries[id]
+	if parent == nil {
+		return mutedStyle.Render("↳ re " + strconv.Quote(safe(id)) + " (claim)")
+	}
+	return mutedStyle.Render("↳ re ") + m.entryAuthor(parent) + mutedStyle.Render(" "+quoteStart(payloadText(parent.msg.Payload)))
+}
+
+// entryAuthor is who wrote an entry, styled as a header names them.
 func (m *Model) entryAuthor(e *entry) string {
 	if e.direction == "sent" {
-		return "you"
+		return youStyle.UnsetBold().Render("you")
 	}
-	return safe(m.senderName(e.msg))
+	from := m.senderName(e.msg)
+	return agentStyle(from).UnsetBold().Render(safe(from))
 }
 
 // quoteStart is the first line of text, cut near 50 characters, quoted
@@ -393,17 +397,21 @@ func (m *Model) sentStatus(e *entry) string {
 	if e.conflict {
 		parts = append(parts, "CONFLICT: content changed under this ID")
 	}
-	if took := m.tookWords(e); took != "" {
-		parts = append(parts, took)
-	}
 	parts = append(parts, stageWords(e.view().Stages)...)
 	if e.stagesTruncated {
 		parts = append(parts, fmt.Sprintf("more: /stages #%d", e.msg.Seq))
 	}
-	if len(parts) == 0 {
-		return "sent"
+	text := strings.Join(parts, "      ")
+	took := m.tookWords(e)
+	switch {
+	case took == "" && text == "":
+		return mutedStyle.Render("sent")
+	case took == "":
+		return mutedStyle.Render(text)
+	case text == "":
+		return took
 	}
-	return strings.Join(parts, "      ")
+	return took + mutedStyle.Render("      "+text)
 }
 
 // tookWords are the claims on a sent message as receipts (#673):
@@ -414,13 +422,13 @@ func (m *Model) tookWords(e *entry) string {
 		if c.State == protocol.ClaimReleased {
 			continue
 		}
-		word := "✓ " + safe(c.AgentID) + " took it"
+		word := safe(c.AgentID) + " took it"
 		if c.State == protocol.ClaimDone {
 			word += " · done"
 		}
-		took = append(took, word)
+		took = append(took, doneStyle.Render("✓")+mutedStyle.Render(" "+word))
 	}
-	return strings.Join(took, ", ")
+	return strings.Join(took, mutedStyle.Render(", "))
 }
 
 // stageWords say who saw a sent message, and who has it without having
