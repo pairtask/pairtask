@@ -2,6 +2,7 @@ package chat
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -19,8 +20,9 @@ func TestNavRoomOnAPairedMachineIsARoom(t *testing.T) {
 	}
 	it := m.navItems()[i]
 	c, _ := m.contact(homeKey)
-	if it.group != navRooms || it.name != "studio" || it.aside != "@"+navMachineName(c) {
-		t.Fatalf("hosted room row %+v", it)
+	got := []string{strconv.Itoa(it.group), it.name, it.aside}
+	if want := []string{strconv.Itoa(navRooms), "studio", "@" + navMachineName(c)}; !slices.Equal(got, want) {
+		t.Fatalf("hosted room row %q, want %q", got, want)
 	}
 }
 
@@ -28,7 +30,7 @@ func TestNavRoomOnAPairedMachineIsARoom(t *testing.T) {
 // named one says nothing more.
 func TestNavUnnamedMachineSaysSo(t *testing.T) {
 	unnamed := protocol.PairingContactView{IdentityKey: "sha256:007c" + "66666666666666666666666666666666666666666666666666666666666"}
-	if unnamedAside(unnamed) != noNameSet || navMachineName(unnamed) != "007c" {
+	if got := navMachineName(unnamed) + " " + unnamedAside(unnamed); got != "007c "+noNameSet {
 		t.Fatalf("unnamed: %q %q", navMachineName(unnamed), unnamedAside(unnamed))
 	}
 	for _, c := range []protocol.PairingContactView{{Name: "studio"}, {LocalName: "desk"}} {
@@ -63,13 +65,15 @@ func TestNavSpaceFoldsDirectPeersAndUnsharedAgents(t *testing.T) {
 	agent := navItem{kind: navAgent, depth: 4, key: direct.key, name: "claude"}
 	other := navItem{kind: navHost, depth: 2, key: contactKey("sha256:o"), name: "studio"}
 	out := listedAbove([]navItem{space, direct, agent, other}, map[viewKey]bool{direct.key: true})
-	if len(out) != 2 || out[1].name != "studio" {
+	if names := []string{out[0].name, out[len(out)-1].name}; len(out) != 2 {
+		t.Fatalf("rows %+v", out)
+	} else if names[1] != "studio" {
 		t.Fatalf("rows %+v", out)
 	}
 	if n := out[1].notes; len(n) != 1 || n[0].text != "+ desk, above" {
 		t.Fatalf("notes %+v", n)
 	}
-	if unsharedWords(1) != "1 agent not shared" || unsharedWords(2) != "2 agents not shared" {
-		t.Fatal("unshared count words")
+	if got := unsharedWords(1) + "; " + unsharedWords(2); got != "1 agent not shared; 2 agents not shared" {
+		t.Fatalf("unshared count words %q", got)
 	}
 }
