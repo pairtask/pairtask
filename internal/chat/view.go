@@ -249,19 +249,28 @@ func (m *Model) footer() string {
 	if status != "" {
 		parts = append(parts, bandTitle.Render(ansi.Truncate(status, m.width, "…")))
 	}
+	parts = append(parts, m.footerSections()...)
+	left, used := fitParts(parts, m.width)
+	right, used := m.keyHint(status, used)
+	return left + right + bandStyle.Render(strings.Repeat(" ", max(0, m.width-used)))
+}
+
+// footerSections are the reminders, the facts and the agents' summary; with
+// /agents open, its counts and the connection instead (#673).
+func (m *Model) footerSections() []string {
+	if m.panel != nil && m.panel.kind == panelAgents {
+		return m.agentsFooter()
+	}
 	reminders := m.reminders()
-	parts = append(parts, reminders...)
 	facts := bandStyle.Render(m.facts())
 	if len(reminders) > 0 {
 		facts = sectionBreak + facts // what to act on, apart from the connection (#673)
 	}
-	parts = append(parts, facts)
+	parts := append(reminders, facts)
 	if summary := m.statusSummary(); summary != "" {
 		parts = append(parts, bandStyle.Render(summary)) // lowest priority: dropped first
 	}
-	left, used := fitParts(parts, m.width)
-	right, used := m.keyHint(status, used)
-	return left + right + bandStyle.Render(strings.Repeat(" ", max(0, m.width-used)))
+	return parts
 }
 
 // reminders are the footer's non-empty reminders, in priority order.
@@ -323,6 +332,8 @@ func (m *Model) facts() string {
 	}
 	online := len(m.agents.list)
 	switch {
+	case m.width >= 76 && m.panel != nil && m.panel.kind == panelAgents: // the counts precede it
+		return fmt.Sprintf("%s · unread %d · inbox %d", conn, m.unreadIn(allKey), m.inbox.pending)
 	case m.width >= 76:
 		return fmt.Sprintf("%s · %d online · unread %d · inbox %d", conn, online, m.unreadIn(allKey), m.inbox.pending)
 	case m.width >= 52:
