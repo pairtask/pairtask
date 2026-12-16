@@ -24,6 +24,7 @@ func TestPairStatusRetiredJoinStaysInHistory(t *testing.T) {
 	req := pairingChatRequest(h, "status")
 	h.reply(req, protocol.Message{Type: protocol.TypeOperatorPairingResult, PairingResult: snapshot})
 	h.await(func() bool { return h.m.State().InFlight == 0 })
+	h.input(chatKey('h', 0)) // the history shows on h (#673)
 	view := ansi.Strip(h.m.View().Content)
 	history := strings.Index(view, "History")
 	if history < 0 {

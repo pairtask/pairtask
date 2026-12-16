@@ -66,10 +66,15 @@ type navItem struct {
 	glyph   string
 	tone    navTone
 	name    string
+	aside   string // dim words after the name: a hosted room's "@machine", or "no name set"
+	// asideCut: the aside names a machine whose sync is cut, so it is
+	// yellow, as "sync cut" is under SPACES (#673).
+	asideCut bool
 	owner   string
 	right   string // a state ("unpaired", "away 2h", "offline") or "N hosts"
 	unread  int
 	needs   int
+	notes   []navNote // dim, unnumbered lines under the row, in the column only (#673)
 }
 
 // navItems is the nav in order, numbered.
@@ -98,8 +103,12 @@ func (m *Model) navParts() navParts {
 			b.add(e)
 		}
 	}
+	direct := map[viewKey]bool{}
+	for _, p := range b.n.peers {
+		direct[p.key] = true
+	}
 	for _, key := range b.spaceKeys {
-		b.n.spaces = append(b.n.spaces, m.spaceItems(key, b.managed[key.spaceID])...)
+		b.n.spaces = append(b.n.spaces, listedAbove(m.spaceItems(key, b.managed[key.spaceID]), direct)...)
 	}
 	markHosts(b.n.spaces, b.n.peers, m.conv.selected)
 	return b.n
@@ -122,6 +131,8 @@ func (b *navBuilder) add(e conversationEntry) {
 		b.n.all = m.convItem(navAll, e, "*", "All")
 	case e.key.isRoom():
 		b.n.rooms = append(b.n.rooms, m.convItem(navRooms, e, "#", e.key.room))
+	case e.key.isHosted(): // a room on a paired machine sits with the rooms (#673)
+		b.n.rooms = append(b.n.rooms, m.hostedItem(e))
 	case e.key.isSpace():
 		b.spaceKeys = append(b.spaceKeys, e.key)
 	case e.key.isContact():
@@ -191,7 +202,7 @@ func (m *Model) peerItems(e conversationEntry, owners map[string]string) []navIt
 	c, _ := m.pendingContact(e.key)
 	tone, right := m.contactTone(e.key, c)
 	peer := navItem{kind: navConv, group: navPeers, key: e.key, view: e.view, glyph: toneGlyph(tone), tone: tone,
-		name: safe(navMachineName(c)), owner: safe(owners[e.key.contact]), right: right, unread: e.view.Unread}
+		name: safe(navMachineName(c)), aside: unnamedAside(c), owner: m.otherOwner(e.key.contact, owners[e.key.contact]), right: right, unread: e.view.Unread}
 	items := []navItem{peer}
 	if t := m.contacts.threads[e.key.contact]; t != nil {
 		for _, a := range t.directory {
@@ -290,20 +301,20 @@ func (m *Model) hostScopes() map[string]string {
 }
 
 // offlineWord is how a host the roster doesn't show online is marked:
-// "offline" when the Pairbook keeps status, else nothing, since nothing is
-// known (#612).
+// "not seen" when the Pairbook keeps status, the word /pair uses (#673),
+// else nothing, since nothing is known (#612).
 func (m *Model) offlineWord() string {
 	if m.spaceTabs.statusKnown {
-		return "offline"
+		return "not seen"
 	}
 	return ""
 }
 
 // hostItems are one host and its agents.
 func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.SpaceWorkspace, scope string) []navItem {
-	host := navItem{kind: navHost, group: navSpaces, depth: 2, key: space, name: safe(w.Name), owner: safe(p.Name), tone: toneDown, right: m.offlineWord()}
+	host := navItem{kind: navHost, group: navSpaces, depth: 2, key: space, name: safe(w.Name), owner: m.otherOwner(w.Workspace, p.Name), tone: toneDown, right: m.offlineWord()}
 	if w.Name == "" {
-		host.name = protocol.MachineLabel("", w.Workspace)
+		host.name, host.aside = machineShortID(w.Workspace), noNameSet
 	}
 	machine := scope
 	if w.Online {
@@ -317,10 +328,20 @@ func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.Spac
 	host.glyph = toneGlyph(host.tone)
 	items := []navItem{host}
 	at := agentAt{group: navSpaces, key: host.key, machine: machine, tone: host.tone, depth: 4}
+	var unshared []navItem
 	for _, a := range w.Agents {
-		items = append(items, spaceHostAgent(at, a))
+		item := spaceHostAgent(at, a)
+		if item.blocked == notSharedHere {
+			unshared = append(unshared, item) // counted under the host, not listed (#673)
+			continue
+		}
+		items = append(items, item)
 	}
-	return append(items, m.sharedAgentItems(at, w.Workspace, items)...)
+	if len(unshared) > 0 {
+		items[0].notes = append(items[0].notes, navNote{depth: 4, text: unsharedWords(len(unshared))})
+	}
+	known := append(slices.Clone(items), unshared...) // an old directory never lists an unshared one again
+	return append(items, m.sharedAgentItems(at, w.Workspace, known)...)
 }
 
 // sharedAgentItems are the agents a paired machine shares with this one
@@ -356,7 +377,7 @@ func spaceHostAgent(at agentAt, a protocol.SpaceAgent) navItem {
 
 func navReachLabel(problem string) string {
 	switch problem {
-	case "not shared with this machine":
+	case notSharedHere:
 		return "not shared"
 	case sharingUnknown:
 		return "sharing not confirmed"
@@ -369,7 +390,7 @@ func navReachLabel(problem string) string {
 func (m *Model) managedHost(c protocol.PairingContactView) []navItem {
 	key := contactKey(c.IdentityKey)
 	tone, right := m.contactTone(key, c)
-	host := []navItem{{kind: navHost, group: navSpaces, depth: 2, key: key, glyph: toneGlyph(tone), tone: tone, name: safe(navMachineName(c)), right: right}}
+	host := []navItem{{kind: navHost, group: navSpaces, depth: 2, key: key, glyph: toneGlyph(tone), tone: tone, name: safe(navMachineName(c)), aside: unnamedAside(c), right: right}}
 	at := agentAt{group: navSpaces, key: key, tone: tone, depth: 4}
 	return append(host, m.sharedAgentItems(at, c.IdentityKey, nil)...)
 }
@@ -464,7 +485,14 @@ func navMachineName(c protocol.PairingContactView) string {
 	if name := ownName(c); name != "" {
 		return name
 	}
-	return contactDisplay(c)
+	return machineShortID(c.IdentityKey)
+}
+
+// machineShortID is the four characters a machine without a name is shown
+// by, everywhere (#673).
+func machineShortID(key string) string {
+	short := protocol.ShortKey(key)
+	return short[:min(4, len(short))]
 }
 
 // contactTone is a paired machine's state and its right-hand label, as
@@ -473,14 +501,17 @@ func (m *Model) contactTone(key viewKey, c protocol.PairingContactView) (navTone
 	if k := m.pendingPairing(key); k != notPending {
 		return toneDown, k.words()
 	}
-	switch c.State {
-	case "unpaired":
+	if c.State == "unpaired" || c.UnpairedAt != nil {
 		return toneDown, "unpaired"
-	case "unreachable":
-		return toneAway, "away" + sinceLabel(c.StateSince)
 	}
-	if c.UnpairedAt != nil {
-		return toneDown, "unpaired"
+	word := stateOf(c).word // the same state as /pair (#673)
+	switch {
+	case word == wordSyncCut:
+		return toneAway, wordSyncCut
+	case c.State == "unreachable": // an older broker's word, without failure evidence
+		return toneAway, "away" + sinceLabel(c.StateSince)
+	case word == wordNotSeen:
+		return toneDown, wordNotSeen
 	}
 	return toneUp, ""
 }

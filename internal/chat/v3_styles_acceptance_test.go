@@ -51,15 +51,14 @@ func TestChatV3StylesHeaderBandSpansEveryCell(t *testing.T) {
 	chatEqual(t, "title is bold", first.Attrs&uv.AttrBold != 0, true)
 	formattingReadableStyle(t, "header", first)
 	for _, cell := range cells {
-		v3ColorEqual(t, "continuous header background", cell.Style.Bg, first.Bg)
-		v3ColorEqual(t, "continuous header foreground", cell.Style.Fg, first.Fg)
+		v3ColorEqual(t, "continuous header background", cell.Style.Bg, first.Bg) // words on it may be dim (#673)
 	}
 }
 
 func TestChatV3StylesAudienceUsesBroadcastAndErrorColors(t *testing.T) {
 	h := v3DisplayHarness(t, false)
 	warning := v3StyleAt(t, v3AudienceRow(t, h), "to everyone")
-	ack := v3StyleAt(t, formattingRow(t, h, "needs ack"), "needs ack")
+	ack := v3StyleAt(t, gutterRow(t, h), gutterBar)
 	v3ColorEqual(t, "broadcast uses warning colour", warning.Fg, ack.Fg)
 	chatEqual(t, "broadcast warning is bold", warning.Attrs&uv.AttrBold != 0, true)
 	v2Type(h, "@all @codex-1 body")

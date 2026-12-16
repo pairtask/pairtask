@@ -184,7 +184,25 @@ func (m *Model) contactSegments(key viewKey) []hintSegment {
 	}
 	segs := []hintSegment{{"to ⇄ " + safe(m.contactLabelOf(key)) + " · ", titleStyle}}
 	segs = append(segs, m.recipientSegments(key)...)
-	return append(segs, hintSegment{" · " + m.departureNote(key), mutedStyle})
+	return append(segs, m.departureSegment(key))
+}
+
+// departureSegment is when a draft leaves. A pause comes first: nothing
+// leaves until it ends. While the machine's sync is failing it is yellow:
+// delivery may be late (#673); rounds can fail while some messages still
+// get through, so it never claims they are held.
+func (m *Model) departureSegment(key viewKey) hintSegment {
+	c, ok := m.contact(key.contact)
+	if !ok {
+		return hintSegment{" · " + m.departureNote(key), mutedStyle}
+	}
+	if note := pauseNoteOf(c); note != "" {
+		return hintSegment{" · " + note, warnStyle}
+	}
+	if stateOf(c).word == wordSyncCut {
+		return hintSegment{" · " + wordSyncCut + " · delivery may be delayed", navAway} // the line names the machine already
+	}
+	return hintSegment{" · " + m.departureNote(key), mutedStyle}
 }
 
 // refreshContacts quietly reads the pairing state after a baseline, so

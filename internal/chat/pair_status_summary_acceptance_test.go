@@ -32,9 +32,9 @@ func TestPairStatusSummaryAcceptanceHonestConnectionStates(t *testing.T) {
 		{"missing", true, nil, "unknown"},
 		{"live", true, &protocol.PairingContactSummary{Sync: protocol.ContactSyncView{Live: true}}, "connected"},
 		{"unconfirmed", false, &protocol.PairingContactSummary{}, "pending"},
-		{"failed", true, &protocol.PairingContactSummary{Sync: protocol.ContactSyncView{LastAttempt: &at, LastFailure: "dial timeout", Failures: 2}}, "last attempt failed"},
+		{"failed", true, &protocol.PairingContactSummary{Sync: protocol.ContactSyncView{LastAttempt: &at, LastFailure: "dial timeout", Failures: 2}}, "sync cut"},
 		{"idle", true, &protocol.PairingContactSummary{Sync: protocol.ContactSyncView{LastSuccess: &at}}, "idle"},
-		{"never", true, &protocol.PairingContactSummary{}, "not yet observed"},
+		{"never", true, &protocol.PairingContactSummary{}, "not seen"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := contactChatRow("sha256:"+strings.Repeat("a", 64), "Remote", tc.confirmed)
@@ -68,9 +68,9 @@ func TestPairStatusSummaryAcceptanceReviewsVisibleBeforeOpeningContact(t *testin
 	v3Contains(t, view, "Waiting for you")
 	v3Contains(t, view, "3 review requests")
 	v3Contains(t, view, "Office")
-	paired, waiting := strings.Index(view, "Paired workspaces"), strings.Index(view, "Waiting for you")
-	if paired < 0 || waiting <= paired {
-		t.Fatal("paired workspaces must appear before waiting decisions")
+	waiting, all := strings.Index(view, "Waiting for you"), strings.Index(view, "ALL (")
+	if waiting < 0 || all <= waiting {
+		t.Fatal("decisions waiting for you come before the table of machines (problems first, #673)")
 	}
 	chatEqual(t, "contact never opened", h.m.State().SelectedAll, true)
 	chatEqual(t, "one snapshot suffices", h.m.State().InFlight, 0)
@@ -88,7 +88,7 @@ func TestPairStatusSummaryAcceptanceFailedRefreshKeepsSnapshot(t *testing.T) {
 	for _, text := range []string{"Retained workspace", "couldn't refresh", "showing", "summary unavailable"} {
 		v3Contains(t, view, text)
 	}
-	if strings.Contains(view, "no paired workspaces yet") {
+	if strings.Contains(view, "no paired machines yet") {
 		t.Fatal("failed refresh presented as an empty successful snapshot")
 	}
 	h.input(chatKey(tea.KeyEscape, 0))
@@ -97,7 +97,7 @@ func TestPairStatusSummaryAcceptanceFailedRefreshKeepsSnapshot(t *testing.T) {
 	h.reply(req, protocol.Message{Type: protocol.TypeOperatorPairingResult, PairingResult: &protocol.PairingSnapshot{}})
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	view = ansi.Strip(h.m.View().Content)
-	v3Contains(t, view, "no paired workspaces yet")
+	v3Contains(t, view, "no paired machines yet")
 	for _, stale := range []string{"Retained workspace", "couldn't refresh", "summary unavailable"} {
 		if strings.Contains(view, stale) {
 			t.Fatalf("successful empty refresh retained stale information %q", stale)
@@ -140,9 +140,10 @@ func TestPairStatusSummaryAcceptanceActionSectionsBeforeHistory(t *testing.T) {
 	req := pairingChatRequest(h, "status")
 	h.reply(req, response)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
+	h.input(chatKey('h', 0)) // the history shows on h (#673)
 	view := strings.ToLower(ansi.Strip(h.m.View().Content))
 	previous := -1
-	for _, section := range []string{"paired workspaces", "waiting for you", "waiting for them", "invitation", "this workspace", "history"} {
+	for _, section := range []string{"waiting for you", "all (", "waiting for them", "invite", "this machine", "old-failure"} {
 		at := strings.Index(view, section)
 		if at < 0 || at <= previous {
 			t.Fatalf("section %q missing or out of order in %s", section, view)
@@ -156,15 +157,15 @@ func TestPairStatusSummaryAcceptanceActionSectionsBeforeHistory(t *testing.T) {
 func TestPairStatusSummaryAcceptanceNamesTheLinkKind(t *testing.T) {
 	direct := contactChatRow("sha256:"+strings.Repeat("a", 64), "Laptop sandbox", true)
 	_, view := pairSummaryView(t, direct)
-	v3Contains(t, view, "· direct ·")
+	v3Contains(t, view, "direct")
 	if strings.Contains(view, "team space") {
 		t.Fatal("a direct pairing was presented as a space link")
 	}
 	viaSpace := contactChatRow("sha256:"+strings.Repeat("b", 64), "Colleague", true)
 	viaSpace.SpaceManaged = true
 	_, view = pairSummaryView(t, viaSpace)
-	v3Contains(t, view, "· via a team space ·")
-	v3Contains(t, view, "it lasts while a space you share grants this machine")
+	v3Contains(t, view, "via a space")
+	v3Contains(t, view, "the pairing lasts while that space includes both machines")
 	v3Contains(t, view, "/pair invite --repair NAME")
 	if strings.Contains(view, "pair by code") {
 		t.Fatal("a plain code was offered as the way to a direct link")

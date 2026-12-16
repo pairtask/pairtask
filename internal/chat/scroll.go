@@ -2,7 +2,6 @@ package chat
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -198,6 +197,33 @@ type panel struct {
 	rows   int    // rows at the last render, to bound scrolling
 	code   string // a pairing panel's one-time code, a space result's text; gone with the panel
 	copy   string // what "c" copies from a space result, if anything
+	// The /pair screen's selection (#673): the selected item, the machine
+	// whose details show, the action asked once, and whether history shows.
+	selected int
+	open     string
+	confirm  *shareAsk
+	history  bool
+	// focus is the selected block's rows as last built, [start, end), and
+	// follow asks the next render to scroll it into view (/agents, #673).
+	focus  [2]int
+	follow bool
+}
+
+// followFocus scrolls once so the focused block, as wrapped (at maps a
+// row to its first wrapped row), is within a page of body rows.
+func (p *panel) followFocus(at []int, body int) {
+	if !p.follow {
+		return
+	}
+	p.follow = false
+	last := len(at) - 1
+	top, bottom := at[min(p.focus[0], last)], at[min(p.focus[1], last)]
+	if bottom > p.offset+body {
+		p.offset = bottom - body
+	}
+	if top < p.offset {
+		p.offset = top
+	}
 }
 
 // scroll moves the panel by a page. A panel taller than the window shows
@@ -209,15 +235,13 @@ func (p *panel) scroll(direction, height int) {
 
 // panelBuilders are each panel's rows.
 var panelBuilders = map[string]func(*Model) []string{
-	panelHelp: (*Model).helpRows,
-	panelAgents: func(m *Model) []string {
-		return append([]string{titleStyle.Render("Agents") + mutedStyle.Render("  (Esc closes)")}, m.agentRows()...)
-	},
+	panelHelp:        (*Model).helpRows,
+	panelAgents:      (*Model).agentsPanelRows,
 	panelSpaceAgents: (*Model).spaceAgentRows,
 	panelStages:      (*Model).stageRows,
 	panelClaims:      (*Model).claimRows,
 	panelRooms:       (*Model).roomRows,
-	panelPairing:     (*Model).pairingRows,
+	panelPairing:     (*Model).pairPanelRows,
 	panelFind:        (*Model).discoveryRows,
 	panelUnpair:      (*Model).unpairRows,
 	panelReviews:     (*Model).reviewRows,
@@ -231,13 +255,17 @@ func (m *Model) panelRows(height int) []string {
 		rows = build(m)
 	}
 	var out []string
+	at := make([]int, 0, len(rows)+1) // where each row starts once wrapped
 	for _, row := range rows {
+		at = append(at, len(out))
 		out = append(out, wrap(row, max(minWidth, m.width))...)
 	}
+	at = append(at, len(out))
 	m.panel.rows = len(out)
 	if len(out) <= height {
 		return out
 	}
+	m.panel.followFocus(at, max(1, height-1))
 	// One row reports the position; every content row is reachable with PgDn.
 	body := max(1, height-1)
 	start := max(0, min(m.panel.offset, len(out)-body))
@@ -298,30 +326,6 @@ func (m *Model) toggleHelp() {
 		return
 	}
 	m.panel = &panel{kind: panelHelp}
-}
-
-// agentRows describes every known agent: online first, then seen.
-func (m *Model) agentRows() []string {
-	rows := append(m.onlineRows(), m.statusRows()...)
-	for _, id := range m.conversationIDs("") {
-		rows = append(rows, "○ "+safe(id)+"  seen in this conversation")
-	}
-	if m.agents.partial {
-		rows = append(rows, fmt.Sprintf("(presence list is partial: %d connected in total)", m.agents.total))
-	}
-	if len(rows) == 0 {
-		rows = []string{"no agents online or seen yet"}
-	}
-	return rows
-}
-
-func (m *Model) onlineRows() []string {
-	var rows []string
-	for _, a := range m.agents.list {
-		rows = append(rows, fmt.Sprintf("● %s  online · protocol v%d%s", safe(a.AgentID), a.ProtocolVersion, privateBroadcastNote(a.ProtocolVersion)))
-	}
-	sort.Strings(rows)
-	return rows
 }
 
 // privateBroadcastNote warns that an agent below v7 still broadcasts to
