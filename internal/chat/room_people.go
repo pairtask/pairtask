@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/google/uuid"
 
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -174,6 +175,10 @@ func (m *Model) leaveHostedCommand(fields []string) tea.Cmd {
 		m.status = "open the tab of the machine whose room you leave, then /rooms leave ROOM"
 		return nil
 	}
+	if m.endedTab(key) {
+		m.status = endedTabRefusal
+		return nil
+	}
 	room := fields[1]
 	req := protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpLeaveHosted, Room: room, ContactKey: key.contact}
 	if len(fields) == 2 {
@@ -194,6 +199,9 @@ func (m *Model) leaveHostedCommand(fields []string) tea.Cmd {
 // hostedRooms are the rooms of the contact's that copies for you came
 // from in the current pairing, sorted.
 func (m *Model) hostedRooms(key viewKey) []string {
+	if m.knowsHosted(key) {
+		return m.listedHosted(key) // as the machine told it (#663)
+	}
 	t := m.contacts.threads[key.contact]
 	if t == nil {
 		return nil
@@ -239,6 +247,9 @@ func (m *Model) roomPostCommand(p roomPostLine) tea.Cmd {
 	case !key.isContact():
 		m.status = "open the tab of the machine whose room it is, then /rooms post ROOM TEXT"
 		return nil
+	case m.endedTab(key):
+		m.status = endedTabRefusal
+		return nil
 	case !slices.Contains(m.hostedRooms(key), room):
 		m.status = "no copies from #" + safe(room) + " came here for you from this machine; its host adds you first"
 		return nil
@@ -247,8 +258,8 @@ func (m *Model) roomPostCommand(p roomPostLine) tea.Cmd {
 		return nil
 	}
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpRoomPost, ContactKey: key.contact,
-		ContactEpoch: m.contactEpoch(key), MessageID: uuid.NewString(), Room: room, ContactText: text}
-	m.contacts.send = &contactOp{msg: msg}
+		ContactEpoch: m.contactEpoch(key), RoomGen: m.hostedTab(key.contact, room).hostGen, MessageID: uuid.NewString(), Room: room, ContactText: text}
+	m.contacts.send = &contactOp{msg: msg, view: key}
 	m.status = "posting to #" + safe(room) + " on that machine, as you…"
 	return m.request(kindContactSend, msg, key.contact, msg.MessageID)
 }
@@ -276,13 +287,23 @@ func roomNote(v protocol.ContactMessageView) string {
 	}
 	note := " · #" + v.Room
 	if a := v.Author; a != nil {
-		who := a.Agent + "@" + a.Label
-		if a.Agent == "" {
-			who = a.Label + " (person)"
-		}
-		note += " · by " + who
+		note += " · by " + authorName(*a)
 	}
 	return mutedStyle.Render(safe(note))
+}
+
+// authorName is who wrote a relayed post: agent@workspace, or the
+// workspace's person, the workspace by its own name, else the start of
+// its key; never a bare "agent@".
+func authorName(a messaging.RoomAuthor) string {
+	where := a.Label
+	if where == "" {
+		where = protocol.ShortKey(a.Contact)
+	}
+	if a.Agent == "" {
+		return where + " (person)"
+	}
+	return a.Agent + "@" + where
 }
 
 // peopleText is a room's paired machines' people (#643): "" for none.

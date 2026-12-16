@@ -58,8 +58,9 @@ type contactThread struct {
 // so a resend after a lost answer is the same operation.
 type contactOp struct {
 	msg     protocol.Message
-	draft   string // the draft a send came from, cleared only if unchanged
-	unknown bool   // the answer was lost; resent after the reconnect
+	draft   string  // the draft a send came from, cleared only if unchanged
+	view    viewKey // the tab the draft was in, whose draft alone is cleared
+	unknown bool    // the answer was lost; resent after the reconnect
 }
 
 // contactState is every contact's thread and the operations in flight.
@@ -400,7 +401,7 @@ func (m *Model) contactDraft(contact string) (*contactOp, bool) {
 	if m.opts.Seal != nil {
 		msg.Seal = m.opts.Seal(msg) // signed once, so a retry repeats it exactly (#115)
 	}
-	return &contactOp{msg: msg, draft: draft}, true
+	return &contactOp{msg: msg, draft: draft, view: contactKey(contact)}, true
 }
 
 // contactSendResult settles the send: the draft clears only if it still
@@ -415,7 +416,7 @@ func (m *Model) contactSendResult(req pendingRequest, resp protocol.Message) tea
 		m.status = "not sent: " + refusalReason(resp)
 		return nil
 	}
-	if m.conv.selected.contact == op.msg.ContactKey && m.compose.editor.Value() == op.draft {
+	if m.conv.selected == op.view && m.compose.editor.Value() == op.draft {
 		m.compose.resetDraft()
 	}
 	t := m.contacts.thread(op.msg.ContactKey)

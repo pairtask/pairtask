@@ -69,7 +69,7 @@ var roomVerbRuns = map[string]func(*Model, roomLine) tea.Cmd{
 	"add":              func(m *Model, l roomLine) tea.Cmd { return m.roomMembersCommand(l.fields) },
 	"remove":           func(m *Model, l roomLine) tea.Cmd { return m.roomMembersCommand(l.fields) },
 	"delete":           func(m *Model, l roomLine) tea.Cmd { return m.deleteRoom(l.fields[1]) },
-	actionOpen:         func(m *Model, l roomLine) tea.Cmd { return m.openRoom(l.fields[1]) },
+	actionOpen:         func(m *Model, l roomLine) tea.Cmd { return m.openNamed(l.fields[1]) },
 	actionAddPerson:    func(m *Model, l roomLine) tea.Cmd { return m.roomPeopleCommand(l.fields) },
 	actionRemovePerson: func(m *Model, l roomLine) tea.Cmd { return m.roomPeopleCommand(l.fields) },
 	actionLeave:        func(m *Model, l roomLine) tea.Cmd { return m.leaveHostedCommand(l.fields) },

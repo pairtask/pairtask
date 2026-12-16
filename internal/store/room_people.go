@@ -322,6 +322,10 @@ type RoomPost struct {
 	OperationID, Contact, Room, Text string
 	// Epoch is the pairing the post was written for: 0 for the current one.
 	Epoch int64
+	// Gen is the membership the post was written in: 0 for the current
+	// one. A post written before a removal never goes into the next
+	// membership (#663).
+	Gen uint64
 	// InReplyTo is a copy from that room that came here, by its ID here;
 	// "" for none.
 	InReplyTo string
@@ -331,7 +335,11 @@ type RoomPost struct {
 
 // fingerprint is what the post's operation ID stands for.
 func (p RoomPost) fingerprint() []byte {
-	return operationFingerprint("room post", p.Contact, p.Room, p.Text, p.InReplyTo, strconv.FormatInt(p.Epoch, 10))
+	parts := []string{p.Room, p.Text, p.InReplyTo, strconv.FormatInt(p.Epoch, 10)}
+	if p.Gen != 0 { // a post naming no membership keeps the fingerprint it had before (#663)
+		parts = append(parts, strconv.FormatUint(p.Gen, 10))
+	}
+	return operationFingerprint("room post", p.Contact, parts...)
 }
 
 // OperatorRoomPost queues the person's post for the room's host, under
@@ -355,6 +363,10 @@ func (s *Store) OperatorRoomPost(ctx context.Context, p RoomPost) (ContactSent, 
 	return sent, err
 }
 
+// sameMembership: the post was written in the membership open now, or
+// names none.
+func (p RoomPost) sameMembership(in presence) bool { return p.Gen == 0 || p.Gen == in.gen }
+
 // heldSend is a replayed send as it was queued.
 func heldSend(ctx context.Context, tx *sql.Tx, key messageKey, sent *ContactSent) error {
 	held, _, err := messageRow(ctx, tx, key)
@@ -367,22 +379,33 @@ func heldSend(ctx context.Context, tx *sql.Tx, key messageKey, sent *ContactSent
 	return err
 }
 
+// postMembership is the pairing and presence a post goes under:
+// ErrNotInHostedRoom when it was written for another pairing, or the
+// person isn't in the room, or is in it under another membership.
+func postMembership(ctx context.Context, tx *sql.Tx, p RoomPost) (pairingKey, presence, error) {
+	k, err := currentPairing(ctx, tx, p.Contact)
+	if err != nil {
+		return k, presence{}, err
+	}
+	if p.Epoch != 0 && p.Epoch != k.epoch {
+		return k, presence{}, ErrNotInHostedRoom
+	}
+	in, err := readPresence(ctx, tx, hostedRoom{k, p.Room})
+	if err == nil && !p.takenBy(in) {
+		err = ErrNotInHostedRoom
+	}
+	return k, in, err
+}
+
+// takenBy: the presence is open, in the membership the post names.
+func (p RoomPost) takenBy(in presence) bool { return in.open() && p.sameMembership(in) }
+
 // roomPostMessage is the post as it travels: the person's own, under its
 // open generation, answering the host's message its parent is a copy of.
 func roomPostMessage(ctx context.Context, tx *sql.Tx, p RoomPost) (messaging.Message, error) {
-	k, err := currentPairing(ctx, tx, p.Contact)
+	k, in, err := postMembership(ctx, tx, p)
 	if err != nil {
 		return messaging.Message{}, err
-	}
-	if p.Epoch != 0 && p.Epoch != k.epoch {
-		return messaging.Message{}, ErrNotInHostedRoom
-	}
-	in, err := readPresence(ctx, tx, hostedRoom{k, p.Room})
-	if err != nil {
-		return messaging.Message{}, err
-	}
-	if !in.open() {
-		return messaging.Message{}, ErrNotInHostedRoom
 	}
 	reply, err := roomCopyParent(ctx, tx, k, p)
 	m := messaging.Message{ID: p.OperationID, Text: p.Text, Room: p.Room, ReplyTo: reply,

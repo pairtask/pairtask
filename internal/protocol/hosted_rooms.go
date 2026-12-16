@@ -36,3 +36,12 @@ func ValidateHostedRooms(m Message) error {
 	}
 	return validContactKey(m.ContactKey)
 }
+
+// AgentHostedRoom is a room a paired workspace hosts that an agent here
+// is in, as that workspace told this side (#663): the host by its full key
+// and this side's name for it. Post there with send's workspace and room.
+type AgentHostedRoom struct {
+	Room      string `json:"room"`
+	Workspace string `json:"workspace"`
+	Label     string `json:"label,omitempty"`
+}

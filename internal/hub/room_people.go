@@ -74,7 +74,7 @@ func (h *Hub) contactRoomPost(ctx context.Context, req operatorRequest, auditID 
 		return protocol.Message{}, &routingError{protocol.ErrInvalidRoom, err.Error()}
 	}
 	sent, err := h.store.OperatorRoomPost(ctx, store.RoomPost{OperationID: msg.MessageID, Contact: msg.ContactKey, Room: msg.Room,
-		Text: msg.ContactText, Epoch: msg.ContactEpoch, InReplyTo: msg.InReplyTo, AuditID: auditID, Now: h.contactNow()})
+		Text: msg.ContactText, Epoch: msg.ContactEpoch, Gen: msg.RoomGen, InReplyTo: msg.InReplyTo, AuditID: auditID, Now: h.contactNow()})
 	if err != nil {
 		return protocol.Message{}, roomPostRefusal(err)
 	}

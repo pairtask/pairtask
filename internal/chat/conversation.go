@@ -28,6 +28,11 @@ type viewKey struct {
 	room    string // a room (#153); empty otherwise
 	contact string // a paired workspace's identity fingerprint (#178); empty otherwise
 	spaceID string // a pinned Pairbook space; empty otherwise
+	// A room on a paired machine (#663) is contact and room, in the
+	// membership it was opened in: that pairing and generation. A tab of
+	// an ended membership keeps its draft, and never posts.
+	hostEpoch int64
+	hostGen   uint64
 }
 
 var allKey = viewKey{}
@@ -70,6 +75,8 @@ func (k viewKey) label() string {
 		return "All"
 	case k.isRoom():
 		return "#" + safe(k.room)
+	case k.isHosted():
+		return hostedLabel(k)
 	case k.isContact():
 		return contactLabel(k.contact)
 	case k.isSpace():
@@ -215,6 +222,7 @@ func (m *Model) liveViews() keySet {
 		live.add(roomKey(r.ID))
 	}
 	live.addAll(m.contactViews())
+	live.addAll(m.hostedViews())
 	live.addAll(m.requestViews())
 	live.addAll(m.spaceViews())
 	live.add(m.conv.selected)

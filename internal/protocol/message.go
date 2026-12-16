@@ -238,6 +238,7 @@ type Message struct {
 	Mentions            []string            `json:"mentions,omitempty"`             // operator msg to a room or group: the members it addresses (#164); attention, not routing
 	Assignment          *AssignmentView     `json:"assignment,omitempty"`           // operator msg to an agent its tag assigned (#278); set by the broker only
 	Rooms               []string            `json:"rooms,omitempty"`                // v9 hello: rooms to join; welcome, room_result: the agent's rooms
+	MemberRooms         []AgentHostedRoom   `json:"member_rooms,omitempty"`         // room_result: rooms paired workspaces host that the agent is in (#663)
 	RoomOp              string              `json:"room_op,omitempty"`              // operator_room: what to do
 	RoomPerson          bool                `json:"person,omitempty"`               // operator_room leave_hosted: this workspace's person leaves, not an agent (#643)
 	HostedRooms         *HostedRoomList     `json:"hosted_rooms,omitempty"`         // operator_room_result for hosted_rooms
@@ -330,6 +331,7 @@ type Message struct {
 	ContactBefore       int64                    `json:"contact_before,omitempty"`        // operator_contact list: a cursor, 0 for the newest
 	ContactAfter        *int64                   `json:"contact_after,omitempty"`         // operator_contact list: the oldest messages above this cursor, 0 for the very oldest (#425)
 	ContactEpoch        int64                    `json:"contact_epoch,omitempty"`         // operator_contact read and ack: the pairing, 0 for the current one; unpair: the epoch shown (#276)
+	RoomGen             uint64                   `json:"room_gen,omitempty"`              // operator_contact room_post: the membership the draft was written in, 0 for any (#663)
 	ContactMessage      *ContactMessageView      `json:"contact_message,omitempty"`       // operator_contact_result for send
 	ContactPage         *ContactMessagePage      `json:"contact_page,omitempty"`          // operator_contact_result for list and read
 	ContactSync         *ContactSyncView         `json:"contact_sync,omitempty"`          // operator_contact_result for sync

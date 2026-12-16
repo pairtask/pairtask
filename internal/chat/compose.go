@@ -181,6 +181,9 @@ func (m *Model) enter() tea.Cmd {
 		m.afterEdit()
 		return nil
 	}
+	if m.conv.selected.isHosted() {
+		return m.hostedSubmit(m.conv.selected) // a room on a paired machine (#663)
+	}
 	if m.conv.selected.isContact() {
 		return m.contactSubmit() // a contact tab sends to the workspace
 	}
