@@ -89,6 +89,7 @@ type messageWiring struct {
 	lastControl map[string]time.Time
 	notices     chan struct{}
 	holds       string // the holds last announced, as holdsMark writes them (#511)
+	rooms       bool   // a round changed this side's rooms; the Run goroutine announces it (#663)
 }
 
 // init readies the wiring with the hub's announcement signal; New calls it.
@@ -131,10 +132,30 @@ func (h *Hub) announceMessages() {
 		contacts = append(contacts, c)
 	}
 	clear(w.pending)
+	rooms := w.rooms
+	w.rooms = false
 	w.mu.Unlock()
 	slices.Sort(contacts)
 	for _, c := range contacts {
 		h.emit(protocol.SessionEvent{Kind: protocol.EventContactMessagesChanged, ContactKey: c})
+	}
+	if rooms {
+		h.emit(protocol.SessionEvent{Kind: protocol.EventRoomsChanged})
+	}
+}
+
+// RoomsChanged notes that a round changed this side's rooms; the Run
+// goroutine announces it with the contacts' changes. Safe from any
+// goroutine; it never blocks.
+func (h *Hub) RoomsChanged() {
+	w := &h.msgs
+	w.init()
+	w.mu.Lock()
+	w.rooms = true
+	w.mu.Unlock()
+	select {
+	case w.changed <- struct{}{}:
+	default:
 	}
 }
 
