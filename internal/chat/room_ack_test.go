@@ -80,7 +80,7 @@ func boolInt(b bool) int {
 
 func TestRoomAckAllInARoomTabAcknowledgesOnlyThatRoom(t *testing.T) {
 	h := roomAckHarness(t, true)
-	v3Contains(t, ansi.Strip(h.m.View().Content), "2 need ack in #alpha · /ack all")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "!2 to ack here · /ack all")
 	v2Command(h, "/ack all")
 	status := h.take(protocol.TypeOperatorInboxStatus)
 	usage := roomAckStatus()

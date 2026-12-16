@@ -312,6 +312,19 @@ func (m *Model) peopleText(r protocol.RoomInfo) string {
 	if len(r.People) == 0 {
 		return ""
 	}
+	text := "  · people: " + strings.Join(m.peopleNames(r), ", ")
+	if r.PeopleTruncated {
+		text += fmt.Sprintf(" (+%d more)", r.PeopleTotal-len(r.People))
+	}
+	return text
+}
+
+// peopleNames are a room's people from paired machines, each as its name
+// and machine, or the machine alone.
+func (m *Model) peopleNames(r protocol.RoomInfo) []string {
+	if len(r.People) == 0 {
+		return nil
+	}
 	owners := labelOwners(append(peopleMachines(r.People), m.pairedMachines()...))
 	names := make([]string, 0, len(r.People))
 	for _, p := range r.People {
@@ -319,13 +332,9 @@ func (m *Model) peopleText(r protocol.RoomInfo) string {
 		if p.PersonName != "" {
 			label = p.PersonName + " (" + label + ")"
 		}
-		names = append(names, label)
+		names = append(names, safe(label))
 	}
-	text := "  · people: " + safe(strings.Join(names, ", "))
-	if r.PeopleTruncated {
-		text += fmt.Sprintf(" (+%d more)", r.PeopleTotal-len(r.People))
-	}
-	return text
+	return names
 }
 
 // personName names a person by its machine's name, with the start of

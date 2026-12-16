@@ -31,6 +31,8 @@ var (
 	// surprise.
 	bandStyle     = lipgloss.NewStyle().Background(lipgloss.Color("237")).Foreground(lipgloss.Color("252"))
 	bandTitle     = bandStyle.Bold(true)
+	bandMuted     = bandStyle.Foreground(lipgloss.Color("245"))
+	bandCmd       = bandStyle.Foreground(lipgloss.Color("73"))
 	bandWarn      = bandStyle.Foreground(lipgloss.Color("214")).Bold(true)
 	everyoneStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("179")).Bold(true)
 	ruleStyle     = lipgloss.NewStyle().Faint(true)
@@ -183,11 +185,44 @@ func (m *Model) layoutBottom(l *frameLayout, rest int) int {
 // titleBand is one colour band across the width with the title alone; the
 // facts live in the footer, where the eye is while typing.
 func (m *Model) titleBand() string {
+	if m.conv.selected.isRoom() {
+		return m.roomBar(m.conv.selected.room)
+	}
 	title := chatTitle
 	if m.width < 52 {
 		title = "operator chat"
 	}
 	return bandTitle.Render(title) + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(title))))
+}
+
+// roomBar is a room tab's top band (#673): the room, who is in it, and at
+// the right the command that lists every member, all cut to the width.
+func (m *Model) roomBar(room string) string {
+	left := bandTitle.Render("# "+safe(room)) + bandMuted.Render("   "+strings.Join(m.roomMemberNames(room), " · "))
+	hint := bandCmd.Render("/rooms")
+	used := ansi.StringWidth(left)
+	if gap := m.width - used - ansi.StringWidth(hint); gap >= 2 {
+		return left + bandStyle.Render(strings.Repeat(" ", gap)) + hint
+	}
+	left = ansi.Truncate(left, m.width, "…")
+	return left + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(left))))
+}
+
+// roomMemberNames are a room's members as its bar names them: agents here,
+// paired machines' agents as agent@machine, people, then you.
+func (m *Model) roomMemberNames(room string) []string {
+	r := m.roomInfo(room)
+	names := make([]string, 0, len(r.Members)+len(r.RemoteMembers)+len(r.People)+2)
+	for _, id := range r.Members {
+		names = append(names, safe(id))
+	}
+	if r.MembersTruncated {
+		names = append(names, fmt.Sprintf("+%d more", r.MembersTotal-len(r.Members)))
+	}
+	for _, rm := range r.RemoteMembers {
+		names = append(names, safe(rm.Agent+"@"+rm.Workspace))
+	}
+	return append(append(names, m.peopleNames(r)...), "you")
 }
 
 // footer is the colour band under the input. Its parts come in priority
@@ -475,7 +510,7 @@ func (m *Model) audienceText(a audience) string {
 		r := m.compose.reply
 		return fmt.Sprintf("reply to #%d → %s · Esc cancels", r.seq, safe(r.sender))
 	case a.room != "":
-		return fmt.Sprintf("to #%s (%s)", safe(a.room), memberCount(m.roomInfo(a.room))) + m.addressedIn(roomKey(a.room), a.mentions)
+		return fmt.Sprintf("to #%s  %s", safe(a.room), memberCount(m.roomInfo(a.room))) + m.addressedIn(roomKey(a.room), a.mentions)
 	case a.everyone:
 		return fmt.Sprintf("to everyone (%d online%s)", len(m.agents.list), m.partialNote())
 	}
