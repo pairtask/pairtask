@@ -86,7 +86,7 @@ func (m *Model) tabLines(key viewKey) contactLayout {
 		}
 		l.lines = append(l.lines, renderLine{}) // a separator, which shows no message
 		from := len(l.lines)
-		l.lines = append(l.lines, m.messageLines(c, v, t)...)
+		l.lines = append(l.lines, withGutter(m.messageLines(c, v, t), contactGutter(v))...)
 		l.spans = append(l.spans, contactSpan{id: v.ID, direction: v.Direction, epoch: v.PairingEpoch, cursor: v.Cursor, from: from, upto: len(l.lines),
 			unread: v.Direction == "in" && unreadHere(v)})
 	}

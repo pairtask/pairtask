@@ -71,10 +71,11 @@ func (m *Model) messageHead(s contactSides, v protocol.ContactMessageView) []ren
 		head += mutedStyle.Render(" [remote]") + ackMark(v)
 	}
 	head += roomNote(v)
-	if ansi.StringWidth(head) <= m.transcriptWidth() {
+	width := m.transcriptWidth() - gutterWidth // the gutter goes before it (#673)
+	if ansi.StringWidth(head) <= width {
 		return []renderLine{{text: head}}
 	}
-	return wrappedRows(head, wrap(head, m.transcriptWidth()), flush)
+	return wrappedRows(head, wrap(head, width), flush)
 }
 
 // senderStyled colors the sender as local chat does: this side's operator

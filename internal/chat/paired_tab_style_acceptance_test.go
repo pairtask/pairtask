@@ -81,7 +81,7 @@ func TestPairedTabStyleAcceptancePendingMarkMatchesLocalAndClearsAfterAck(t *tes
 	localPending := v3StyleAt(t, gutterRow(t, local), gutterBar)
 	h, _ := ackContactHarness(t, true, protocol.ContactAckSummary{Unacked: 1, AckUpto: 13}, ackContactRow(13, "needs_ack"))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
-	pending := v3StyleAt(t, formattingRow(t, h, "needs ack"), "needs ack")
+	pending := v3StyleAt(t, gutterRow(t, h), gutterBar)
 	v3ColorEqual(t, "paired pending mark uses local pending colour", pending.Fg, localPending.Fg)
 	chatEqual(t, "paired pending mark has local emphasis", pending.Attrs&uv.AttrBold, localPending.Attrs&uv.AttrBold)
 	line := ansi.Strip(formattingRow(t, h, "MESSAGE 13"))
@@ -107,7 +107,7 @@ func TestPairedTabStyleAcceptanceMonochromeAndNarrowKeepMeaningWithoutMutation(t
 		v2FrameFits(t, h, width, 36)
 		view := ansi.Strip(h.m.View().Content)
 		v3Contains(t, view, "⇄ remote")
-		v3Contains(t, strings.Join(strings.Fields(view), " "), "needs ack")
+		v3Contains(t, view, gutterBar) // the bar means it without colour
 		v3Contains(t, view, "MESSAGE 13")
 		chatEqual(t, "render never queues human acknowledgment", len(h.m.State().QueuedAcks), 0)
 		chatEqual(t, "render never mutates broker", h.m.State().InFlight, 0)

@@ -54,8 +54,19 @@ func gutterReviewCheck(t *testing.T, h *chatHarness, want string, needed bool) {
 	if got := gutterReviewDrag(t, h, y, end); got != want {
 		t.Errorf("body copied %q, want %q", got, want)
 	}
-	if got := gutterReviewDrag(t, h, y-1, end); strings.Contains(got, "▌") || !strings.HasSuffix(got, "\n"+want) || !strings.Contains(got, "author") {
-		t.Errorf("header copied %q", got)
+	checkGutterHeaderCopy(t, gutterReviewDrag(t, h, y-1, end), want)
+}
+
+func checkGutterHeaderCopy(t *testing.T, got, want string) {
+	t.Helper()
+	if strings.Contains(got, "▌") {
+		t.Errorf("copied gutter in %q", got)
+	}
+	if !strings.Contains(got, "author") {
+		t.Errorf("missing header author in %q", got)
+	}
+	if !strings.HasSuffix(got, "\n"+want) {
+		t.Errorf("header selection changed body in %q", got)
 	}
 }
 
