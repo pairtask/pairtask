@@ -16,8 +16,16 @@ func TestRoomReviewMachineLabels(t *testing.T) {
 			{Agent: "codex-1", Workspace: label, Contact: "sha256:" + strings.Repeat("b", 64)},
 		}}
 		names := m.roomMemberNames(r)
-		if len(names) != 3 || names[0] == names[1] || strings.HasSuffix(names[0], "@") {
-			t.Errorf("two machines, same agent ID: %q", names)
+		if len(names) != 3 {
+			t.Fatalf("want two machines and you, got %q", names)
+		}
+		if names[0] == names[1] {
+			t.Errorf("indistinguishable machines: %q", names)
+		}
+		for _, name := range names[:2] {
+			if strings.HasSuffix(name, "@") {
+				t.Errorf("missing machine in %q", name)
+			}
 		}
 	}
 }

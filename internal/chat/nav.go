@@ -325,19 +325,20 @@ func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.Spac
 	host.glyph = toneGlyph(host.tone)
 	items := []navItem{host}
 	at := agentAt{group: navSpaces, key: host.key, machine: machine, tone: host.tone, depth: 4}
-	unshared := 0
+	var unshared []navItem
 	for _, a := range w.Agents {
 		item := spaceHostAgent(at, a)
 		if item.blocked == notSharedHere {
-			unshared++ // counted under the host, not listed (#673)
+			unshared = append(unshared, item) // counted under the host, not listed (#673)
 			continue
 		}
 		items = append(items, item)
 	}
-	if unshared > 0 {
-		items[0].notes = append(items[0].notes, navNote{depth: 4, text: unsharedWords(unshared)})
+	if len(unshared) > 0 {
+		items[0].notes = append(items[0].notes, navNote{depth: 4, text: unsharedWords(len(unshared))})
 	}
-	return append(items, m.sharedAgentItems(at, w.Workspace, items)...)
+	known := append(slices.Clone(items), unshared...) // an old directory never lists an unshared one again
+	return append(items, m.sharedAgentItems(at, w.Workspace, known)...)
 }
 
 // sharedAgentItems are the agents a paired machine shares with this one

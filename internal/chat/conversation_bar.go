@@ -144,6 +144,9 @@ func (m *Model) stripLabel(it navItem) string {
 	case navAll:
 		return titleStyle.Render("All")
 	case navRooms:
+		if it.aside != "" { // a room on a paired machine, apart from one here of the same name (#673)
+			return "#" + it.name + " " + mutedStyle.Render(it.aside)
+		}
 		return "#" + it.name
 	case navHere:
 		return agentNameStyle(it.name).Render(it.name)
