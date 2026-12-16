@@ -18,29 +18,37 @@ func everyoneMessage() m.Message {
 // and a message without the flag keeps its eight-field frame.
 func TestEveryoneRoutedRoundTrip(t *testing.T) {
 	msg := everyoneMessage()
-	wire, err := m.EncodeRouted(msg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := m.DecodeRouted(wire)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.Operator || got.Hash() != msg.Hash() {
+	wire := encodeRouted(t, msg)
+	if got := decodeRouted(t, wire); !got.Operator || got.Hash() != msg.Hash() {
 		t.Fatalf("decoded %+v", got)
 	}
 	plain := msg
 	plain.Operator = false
-	short, err := m.EncodeRouted(plain)
-	if err != nil {
-		t.Fatal(err)
-	}
+	short := encodeRouted(t, plain)
 	if len(wire) <= len(short) {
 		t.Fatal("the flag didn't add a field")
 	}
-	if back, err := m.DecodeRouted(short); err != nil || back.Operator {
-		t.Fatalf("plain decoded %+v, %v", back, err)
+	if decodeRouted(t, short).Operator {
+		t.Fatal("a plain frame decoded with the flag")
 	}
+}
+
+func encodeRouted(t *testing.T, msg m.Message) []byte {
+	t.Helper()
+	wire, err := m.EncodeRouted(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wire
+}
+
+func decodeRouted(t *testing.T, wire []byte) m.Message {
+	t.Helper()
+	got, err := m.DecodeRouted(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
 }
 
 // The flag is part of the message's identity only when set: a message
