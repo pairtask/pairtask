@@ -484,9 +484,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.consent != nil { // the held-request preview takes every key first (#293)
 		return m.consentKey(msg)
 	}
-	if m.consentOpening != "" && msg.String() == "esc" {
-		m.cancelConsentOpening()
-		return nil
+	if cmd, handled := m.pendingKey(msg); handled {
+		return cmd
 	}
 	if cmd, handled := m.globalKey(msg); handled {
 		return cmd
@@ -542,6 +541,9 @@ func altDigit(key string) (int, bool) {
 // panelKey: Esc closes the panel, and "/" starts a command over it, so a
 // panel opened by a command doesn't have to be closed to type the next one.
 func (m *Model) panelKey(msg tea.KeyPressMsg) tea.Cmd {
+	if cmd, handled := m.screenKey(msg); handled {
+		return cmd
+	}
 	switch {
 	case msg.String() == "esc":
 		m.panel = nil
@@ -551,6 +553,18 @@ func (m *Model) panelKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.openCommandLine()
 	}
 	return nil
+}
+
+// screenKey gives a key to the /pair or /agents screen when one is open
+// and takes it.
+func (m *Model) screenKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	switch m.panel.kind {
+	case panelPairing:
+		return m.pairPanelKey(msg)
+	case panelAgents:
+		return nil, m.agentsPanelKey(msg)
+	}
+	return nil, false
 }
 
 func (m *Model) ensureCommandLine() {
@@ -592,4 +606,17 @@ func (m *Model) resize(size tea.WindowSizeMsg) {
 	for _, v := range m.conv.saved {
 		v.compose.setWidth(m.editorWidth(m.width >= boxMinWidth))
 	}
+}
+
+// pendingKey is a key something pending takes first: Esc while a held
+// request opens, and any key while the /pair screen asks y or n (#673).
+func (m *Model) pendingKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	if m.consentOpening != "" && msg.String() == "esc" {
+		m.cancelConsentOpening()
+		return nil, true
+	}
+	if m.confirming() {
+		return m.shareConfirmKey(msg), true
+	}
+	return nil, false
 }

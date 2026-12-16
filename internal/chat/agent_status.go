@@ -8,7 +8,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/pairtask/pairtask/internal/protocol"
-	"github.com/pairtask/pairtask/internal/status"
 )
 
 // Agent status is what each agent declared it is doing (protocol v6), shown
@@ -30,6 +29,9 @@ type statusView struct {
 	inFlight  bool // a status refresh is pending
 	dirty     bool // another status_changed arrived meanwhile
 	ticking   bool // an age refresh is scheduled
+	// forgot is the declaration /forget dropped from /agents, by agent;
+	// a newer declaration shows the agent again (#673).
+	forgot map[string]time.Time
 }
 
 // statusTick re-renders the ages; no network traffic.
@@ -140,59 +142,6 @@ func (m *Model) statusRow() string {
 	return agentStyle(st.AgentID).Render(parts[0]) + mutedStyle.Render(" · "+strings.Join(parts[1:], " · "))
 }
 
-// statusRows are the /agents details: one block per agent with a status.
-func (m *Model) statusRows() []string {
-	ids := make([]string, 0, len(m.statuses.byAgent))
-	for id := range m.statuses.byAgent {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	var rows []string
-	for _, id := range ids {
-		// A rule ends the presence list and a blank line each agent's block,
-		// so a status and its claims read as one unit.
-		rows = append(rows, m.blockSeparator(rows))
-		rows = append(rows, statusBlock(m.statuses.byAgent[id])...)
-		rows = append(rows, m.agentClaimLines(id)...)
-	}
-	if silent := m.undeclared(); len(silent) > 0 {
-		rows = append(rows, m.blockSeparator(rows))
-		for _, id := range silent {
-			rows = append(rows, mutedStyle.Render("· "+safe(id)+"  "+m.missingStatus()))
-			rows = append(rows, m.agentClaimLines(id)...)
-		}
-	}
-	if m.statuses.truncated {
-		rows = append(rows, "", fmt.Sprintf("(status list is partial: %d agents have a status)", m.statuses.total))
-	}
-	if note := m.claimsPartialNote(); note != "" {
-		rows = append(rows, "", note)
-	}
-	return rows
-}
-
-// blockSeparator is the rule under the presence list, then a blank line
-// between agents.
-func (m *Model) blockSeparator(rows []string) string {
-	if len(rows) == 0 {
-		return ruleStyle.Render(strings.Repeat("─", 24))
-	}
-	return ""
-}
-
-// undeclared is the online agents without a loaded status; see missingStatus
-// for what that absence means.
-func (m *Model) undeclared() []string {
-	var ids []string
-	for _, a := range m.agents.list {
-		if _, ok := m.statuses.byAgent[a.AgentID]; !ok {
-			ids = append(ids, a.AgentID)
-		}
-	}
-	sort.Strings(ids)
-	return ids
-}
-
 // missingStatus says what an online agent's absent status means: only a
 // complete status list proves none was declared.
 func (m *Model) missingStatus() string {
@@ -220,35 +169,6 @@ func (m *Model) copyRef(agent string) tea.Cmd {
 		return tea.SetClipboard(st.Ref)
 	}
 	return nil
-}
-
-func statusBlock(st protocol.AgentStatus) []string {
-	head := "◆ " + safe(st.AgentID) + "  " + st.State
-	if st.Task != "" {
-		head += " · " + safe(st.Task)
-	}
-	var detail []string
-	if st.Step != "" {
-		detail = append(detail, "step "+safe(st.Step))
-	}
-	if st.WaitingOn != "" {
-		detail = append(detail, "waiting on "+st.WaitingOn)
-	}
-	if st.Ref != "" {
-		detail = append(detail, "ref "+safe(status.ShortRef(st.Ref)))
-	}
-	when := "declared " + age(st.DeclaredAt) + " ago · " + activityText(st)
-	if st.MayBeStale(time.Now()) {
-		when += " · may be stale: not declared again for over 2h"
-	}
-	if !st.Connected {
-		when += " · from a previous session (offline or replaced)"
-	}
-	rows := []string{agentStyle(st.AgentID).Render(head)}
-	if len(detail) > 0 {
-		rows = append(rows, "    "+strings.Join(detail, " · "))
-	}
-	return append(rows, mutedStyle.Render("    "+when))
 }
 
 // activityText names the observed activity and where it came from; without

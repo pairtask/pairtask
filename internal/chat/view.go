@@ -2,6 +2,7 @@ package chat
 
 import (
 	"fmt"
+	"github.com/pairtask/pairtask/internal/protocol"
 	"hash/fnv"
 	"strconv"
 	"strings"
@@ -31,7 +32,10 @@ var (
 	// surprise.
 	bandStyle     = lipgloss.NewStyle().Background(lipgloss.Color("237")).Foreground(lipgloss.Color("252"))
 	bandTitle     = bandStyle.Bold(true)
+	bandMuted     = bandStyle.Foreground(lipgloss.Color("248"))
+	bandCmd       = bandStyle.Foreground(lipgloss.Color("73"))
 	bandWarn      = bandStyle.Foreground(lipgloss.Color("214")).Bold(true)
+	bandCut       = bandStyle.Foreground(lipgloss.Color("#D9A441")) // the nav's sync-cut yellow
 	everyoneStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("179")).Bold(true)
 	ruleStyle     = lipgloss.NewStyle().Faint(true)
 	// A paired workspace's tab is a slate band, apart from the local tabs
@@ -183,11 +187,72 @@ func (m *Model) layoutBottom(l *frameLayout, rest int) int {
 // titleBand is one colour band across the width with the title alone; the
 // facts live in the footer, where the eye is while typing.
 func (m *Model) titleBand() string {
+	if m.conv.selected.isRoom() {
+		return m.roomBar()
+	}
+	if m.conv.selected.isHosted() {
+		return m.hostedBar()
+	}
+	if m.conv.selected.common() {
+		return m.allBar()
+	}
 	title := chatTitle
 	if m.width < 52 {
 		title = "operator chat"
 	}
 	return bandTitle.Render(title) + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(title))))
+}
+
+// allBar is the All tab's band, shaped as a room's (#673): its name, then
+// dim what it holds, cut to the width.
+func (m *Model) allBar() string {
+	text := bandTitle.Render("All") + bandMuted.Render("   every room and direct message")
+	text = ansi.Truncate(text, m.width, "…")
+	return text + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(text))))
+}
+
+// roomBar is a room tab's top band (#673): the room, who is in it, and at
+// the right the command that lists every member, all cut to the width.
+func (m *Model) roomBar() string {
+	r := m.roomInfo(m.conv.selected.room)
+	left := bandTitle.Render("# "+safe(m.conv.selected.room)) + bandMuted.Render("   "+strings.Join(m.roomMemberNames(r), " · "))
+	hint := bandCmd.Render("/rooms")
+	used := ansi.StringWidth(left)
+	if gap := m.width - used - ansi.StringWidth(hint); gap >= 2 {
+		return left + bandStyle.Render(strings.Repeat(" ", gap)) + hint
+	}
+	left = ansi.Truncate(left, m.width, "…")
+	return left + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(left))))
+}
+
+// hostedBar is a room on a paired machine's band: its name, then its
+// machine, yellow with the reason while that machine's sync is cut (#673).
+func (m *Model) hostedBar() string {
+	host, cut := m.roomHost(m.conv.selected)
+	left := bandTitle.Render("# "+safe(m.conv.selected.room)) + bandMuted.Render("   "+host)
+	if cut {
+		left = bandTitle.Render("# "+safe(m.conv.selected.room)) + bandCut.Render("   "+host+" · sync cut")
+	}
+	left = ansi.Truncate(left, m.width, "…")
+	return left + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(left))))
+}
+
+// roomMemberNames are a room's members as its bar names them: agents here,
+// paired machines' agents as agent@machine, people, then you.
+func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
+	names := make([]string, 0, len(r.Members)+len(r.RemoteMembers)+len(r.People)+2)
+	for _, id := range r.Members {
+		names = append(names, safe(id))
+	}
+	if r.MembersTruncated {
+		names = append(names, fmt.Sprintf("+%d more", r.MembersTotal-len(r.Members)))
+	}
+	agents := remoteAgents(r.RemoteMembers)
+	owners := labelOwners(agents)
+	for _, a := range agents {
+		names = append(names, safe(a.agent+"@"+a.barLabel(owners)))
+	}
+	return append(append(names, m.peopleNames(r)...), "you")
 }
 
 // footer is the colour band under the input. Its parts come in priority
@@ -200,14 +265,28 @@ func (m *Model) footer() string {
 	if status != "" {
 		parts = append(parts, bandTitle.Render(ansi.Truncate(status, m.width, "…")))
 	}
-	parts = append(parts, m.reminders()...)
-	parts = append(parts, bandStyle.Render(m.facts()))
-	if summary := m.statusSummary(); summary != "" {
-		parts = append(parts, bandStyle.Render(summary)) // lowest priority: dropped first
-	}
+	parts = append(parts, m.footerSections()...)
 	left, used := fitParts(parts, m.width)
 	right, used := m.keyHint(status, used)
 	return left + right + bandStyle.Render(strings.Repeat(" ", max(0, m.width-used)))
+}
+
+// footerSections are the reminders, the facts and the agents' summary; with
+// /agents open, its counts and the connection instead (#673).
+func (m *Model) footerSections() []string {
+	if m.panel != nil && m.panel.kind == panelAgents {
+		return m.agentsFooter()
+	}
+	reminders := m.reminders()
+	facts := bandStyle.Render(m.facts())
+	if len(reminders) > 0 {
+		facts = sectionBreak + facts // what to act on, apart from the connection (#673)
+	}
+	parts := append(reminders, facts)
+	if summary := m.statusSummary(); summary != "" {
+		parts = append(parts, bandStyle.Render(summary)) // lowest priority: dropped first
+	}
+	return parts
 }
 
 // reminders are the footer's non-empty reminders, in priority order.
@@ -236,23 +315,30 @@ func (m *Model) keyHint(status string, used int) (string, int) {
 func fitParts(parts []string, width int) (string, int) {
 	line, used := "", 0
 	for _, part := range parts {
+		joiner := " · "
+		if rest, ok := strings.CutPrefix(part, sectionBreak); ok {
+			part, joiner = rest, "  │  "
+		}
 		need := ansi.StringWidth(part)
 		if line == "" && need > width {
 			part, need = ansi.Truncate(part, width, "…"), width
 		}
 		if line != "" {
-			need += 3
+			need += ansi.StringWidth(joiner)
 		}
 		if used+need > width {
 			continue
 		}
 		if line != "" {
-			line += bandStyle.Render(" · ")
+			line += bandStyle.Render(joiner)
 		}
 		line, used = line+part, used+need
 	}
 	return line, used
 }
+
+// sectionBreak starts a footer part that a rule, not a dot, sets apart.
+const sectionBreak = "\x00"
 
 // facts is the connection state and the counts, shorter on narrow terminals.
 func (m *Model) facts() string {
@@ -260,14 +346,29 @@ func (m *Model) facts() string {
 	if m.conn == Connected && !m.baseline {
 		conn = "syncing"
 	}
-	online := len(m.agents.list)
+	online, unread := len(m.agents.list), m.unreadIn(allKey)
+	if m.panel != nil && m.panel.kind == panelAgents { // its counts precede the facts (#673)
+		return m.agentsFacts(conn)
+	}
 	switch {
 	case m.width >= 76:
-		return fmt.Sprintf("%s · %d online · unread %d · inbox %d", conn, online, m.unreadIn(allKey), m.inbox.pending)
+		return fmt.Sprintf("%s · %d online · unread %d · inbox %d", conn, online, unread, m.inbox.pending)
 	case m.width >= 52:
-		return fmt.Sprintf("%s · %d online · %d unread", conn, online, m.unreadIn(allKey))
+		return fmt.Sprintf("%s · %d online · %d unread", conn, online, unread)
 	}
-	return fmt.Sprintf("%s · %d on · %d new", conn, online, m.unreadIn(allKey))
+	return fmt.Sprintf("%s · %d on · %d new", conn, online, unread)
+}
+
+// agentsFacts are the facts under /agents, whose counts say who is online.
+func (m *Model) agentsFacts(conn string) string {
+	unread := m.unreadIn(allKey)
+	switch {
+	case m.width >= 76:
+		return fmt.Sprintf("%s · unread %d · inbox %d", conn, unread, m.inbox.pending)
+	case m.width >= 52:
+		return fmt.Sprintf("%s · %d unread", conn, unread)
+	}
+	return fmt.Sprintf("%s · %d new", conn, unread)
 }
 
 // rule is the divider between the header and the transcript.
@@ -292,6 +393,9 @@ func (m *Model) mainArea(l frameLayout) []renderLine {
 		lines = m.transcriptWindow(l.transcript)
 	}
 	if pad := l.transcript - len(lines); pad > 0 {
+		if m.topPanel() { // /pair and /agents sit under the bar; spare rows go below (#673)
+			return append(lines, make([]renderLine, pad)...)
+		}
 		lines = append(make([]renderLine, pad, l.transcript), lines...)
 	}
 	return lines
@@ -472,7 +576,7 @@ func (m *Model) audienceText(a audience) string {
 		r := m.compose.reply
 		return fmt.Sprintf("reply to #%d → %s · Esc cancels", r.seq, safe(r.sender))
 	case a.room != "":
-		return fmt.Sprintf("to #%s (%s)", safe(a.room), memberCount(m.roomInfo(a.room))) + m.addressedIn(roomKey(a.room), a.mentions)
+		return fmt.Sprintf("to #%s  %s", safe(a.room), memberCount(m.roomInfo(a.room))) + m.addressedIn(roomKey(a.room), a.mentions)
 	case a.everyone:
 		return fmt.Sprintf("to everyone (%d online%s)", len(m.agents.list), m.partialNote())
 	}
@@ -529,4 +633,10 @@ func (m *Model) audienceStyle(text string) lipgloss.Style {
 		return agentStyle(a.ids[0])
 	}
 	return titleStyle
+}
+
+// topPanel: the open panel is a screen that starts under the bar, as /pair
+// and /agents do (#673), not one rising from the composer.
+func (m *Model) topPanel() bool {
+	return m.panel != nil && (m.panel.kind == panelPairing || m.panel.kind == panelAgents)
 }

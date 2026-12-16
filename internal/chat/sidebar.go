@@ -118,6 +118,9 @@ func (m *Model) sidebarList() ([]sidebarLine, int) {
 			selected = len(list)
 		}
 		list = append(list, sidebarLine{text: m.navRow(it), conv: true})
+		for _, n := range it.notes {
+			list = append(list, sidebarLine{text: mutedStyle.Render(fitName("    "+strings.Repeat(" ", n.depth)+n.text, m.sidebarCols()-2))})
+		}
 	}
 	return list, selected
 }
@@ -184,19 +187,33 @@ func (m *Model) navRow(it navItem) string {
 	return line
 }
 
+// asideStyle is dim, or yellow while the aside's machine is sync cut.
+func asideStyle(it navItem) lipgloss.Style {
+	if it.asideCut {
+		return navAway
+	}
+	return mutedStyle
+}
+
 // navBody is the glyph, the name and the owner, within width cells.
 func (m *Model) navBody(it navItem, width int) string {
 	owner := ""
 	if it.owner != "" {
 		owner = " · " + it.owner
 	}
-	name := it.name
-	if ansi.StringWidth(it.glyph+" "+name+owner) > width {
+	name, aside := it.name, ""
+	if it.aside != "" {
+		aside = " " + it.aside
+	}
+	if ansi.StringWidth(it.glyph+" "+name+aside+owner) > width {
 		owner = ""
+	}
+	if ansi.StringWidth(it.glyph+" "+name+aside) > width {
+		aside = ""
 		name = ansi.Truncate(name, max(1, width-2), "…")
 	}
 	glyph := toneStyle(it.tone).Render(it.glyph)
-	return glyph + " " + m.navNameStyle(it).Render(name) + mutedStyle.Render(owner)
+	return glyph + " " + m.navNameStyle(it).Render(name) + asideStyle(it).Render(aside) + mutedStyle.Render(owner)
 }
 
 // navNameStyle colours an agent's name by its kind; others are plain.

@@ -49,17 +49,28 @@ func (m *Model) transcript() []renderLine {
 	for _, text := range m.cardLines(m.conv.selected) {
 		lines = append(lines, renderLine{text: text}) // what the operator just did, below the messages (#305)
 	}
+	if len(lines) > 0 && m.layout().transcript >= roomyTranscript {
+		lines = append(lines, renderLine{}) // a row between the last message and the composer (#673)
+	}
 	return lines
 }
 
+// roomyTranscript is the least transcript height that spares a blank row
+// above the composer.
+const roomyTranscript = 12
+
+// readingWidth is the width messages wrap at: the pane's, at most 100
+// columns, so a wide pane keeps lines short enough to read (#673).
+func (m *Model) readingWidth() int { return min(m.transcriptWidth(), 100) }
+
 // entryLines lays out one entry as logical lines, each wrapped to the width.
 func (m *Model) entryLines(e *entry) []renderLine {
-	width := m.transcriptWidth()
+	width := m.readingWidth()
 	b := lineBuilder{id: e.msg.MessageID, seq: e.msg.Seq, renders: e.drawingsFor()}
 	b.add([]string{""}, flush)
-	b.addRows(e.headerAt(width, m.entryHeader))
+	b.addRows(e.headerAt(headerKey{width - gutterWidth, m.conv.selected.isRoom()}, m.entryHeader))
 	if e.msg.InReplyTo != "" {
-		b.add([]string{mutedStyle.Render("↳ " + m.replyLabel(e))}, body)
+		b.add([]string{m.replyLine(e)}, body)
 	}
 	if e.omitted {
 		b.add([]string{mutedStyle.Render("[text not available: this message exceeds the history page size]")}, body)
@@ -67,11 +78,50 @@ func (m *Model) entryLines(e *entry) []renderLine {
 		b.addLaidOut(e.bodyAt(width))
 	}
 	b.addRows(m.claimLines(e, width))
-	b.addRows(e.statusAt(m.statusText(e), width))
+	if status := m.statusText(e); status != "" {
+		b.addRows(e.statusAt(status, width))
+	}
 	if e.gapBelow {
 		b.add([]string{warnStyle.Render("── older messages may be missing here · /history loads them ──")}, body)
 	}
-	return b.lines
+	return withGutter(b.lines, m.gutterMark(e))
+}
+
+// The room view's gutter (#673): two columns before every line of a
+// message; a yellow bar on each line of one that waits for your ack.
+const gutterWidth = 2
+
+// gutterMark is the gutter of e's lines.
+func (m *Model) gutterMark(e *entry) string {
+	if e.direction == "received" && m.ackState(e) == AckNeeded {
+		return neededGutter
+	}
+	return string(body)
+}
+
+// neededGutter is the bar, rendered once: the transcript asks for it on
+// every line of every waiting message at each frame.
+var neededGutter = needStyle.Render("▌") + " "
+
+// withGutter puts the gutter before each line: a body line's indent takes
+// it, a flush line moves over, and copying never takes it.
+// A blank gutter is the body indent itself, so body lines stay as they are
+// and only flush lines move: no string is built for them each frame.
+func withGutter(lines []renderLine, mark string) []renderLine {
+	for i := range lines {
+		l := &lines[i]
+		switch {
+		case l.text == "":
+		case strings.HasPrefix(l.text, string(body)):
+			if mark != string(body) {
+				l.text = mark + l.text[len(body):]
+			}
+		default:
+			l.text = mark + l.text
+			l.clipboard.indent += gutterWidth
+		}
+	}
+	return lines
 }
 
 // lineBuilder numbers logical lines and the offsets of their wrapped parts.
@@ -107,18 +157,25 @@ func (e *entry) bodyAt(width int) *bodyLayout {
 	return e.body
 }
 
-// headerLayout is an entry's header at one width. The header reads only the
-// message's own fields, which don't change, so the width is the whole key.
+// headerKey is what an entry's header depends on besides the message's
+// own fields, which don't change: the width, and whether it is drawn in a
+// room's own tab, which leaves the room out (#673).
+type headerKey struct {
+	width  int
+	inRoom bool
+}
+
+// headerLayout is an entry's header for one key.
 type headerLayout struct {
-	width int
+	key   headerKey
 	parts []renderLine
 }
 
-func (e *entry) headerAt(width int, render func(*entry) []renderLine) []renderLine {
-	if h := e.header; h != nil && h.width == width {
+func (e *entry) headerAt(key headerKey, render func(*entry) []renderLine) []renderLine {
+	if h := e.header; h != nil && h.key == key {
 		return h.parts
 	}
-	e.header = &headerLayout{width: width, parts: render(e)}
+	e.header = &headerLayout{key: key, parts: render(e)}
 	return e.header.parts
 }
 
@@ -186,16 +243,12 @@ func (m *Model) statusText(e *entry) string {
 	if e.direction == "received" {
 		return m.receivedStatus(e)
 	}
-	return "· " + m.sentStatus(e)
+	return m.sentStatus(e)
 }
 
 // statusLines wraps the delivery state; a sent message's is muted.
 func statusLines(e *entry, text string, width int) []renderLine {
-	parts := wrap(text, width-len(body))
-	if e.direction != "received" {
-		parts = styled(parts, mutedStyle)
-	}
-	return wrappedRows(text, parts, body)
+	return wrappedRows(text, wrap(text, width-len(body)), body) // the text comes styled
 }
 
 func styled(parts []string, style lipgloss.Style) []string {
@@ -206,20 +259,12 @@ func styled(parts []string, style lipgloss.Style) []string {
 }
 
 func (m *Model) entryHeader(e *entry) []renderLine {
-	width := m.transcriptWidth()
+	width := m.readingWidth() - gutterWidth
 	stamp := ""
 	if e.msg.TS != nil {
 		stamp = e.msg.TS.Local().Format("15:04") + "  "
 	}
-	var who string
-	if e.direction == "sent" {
-		who = youStyle.Render("you") + " → " + recipientsLabel(e.msg) + mutedStyle.Render(m.addressedIn(roomKey(e.msg.Room), e.msg.Mentions))
-	} else {
-		from := m.senderName(e.msg)
-		who = agentStyle(from).Render(safe(from)) + " → " + receivedAudience(e.msg) +
-			mutedStyle.Render(m.thereNote(e.msg)+m.addressedIn(roomKey(e.msg.Room), e.msg.Mentions)+" ["+protocol.DisplayOrigin(e.msg.Origin)+"]")
-	}
-	left := mutedStyle.Render(stamp) + who
+	left := mutedStyle.Render(stamp) + m.headerWho(e)
 	seq := mutedStyle.Render(fmt.Sprintf("#%d", e.msg.Seq))
 	gap := width - ansi.StringWidth(left) - ansi.StringWidth(seq)
 	if gap >= 2 {
@@ -228,6 +273,26 @@ func (m *Model) entryHeader(e *entry) []renderLine {
 	// Narrow: the number leads, and a long sender wraps instead of being cut.
 	text := seq + "  " + left
 	return wrappedRows(text, wrap(text, width), flush)
+}
+
+// headerWho is the sender, and who it went to unless that is the room
+// whose tab this is; a received message's origin follows, dim, as a word
+// (#673): "claude-1  agent".
+func (m *Model) headerWho(e *entry) string {
+	inRoom := m.conv.selected.isRoom() && m.conv.selected.room == e.msg.Room
+	addressed := mutedStyle.Render(m.addressedIn(roomKey(e.msg.Room), e.msg.Mentions))
+	if e.direction == "sent" {
+		if inRoom {
+			return youStyle.Render("you") + addressed
+		}
+		return youStyle.Render("you") + " → " + recipientsLabel(e.msg) + addressed
+	}
+	from := m.senderName(e.msg)
+	who := agentStyle(from).Render(safe(from))
+	if !inRoom {
+		who += " → " + receivedAudience(e.msg)
+	}
+	return who + mutedStyle.Render(m.thereNote(e.msg)) + addressed + mutedStyle.Render("  "+protocol.DisplayOrigin(e.msg.Origin))
 }
 
 // receivedAudience names who a received message went to: everyone for an
@@ -259,11 +324,38 @@ func recipientsLabel(msg protocol.Message) string {
 // replyLabel names the message e replies to by number when it is loaded; the
 // ID is a claim by the sender either way.
 func (m *Model) replyLabel(e *entry) string {
+	return ansi.Strip(m.replyLine(e))[len("↳ "):]
+}
+
+// replyLine is "↳ re AUTHOR "start of what it answers"", the author in
+// their header colour (#673); a parent not loaded here is named by its ID.
+func (m *Model) replyLine(e *entry) string {
 	id := e.msg.InReplyTo
-	if parent := m.timeline.entries[id]; parent != nil {
-		return fmt.Sprintf("re #%d", parent.msg.Seq)
+	parent := m.timeline.entries[id]
+	if parent == nil {
+		return mutedStyle.Render("↳ re " + strconv.Quote(safe(id)) + " (claim)")
 	}
-	return "re " + strconv.Quote(safe(id)) + " (claim)"
+	return mutedStyle.Render("↳ re ") + m.entryAuthor(parent) + mutedStyle.Render(" "+quoteStart(payloadText(parent.msg.Payload)))
+}
+
+// entryAuthor is who wrote an entry, styled as a header names them.
+func (m *Model) entryAuthor(e *entry) string {
+	if e.direction == "sent" {
+		return youStyle.UnsetBold().Render("you")
+	}
+	from := m.senderName(e.msg)
+	return agentStyle(from).UnsetBold().Render(safe(from))
+}
+
+// quoteStart is the first line of text, cut near 50 characters, quoted
+// (#673): what the reply answers, not a bare number.
+func quoteStart(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	line = ansi.Strip(safe(line))
+	if ansi.StringWidth(line) > 50 {
+		line = ansi.Truncate(line, 49, "") + "…"
+	}
+	return "\"" + line + "\""
 }
 
 // Acknowledgment states of a received message, as shown on its row.
@@ -292,13 +384,10 @@ func (m *Model) ackState(e *entry) string {
 
 // ackMark styles the state as one distinct mark per message.
 func (m *Model) ackMark(e *entry) string {
-	switch m.ackState(e) {
-	case AckDone:
-		return doneStyle.Render(ackMarkDone + AckDone)
-	case AckQueued:
+	if m.ackState(e) == AckQueued {
 		return queueStyle.Render(ackMarkWait + AckQueued + m.inbox.queuedAcks[e.msg.MessageID].note())
 	}
-	return needStyle.Render(ackMarkWarn + AckNeeded)
+	return "" // needing an ack is the gutter's; acknowledged needs no line (#673)
 }
 
 // receivedStatus is the mark, then anything that needs attention: a content
@@ -312,10 +401,14 @@ func (m *Model) receivedStatus(e *entry) string {
 	if e.receipt == ReceiptFailed {
 		notes = append(notes, "receipt failed, retrying")
 	}
-	if len(notes) == 0 {
-		return m.ackMark(e)
+	mark, text := m.ackMark(e), strings.Join(notes, " · ")
+	switch {
+	case text == "":
+		return mark
+	case mark == "":
+		return mutedStyle.Render(text)
 	}
-	return m.ackMark(e) + mutedStyle.Render(" · "+strings.Join(notes, " · "))
+	return mark + mutedStyle.Render(" · "+text)
 }
 
 func (m *Model) sentStatus(e *entry) string {
@@ -323,16 +416,59 @@ func (m *Model) sentStatus(e *entry) string {
 	if e.conflict {
 		parts = append(parts, "CONFLICT: content changed under this ID")
 	}
-	for _, st := range e.view().Stages {
-		parts = append(parts, safe(st.AgentID)+": "+stageLabel(st.Stage))
-	}
+	parts = append(parts, stageWords(e.view().Stages)...)
 	if e.stagesTruncated {
 		parts = append(parts, fmt.Sprintf("more: /stages #%d", e.msg.Seq))
 	}
-	if len(parts) == 0 {
-		return "sent"
+	text := strings.Join(parts, "      ")
+	took := m.tookWords(e)
+	switch {
+	case took == "" && text == "":
+		return mutedStyle.Render("sent")
+	case took == "":
+		return mutedStyle.Render(text)
+	case text == "":
+		return took
 	}
-	return strings.Join(parts, " · ")
+	return took + mutedStyle.Render("      "+text)
+}
+
+// tookWords are the claims on a sent message as receipts (#673):
+// "✓ claude-1 took it · done"; none for a released one.
+func (m *Model) tookWords(e *entry) string {
+	var took []string
+	for _, c := range m.claimsOf(e) {
+		if c.State == protocol.ClaimReleased {
+			continue
+		}
+		word := safe(c.AgentID) + " took it"
+		if c.State == protocol.ClaimDone {
+			word += " · done"
+		}
+		took = append(took, doneStyle.Render("✓")+mutedStyle.Render(" "+word))
+	}
+	return strings.Join(took, mutedStyle.Render(", "))
+}
+
+// stageWords say who saw a sent message, and who has it without having
+// acknowledged it yet: "seen by claude-1, codex-1", "delivered to x".
+func stageWords(stages []protocol.RecipientStage) []string {
+	var seen, delivered []string
+	for _, st := range stages {
+		if st.Stage == protocol.StageAgentAcknowledged {
+			seen = append(seen, safe(st.AgentID))
+			continue
+		}
+		delivered = append(delivered, safe(st.AgentID)+" "+stageLabel(st.Stage))
+	}
+	var words []string
+	if len(seen) > 0 {
+		words = append(words, "seen by "+strings.Join(seen, ", "))
+	}
+	if len(delivered) > 0 {
+		words = append(words, strings.Join(delivered, ", "))
+	}
+	return words
 }
 
 // note says why a queued ack is suspended, if it is; an ack on the wire has

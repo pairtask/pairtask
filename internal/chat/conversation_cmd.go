@@ -99,7 +99,11 @@ func (m *Model) closeCommand(argument) tea.Cmd {
 // forgetCommand is /forget: the selected group or 1:1 leaves the bar and
 // stays out as traffic arrives, until /chat reopens it. Its messages stay
 // in All, and an unsent draft stays with it.
-func (m *Model) forgetCommand(argument) tea.Cmd {
+func (m *Model) forgetCommand(arg argument) tea.Cmd {
+	if !arg.empty() {
+		m.forgetAgent(string(arg))
+		return nil
+	}
 	key := m.conv.selected
 	switch {
 	case key.common():
