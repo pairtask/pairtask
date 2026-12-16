@@ -146,11 +146,20 @@ func (s *Store) PersistOperatorSend(ctx context.Context, m OperatorMessage) (mis
 	if err != nil {
 		return nil, err
 	}
-	if m.NeedsReach && len(m.Recipients) == 0 && copies.staged == 0 {
+	if m.reachesNobody(copies) {
 		return nil, ErrNoRoomReach
 	}
 	m.Excluded = append(m.Excluded, copies.missed...)
 	return copies.missed, persistOperator(ctx, tx, m)
+}
+
+// reachesNobody: a post admitted on the strength of the room's members
+// elsewhere has nobody here and staged no copy for them either.
+func (m OperatorMessage) reachesNobody(copies stagedPost) bool {
+	if !m.NeedsReach {
+		return false
+	}
+	return len(m.Recipients) == 0 && copies.staged == 0
 }
 
 // ErrNoRoomReach: a room post with nobody here to get it staged no copy
