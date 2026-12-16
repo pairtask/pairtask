@@ -298,7 +298,7 @@ func (m *Model) roomCount() string {
 	}
 	room := m.conv.selected.room
 	if n := pendingIn(*m.usage, room).Unacknowledged; n > 0 {
-		return bandStyle.Render(fmt.Sprintf("%d need ack in #%s · /ack all", n, safe(room)))
+		return bandWarn.Render(fmt.Sprintf("!%d to ack here", n)) + bandStyle.Render(" · /ack all") // the bar names the room (#673)
 	}
 	return ""
 }

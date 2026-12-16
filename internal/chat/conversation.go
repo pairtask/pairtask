@@ -385,6 +385,9 @@ func (m *Model) placeholder() string {
 	if m.conv.selected.isContact() {
 		return "Message " + safe(m.contactLabelOf(m.conv.selected)) + "'s operator · @agent for theirs · / for commands"
 	}
+	if m.conv.selected.isRoom() {
+		return "Message " + m.conv.selected.label() + " · / for commands · @ to tag"
+	}
 	return "Message " + m.conv.selected.label() + " · / for commands"
 }
 
