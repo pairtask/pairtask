@@ -26,8 +26,10 @@ func TestPairStatusAcceptanceNamesTimesAndDialOwnershipAreExplicit(t *testing.T)
 		Contacts: []protocol.PairingContactView{{IdentityKey: key, Name: "Remote host", LocalName: "Office", Destination: "192.168.1.32:7445", Dials: false, Joined: true, Invited: true, Confirmed: true, EstablishedAt: confirmed}}, ContactsTotal: 1,
 	}})
 	h.await(func() bool { return h.m.State().InFlight == 0 })
+	h.input(chatKey('h', 0))          // the history shows on h (#673)
+	h.input(chatKey(tea.KeyEnter, 0)) // and the selected machine's details on ⏎
 	view := ansi.Strip(h.m.View().Content)
-	for _, want := range []string{"My laptop", "Office", "requested Oct 30 12:34", "confirmed Oct 30 13:34", "started Oct 30 12:34", "updated Oct 30 13:34", "Paired workspaces", "waits to be dialed"} {
+	for _, want := range []string{"My laptop", "Office", "requested Oct 30 12:34", "confirmed Oct 30 13:34", "started Oct 30 12:34", "updated Oct 30 13:34", "Paired machines", "waits to be dialed"} {
 		v3Contains(t, view, want)
 	}
 	if strings.Contains(view, "with OUR advertised name") {

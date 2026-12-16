@@ -542,6 +542,11 @@ func altDigit(key string) (int, bool) {
 // panelKey: Esc closes the panel, and "/" starts a command over it, so a
 // panel opened by a command doesn't have to be closed to type the next one.
 func (m *Model) panelKey(msg tea.KeyPressMsg) tea.Cmd {
+	if m.panel.kind == panelPairing {
+		if cmd, handled := m.pairPanelKey(msg); handled {
+			return cmd
+		}
+	}
 	switch {
 	case msg.String() == "esc":
 		m.panel = nil

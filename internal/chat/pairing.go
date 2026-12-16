@@ -46,7 +46,7 @@ var pairVerbArgs = map[string][]int{
 	protocol.PairingOpList: {1}, protocol.PairingOpOpen: {1, 2}, protocol.PairingOpStatus: {1, 2}, pairFind: {1},
 	protocol.PairingOpCancel: {1, 2}, protocol.PairingOpAccept: {2}, protocol.PairingOpReject: {2},
 	protocol.PairingOpRedeem: {3, 4}, protocol.PairingOpSettle: {1, 2}, pairAddress: {2},
-	pairPause: {1}, pairResume: {1}, pairCheck: {1}, pairConsent: {1, 2, 3, 4, 5}, pairAcceptKey: {1, 2}, pairRequireSeals: {2},
+	pairPause: {1}, pairResume: {1}, pairCheck: {1, 2}, pairConsent: {1, 2, 3, 4, 5}, pairAcceptKey: {1, 2}, pairRequireSeals: {2},
 	pairMine: {1, 2}, pairNotMine: {1, 2}, pairRemoveKey: {1, 2}, pairTasks: {2, 3},
 }
 

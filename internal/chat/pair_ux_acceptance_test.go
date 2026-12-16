@@ -232,8 +232,14 @@ func TestPairUXAcceptanceLocalRenameWinsHereAndKeepsTheOriginal(t *testing.T) {
 	if strings.Contains(hint, "old-name") {
 		t.Fatalf("hint shows the old pairing name: %s", hint)
 	}
-	_, panel := pairSummaryView(t, row)
-	v3Contains(t, panel, "my-name · aaaa (renamed by you; its own name: new-name")
+	ph, panel := pairSummaryView(t, row)
+	v3Contains(t, panel, "my-name") // one name everywhere (#673); its own name behind ⏎
+	if strings.Contains(panel, "new-name") {
+		t.Fatalf("the table shows a second name: %s", panel)
+	}
+	ph.input(chatKey(tea.KeyEnter, 0))
+	panel = ansi.Strip(ph.m.View().Content)
+	v3Contains(t, panel, "its own name: new-name")
 	v3Contains(t, panel, "/pair name --clear goes back")
 	if strings.Contains(panel, "old-name") {
 		t.Fatalf("the pairing panel shows the old pairing name: %s", panel)
