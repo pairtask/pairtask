@@ -198,7 +198,7 @@ func failingUnpaused(c protocol.PairingContactView) bool {
 // says its own thing on the card and comes first.
 func (m *Model) departureSegment(key viewKey) hintSegment {
 	if c, ok := m.contact(key.contact); ok && failingUnpaused(c) {
-		return hintSegment{" · sync with " + safe(navMachineName(c)) + " is failing · delivery may be delayed", navAway}
+		return hintSegment{" · sync failing · delivery may be delayed", navAway} // the line names the machine already
 	}
 	return hintSegment{" · " + m.departureNote(key), mutedStyle}
 }
