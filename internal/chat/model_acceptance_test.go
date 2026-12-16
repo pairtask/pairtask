@@ -82,7 +82,21 @@ type chatDialResult struct {
 	err     error
 }
 
+// newChatHarness is a broker with every capability but contact_everyone:
+// the ⇄ rules these acceptance tests describe are a broker's that sends an
+// untagged ⇄ draft to the other operator alone. A broker that sends it to
+// everyone there (#663) has its own tests, with everyoneHarness.
 func newChatHarness(t *testing.T, bounds chat.Bounds) *chatHarness {
+	return newChatHarnessCaps(t, bounds, withoutEveryoneCaps())
+}
+
+// withoutEveryoneCaps is every capability but contact_everyone.
+func withoutEveryoneCaps() []string {
+	return slices.DeleteFunc(slices.Clone(protocol.SessionCapabilities), func(c string) bool { return c == protocol.CapabilityContactEveryone })
+}
+
+// everyoneHarness is newChatHarness with contact_everyone (#663).
+func everyoneHarness(t *testing.T, bounds chat.Bounds) *chatHarness {
 	return newChatHarnessCaps(t, bounds, protocol.SessionCapabilities)
 }
 

@@ -11,7 +11,7 @@ import (
 
 func pairedTabCapabilityHarness(t *testing.T, capable bool) (*chatHarness, string) {
 	t.Helper()
-	caps := slices.Clone(protocol.SessionCapabilities)
+	caps := withoutEveryoneCaps()
 	if !capable {
 		caps = slices.DeleteFunc(caps, func(c string) bool { return c == protocol.CapabilityPairedMentions })
 	}
