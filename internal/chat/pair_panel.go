@@ -282,7 +282,7 @@ func (m *Model) pairPanelHeader() string {
 		n = s.ContactsTotal
 	}
 	left := titleStyle.Render("Paired machines") + mutedStyle.Render(fmt.Sprintf("   %d · problems first", n))
-	return rightAligned(left, mutedStyle.Render("Esc closes · ⏎ details (keys, addresses)"), m.transcriptWidth())
+	return rightAligned(left, mutedStyle.Render("Esc closes · ⏎ details (keys, addresses)"), m.pairWidth())
 }
 
 // rightAligned is left, then right at the line's end when both fit.
@@ -318,12 +318,9 @@ func (m *Model) attentionRow(selected bool, it attention) []string {
 	if c, ok := m.contact(it.contact); ok {
 		name = safe(machineName(c))
 	}
-	name = padCell(titleStyle.Render(name), 21)
-	if selected {
-		name = selectedName.Render(ansi.Strip(name))
-	}
-	rows := []string{it.state.style.Render(it.state.glyph) + " " + name + " " + it.state.whatStyle().Render(it.what)}
-	rows = append(rows, meansAndAction(it, m.transcriptWidth())...)
+	first := it.state.style.Render(it.state.glyph) + " " + padCell(titleStyle.Render(name), 21) + " " + it.state.whatStyle().Render(it.what)
+	rows := []string{m.selectable(first, selected)}
+	rows = append(rows, meansAndAction(it, m.pairWidth())...)
 	if m.asksAbout(it) {
 		rows = append(rows, shareConfirmRow(*m.panelAsk()))
 	}
@@ -404,15 +401,25 @@ const tableHead = "owner     link                 state       agents you see"
 // machineRow is one machine in the table.
 func (m *Model) machineRow(c protocol.PairingContactView, selected bool) string {
 	st := stateOf(c)
-	name := padCell(titleStyle.Render(safe(machineName(c))), 22)
-	if selected {
-		name = selectedName.Render(ansi.Strip(name))
-	}
-	row := st.style.Render(st.glyph) + " " + name
+	row := st.style.Render(st.glyph) + " " + padCell(titleStyle.Render(safe(machineName(c))), 22)
 	if m.anyOwner() {
 		row += mutedStyle.Render(padCell(m.ownerOf(c), 10))
 	}
-	return row + padCell(machineLink(c), 21) + st.style.Render(padCell(st.word, 12)) + m.agentsSeen(c)
+	return m.selectable(row+padCell(machineLink(c), 21)+st.style.Render(padCell(st.word, 12))+m.agentsSeen(c), selected)
+}
+
+// pairWidth is the /pair screen's width: the pane's, at most 100 columns,
+// so what sits at the right stays near its row (#673).
+func (m *Model) pairWidth() int { return min(m.transcriptWidth(), 100) }
+
+// selectable is a row as the cursor shows it: the whole row, to the
+// screen's right edge, on the selected background, like the nav's.
+func (m *Model) selectable(row string, selected bool) string {
+	if !selected {
+		return row
+	}
+	plain := ansi.Truncate(ansi.Strip(row), m.pairWidth(), "…")
+	return selectedName.Render(plain + strings.Repeat(" ", max(0, m.pairWidth()-ansi.StringWidth(plain))))
 }
 
 // padCell is s cut or padded to width cells, styles kept.
@@ -533,7 +540,7 @@ func (m *Model) inviteHistoryRow() string {
 	if s != nil {
 		n = len(m.waitRows(settled))
 	}
-	return rightAligned(invite, mutedStyle.Render("History")+"  "+m.historyWords(n), m.transcriptWidth())
+	return rightAligned(invite, mutedStyle.Render("History")+"  "+m.historyWords(n), m.pairWidth())
 }
 
 // historyWords are how many entries the history holds and the key that
