@@ -132,8 +132,8 @@ func agentSections(lines []agentLine) (here, gone []agentLine) {
 func (m *Model) agentsPanelRows() []string {
 	lines := m.agentLines()
 	here, gone := agentSections(lines)
-	m.panel.focus = [2]int{} // set again by the section holding the selected agent
-	rows := append([]string{m.agentsTitle(), ""}, m.waitingRows(lines)...)
+	m.panel.focus = [2]int{}                                              // set again by the section holding the selected agent
+	rows := append([]string{m.agentsTitle(), ""}, m.waitingRows(here)...) // one not seen for 2h waits on nobody now
 	rows = m.appendFocused(rows, m.hereRows(here), m.panel.selected < len(here))
 	rows = m.appendFocused(rows, m.goneRows(gone, len(here)), m.panel.selected >= len(here))
 	return append(rows, m.agentsNotes(lines)...)
