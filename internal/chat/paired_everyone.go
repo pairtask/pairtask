@@ -268,8 +268,8 @@ func (m *Model) privateCard(s contactSides, v protocol.ContactMessageView, inner
 		head += ackMark(v)
 	}
 	out := []renderLine{{text: head}}
-	if ansi.StringWidth(head) > m.transcriptWidth() { // a narrow tab wraps the title, never cuts it
-		out = wrappedRows(head, wrap(head, m.transcriptWidth()), flush)
+	if ansi.StringWidth(head) > m.contactWidth() { // a narrow tab wraps the title, never cuts it
+		out = wrappedRows(head, wrap(head, m.contactWidth()), flush)
 	}
 	for _, line := range inner {
 		line.text = privateEdge.Render("│ ") + strings.TrimPrefix(line.text, string(body))
@@ -279,7 +279,21 @@ func (m *Model) privateCard(s contactSides, v protocol.ContactMessageView, inner
 	if v.Direction == "out" {
 		foot += " · " + m.outboundState(v)
 	}
-	return append(out, renderLine{text: privateEdge.Render("└ ") + mutedStyle.Render(foot)})
+	return append(out, m.cardFoot(foot)...)
+}
+
+// cardFoot is a private card's last line, "└ 15:04 · state", wrapped
+// within the card's width rather than cut; its continuation keeps the edge's
+// indent.
+func (m *Model) cardFoot(foot string) []renderLine {
+	text := privateEdge.Render("└ ") + mutedStyle.Render(foot)
+	if ansi.StringWidth(text) <= m.contactWidth() {
+		return []renderLine{{text: text}}
+	}
+	parts := styled(wrap(foot, m.contactWidth()-len(body)), mutedStyle)
+	rows := wrappedRows(foot, parts, body)
+	rows[0].text = privateEdge.Render("└ ") + strings.TrimPrefix(rows[0].text, string(body))
+	return rows
 }
 
 // clearSentContactDraft clears the slot a settled send came from, if it still

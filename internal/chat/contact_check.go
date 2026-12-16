@@ -47,11 +47,12 @@ func (c *connectionCheck) drop() {
 	*c = connectionCheck{gen: c.gen + 1}
 }
 
-// checkCommand is /pair check, for the contact whose tab is open.
+// checkCommand is /pair check, for the contact whose tab is open, or the
+// machine NAME names (#673).
 func (m *Model) checkCommand(fields pairWords) tea.Cmd {
-	key := m.conv.selected
-	if !key.isContact() {
-		m.status = "open the workspace's ⇄ tab, then /pair " + fields[0]
+	key, problem := m.checkTarget(fields)
+	if problem != "" {
+		m.status = problem
 		return nil
 	}
 	if c, ok := m.contact(key.contact); ok && pausedHere(c) {
@@ -171,4 +172,20 @@ func grantWord(g protocol.ReviewGrantView) string {
 		word += " +formal"
 	}
 	return word
+}
+
+// checkTarget is the machine /pair check asks for: the one NAME names, or
+// the open tab's.
+func (m *Model) checkTarget(fields pairWords) (viewKey, string) {
+	if len(fields) == 2 {
+		contact := m.machineNamed(fields[1])
+		if contact == "" {
+			return viewKey{}, "no paired machine is called " + safe(fields[1]) + " (or two are): /pair check in its ⇄ tab"
+		}
+		return contactKey(contact), ""
+	}
+	if key := m.conv.selected; key.isContact() {
+		return contactKey(key.contact), ""
+	}
+	return viewKey{}, "open the workspace's ⇄ tab, then /pair " + fields[0] + ", or /pair " + fields[0] + " NAME"
 }

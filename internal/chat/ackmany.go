@@ -276,29 +276,29 @@ func (m *Model) ackReminder() string {
 }
 
 // ackCount is the band's count, empty when nothing needs acknowledgment.
-// In a room tab it is that room's, and only once the broker counted it: the
-// whole inbox's number is never shown as the room's.
+// In a room tab it is that room's own: the whole inbox's number is never
+// shown as the room's.
 func (m *Model) ackCount() string {
 	switch {
+	case m.conv.selected.isRoom() && m.session.HasCapability(protocol.CapabilityRoomAcks):
+		return m.roomCount()
 	case m.inbox.pending == 0:
 		return ""
 	case !m.conv.selected.isRoom():
 		return bandStyle.Render(fmt.Sprintf("%d need ack · /ack all", m.inbox.pending))
-	case !m.session.HasCapability(protocol.CapabilityRoomAcks):
-		return bandStyle.Render(fmt.Sprintf("%d need ack in all conversations · /chat all, then /ack all", m.inbox.pending))
 	}
-	return m.roomCount()
+	return bandStyle.Render(fmt.Sprintf("%d need ack in all conversations · /chat all, then /ack all", m.inbox.pending))
 }
 
 // roomCount is the selected room's pending rows as the broker last counted
-// them; nothing before the first count.
+// them, or before its first count the ones this tab shows waiting.
 func (m *Model) roomCount() string {
-	if m.usage == nil {
-		return ""
+	n := m.needsAckIn(m.conv.selected) // what this tab shows waiting, until the broker counts the room (#673)
+	if m.usage != nil {
+		n = pendingIn(*m.usage, m.conv.selected.room).Unacknowledged
 	}
-	room := m.conv.selected.room
-	if n := pendingIn(*m.usage, room).Unacknowledged; n > 0 {
-		return bandStyle.Render(fmt.Sprintf("%d need ack in #%s · /ack all", n, safe(room)))
+	if n > 0 {
+		return bandWarn.Render(fmt.Sprintf("!%d to ack here", n)) + bandStyle.Render(" · /ack all") // the bar names the room (#673)
 	}
 	return ""
 }

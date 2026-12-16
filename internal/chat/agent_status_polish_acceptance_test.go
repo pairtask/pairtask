@@ -1,6 +1,7 @@
 package chat_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,35 +61,24 @@ func TestStatusPolishAcceptanceTruncatedAbsenceDoesNotInventMissingDeclaration(t
 	}
 }
 
-func TestStatusPolishAcceptanceSeparatesPresenceAndAgentBlocks(t *testing.T) {
+// Only the selected agent opens, right under its row; ↓ moves the
+// details to the next agent (#673).
+func TestStatusPolishAcceptanceOnlyTheSelectedAgentOpens(t *testing.T) {
 	h := polishedStatusHarness(t, false)
-	lines := strings.Split(ansi.Strip(h.m.View().Content), "\n")
-	var headers []int
-	lastPresence := -1
-	for i, line := range lines {
-		if strings.Contains(line, "●") {
-			lastPresence = i
-		}
-		if strings.Contains(line, "◆") {
-			headers = append(headers, i)
-		}
+	panel := ansi.Strip(h.m.View().Content)
+	alice, ref, beta := strings.Index(panel, "alice  "), strings.Index(panel, polishedStatusRef[:12]), strings.Index(panel, "beta  ")
+	if !slices.IsSorted([]int{0, alice, ref, beta}) {
+		t.Fatalf("alice's details not between its row and beta's: %s", panel)
 	}
-	if len(headers) < 2 {
-		t.Fatalf("missing status blocks: %v", lines)
+	if strings.Contains(panel, "PR #138") {
+		t.Fatalf("an unselected agent is open: %s", panel)
 	}
-	requireStatusDelimiter(t, lines, lastPresence+1, headers[0])
-	requireStatusDelimiter(t, lines, headers[0]+1, headers[1])
-}
-
-func requireStatusDelimiter(t *testing.T, lines []string, start, end int) {
-	t.Helper()
-	for _, line := range lines[start:end] {
-		trimmed := strings.TrimSpace(strings.Trim(line, "│"))
-		if trimmed == "" || strings.ContainsAny(trimmed, "─━═") {
-			return
-		}
+	h.input(chatKey(tea.KeyDown, 0))
+	panel = ansi.Strip(h.m.View().Content)
+	v3Contains(t, panel, "PR #138")
+	if strings.Contains(panel, polishedStatusRef[:12]) {
+		t.Fatalf("alice stayed open after ↓: %s", panel)
 	}
-	t.Fatalf("no visual delimiter between rows %d and %d: %v", start, end, lines[start:end])
 }
 
 func TestStatusPolishAcceptanceCopyRefKeepsFullValue(t *testing.T) {
@@ -134,6 +124,7 @@ func TestStatusPolishAcceptanceCopyRefMissingAndTruncatedRemainDistinct(t *testi
 func TestStatusPolishAcceptanceRefUsesSeparatorOrEllipsis(t *testing.T) {
 	h := polishedStatusHarness(t, false)
 	h.input(tea.WindowSizeMsg{Width: 40, Height: 45})
+	h.input(chatKey(tea.KeyDown, 0)) // beta's ref shows when beta is selected (#673)
 	panel := ansi.Strip(h.m.View().Content)
 	v3Contains(t, panel, "PR")
 	for _, line := range strings.Split(panel, "\n") {

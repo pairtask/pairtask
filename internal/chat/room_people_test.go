@@ -75,7 +75,7 @@ func TestPersonContact(t *testing.T) {
 func TestRoomPeopleShown(t *testing.T) {
 	r := protocol.RoomInfo{ID: "engineering", Members: []string{"worker"}, PeopleTotal: 2,
 		People: []protocol.RoomPerson{{Contact: houseKey, Workspace: "home"}, {Contact: studioKey}}}
-	if got := memberCount(r); got != "1 members, 2 people" {
+	if got := memberCount(r); got != "4 members" { // worker, two people, you
 		t.Fatalf("count %q", got)
 	}
 	if got := peopleModel(t).peopleText(r); got != "  · people: home, "+studioKey[:15] {

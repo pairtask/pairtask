@@ -86,7 +86,7 @@ func (m *Model) tabLines(key viewKey) contactLayout {
 		}
 		l.lines = append(l.lines, renderLine{}) // a separator, which shows no message
 		from := len(l.lines)
-		l.lines = append(l.lines, m.messageLines(c, v, t)...)
+		l.lines = append(l.lines, withGutter(m.messageLines(c, v, t), contactGutter(v))...)
 		l.spans = append(l.spans, contactSpan{id: v.ID, direction: v.Direction, epoch: v.PairingEpoch, cursor: v.Cursor, from: from, upto: len(l.lines),
 			unread: v.Direction == "in" && unreadHere(v)})
 	}
@@ -228,7 +228,7 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []renderLine {
 	case pauseNoteOf(c) != "":
 		lines = append(lines, m.contactDetailRows(pauseNoteOf(c), warnStyle)...)
 	default:
-		lines = append(lines, m.contactDetailRows(m.syncLine(c.IdentityKey), mutedStyle)...)
+		lines = append(lines, m.syncRows(c)...)
 		if share := sharingLine(m.contacts.threads[c.IdentityKey]); share != "" && m.routingAvailable() {
 			lines = append(lines, m.contactDetailRows(share, mutedStyle)...)
 		}
@@ -293,6 +293,28 @@ func (m *Model) leavesAtOnce(key viewKey) bool {
 		return false
 	}
 	return t.sync.Live || t.sync.Dials
+}
+
+// syncRows are the card's sync line; while sync is cut, yellow, with when
+// it broke and what happens to messages (#673).
+func (m *Model) syncRows(c protocol.PairingContactView) []renderLine {
+	if stateOf(c).word == wordSyncCut {
+		return m.contactDetailRows(cutWords(c), navAway)
+	}
+	return m.contactDetailRows(m.syncLine(c.IdentityKey), mutedStyle)
+}
+
+// cutWords say since when sync is cut, where this side dials if it does,
+// and that messages may be late: some can still get through.
+func cutWords(c protocol.PairingContactView) string {
+	words := "sync cut"
+	if s := c.Summary.Sync; s.FailingSince != nil {
+		words += " since " + s.FailingSince.Local().Format("15:04")
+	}
+	if c.Destination != "" {
+		words += " · this side dials" + dialedAt(c)
+	}
+	return words + " · messages may arrive late; each shows its own delivery state"
 }
 
 // syncLine is what this side knows of syncing with the contact.
@@ -385,7 +407,7 @@ func (t *contactThread) bodyRows(m *Model, v protocol.ContactMessageView, text s
 	}
 	// formatBody indents the text as a body already, as in local chat.
 	b := lineBuilder{id: v.ID, inert: true}
-	b.formatBody(text, m.transcriptWidth())
+	b.formatBody(text, m.contactWidth())
 	t.bodies[key] = contactBodyLayout{text: text, width: m.width, rows: b.lines}
 	return b.lines
 }

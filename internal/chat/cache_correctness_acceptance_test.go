@@ -27,7 +27,7 @@ func TestChatCacheAcceptanceReceivedMetadataRefreshes(t *testing.T) {
 		name, want string
 		change     func(*Model, *entry)
 	}{
-		{"ack-confirmed", AckDone, func(_ *Model, e *entry) { e.operatorStage = protocol.StageAgentAcknowledged }},
+		{"ack-confirmed", "", func(_ *Model, e *entry) { e.operatorStage = protocol.StageAgentAcknowledged }},
 		{"ack-queued", AckQueued, func(m *Model, e *entry) { m.inbox.queuedAcks[e.msg.MessageID] = &queuedAck{} }},
 		{"receipt-failure", "receipt failed", func(_ *Model, e *entry) { e.receipt = ReceiptFailed }},
 		{"conflict", "CONFLICT", func(_ *Model, e *entry) { e.conflict = true }},
@@ -39,7 +39,11 @@ func TestChatCacheAcceptanceReceivedMetadataRefreshes(t *testing.T) {
 			_ = m.View()
 			tc.change(m, e)
 			m.Update(statusTick{})
-			if got := cacheAcceptanceText(m); !strings.Contains(got, tc.want) {
+			got := cacheAcceptanceText(m)
+			if tc.want == "" && strings.Contains(got, "▌") {
+				t.Fatalf("acknowledged message kept its ack bar:\n%s", got)
+			}
+			if !strings.Contains(got, tc.want) {
 				t.Fatalf("updated metadata missing %q:\n%s", tc.want, got)
 			}
 		})
@@ -58,7 +62,7 @@ func TestChatCacheAcceptanceQueuedAckReasonRefreshes(t *testing.T) {
 	}
 	delete(m.inbox.queuedAcks, e.msg.MessageID)
 	m.Update(statusTick{})
-	if got := cacheAcceptanceText(m); strings.Contains(got, "suspended:") || !strings.Contains(got, AckNeeded) {
+	if got := cacheAcceptanceText(m); strings.Contains(got, "suspended:") || !strings.Contains(got, "▌") {
 		t.Fatalf("removed acknowledgment remained visible:\n%s", got)
 	}
 }
@@ -71,7 +75,7 @@ func TestChatCacheAcceptanceSentClaimsAndStagesRefresh(t *testing.T) {
 	e.applyStage(protocol.RecipientStage{AgentID: "reviewer", Stage: protocol.StageAgentAcknowledged}, protocol.Watermark{Epoch: "e", Revision: 1})
 	m.Update(statusTick{})
 	got := cacheAcceptanceText(m)
-	for _, want := range []string{"cache-review", "reviewer", "acknowledged"} {
+	for _, want := range []string{"✓ reviewer took it", "seen by reviewer"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("updated sent row missing %q:\n%s", want, got)
 		}
@@ -80,7 +84,7 @@ func TestChatCacheAcceptanceSentClaimsAndStagesRefresh(t *testing.T) {
 	m.timeline.resetStages()
 	m.Update(statusTick{})
 	got = cacheAcceptanceText(m)
-	if strings.Contains(got, "cache-review") || strings.Contains(got, "acknowledged") {
+	if strings.Contains(got, "took it") || strings.Contains(got, "seen by") {
 		t.Fatalf("removed claim/stage still cached:\n%s", got)
 	}
 }
@@ -96,10 +100,10 @@ func TestChatCacheAcceptanceOmittedBodyAndReplyResolve(t *testing.T) {
 	m.timeline.insert(parent)
 	m.Update(statusTick{})
 	cacheAcceptanceTextChecks(t, cacheAcceptanceText(m), map[string]bool{
-		"cache marker":        true,
-		"re #0":               true,
-		"text not available":  false,
-		`re "parent" (claim)`: false,
+		"cache marker":            true,
+		`re you "parent message"`: true,
+		"text not available":      false,
+		`re "parent" (claim)`:     false,
 	})
 }
 
