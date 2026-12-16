@@ -184,7 +184,7 @@ func unpairNow(ctx context.Context, tx *sql.Tx, r ContactUnpair, c *pairingRow) 
 	if err := dropRemoteMemberships(ctx, tx, c.contact); err != nil { // #622
 		return "", err
 	}
-	if err := dropRoomLeaves(ctx, tx, c.contact); err != nil { // #643
+	if err := dropRoomTies(ctx, tx, c.contact); err != nil { // #643, #663
 		return "", err
 	}
 	if err := dropRoomJoins(ctx, tx, c.contact); err != nil { // #628

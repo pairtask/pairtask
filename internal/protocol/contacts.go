@@ -610,6 +610,7 @@ var foreignFields = []func(Message) bool{
 	func(m Message) bool { return m.PairingOp != "" || m.PairingTarget != "" },
 	func(m Message) bool { return m.PairingCode != "" || m.PairingDestination != "" },
 	func(m Message) bool { return m.RoomOp != "" || m.Room != "" && m.ContactOp != ContactOpRoomPost }, // a room post names its room (#643)
+	func(m Message) bool { return m.RoomGen != 0 && m.ContactOp != ContactOpRoomPost },                 // and its membership (#663)
 	func(m Message) bool { return m.To != "" || m.Group != nil || len(m.Payload) != 0 },
 }
 

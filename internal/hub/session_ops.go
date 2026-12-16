@@ -178,6 +178,9 @@ func (h *Hub) buildSnapshot(ctx context.Context, clients map[string]*Client, ver
 		return snap, err
 	}
 	snap.Rooms, snap.RoomsTotal, snap.RoomsTruncated = rooms.Rooms, rooms.Total, rooms.Truncated
+	if snap.MemberRooms, err = h.store.MemberRooms(ctx); err != nil {
+		return snap, err
+	}
 	counts, err := h.readReviewCounts(ctx, version)
 	if err != nil {
 		return snap, err

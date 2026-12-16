@@ -59,6 +59,13 @@ type contactSpan struct {
 // contactLines lays out a contact tab at the terminal's width: the card and
 // sync line, then the messages oldest first.
 func (m *Model) contactLines(fingerprint string) contactLayout {
+	return m.tabLines(contactKey(fingerprint))
+}
+
+// tabLines is contactLines for a machine's tab, or for the tab of one of
+// its rooms (#663): that room's rows alone.
+func (m *Model) tabLines(key viewKey) contactLayout {
+	fingerprint := key.contact
 	c, _ := m.pendingContact(contactKey(fingerprint))
 	l := contactLayout{header: m.contactHeader(c)}
 	t := m.contacts.threads[fingerprint]
@@ -66,12 +73,12 @@ func (m *Model) contactLines(fingerprint string) contactLayout {
 		return l
 	}
 	now := time.Now()
-	if t.render.matches(m, c, t.revision, now) {
+	if t.render.matches(m, renderInput{c, t.revision, key}, now) {
 		l.lines = m.withContactActions(fingerprint, t.render.lines)
 		l.spans = t.render.spans
 		return l
 	}
-	thread := t.ordered()
+	thread := m.tabRows(key, t)
 	breaks := epochBreaks(thread)
 	for i, v := range thread {
 		if breaks && newEpoch(thread, i) {
@@ -83,7 +90,7 @@ func (m *Model) contactLines(fingerprint string) contactLayout {
 		l.spans = append(l.spans, contactSpan{id: v.ID, direction: v.Direction, epoch: v.PairingEpoch, cursor: v.Cursor, from: from, upto: len(l.lines),
 			unread: v.Direction == "in" && unreadHere(v)})
 	}
-	t.render = &contactRenderCache{key: m.contactRenderKey(c, t.revision),
+	t.render = &contactRenderCache{key: m.contactRenderKey(renderInput{c, t.revision, key}),
 		checkedAt: now, expiresAt: contactSignaturesExpire(thread, now), lines: slices.Clip(l.lines), spans: l.spans}
 	l.lines = m.withContactActions(fingerprint, l.lines)
 	return l
@@ -112,6 +119,7 @@ type contactRenderCache struct {
 // contactRenderKey names the inputs that can change message rows without a
 // new page. Header and action cards are rendered separately.
 type contactRenderKey struct {
+	tab      viewKey // the machine's tab, or one of its room tabs in its membership (#663)
 	revision uint64
 	width    int
 	label    string
@@ -121,8 +129,16 @@ type contactRenderKey struct {
 	pending  bool
 }
 
-func (c *contactRenderCache) matches(m *Model, contact protocol.PairingContactView, revision uint64, now time.Time) bool {
-	if c == nil || c.key != m.contactRenderKey(contact, revision) {
+// renderInput is what a tab's rows are drawn from: the machine, the
+// thread's revision, and the tab itself.
+type renderInput struct {
+	contact  protocol.PairingContactView
+	revision uint64
+	tab      viewKey
+}
+
+func (c *contactRenderCache) matches(m *Model, in renderInput, now time.Time) bool {
+	if c == nil || c.key != m.contactRenderKey(in) {
 		return false
 	}
 	if now.Before(c.checkedAt) {
@@ -131,8 +147,9 @@ func (c *contactRenderCache) matches(m *Model, contact protocol.PairingContactVi
 	return c.expiresAt.IsZero() || now.Before(c.expiresAt)
 }
 
-func (m *Model) contactRenderKey(c protocol.PairingContactView, revision uint64) contactRenderKey {
-	return contactRenderKey{revision: revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
+func (m *Model) contactRenderKey(in renderInput) contactRenderKey {
+	c := in.contact
+	return contactRenderKey{tab: in.tab, revision: in.revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
 		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, pending: m.pendingAvailable()}
 }
 
@@ -409,11 +426,11 @@ func (t *contactThread) ordered() []protocol.ContactMessageView {
 
 // contactWindow is the message lines drawn below the card in rows: the
 // newest, scrolled up by the thread's offset.
-func (m *Model) contactWindow(fingerprint string, rows int) (contactLayout, int, int) {
-	l := m.contactLines(fingerprint)
+func (m *Model) contactWindow(key viewKey, rows int) (contactLayout, int, int) {
+	l := m.tabLines(key)
 	room := max(0, rows-len(l.header))
 	end := len(l.lines)
-	if t := m.contacts.threads[fingerprint]; t != nil {
+	if t := m.contacts.threads[key.contact]; t != nil {
 		end = max(min(room, len(l.lines)), len(l.lines)-t.offset)
 	}
 	return l, max(0, end-room), end
@@ -422,7 +439,7 @@ func (m *Model) contactWindow(fingerprint string, rows int) (contactLayout, int,
 // contactCard fills a contact tab: the card on top, then the message lines
 // that fit, newest last.
 func (m *Model) contactCard(key viewKey, rows int) []renderLine {
-	l, start, end := m.contactWindow(key.contact, rows)
+	l, start, end := m.contactWindow(key, rows)
 	lines := append(slices.Clone(l.header), l.lines[start:end]...)
 	return lines[:min(len(lines), rows)]
 }
@@ -439,7 +456,11 @@ func (m *Model) shownUnread(fingerprint string) []string {
 
 // shownReads are shownUnread with the pairing each came under (#276).
 func (m *Model) shownReads(fingerprint string) []readRef {
-	l, start, end := m.contactWindow(fingerprint, m.layout().transcript)
+	key := contactKey(fingerprint)
+	if m.conv.selected.contact == fingerprint {
+		key = m.conv.selected // the open tab: the machine's, or one of its rooms
+	}
+	l, start, end := m.contactWindow(key, m.layout().transcript)
 	var refs []readRef
 	for _, s := range l.spans {
 		if s.unread && s.overlaps(start, end) {
@@ -547,7 +568,7 @@ func (m *Model) contactReadResult(req pendingRequest, resp protocol.Message) tea
 // contactScroll moves a contact tab's messages by a page under its card;
 // at the top, older messages load when there are any.
 func (m *Model) contactScroll(direction int) tea.Cmd {
-	l := m.contactLines(m.conv.selected.contact)
+	l := m.tabLines(m.conv.selected)
 	return m.contactMove(lineDelta(direction * max(1, m.contactRoom(l)-1)))
 }
 
@@ -564,7 +585,7 @@ type lineDelta int
 func (m *Model) contactMove(delta lineDelta) tea.Cmd {
 	contact := m.conv.selected.contact
 	t := m.contacts.thread(contact)
-	l := m.contactLines(contact)
+	l := m.tabLines(m.conv.selected)
 	top := max(0, len(l.lines)-m.contactRoom(l))
 	t.offset = max(0, min(top, t.offset-int(delta)))
 	if delta < 0 && m.olderDue(contact, t, top) {

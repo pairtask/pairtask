@@ -51,6 +51,9 @@ func (m *Model) conversationView(key viewKey) ConversationView {
 	switch {
 	case key.isSpace():
 		v.Label = m.spaceTitle(key.spaceID)
+	case key.isHosted():
+		v.Label = m.hostedTabLabel(key)
+		v.Unread = m.hostedUnread(key)
 	case key.isContact() && m.pendingPairing(key) != notPending:
 		v.Label = "⇄ " + safe(m.contactLabelOf(key)) + " · " + m.pendingPairing(key).words()
 		v.Pending = true
@@ -70,7 +73,7 @@ func viewID(key viewKey) string {
 		return "space:" + key.spaceID
 	}
 	if key.isContact() {
-		return key.label() // "⇄ workspace …"; never a valid agent ID
+		return key.label() // "⇄ workspace …" or "#room · workspace"; never a valid agent ID
 	}
 	if key.isRoom() {
 		return key.label() // "#room"; never a valid agent ID
