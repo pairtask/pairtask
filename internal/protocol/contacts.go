@@ -539,10 +539,13 @@ func ValidateContactRequest(msg Message) error {
 // validContactEveryone: contact_operator is a send's, beside the agents
 // it names (#663); with none, the operator already is the recipient.
 func validContactEveryone(msg Message) error {
-	if msg.ContactOperator && (msg.ContactOp != ContactOpSend || len(msg.ContactTo) == 0) {
-		return errors.New("contact_operator is a send to the contact's agents in contact_to, its operator beside them")
+	if !msg.ContactOperator {
+		return nil
 	}
-	return nil
+	if msg.ContactOp == ContactOpSend && len(msg.ContactTo) > 0 {
+		return nil
+	}
+	return errors.New("contact_operator is a send to the contact's agents in contact_to, its operator beside them")
 }
 
 // validContactEpoch refuses a pairing epoch below 0; 0 is the current

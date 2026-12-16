@@ -120,7 +120,7 @@ func (m *Model) contactShareResult(req pendingRequest, resp protocol.Message) te
 	t := m.contacts.thread(contact)
 	t.shared, t.grants = resp.ContactPage.Shared, resp.ContactPage.ReviewGrants
 	t.takeDirectory(resp.ContactPage.Directory)
-	m.heldIfMoved(contact, t)
+	m.heldIfMoved(contactKey(contact), t)
 	m.directoryChanged(contact)
 	t.merge(resp.ContactPage.Messages)
 	if c != nil {
@@ -210,14 +210,8 @@ func (m *Model) localOnlyProblem(a address) string {
 // why it is held; or, while a leading tag is unfinished, that it is being
 // written (#327). Never the agents here untagged.
 func (m *Model) recipientSegments(key viewKey) []hintSegment {
-	if key.isHosted() {
-		return []hintSegment{{"→ everyone in #" + safe(key.room) + " on " + safe(m.contactLabelOf(key)), everyoneStyle}}
-	}
-	if note := m.slotNote(key); note != "" {
-		return []hintSegment{{note, errStyle}}
-	}
-	if m.privateOn() {
-		return m.privateSegments(key)
+	if segs, ok := m.modeSegments(key); ok {
+		return segs
 	}
 	if word, editing := m.editingTag(); editing {
 		return editingSegments(word)

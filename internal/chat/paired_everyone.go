@@ -61,7 +61,7 @@ func (m *Model) privateOn() bool {
 // the typed word could still be @operator: going private from the shared
 // draft, back from the private one.
 func (m *Model) modeRows(q pickQuery) []string {
-	if !m.everyoneAvailable() || !m.conv.selected.machineTab() || !strings.HasPrefix(protocol.OperatorID, q.fragment) {
+	if !m.offersModes(q) {
 		return nil
 	}
 	switch {
@@ -71,6 +71,15 @@ func (m *Model) modeRows(q pickQuery) []string {
 		return []string{pickEveryone, pickPrivate} // the operator picks who a draft from before goes to
 	}
 	return []string{pickPrivate}
+}
+
+// offersModes: the open tab is a machine's ⇄ tab on a broker that sends
+// to everyone, and the typed word could still be @operator.
+func (m *Model) offersModes(q pickQuery) bool {
+	if !m.everyoneAvailable() {
+		return false
+	}
+	return m.conv.selected.machineTab() && strings.HasPrefix(protocol.OperatorID, q.fragment)
 }
 
 // modeLabel is a switching row as the picker shows it, or "".
@@ -145,9 +154,10 @@ func (m *Model) leavePrivate() bool {
 // still copies it to that agent here. With nothing shared it goes to their
 // operator alone. problem says why it is held: the shares aren't known,
 // or they changed since the draft was written.
-func (m *Model) everyoneAddress(contact, draft string) (address, string) {
-	t := m.contacts.threads[contact]
-	ws := safe(m.contactLabelOf(contactKey(contact)))
+func (m *Model) everyoneAddress(key viewKey) (address, string) {
+	draft := m.compose.editor.Value()
+	t := m.contacts.threads[key.contact]
+	ws := safe(m.contactLabelOf(key))
 	if t == nil || !t.dirKnown {
 		return address{}, "waiting to hear what " + ws + " shares; the draft is kept"
 	}
@@ -164,13 +174,13 @@ func (m *Model) everyoneAddress(contact, draft string) (address, string) {
 
 // audienceMoved says, once, that who a shared draft goes to changed since
 // it was written: the first Enter after shows it, the next sends.
-func (m *Model) audienceMoved(contact string) bool {
-	t := m.contacts.threads[contact]
+func (m *Model) audienceMoved(key viewKey) bool {
+	t := m.contacts.threads[key.contact]
 	if t == nil || !t.audienceMoved {
 		return false
 	}
 	t.audienceMoved = false
-	m.status = safe(m.contactLabelOf(contactKey(contact))) + " now shares " + agentNames(t.directory, "no agents") + "; check who gets it, then Enter again"
+	m.status = safe(m.contactLabelOf(key)) + " now shares " + agentNames(t.directory, "no agents") + "; check who gets it, then Enter again"
 	return true
 }
 
@@ -186,16 +196,15 @@ func (t *contactThread) takeDirectory(directory []string) {
 // heldIfMoved holds a shared draft written before what the contact shares
 // changed, once, so nobody is added or dropped without the operator
 // seeing it first (#663).
-func (m *Model) heldIfMoved(contact string, t *contactThread) {
-	if t.dirMoved && m.draftWaits(contact) {
+func (m *Model) heldIfMoved(key viewKey, t *contactThread) {
+	if t.dirMoved && m.draftWaits(key) {
 		t.audienceMoved = true
 	}
 	t.dirMoved = false
 }
 
 // draftWaits: contact's tab holds a shared draft, open or parked.
-func (m *Model) draftWaits(contact string) bool {
-	key := contactKey(contact)
+func (m *Model) draftWaits(key viewKey) bool {
 	c := m.compose
 	if m.conv.selected != key {
 		saved := m.conv.saved[key]
@@ -219,7 +228,7 @@ func (m *Model) privateSegments(key viewKey) []hintSegment {
 // everyoneSegments is the hint over a shared draft: everyone it goes to,
 // or why it is held.
 func (m *Model) everyoneSegments(key viewKey) []hintSegment {
-	a, problem := m.everyoneAddress(key.contact, m.compose.editor.Value())
+	a, problem := m.everyoneAddress(key)
 	if problem != "" {
 		return []hintSegment{{"✗ " + problem, errStyle}}
 	}
@@ -310,13 +319,53 @@ func (m *Model) noteDraft() {
 	case c.draftEmpty():
 		c.slot = draftSlot{}
 		return
-	case !m.everyoneAvailable() && !c.private.on:
+	case m.writesOperatorAlone():
 		c.slot.legacy = true
 	}
-	if contact, ok := m.contact(key.contact); ok && c.slot.epoch == 0 {
-		c.slot.epoch = contact.PairingEpoch
+	if c.slot.epoch == 0 {
+		c.slot.epoch = m.pairingEpoch(key)
 	}
 	m.settleLegacy()
+}
+
+// writesOperatorAlone: the shared draft goes to their operator alone, as
+// before a broker sent to everyone.
+func (m *Model) writesOperatorAlone() bool {
+	return !m.compose.private.on && !m.everyoneAvailable()
+}
+
+// pairingEpoch is the contact's current pairing, 0 when unknown.
+func (m *Model) pairingEpoch(key viewKey) int64 {
+	c, _ := m.contact(key.contact)
+	return c.PairingEpoch
+}
+
+// staleSlot: the shown draft was begun under another pairing.
+func (m *Model) staleSlot(key viewKey) bool {
+	begun := m.compose.slot.epoch
+	if begun == 0 {
+		return false
+	}
+	return begun != m.pairingEpoch(key)
+}
+
+// legacyShared: the shown draft is a shared one begun under the older
+// rule, now that the broker sends to everyone.
+func (m *Model) legacyShared() bool {
+	c := m.compose
+	if c.private.on || !c.slot.legacy {
+		return false
+	}
+	return m.everyoneAvailable()
+}
+
+// settlesPrivate: the draft names no agent and no private draft waits, so
+// it can take the private slot as it is.
+func (c composer) settlesPrivate() bool {
+	if strings.TrimSpace(c.private.parked) != "" {
+		return false
+	}
+	return len(contactAddress(c.editor.Value()).to) == 0
 }
 
 // settleLegacy moves a legacy draft that names no agent to the private
@@ -324,16 +373,11 @@ func (m *Model) noteDraft() {
 // alone. One addressed to agents, or one with a private draft already
 // parked, stays held until the operator picks who it goes to.
 func (m *Model) settleLegacy() {
-	c := &m.compose
-	if !c.slot.legacy || !m.everyoneAvailable() || c.private.on || strings.TrimSpace(c.private.parked) != "" {
+	if !m.legacyShared() || !m.compose.settlesPrivate() {
 		return
 	}
-	a := contactAddress(c.editor.Value())
-	if len(a.to) > 0 {
-		return
-	}
-	c.slot.legacy = false
-	c.private = privateDraft{on: true}
+	m.compose.slot.legacy = false
+	m.compose.private = privateDraft{on: true}
 	m.status = "kept private: it was written for their operator alone"
 }
 
@@ -341,15 +385,14 @@ func (m *Model) settleLegacy() {
 // was begun under another pairing with that workspace, which it never
 // goes to (clear it to write anew), or under the older rule for their
 // agents alone, until the operator picks everyone or private.
-func (m *Model) draftHeld(contact string) string {
-	c := &m.compose
+func (m *Model) draftHeld(key viewKey) string {
 	m.settleLegacy()
-	ws := safe(m.contactLabelOf(contactKey(contact)))
-	if current, ok := m.contact(contact); ok && c.slot.epoch != 0 && c.slot.epoch != current.PairingEpoch {
+	ws := safe(m.contactLabelOf(key))
+	if m.staleSlot(key) {
 		return "this draft was written before you paired with " + ws + " again; it never goes to the new pairing. Clear it to write a new one"
 	}
-	if c.slot.legacy && m.everyoneAvailable() && !c.private.on {
-		return "this draft was written for " + agentNames(contactAddress(c.editor.Value()).to, "their operator") +
+	if m.legacyShared() {
+		return "this draft was written for " + agentNames(contactAddress(m.compose.editor.Value()).to, "their operator") +
 			" alone; a ⇄ message now goes to everyone there. Pick ↩ everyone or 🔒 private with @"
 	}
 	return ""
@@ -359,16 +402,29 @@ func (m *Model) draftHeld(contact string) string {
 // another pairing, or under the older rule, before Enter acts on it; ""
 // for any other.
 func (m *Model) slotNote(key viewKey) string {
-	c := m.compose
-	ws := safe(m.contactLabelOf(key))
-	if current, ok := m.contact(key.contact); ok && c.slot.epoch != 0 && c.slot.epoch != current.PairingEpoch {
-		return "✗ written before you paired with " + ws + " again: it never goes to the new pairing"
-	}
-	if !c.slot.legacy || !m.everyoneAvailable() || c.private.on {
+	switch {
+	case m.staleSlot(key):
+		return "✗ written before you paired with " + safe(m.contactLabelOf(key)) + " again: it never goes to the new pairing"
+	case !m.legacyShared():
 		return ""
-	}
-	if a := contactAddress(c.editor.Value()); len(a.to) == 0 && strings.TrimSpace(c.private.parked) == "" {
+	case m.compose.settlesPrivate():
 		return "🔒 stays private: written for their operator alone"
 	}
 	return "✗ written for their agents alone: pick ↩ everyone or 🔒 private with @"
+}
+
+// modeSegments is the line above a draft that isn't addressed by its tags:
+// a room's post, a draft held for what it was begun under, or a private
+// one; ok false for any other.
+func (m *Model) modeSegments(key viewKey) ([]hintSegment, bool) {
+	if key.isHosted() {
+		return []hintSegment{{"→ everyone in #" + safe(key.room) + " on " + safe(m.contactLabelOf(key)), everyoneStyle}}, true
+	}
+	if note := m.slotNote(key); note != "" {
+		return []hintSegment{{note, errStyle}}, true
+	}
+	if m.privateOn() {
+		return m.privateSegments(key), true
+	}
+	return nil, false
 }

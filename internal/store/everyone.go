@@ -17,6 +17,10 @@ import (
 // speak messaging.EveryoneVersion.
 func (p *PeerMessages) KeepsEveryone() bool { return true }
 
+// agentsAlone: a message for this side's agents and not its operator,
+// which no human reads here.
+func agentsAlone(m messaging.Message) bool { return forAgents(m) && !m.Operator }
+
 // ErrEveryoneUnsupported: the contact's last session agreed a version
 // without messages to its operator and agents together.
 var ErrEveryoneUnsupported = errors.New("that workspace runs an older Pairtask that can't take one message to its operator and agents together; it needs to upgrade first")

@@ -193,7 +193,7 @@ func (m *Model) newestResult(req pendingRequest, page *protocol.ContactMessagePa
 	t := m.contacts.thread(contact)
 	current := req.ids[1] == strconv.FormatUint(t.gen, 10)
 	t.newestPage(page, current)
-	m.heldIfMoved(contact, t)
+	m.heldIfMoved(contactKey(contact), t)
 	if current {
 		m.cardsSeePage(contact, page)
 		before := m.status
@@ -413,7 +413,8 @@ func (m *Model) contactDraft(contact string) (*contactOp, bool) {
 // everyone there where the broker can (#663); else to the agents it
 // starts with, or to their operator.
 func (m *Model) draftAddress(contact, draft string) (address, string) {
-	if problem := m.draftHeld(contact); problem != "" {
+	key := contactKey(contact)
+	if problem := m.draftHeld(key); problem != "" {
 		return address{}, problem
 	}
 	switch {
@@ -425,10 +426,10 @@ func (m *Model) draftAddress(contact, draft string) (address, string) {
 			return a, a.problem
 		}
 		return a, m.addressProblem(a)
-	case m.audienceMoved(contact):
+	case m.audienceMoved(key):
 		return address{}, m.status
 	}
-	a, problem := m.everyoneAddress(contact, draft)
+	a, problem := m.everyoneAddress(key)
 	a.everyone = true
 	return a, problem
 }

@@ -563,10 +563,15 @@ const currentInbound = `contact = ?1 AND pairing_epoch = ` + currentEpochOf1 + `
 // inbox, and one to everyone in both (#663), checked together before it is
 // stored.
 func inboundFull(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
-	if forAgents(m) {
-		if full, err := importBacklogFull(ctx, tx, contact, len(m.Text)); full || err != nil || !m.Operator {
-			return full, err
-		}
+	if !forAgents(m) {
+		return peerInboxFull(ctx, tx, contact, len(m.Text))
+	}
+	full, err := importBacklogFull(ctx, tx, contact, len(m.Text))
+	if err != nil || !m.Operator {
+		return full, err
+	}
+	if full {
+		return true, nil
 	}
 	return peerInboxFull(ctx, tx, contact, len(m.Text))
 }
