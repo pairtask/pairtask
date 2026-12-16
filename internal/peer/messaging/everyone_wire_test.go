@@ -23,8 +23,11 @@ func TestEveryoneRoutedRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := m.DecodeRouted(wire)
-	if err != nil || !got.Operator || got.Hash() != msg.Hash() {
-		t.Fatalf("decoded %+v, %v", got, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Operator || got.Hash() != msg.Hash() {
+		t.Fatalf("decoded %+v", got)
 	}
 	plain := msg
 	plain.Operator = false
@@ -35,8 +38,7 @@ func TestEveryoneRoutedRoundTrip(t *testing.T) {
 	if len(wire) <= len(short) {
 		t.Fatal("the flag didn't add a field")
 	}
-	back, err := m.DecodeRouted(short)
-	if err != nil || back.Operator {
+	if back, err := m.DecodeRouted(short); err != nil || back.Operator {
 		t.Fatalf("plain decoded %+v, %v", back, err)
 	}
 }

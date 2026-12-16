@@ -427,7 +427,7 @@ type newRow struct {
 // state is a new row's: inbound for this side's agents is routed, never a
 // human's to read.
 func (r newRow) state() string {
-	if r.key.direction == messaging.DirIn && forAgents(r.m) && !r.m.Operator {
+	if r.key.direction == messaging.DirIn && agentsAlone(r.m) {
 		return messaging.StateRouted
 	}
 	return initialState[r.key.direction]

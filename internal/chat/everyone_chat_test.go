@@ -36,20 +36,29 @@ func TestEveryoneDraftReachesOperatorAndAgents(t *testing.T) {
 func TestEveryoneDraftWithoutAgents(t *testing.T) {
 	m := sharedReviewModel()
 	m.contacts.thread(homeKey).takeDirectory(nil)
-	m.compose.editor.SetValue("hello")
-	m.afterEdit()
-	m.enter()
-	if op := m.contacts.send; op == nil || len(op.msg.ContactTo) != 0 || op.msg.ContactOperator {
+	op := typedSend(m, "hello")
+	if op == nil || len(op.msg.ContactTo) != 0 {
 		t.Fatalf("send %+v, %s", op, m.status)
+	}
+	if op.msg.ContactOperator {
+		t.Fatal("operator flag without agents")
 	}
 	unknown := sharedReviewModel()
 	unknown.contacts.thread(homeKey).dirKnown = false
-	unknown.compose.editor.SetValue("hello")
-	unknown.afterEdit()
-	unknown.enter()
-	if unknown.contacts.send != nil || !strings.Contains(unknown.status, "waiting to hear") {
-		t.Fatalf("sent before the shares were known: %s", unknown.status)
+	if typedSend(unknown, "hello") != nil {
+		t.Fatal("sent before the shares were known")
 	}
+	if !strings.Contains(unknown.status, "waiting to hear") {
+		t.Fatalf("status %q", unknown.status)
+	}
+}
+
+// typedSend types draft, presses Enter and answers the send it made, if any.
+func typedSend(m *Model, draft string) *contactOp {
+	m.compose.editor.SetValue(draft)
+	m.afterEdit()
+	m.enter()
+	return m.contacts.send
 }
 
 // The picker's private row turns the draft private: its own text, to their
@@ -62,25 +71,43 @@ func TestPrivateRowSwitchesDrafts(t *testing.T) {
 		t.Fatalf("picker starts %v", got)
 	}
 	m.complete(pickPrivate)
-	if !m.privateOn() || m.compose.editor.Value() != "" {
-		t.Fatalf("private %v, draft %q", m.privateOn(), m.compose.editor.Value())
-	}
+	expectDraft(t, m, true, "")
 	m.compose.editor.SetValue("just us")
 	m.afterEdit()
 	if hint := plainSegments(m.recipientSegments(m.conv.selected)); !strings.Contains(hint, "Private") {
 		t.Fatalf("hint %q", hint)
 	}
 	m.escape()
-	if m.privateOn() || m.compose.editor.Value() != "shared words " {
-		t.Fatalf("back: private %v, draft %q", m.privateOn(), m.compose.editor.Value())
-	}
+	expectDraft(t, m, false, "shared words ")
 	m.complete(pickPrivate)
-	if m.compose.editor.Value() != "just us" {
-		t.Fatalf("private draft lost: %q", m.compose.editor.Value())
-	}
+	expectDraft(t, m, true, "just us")
 	m.enter()
-	if op := m.contacts.send; op == nil || len(op.msg.ContactTo) != 0 || op.msg.ContactOperator || op.msg.ContactText != "just us" {
-		t.Fatalf("private send %+v, %s", op, m.status)
+	expectPrivateSend(t, m, "just us")
+}
+
+// expectDraft: the tab shows the private draft or the shared one, holding text.
+func expectDraft(t *testing.T, m *Model, private bool, text string) {
+	t.Helper()
+	if m.privateOn() != private {
+		t.Fatalf("private %v, want %v", m.privateOn(), private)
+	}
+	if got := m.compose.editor.Value(); got != text {
+		t.Fatalf("draft %q, want %q", got, text)
+	}
+}
+
+// expectPrivateSend: the send in flight is text to their operator alone.
+func expectPrivateSend(t *testing.T, m *Model, text string) {
+	t.Helper()
+	op := m.contacts.send
+	if op == nil {
+		t.Fatal("not sent:", m.status)
+	}
+	if len(op.msg.ContactTo) != 0 || op.msg.ContactOperator {
+		t.Fatalf("private send to %v, operator %v", op.msg.ContactTo, op.msg.ContactOperator)
+	}
+	if op.msg.ContactText != text {
+		t.Fatalf("text %q", op.msg.ContactText)
 	}
 }
 

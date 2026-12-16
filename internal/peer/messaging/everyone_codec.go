@@ -25,7 +25,11 @@ func everyoneCarriable(m Message) bool { return !m.Operator || len(m.To) > 0 }
 // validEveryone: a message to everyone is a plain ⇄ message, to agents
 // as well as the operator: never a review request or a room message.
 func validEveryone(m Message) bool {
-	return everyoneCarriable(m) && (!m.Operator || m.Review == nil && !hasRoom(m))
+	if !m.Operator {
+		return true
+	}
+	plain := m.Review == nil && !hasRoom(m)
+	return plain && len(m.To) > 0
 }
 
 // operatorParts is what Hash covers of the flag; none for a message
