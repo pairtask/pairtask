@@ -42,7 +42,8 @@ func TestRoomCopyShowsItsRoom(t *testing.T) {
 
 // /rooms post ROOM TEXT in the machine's tab posts to that room of the
 // machine's as you, in the pairing shown; a draft that merely starts with
-// "#" goes as written.
+// "#" goes as written, to the machine, pinned to the pairing it was written
+// under.
 func TestRoomPostFromTheMachinesTab(t *testing.T) {
 	h, contact := roomCopyHarness(t, 7, 6)
 	v2Command(h, "/rooms post engineering hi  there")
@@ -57,7 +58,7 @@ func TestRoomPostFromTheMachinesTab(t *testing.T) {
 	v2Type(h, "#engineering hi again")
 	h.input(chatKey(tea.KeyEnter, 0))
 	plain := h.take(protocol.TypeOperatorContact)
-	if got := postOf(plain); got != (roomPost{protocol.ContactOpSend, contact, "", "#engineering hi again", 0}) {
+	if got := postOf(plain); got != (roomPost{protocol.ContactOpSend, contact, "", "#engineering hi again", 7}) { // pinned to its pairing (#663)
 		t.Fatalf("a plain draft became a room post: %+v", plain)
 	}
 }
