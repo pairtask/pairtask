@@ -14,7 +14,7 @@ func TestSidebarSpaceHostDistinguishesOfflineFromUnknownPresence(t *testing.T) {
 	h := spaceChat(t, nil, []protocol.SpaceWorkspace{host}, nil)
 	h.input(tea.WindowSizeMsg{Width: 160, Height: 40})
 	h.input(chatKey('b', tea.ModCtrl))
-	v3Contains(t, formattingRow(t, h, name), "offline")
+	v3Contains(t, formattingRow(t, h, name), "not seen") // the word /pair uses (#673)
 
 	updateSpaceTab(h, "active", 2)
 	h.reply(h.take(protocol.TypeOperatorSpace), protocol.Message{
@@ -24,7 +24,7 @@ func TestSidebarSpaceHostDistinguishesOfflineFromUnknownPresence(t *testing.T) {
 		}},
 	})
 	h.await(func() bool { return h.m.State().InFlight == 0 })
-	if row := formattingRow(t, h, name); strings.Contains(row, "offline") {
-		t.Fatalf("the sidebar presents unknown presence as offline: %q", row)
+	if row := formattingRow(t, h, name); strings.Contains(row, "not seen") {
+		t.Fatalf("the sidebar presents unknown presence as not seen: %q", row)
 	}
 }

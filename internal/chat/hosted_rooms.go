@@ -249,7 +249,7 @@ func (m *Model) machineNamed(word string) string {
 		if c.IdentityKey == word {
 			return word
 		}
-		if pickLabel(c) == word {
+		if callsMachine(c, word) {
 			found = append(found, c.IdentityKey)
 		}
 	}
@@ -257,4 +257,13 @@ func (m *Model) machineNamed(word string) string {
 		return ""
 	}
 	return found[0]
+}
+
+// callsMachine: word is the machine's label here, or, for a machine with
+// no name, the short id it is shown by (#673).
+func callsMachine(c protocol.PairingContactView, word string) bool {
+	if pickLabel(c) == word {
+		return true
+	}
+	return unnamed(c) && machineName(c) == word
 }

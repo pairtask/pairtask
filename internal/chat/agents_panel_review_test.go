@@ -1,0 +1,82 @@
+package chat
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+func reviewAgentsModel(width int) *Model {
+	m := New(Options{})
+	m.width, m.height = width, 24
+	m.panel = &panel{kind: panelAgents}
+	m.statuses.byAgent = map[string]protocol.AgentStatus{}
+	return m
+}
+
+func TestAgentsReviewCursor(t *testing.T) {
+	for _, width := range []int{120, 200} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			m := reviewAgentsModel(width)
+			for i := range 32 {
+				id := fmt.Sprintf("agent-%02d", i)
+				m.statuses.byAgent[id] = protocol.AgentStatus{AgentID: id, State: "active", DeclaredAt: time.Now(), Step: "selected-" + id}
+			}
+			m.panelRows(17)
+			for range 31 {
+				m.key(tea.KeyPressMsg{Code: tea.KeyDown})
+				m.panelRows(17)
+			}
+			if id := m.selectedAgent(); id != "agent-31" {
+				t.Fatalf("selected %q", id)
+			}
+			rows := ansi.Strip(strings.Join(m.panelRows(17), "\n"))
+			if !strings.Contains(rows, "selected-agent-31") {
+				t.Errorf("cursor and details left viewport: %s", rows)
+			}
+		})
+	}
+}
+
+func TestAgentsReviewMidnight(t *testing.T) {
+	midnight := time.Date(2026, 12, 16, 0, 0, 0, 0, time.Local)
+	if !doneSince(protocol.Claim{State: protocol.ClaimDone, FinishedAt: &midnight}, midnight) {
+		t.Error("a claim finished exactly at midnight belongs to the new day")
+	}
+}
+
+func TestAgentsReviewReleasedOnly(t *testing.T) {
+	m := reviewAgentsModel(120)
+	m.claims.byMessage = map[string]protocol.ClaimPage{"msg": {
+		Claims:         []protocol.Claim{{AgentID: "released-owner", State: protocol.ClaimReleased}},
+		AssignmentPage: &protocol.AssignmentPage{Assignments: []protocol.Assignment{{AgentID: "released-reply", State: protocol.AssignmentReleased}}},
+	}}
+	for _, a := range m.agentLines() {
+		t.Errorf("%s listed only because of a released role", a.id)
+	}
+}
+
+func TestAgentsReviewForgottenDeclaration(t *testing.T) {
+	m := reviewAgentsModel(120)
+	st := protocol.AgentStatus{AgentID: "agent", State: "waiting", WaitingOn: "operator", DeclaredAt: time.Now().Add(-3 * time.Hour)}
+	m.statuses.byAgent[st.AgentID] = st
+	m.forgetAgent("@agent")
+	if len(m.agentLines()) != 0 {
+		t.Fatal("old declaration still listed")
+	}
+	st.DeclaredAt = time.Now()
+	m.statuses.byAgent[st.AgentID] = st
+	if len(m.agentLines()) != 1 {
+		t.Error("new declaration still hidden")
+	}
+	st.Activity = &protocol.Activity{At: time.Now()}
+	st.DeclaredAt = time.Now().Add(-3 * time.Hour)
+	if (agentLine{st: &st}).gone() {
+		t.Error("ignored recent activity")
+	}
+}

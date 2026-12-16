@@ -99,7 +99,7 @@ func canvasOrdered(t *testing.T, text string, labels ...string) {
 func TestCanvasNavWideGroupsAndSpaceOwners(t *testing.T) {
 	h := canvasNavChat(t, 160, []string{"claude-1", "codex-1"})
 	side := canvasSidebar(h)
-	canvasOrdered(t, side, "All", "ROOMS", "pairtask-dev", "wormo-dev", "THIS MACHINE", "sandbox", "you", "claude-1", "codex-1", "DIRECT PEERS", "bob-sandbox", "Bob", "claude-remote", "dave-laptop", "unpaired", "SPACES", "Engineering", "hosts", "bob-sandbox", "Bob", "carol-mac", "Carol", "codex-space")
+	canvasOrdered(t, side, "All", "ROOMS", "pairtask-dev", "wormo-dev", "THIS MACHINE", "sandbox", "you", "claude-1", "codex-1", "DIRECT PEERS", "bob-sandbox", "Bob", "claude-remote", "dave-laptop", "unpaired", "SPACES", "Engineering", "2 hosts", "carol-mac", "Carol", "codex-space", "+ bob-sandbox, above")
 	for _, bad := range []string{"MACHINES", "· 2222", "· 3333"} {
 		if strings.Contains(side, bad) {
 			t.Fatalf("old machine grouping or hash suffix %q remains:\n%s", bad, side)

@@ -93,7 +93,7 @@ func TestChatBoxTinyFramesKeepTranscriptAudienceDraftAndFooter(t *testing.T) {
 	for _, size := range [][2]int{{80, 8}, {80, 6}, {80, 4}, {20, 4}} {
 		h.input(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		frame := ansi.Strip(h.m.View().Content)
-		for _, text := range []string{"needs ack", "to everyone", "DRAFT"} {
+		for _, text := range []string{gutterBar, "to everyone", "DRAFT"} {
 			v3Contains(t, frame, text)
 		}
 		v3Contains(t, ansi.Strip(footerRow(h)), "connected")

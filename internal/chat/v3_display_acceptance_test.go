@@ -55,7 +55,7 @@ func TestChatV3DisplayHeaderAndDividersFrameTranscriptAndDraft(t *testing.T) {
 	h := v3DisplayHarness(t, false)
 	v2Type(h, "draft remains here")
 	rows := strings.Split(ansi.Strip(h.m.View().Content), "\n")
-	v3Contains(t, rows[0], "pairtask operator chat")
+	v3Contains(t, rows[0], "All   every room and direct message") // the band names the tab (#673)
 	v3Contains(t, rows[len(rows)-1], "connected")
 	v3Contains(t, rows[len(rows)-1], "2 online")
 	v3Contains(t, rows[len(rows)-1], "Enter send · / commands · F1 help")
@@ -114,7 +114,7 @@ func TestChatV3DisplayCommandAndHelpPreserveDraft(t *testing.T) {
 	v3Contains(t, ansi.Strip(v3AudienceRow(t, h)), "command · Enter runs · Tab completes · Esc back to your draft")
 	h.input(chatKey(tea.KeyEscape, 0))
 	h.input(chatKey(tea.KeyF1, 0))
-	chatEqual(t, "header and help use new title", strings.Count(ansi.Strip(h.m.View().Content), "pairtask operator chat"), 2)
+	chatEqual(t, "help keeps the product title", strings.Count(ansi.Strip(h.m.View().Content), "pairtask operator chat"), 1)
 	v3Contains(t, ansi.Strip(v3AudienceRow(t, h)), "to everyone")
 	h.input(chatKey(tea.KeyEscape, 0))
 	chatEqual(t, "draft survives command/help", h.m.State().Draft, "kept draft")
@@ -145,7 +145,7 @@ func TestChatV3DisplayDropsHeaderRuleBeforeLastTranscriptRow(t *testing.T) {
 	if strings.Contains(frame, strings.Repeat("─", 80)) {
 		t.Fatal("decorative header divider consumed the last transcript row")
 	}
-	v3Contains(t, frame, "needs ack")
+	v3Contains(t, frame, gutterBar)
 	v3Contains(t, frame, "to everyone")
 	v2FrameFits(t, h, 80, 5)
 }

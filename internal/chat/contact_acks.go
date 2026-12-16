@@ -233,11 +233,25 @@ func (m *Model) contactAckChoices(l argLine) []string {
 	return withPrefix(append([]string{"all"}, rows...), l.current)
 }
 
-// ackMark is a received message's acknowledgment in its head.
+// contactWidth is what a ⇄ message is laid out in: the pane less the
+// gutter that goes before every row of it (#673), private cards included.
+func (m *Model) contactWidth() int { return m.transcriptWidth() - gutterWidth }
+
+// contactGutter is a ⇄ message's gutter: the yellow bar while it waits for
+// your ack, as a local message shows it (#673).
+func contactGutter(v protocol.ContactMessageView) string {
+	if awaitsAck(v) {
+		return needStyle.Render("▌") + " "
+	}
+	return "  "
+}
+
+// ackMark is a received message's acknowledgment in its head; one waiting
+// for your ack has its number, the gutter says the rest (#673).
 func ackMark(v protocol.ContactMessageView) string {
 	switch v.AckState {
-	case protocol.AckNeeded: // as a local message waiting for you shows it (#313)
-		return mutedStyle.Render(fmt.Sprintf(" #%d ", v.Cursor)) + needStyle.Render(ackMarkWarn+AckNeeded)
+	case protocol.AckNeeded:
+		return mutedStyle.Render(fmt.Sprintf(" #%d", v.Cursor))
 	case protocol.AckDone:
 		return mutedStyle.Render(fmt.Sprintf(" #%d ", v.Cursor)) + doneStyle.Render(ackMarkDone+AckDone)
 	case protocol.AckExpired:
