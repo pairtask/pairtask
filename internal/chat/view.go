@@ -330,16 +330,28 @@ func (m *Model) facts() string {
 	if m.conn == Connected && !m.baseline {
 		conn = "syncing"
 	}
-	online := len(m.agents.list)
-	switch {
-	case m.width >= 76 && m.panel != nil && m.panel.kind == panelAgents: // the counts precede it
-		return fmt.Sprintf("%s · unread %d · inbox %d", conn, m.unreadIn(allKey), m.inbox.pending)
-	case m.width >= 76:
-		return fmt.Sprintf("%s · %d online · unread %d · inbox %d", conn, online, m.unreadIn(allKey), m.inbox.pending)
-	case m.width >= 52:
-		return fmt.Sprintf("%s · %d online · %d unread", conn, online, m.unreadIn(allKey))
+	online, unread := len(m.agents.list), m.unreadIn(allKey)
+	if m.panel != nil && m.panel.kind == panelAgents { // its counts precede the facts (#673)
+		return agentsFacts(conn, unread, m.inbox.pending, m.width)
 	}
-	return fmt.Sprintf("%s · %d on · %d new", conn, online, m.unreadIn(allKey))
+	switch {
+	case m.width >= 76:
+		return fmt.Sprintf("%s · %d online · unread %d · inbox %d", conn, online, unread, m.inbox.pending)
+	case m.width >= 52:
+		return fmt.Sprintf("%s · %d online · %d unread", conn, online, unread)
+	}
+	return fmt.Sprintf("%s · %d on · %d new", conn, online, unread)
+}
+
+// agentsFacts are the facts under /agents, whose counts say who is online.
+func agentsFacts(conn string, unread, inbox, width int) string {
+	switch {
+	case width >= 76:
+		return fmt.Sprintf("%s · unread %d · inbox %d", conn, unread, inbox)
+	case width >= 52:
+		return fmt.Sprintf("%s · %d unread", conn, unread)
+	}
+	return fmt.Sprintf("%s · %d new", conn, unread)
 }
 
 // rule is the divider between the header and the transcript.
