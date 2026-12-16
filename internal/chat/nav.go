@@ -298,11 +298,11 @@ func (m *Model) hostScopes() map[string]string {
 }
 
 // offlineWord is how a host the roster doesn't show online is marked:
-// "offline" when the Pairbook keeps status, else nothing, since nothing is
-// known (#612).
+// "not seen" when the Pairbook keeps status, the word /pair uses (#673),
+// else nothing, since nothing is known (#612).
 func (m *Model) offlineWord() string {
 	if m.spaceTabs.statusKnown {
-		return "offline"
+		return "not seen"
 	}
 	return ""
 }
