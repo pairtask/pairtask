@@ -117,17 +117,14 @@ func (m *Model) roomResult(req pendingRequest, resp protocol.Message) tea.Cmd {
 	return nil
 }
 
-// memberCount is how many a room's post reaches: its members here and,
-// named apart, its remote members (#622).
+// memberCount is everyone in a room, as its bar lists them (#673): its
+// agents here, paired machines' agents (#622) and people (#643), and you.
 func memberCount(r protocol.RoomInfo) string {
-	local := fmt.Sprintf("%d members", len(r.Members))
-	if remote := len(r.RemoteMembers); remote > 0 {
-		local += fmt.Sprintf(", %d remote", remote)
+	n := max(r.MembersTotal, len(r.Members)) + len(r.RemoteMembers) + max(r.PeopleTotal, len(r.People)) + 1
+	if n == 1 {
+		return "1 member"
 	}
-	if r.PeopleTotal > 0 {
-		local += fmt.Sprintf(", %d people", r.PeopleTotal) // paired machines' people (#643)
-	}
-	return local
+	return fmt.Sprintf("%d members", n)
 }
 
 // roomInfo is a room as the latest snapshot has it; the zero value for
