@@ -132,8 +132,8 @@ func contactAttention(c protocol.PairingContactView, unique func(string) bool) [
 		out = append(out, attention{c.IdentityKey, st, notSeenWhat(c), "Its owner opens Pairtask on that machine to bring it back.", "", ""})
 	}
 	if len(c.SharedBefore) > 0 && !unpairedHere(c) {
-		out = append(out, attention{c.IdentityKey, st, remadeWhat(c), "Share " + themIt(len(c.SharedBefore)) + " again if you still want it to reach " + themIt(len(c.SharedBefore)) + ".",
-			"s share " + howMany(len(c.SharedBefore)) + " again", "s"})
+		out = append(out, attention{c.IdentityKey, st, remadeWhat(c), "Share " + themIt(c.SharedBefore) + " again if you still want it to reach " + themIt(c.SharedBefore) + ".",
+			"s share " + howMany(c.SharedBefore) + " again", "s"})
 	}
 	for _, note := range contactNotes(c) {
 		out = append(out, attention{c.IdentityKey, st, note, "", "", ""})
@@ -184,7 +184,7 @@ func remadeWhat(c protocol.PairingContactView) string {
 	if c.MadeAt != nil {
 		what += " " + when(*c.MadeAt)
 	}
-	return what + ": " + andList(c.SharedBefore) + " " + isAre(len(c.SharedBefore)) + " no longer shared"
+	return what + ": " + andList(c.SharedBefore) + " " + isAre(c.SharedBefore) + " no longer shared"
 }
 
 // andList is "a", "a and b", "a, b and c", escaped.
@@ -200,27 +200,27 @@ func andList(names []string) string {
 }
 
 // themIt is the pronoun for n agents.
-func themIt(n int) string {
-	if n == 1 {
+func themIt(agents []string) string {
+	if len(agents) == 1 {
 		return "it"
 	}
 	return "them"
 }
 
 // howMany is "it", "both" or "all N" agents.
-func howMany(n int) string {
-	switch n {
+func howMany(agents []string) string {
+	switch len(agents) {
 	case 1:
 		return "it"
 	case 2:
 		return "both"
 	}
-	return fmt.Sprintf("all %d", n)
+	return fmt.Sprintf("all %d", len(agents))
 }
 
 // isAre is the verb for n names.
-func isAre(n int) string {
-	if n == 1 {
+func isAre(agents []string) string {
+	if len(agents) == 1 {
 		return "is"
 	}
 	return "are"
@@ -585,7 +585,7 @@ func sharesAgain(e pairEntry) string {
 func (m *Model) openSelected(entries []pairEntry) {
 	p := m.panel
 	e := selectedEntry(entries, p.selected)
-	p.open = toggled(p.open, e.contact)
+	p.toggleOpen(e.contact)
 	if e.item == nil {
 		return
 	}
@@ -597,11 +597,13 @@ func (m *Model) openSelected(entries []pairEntry) {
 	}
 }
 
-func toggled(open, key string) string {
-	if open == key {
-		return ""
+// toggleOpen shows the machine's details, or hides them when shown.
+func (p *panel) toggleOpen(contact string) {
+	if p.open == contact {
+		p.open = ""
+		return
 	}
-	return key
+	p.open = contact
 }
 
 // shareAsk is a share the operator was asked to confirm, frozen when
