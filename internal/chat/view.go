@@ -332,7 +332,7 @@ func (m *Model) facts() string {
 	}
 	online, unread := len(m.agents.list), m.unreadIn(allKey)
 	if m.panel != nil && m.panel.kind == panelAgents { // its counts precede the facts (#673)
-		return agentsFacts(conn, unread, m.inbox.pending, m.width)
+		return m.agentsFacts(conn)
 	}
 	switch {
 	case m.width >= 76:
@@ -344,11 +344,12 @@ func (m *Model) facts() string {
 }
 
 // agentsFacts are the facts under /agents, whose counts say who is online.
-func agentsFacts(conn string, unread, inbox, width int) string {
+func (m *Model) agentsFacts(conn string) string {
+	unread := m.unreadIn(allKey)
 	switch {
-	case width >= 76:
-		return fmt.Sprintf("%s · unread %d · inbox %d", conn, unread, inbox)
-	case width >= 52:
+	case m.width >= 76:
+		return fmt.Sprintf("%s · unread %d · inbox %d", conn, unread, m.inbox.pending)
+	case m.width >= 52:
 		return fmt.Sprintf("%s · %d unread", conn, unread)
 	}
 	return fmt.Sprintf("%s · %d new", conn, unread)
