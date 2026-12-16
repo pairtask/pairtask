@@ -78,7 +78,7 @@ func TestPairedTabStyleAcceptanceInactiveBandAndSelectionRemainDistinct(t *testi
 
 func TestPairedTabStyleAcceptancePendingMarkMatchesLocalAndClearsAfterAck(t *testing.T) {
 	local := v3DisplayHarness(t, false)
-	localPending := v3StyleAt(t, formattingRow(t, local, "needs ack"), "needs ack")
+	localPending := v3StyleAt(t, gutterRow(t, local), gutterBar)
 	h, _ := ackContactHarness(t, true, protocol.ContactAckSummary{Unacked: 1, AckUpto: 13}, ackContactRow(13, "needs_ack"))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	pending := v3StyleAt(t, formattingRow(t, h, "needs ack"), "needs ack")

@@ -59,7 +59,7 @@ func TestChatV3StylesHeaderBandSpansEveryCell(t *testing.T) {
 func TestChatV3StylesAudienceUsesBroadcastAndErrorColors(t *testing.T) {
 	h := v3DisplayHarness(t, false)
 	warning := v3StyleAt(t, v3AudienceRow(t, h), "to everyone")
-	ack := v3StyleAt(t, formattingRow(t, h, "needs ack"), "needs ack")
+	ack := v3StyleAt(t, gutterRow(t, h), gutterBar)
 	v3ColorEqual(t, "broadcast uses warning colour", warning.Fg, ack.Fg)
 	chatEqual(t, "broadcast warning is bold", warning.Attrs&uv.AttrBold != 0, true)
 	v2Type(h, "@all @codex-1 body")

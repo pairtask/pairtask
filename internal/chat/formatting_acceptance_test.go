@@ -28,7 +28,7 @@ func formattingRow(t *testing.T, h *chatHarness, needle string) string {
 	t.Helper()
 	for _, row := range strings.Split(h.m.View().Content, "\n") {
 		if strings.Contains(ansi.Strip(row), needle) {
-			return row
+			return ungutter(row)
 		}
 	}
 	t.Fatalf("text %q absent from frame: %q", needle, ansi.Strip(h.m.View().Content))
@@ -38,6 +38,9 @@ func formattingRow(t *testing.T, h *chatHarness, needle string) string {
 func formattingRowsBetween(t *testing.T, h *chatHarness, first, last string) []string {
 	t.Helper()
 	rows := strings.Split(ansi.Strip(h.m.View().Content), "\n")
+	for i := range rows {
+		rows[i] = ungutter(rows[i])
+	}
 	start := -1
 	for i, row := range rows {
 		if start < 0 && strings.Contains(row, first) {

@@ -3,6 +3,7 @@ package chat_test
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,11 +15,11 @@ import (
 func formattingTableColumns(t *testing.T, h *chatHarness) []string {
 	t.Helper()
 	var columns [2]strings.Builder
-	rows := formattingRowsBetween(t, h, "┼", "needs ack")
-	for _, row := range rows[1 : len(rows)-1] {
+	rows := formattingRowsBetween(t, h, "┼", "┼")
+	for _, row := range formattingRowsAfter(h, rows[0]) {
 		cells := strings.Split(row, "│")
 		if len(cells) != 2 {
-			continue
+			break // the table ends at its first row without a cell border
 		}
 		for i, cell := range cells {
 			columns[i].WriteString(strings.Join(strings.Fields(cell), ""))
@@ -154,4 +155,14 @@ func TestChatFormattingExtraTableCellsRemainReadable(t *testing.T) {
 	h := formattingHarness(t, text, 20, 100)
 	chatEqual(t, "extra cells not clipped", strings.Contains(ansi.Strip(h.m.View().Content), "TailValue"), true)
 	v2FrameFits(t, h, 20, 100)
+}
+
+// formattingRowsAfter are the frame's rows after the row first, bars blanked.
+func formattingRowsAfter(h *chatHarness, first string) []string {
+	rows := strings.Split(ansi.Strip(h.m.View().Content), "\n")
+	for i := range rows {
+		rows[i] = ungutter(rows[i])
+	}
+	at := slices.Index(rows, first)
+	return rows[at+1:]
 }

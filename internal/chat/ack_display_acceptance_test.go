@@ -14,16 +14,18 @@ import (
 // status notification cannot satisfy a per-message acknowledgment assertion.
 func ackDisplayRow(t *testing.T, h *chatHarness, id, want string) string {
 	t.Helper()
-	status := ackStatusBelowMessage(t, h, id)
-	marks := 0
-	for _, label := range []string{"needs ack", "ack queued", "acknowledged"} {
-		marks += strings.Count(status, label)
+	bar, status := ackStatusBelowMessage(t, h, id)
+	got := "acknowledged" // no bar and no queued mark (#673)
+	switch {
+	case bar && strings.Contains(status, "ack queued"):
+		t.Fatalf("message %s has the ack bar and %q; want one acknowledgment mark", id, status)
+	case bar:
+		got = "needs ack"
+	case strings.Contains(status, "ack queued"):
+		got = "ack queued"
 	}
-	if marks != 1 {
-		t.Fatalf("message %s status = %q; want exactly one acknowledgment mark", id, status)
-	}
-	if !strings.Contains(status, want) {
-		t.Fatalf("message %s status = %q; want %q", id, status, want)
+	if got != want {
+		t.Fatalf("message %s shows %s (status %q); want %s", id, got, status, want)
 	}
 	for _, legacy := range []string{"you:", "receipt:"} {
 		if strings.Contains(status, legacy) {
@@ -33,20 +35,22 @@ func ackDisplayRow(t *testing.T, h *chatHarness, id, want string) string {
 	return status
 }
 
-func ackStatusBelowMessage(t *testing.T, h *chatHarness, id string) string {
+// ackStatusBelowMessage is whether the message's body row has the ack bar,
+// and the row under it, where a queued ack or a failure shows.
+func ackStatusBelowMessage(t *testing.T, h *chatHarness, id string) (bool, string) {
 	t.Helper()
 	rows := strings.Split(ansi.Strip(h.m.View().Content), "\n")
 	for i, row := range rows {
-		if strings.TrimSpace(row) != "body "+id {
+		if strings.TrimSpace(ungutter(row)) != "body "+id {
 			continue
 		}
 		if i+1 >= len(rows) {
 			t.Fatalf("missing status for %s", id)
 		}
-		return rows[i+1]
+		return guttered(row), rows[i+1]
 	}
 	t.Fatalf("message %s not visible: %q", id, rows)
-	return ""
+	return false, ""
 }
 
 func TestChatAckDisplayTracksQueuedAndInFlightUntilConfirmation(t *testing.T) {
