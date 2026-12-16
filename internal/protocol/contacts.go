@@ -111,6 +111,11 @@ const (
 	// CapabilityContactRouting: the broker serves share and unshare, a send
 	// to the contact's agents (contact_to), and routing in the views.
 	CapabilityContactRouting = "contact_routing"
+	// CapabilityContactEveryone: a send takes contact_operator, one message
+	// to the contact's operator and the agents in contact_to together
+	// (#663). A broker without it ignores the field and sends to the agents
+	// alone, so a client sends it only to a broker that says this.
+	CapabilityContactEveryone = "contact_everyone"
 	// ContactAgentsMax bounds the agents one operation names.
 	ContactAgentsMax = 64
 
@@ -177,11 +182,13 @@ type ContactMessageView struct {
 	// agents it is to, none for the operator; the message it answers on
 	// its sender's side ("by_sender") or the other ("by_receiver"); and,
 	// for one sent to the contact's agents, those that acknowledged it.
-	From      string   `json:"from,omitempty"`
-	To        []string `json:"to,omitempty"`
-	ReplyID   string   `json:"reply_id,omitempty"`
-	ReplySide string   `json:"reply_side,omitempty"`
-	AgentAcks []string `json:"agent_acks,omitempty"`
+	From string   `json:"from,omitempty"`
+	To   []string `json:"to,omitempty"`
+	// ToOperator: the operator too, beside the agents in To (#663).
+	ToOperator bool     `json:"to_operator,omitempty"`
+	ReplyID    string   `json:"reply_id,omitempty"`
+	ReplySide  string   `json:"reply_side,omitempty"`
+	AgentAcks  []string `json:"agent_acks,omitempty"`
 	// Local reads (#488): for a message this side received and delivered
 	// to agents here, those agents and the ones that acknowledged it. Both
 	// absent when it went to no agent here (the operator, say); read-only.
@@ -525,7 +532,17 @@ func ValidateContactRequest(msg Message) error {
 	return errors.Join(validKeyFor(msg, allowed), validContactID(msg, allowed), validContactText(msg, allowed),
 		validContactRead(msg, allowed), validContactBefore(msg), validContactTo(msg.ContactTo), validContactAgents(msg, allowed),
 		validContactReview(msg, allowed), validContactAddress(msg), validContactAck(msg, allowed), validConsent(msg, allowed),
-		validContactEpoch(msg), validContactUnpair(msg, allowed), validContactCandidates(msg, allowed), validContactReport(msg, allowed), ValidateFiles(msg.Files))
+		validContactEpoch(msg), validContactUnpair(msg, allowed), validContactCandidates(msg, allowed), validContactReport(msg, allowed), ValidateFiles(msg.Files),
+		validContactEveryone(msg))
+}
+
+// validContactEveryone: contact_operator is a send's, beside the agents
+// it names (#663); with none, the operator already is the recipient.
+func validContactEveryone(msg Message) error {
+	if msg.ContactOperator && (msg.ContactOp != ContactOpSend || len(msg.ContactTo) == 0) {
+		return errors.New("contact_operator is a send to the contact's agents in contact_to, its operator beside them")
+	}
+	return nil
 }
 
 // validContactEpoch refuses a pairing epoch below 0; 0 is the current

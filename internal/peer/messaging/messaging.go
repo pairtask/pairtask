@@ -168,7 +168,7 @@ const SystemSender = "pairtask"
 // distinct recipient agents, and a reply reference whose author is set
 // exactly when its ID is, with a valid ID.
 func ValidRouting(m Message) bool {
-	if !validSender(m.From) || len(m.To) > MaxAgents {
+	if !validSender(m.From) || len(m.To) > MaxAgents || !validEveryone(m) {
 		return false
 	}
 	seen := map[string]bool{}

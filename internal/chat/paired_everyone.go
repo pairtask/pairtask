@@ -1,0 +1,251 @@
+package chat
+
+import (
+	"slices"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+// A ⇄ tab like All (#663 step C): where the broker takes messages to
+// everyone, a draft goes to the other workspace's operator and every agent
+// it shares, together; tags only say who should answer, and stay in the
+// text. "🔒 Message … privately", first in the @ picker, turns the tab's
+// draft private: to their operator alone, with a draft of its own, so the
+// shared draft and the private one never trade text. Esc, or the picker's
+// "back to everyone", returns to the shared draft. A private message shows
+// in the feed as an orange card.
+
+// The picker rows that switch the draft, never tags: a NUL can't start one.
+const (
+	pickPrivate  = "\x00private"
+	pickEveryone = "\x00everyone"
+)
+
+var (
+	privateEdge  = lipgloss.NewStyle().Foreground(lipgloss.Color("208"))
+	privateTitle = lipgloss.NewStyle().Foreground(lipgloss.Color("208")).Bold(true)
+)
+
+// privateDraft is a ⇄ tab's private mode: on while the composer holds the
+// private draft, and the draft not shown, the shared one while on and the
+// private one while off. It lives in the tab's composer, so each tab keeps
+// its own.
+type privateDraft struct {
+	on     bool
+	parked string
+}
+
+// everyoneAvailable: the broker sends one ⇄ message to the operator and
+// agents there together. Without it a tab keeps its older rule, as a
+// broker that predates it would read the operator flag as nothing.
+func (m *Model) everyoneAvailable() bool {
+	return m.session.HasCapability(protocol.CapabilityContactEveryone)
+}
+
+// privateOn: the open ⇄ tab's draft is private.
+func (m *Model) privateOn() bool {
+	return m.conv.selected.isContact() && m.compose.private.on
+}
+
+// modeRows are the picker rows that switch a ⇄ tab's draft, offered while
+// the typed word could still be @operator: going private from the shared
+// draft, back from the private one.
+func (m *Model) modeRows(q pickQuery) []string {
+	if !m.everyoneAvailable() || !strings.HasPrefix(protocol.OperatorID, q.fragment) {
+		return nil
+	}
+	if m.compose.private.on {
+		return []string{pickEveryone}
+	}
+	return []string{pickPrivate}
+}
+
+// modeLabel is a switching row as the picker shows it, or "".
+func (m *Model) modeLabel(item string) string {
+	ws := safe(m.contactLabelOf(m.conv.selected))
+	switch item {
+	case pickPrivate:
+		return "  " + privateTitle.Render("🔒 Message their operator privately") + mutedStyle.Render("  "+ws+" only, no agents")
+	case pickEveryone:
+		return "  ↩ Back to everyone on " + ws + mutedStyle.Render("  the private draft is kept")
+	}
+	return ""
+}
+
+// completeMode switches the draft when a switching row was picked: the
+// typed @word goes, the rest stays with the draft it was written in.
+func (m *Model) completeMode(id string) bool {
+	if id != pickPrivate && id != pickEveryone {
+		return false
+	}
+	c := &m.compose
+	value := c.editor.Value()
+	fields := strings.Fields(value)
+	if len(fields) > 0 {
+		value = value[:len(value)-len(fields[len(fields)-1])]
+	}
+	c.editor.SetValue(value)
+	c.picker = nil
+	m.switchDraft(id == pickPrivate)
+	return true
+}
+
+// switchDraft shows the private draft or the shared one, parking the
+// other: the text never moves between them.
+func (m *Model) switchDraft(private bool) {
+	c := &m.compose
+	if c.private.on == private {
+		return
+	}
+	shown := c.editor.Value()
+	c.editor.SetValue(c.private.parked)
+	c.editor.CursorEnd()
+	c.private = privateDraft{on: private, parked: shown}
+	if private {
+		m.status = "private: only their operator gets it · Esc: back to everyone"
+	} else {
+		m.status = "back to everyone · the private draft is kept"
+	}
+	m.afterEdit()
+}
+
+// leavePrivate is Esc in a private draft: back to the shared one.
+func (m *Model) leavePrivate() bool {
+	if !m.privateOn() {
+		return false
+	}
+	m.switchDraft(false)
+	return true
+}
+
+// everyoneAddress is what a shared ⇄ draft sends: to their operator and
+// every agent they share, the text as written, tags and all; any tag here
+// still copies it to that agent here. With nothing shared it goes to their
+// operator alone. problem says why it is held: the shares aren't known,
+// or they changed since the draft was written.
+func (m *Model) everyoneAddress(contact, draft string) (address, string) {
+	t := m.contacts.threads[contact]
+	ws := safe(m.contactLabelOf(contactKey(contact)))
+	if t == nil || !t.dirKnown {
+		return address{}, "waiting to hear what " + ws + " shares; the draft is kept"
+	}
+	tags := m.resolveAddress(contactAddress(draft))
+	a := address{text: draft, here: tags.here, operatorHere: tags.operatorHere, to: slices.Sorted(slices.Values(t.directory))}
+	switch {
+	case a.homeTagged() && !m.pairedMentions():
+		return a, "tagging your agents or operator in a ⇄ tab is unsupported by this broker; upgrade it"
+	case strings.TrimSpace(tags.text) == "" && strings.HasPrefix(strings.TrimSpace(draft), "@"):
+		return a, "write the message after the @tags"
+	}
+	return a, ""
+}
+
+// audienceMoved says, once, that who a shared draft goes to changed since
+// it was written: the first Enter after shows it, the next sends.
+func (m *Model) audienceMoved(contact string) bool {
+	t := m.contacts.threads[contact]
+	if t == nil || !t.audienceMoved {
+		return false
+	}
+	t.audienceMoved = false
+	m.status = safe(m.contactLabelOf(contactKey(contact))) + " now shares " + agentNames(t.directory, "no agents") + "; check who gets it, then Enter again"
+	return true
+}
+
+// takeDirectory takes what a contact shares now, noting whether it
+// changed from what was known.
+func (t *contactThread) takeDirectory(directory []string) {
+	if t.dirKnown && !slices.Equal(t.directory, directory) {
+		t.dirMoved = true
+	}
+	t.directory, t.dirKnown = directory, true
+}
+
+// heldIfMoved holds a shared draft written before what the contact shares
+// changed, once, so nobody is added or dropped without the operator
+// seeing it first (#663).
+func (m *Model) heldIfMoved(contact string, t *contactThread) {
+	if t.dirMoved && m.draftWaits(contact) {
+		t.audienceMoved = true
+	}
+	t.dirMoved = false
+}
+
+// draftWaits: contact's tab holds a shared draft, open or parked.
+func (m *Model) draftWaits(contact string) bool {
+	key := contactKey(contact)
+	c := m.compose
+	if m.conv.selected != key {
+		saved := m.conv.saved[key]
+		if saved == nil {
+			return false
+		}
+		c = saved.compose
+	}
+	if c.private.on {
+		return strings.TrimSpace(c.private.parked) != ""
+	}
+	return !c.draftEmpty()
+}
+
+// privateSegments is the hint over a private draft.
+func (m *Model) privateSegments(key viewKey) []hintSegment {
+	return []hintSegment{{privateTitle.Render("🔒 Private · their operator on " + safe(m.contactLabelOf(key)) + " only"), lipgloss.NewStyle()},
+		{"  Esc: back to everyone", mutedStyle}}
+}
+
+// everyoneSegments is the hint over a shared draft: everyone it goes to,
+// or why it is held.
+func (m *Model) everyoneSegments(key viewKey) []hintSegment {
+	a, problem := m.everyoneAddress(key.contact, m.compose.editor.Value())
+	if problem != "" {
+		return []hintSegment{{"✗ " + problem, errStyle}}
+	}
+	ws := safe(m.contactLabelOf(key))
+	to := "everyone on " + ws + ": their operator"
+	if len(a.to) > 0 {
+		to += ", " + agentNames(a.to, "")
+	} else {
+		to = ws + "'s operator (they share no agents)"
+	}
+	segs := []hintSegment{{"→ " + to, everyoneStyle}}
+	if t := m.contacts.threads[key.contact]; t != nil && t.audienceMoved {
+		segs = append(segs, hintSegment{" · changed since you wrote", errStyle})
+	}
+	if a.homeTagged() {
+		return append(segs, hintSegment{" · ", mutedStyle}, hintSegment{homeScope(a), everyoneStyle})
+	}
+	return segs
+}
+
+// privateRow: a message between the two operators alone, in either
+// direction, where a ⇄ tab otherwise writes to everyone.
+func (m *Model) privateRow(v protocol.ContactMessageView) bool {
+	return m.everyoneAvailable() && v.From == "" && len(v.To) == 0 && !v.ToOperator && v.ReviewAsk == nil && v.Room == ""
+}
+
+// privateCard frames a private message's lines as its card: an orange
+// edge, the head as its title, and the time and state at its foot.
+func (m *Model) privateCard(s contactSides, v protocol.ContactMessageView, inner []renderLine) []renderLine {
+	who := "You → their operator @ " + safe(machineLabelOf(s.c))
+	if v.Direction == "in" {
+		who = "their operator @ " + safe(machineLabelOf(s.c)) + " → You"
+	}
+	head := privateEdge.Render("┌ ") + privateTitle.Render("Private 🔒 · "+who)
+	if v.Direction == "in" {
+		head += ackMark(v)
+	}
+	out := []renderLine{{text: head}}
+	for _, line := range inner {
+		line.text = privateEdge.Render("│ ") + strings.TrimPrefix(line.text, string(body))
+		out = append(out, line)
+	}
+	foot := v.CreatedAt.Local().Format("15:04")
+	if v.Direction == "out" {
+		foot += " · " + m.outboundState(v)
+	}
+	return append(out, renderLine{text: privateEdge.Render("└ ") + mutedStyle.Render(foot)})
+}

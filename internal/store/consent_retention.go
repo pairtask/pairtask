@@ -50,8 +50,8 @@ type tombstone struct {
 // inbound identities by sequence: rows and held requests, each with
 // whether it may be forgotten at ?1. Each pairing numbers its own (#276).
 const tombstonesQuery = `SELECT cursor, n, kind, old FROM (
-    SELECT cursor, n, 0 AS kind, stored_at < ?1 AND (state = 'read' AND receipt != 'pending'
-        OR state = 'routed' AND NOT ` + pendingImport + ` OR state = 'refused' AND read_at IS NOT NULL) AND NOT (` + needsAck + `) AS old
+    SELECT cursor, n, 0 AS kind, stored_at < ?1 AND ((state = 'read' AND receipt != 'pending' OR state = 'routed') AND NOT ` + pendingImport + `
+        OR state = 'refused' AND read_at IS NOT NULL) AND NOT (` + needsAck + `) AS old
     FROM peer_messages WHERE contact = ?2 AND pairing_epoch = ?3 AND direction = 'in'
     UNION ALL
     SELECT cursor, n, 1, ` + consentForgettable + ` FROM consent_requests WHERE contact = ?2 AND pairing_epoch = ?3

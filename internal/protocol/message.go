@@ -325,6 +325,7 @@ type Message struct {
 	ContactText         string                   `json:"contact_text,omitempty"`          // operator_contact send
 	ContactRead         []string                 `json:"contact_read,omitempty"`          // operator_contact read: the received IDs shown
 	ContactTo           []string                 `json:"contact_to,omitempty"`            // operator_contact send: the contact's agents it is to (#222)
+	ContactOperator     bool                     `json:"contact_operator,omitempty"`      // operator_contact send: the contact's operator too, beside contact_to (#663)
 	ContactAgents       []string                 `json:"contact_agents,omitempty"`        // operator_contact share and unshare: this workspace's agents
 	ContactReviewGrant  *ContactReviewGrant      `json:"contact_review_grant,omitempty"`  // operator_contact review_grant (#235)
 	ContactApprove      *bool                    `json:"contact_approve,omitempty"`       // operator_contact review_decide
