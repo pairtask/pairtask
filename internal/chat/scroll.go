@@ -198,6 +198,12 @@ type panel struct {
 	rows   int    // rows at the last render, to bound scrolling
 	code   string // a pairing panel's one-time code, a space result's text; gone with the panel
 	copy   string // what "c" copies from a space result, if anything
+	// The /pair screen's selection (#673): the selected item, the machine
+	// whose details show, the action asked once, and whether history shows.
+	selected int
+	open     string
+	confirm  string
+	history  bool
 }
 
 // scroll moves the panel by a page. A panel taller than the window shows
@@ -217,7 +223,7 @@ var panelBuilders = map[string]func(*Model) []string{
 	panelStages:      (*Model).stageRows,
 	panelClaims:      (*Model).claimRows,
 	panelRooms:       (*Model).roomRows,
-	panelPairing:     (*Model).pairingRows,
+	panelPairing:     (*Model).pairPanelRows,
 	panelFind:        (*Model).discoveryRows,
 	panelUnpair:      (*Model).unpairRows,
 	panelReviews:     (*Model).reviewRows,

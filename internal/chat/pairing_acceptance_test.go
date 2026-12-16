@@ -237,7 +237,7 @@ func TestPairingIdentityChatAcceptanceShowsFingerprintOrRecoveryError(t *testing
 			h.await(func() bool { return h.m.State().InFlight == 0 })
 			view := strings.ToLower(ansi.Strip(h.m.View().Content))
 			if tc.field == "self_identity" {
-				v3Contains(t, view, fingerprint)
+				v3Contains(t, view, "aaaaaaaa…aaaaaaaa") // shown short (#673)
 			} else {
 				v3Contains(t, view, "identity")
 				v3Contains(t, view, "missing")
