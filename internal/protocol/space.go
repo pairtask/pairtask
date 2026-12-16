@@ -259,7 +259,27 @@ type SpacePin struct {
 	// Name is the space's label as its Pairbook last gave it (#515): a
 	// caption only, never identity; absent until one was read.
 	Name string `json:"name,omitempty"`
+	// Relay is how this workspace's listen slot on the space's relay
+	// stands (desktop#138); absent while it keeps none there: hosting,
+	// paused, not bound yet, or before the first try.
+	Relay *SpaceRelayHealth `json:"relay,omitempty"`
 }
+
+// SpaceRelayHealth is a space's relay slot: when it last opened, and
+// since when and why it hasn't since. Peers in the space reach this
+// workspace through the slot.
+type SpaceRelayHealth struct {
+	LastOpen     *time.Time `json:"last_open,omitempty"`     // when the slot was last found open
+	FailingSince *time.Time `json:"failing_since,omitempty"` // the current run of failures; absent while open
+	Cause        string     `json:"cause,omitempty"`         // RelayCause*: the latest failure's class
+}
+
+// Why a relay slot didn't open.
+const (
+	RelayCauseTimeout     = "timeout"     // the relay or its Pairbook didn't answer in time
+	RelayCauseUnreachable = "unreachable" // the relay or its Pairbook refused or couldn't be found
+	RelayCauseNoRelay     = "no_relay"    // the space's Pairbook serves no relays
+)
 
 // SpaceMember is a member or a pending request.
 type SpaceMember struct {
