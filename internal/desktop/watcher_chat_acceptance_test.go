@@ -24,6 +24,7 @@ func TestDesktopWatcherLeavesChatOwnershipToThePerson(t *testing.T) {
 	}
 	defer n.Close()
 	agent := macAgent(t, dir, "app")
+	eventually(t, "the operator door opens", doorListens(desktop.OperatorSocketPath(dir)))
 	dial := chat.SocketDialer(desktop.OperatorSocketPath(dir), 5*time.Second)
 	first, owner, err := dial(t.Context())
 	if err != nil {
