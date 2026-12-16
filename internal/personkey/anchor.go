@@ -136,10 +136,21 @@ func newRecovery() (ed25519.PublicKey, string, error) {
 	return ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey), code, err
 }
 
-// writeOnce publishes body at path, 0600, only if nothing is there:
-// written whole to a temporary file first, then linked into place, so no
-// reader ever sees part of it and an existing file is never replaced.
+// writeOnce publishes an anchor at path as publish does; one already
+// there is ErrAnchorExists.
 func (path keyFile) writeOnce(body []byte) error {
+	err := path.publish(body)
+	if errors.Is(err, fs.ErrExist) {
+		return ErrAnchorExists
+	}
+	return err
+}
+
+// publish puts body at path, 0600, only if nothing is there: written whole
+// to a temporary file first, then linked into place, so no reader ever
+// sees part of it and an existing file is never replaced. One already
+// there is an error that is fs.ErrExist.
+func (path keyFile) publish(body []byte) error {
 	dir := filepath.Dir(string(path))
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(string(path))+"-*")
 	if err != nil {
@@ -150,9 +161,6 @@ func (path keyFile) writeOnce(body []byte) error {
 		return err
 	}
 	if err := os.Link(tmp.Name(), string(path)); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return ErrAnchorExists
-		}
 		return err
 	}
 	return path.syncDir()
