@@ -1,6 +1,7 @@
 package chat_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,7 +67,7 @@ func TestStatusPolishAcceptanceOnlyTheSelectedAgentOpens(t *testing.T) {
 	h := polishedStatusHarness(t, false)
 	panel := ansi.Strip(h.m.View().Content)
 	alice, ref, beta := strings.Index(panel, "alice  "), strings.Index(panel, polishedStatusRef[:12]), strings.Index(panel, "beta  ")
-	if alice < 0 || ref < alice || beta < ref {
+	if !slices.IsSorted([]int{0, alice, ref, beta}) {
 		t.Fatalf("alice's details not between its row and beta's: %s", panel)
 	}
 	if strings.Contains(panel, "PR #138") {

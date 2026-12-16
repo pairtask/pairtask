@@ -96,11 +96,18 @@ func (m *Model) claimHolders() []string {
 		for _, c := range page.Claims {
 			ids = append(ids, c.AgentID)
 		}
-		if page.AssignmentPage != nil {
-			for _, a := range page.Assignments {
-				ids = append(ids, a.AgentID)
-			}
-		}
+		ids = append(ids, assignees(page)...)
+	}
+	return ids
+}
+
+func assignees(page protocol.ClaimPage) []string {
+	if page.AssignmentPage == nil {
+		return nil
+	}
+	ids := make([]string, 0, len(page.Assignments))
+	for _, a := range page.Assignments {
+		ids = append(ids, a.AgentID)
 	}
 	return ids
 }
@@ -399,11 +406,15 @@ func (m *Model) doneToday(id string) int {
 	midnight := time.Date(y, mo, d, 0, 0, 0, 0, time.Local)
 	n := 0
 	for _, c := range m.heldClaims(id) {
-		if c.State == "done" && c.FinishedAt != nil && c.FinishedAt.After(midnight) {
+		if doneSince(c, midnight) {
 			n++
 		}
 	}
 	return n
+}
+
+func doneSince(c protocol.Claim, t time.Time) bool {
+	return c.State == "done" && c.FinishedAt != nil && c.FinishedAt.After(t)
 }
 
 // agentsPanelKey: ↑/↓ move between agents, ⏎ opens all of one's claims.

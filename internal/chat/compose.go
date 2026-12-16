@@ -541,13 +541,8 @@ func altDigit(key string) (int, bool) {
 // panelKey: Esc closes the panel, and "/" starts a command over it, so a
 // panel opened by a command doesn't have to be closed to type the next one.
 func (m *Model) panelKey(msg tea.KeyPressMsg) tea.Cmd {
-	if m.panel.kind == panelPairing {
-		if cmd, handled := m.pairPanelKey(msg); handled {
-			return cmd
-		}
-	}
-	if m.panel.kind == panelAgents && m.agentsPanelKey(msg) {
-		return nil
+	if cmd, handled := m.screenKey(msg); handled {
+		return cmd
 	}
 	switch {
 	case msg.String() == "esc":
@@ -558,6 +553,18 @@ func (m *Model) panelKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.openCommandLine()
 	}
 	return nil
+}
+
+// screenKey gives a key to the /pair or /agents screen when one is open
+// and takes it.
+func (m *Model) screenKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	switch m.panel.kind {
+	case panelPairing:
+		return m.pairPanelKey(msg)
+	case panelAgents:
+		return nil, m.agentsPanelKey(msg)
+	}
+	return nil, false
 }
 
 func (m *Model) ensureCommandLine() {

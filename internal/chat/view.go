@@ -353,7 +353,7 @@ func (m *Model) mainArea(l frameLayout) []renderLine {
 		lines = m.transcriptWindow(l.transcript)
 	}
 	if pad := l.transcript - len(lines); pad > 0 {
-		if m.panel != nil && (m.panel.kind == panelPairing || m.panel.kind == panelAgents) { // /pair and /agents sit under the bar; spare rows go below (#673)
+		if m.topPanel() { // /pair and /agents sit under the bar; spare rows go below (#673)
 			return append(lines, make([]renderLine, pad)...)
 		}
 		lines = append(make([]renderLine, pad, l.transcript), lines...)
@@ -593,4 +593,10 @@ func (m *Model) audienceStyle(text string) lipgloss.Style {
 		return agentStyle(a.ids[0])
 	}
 	return titleStyle
+}
+
+// topPanel: the open panel is a screen that starts under the bar, as /pair
+// and /agents do (#673), not one rising from the composer.
+func (m *Model) topPanel() bool {
+	return m.panel != nil && (m.panel.kind == panelPairing || m.panel.kind == panelAgents)
 }
