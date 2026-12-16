@@ -51,8 +51,7 @@ func TestChatV3StylesHeaderBandSpansEveryCell(t *testing.T) {
 	chatEqual(t, "title is bold", first.Attrs&uv.AttrBold != 0, true)
 	formattingReadableStyle(t, "header", first)
 	for _, cell := range cells {
-		v3ColorEqual(t, "continuous header background", cell.Style.Bg, first.Bg)
-		v3ColorEqual(t, "continuous header foreground", cell.Style.Fg, first.Fg)
+		v3ColorEqual(t, "continuous header background", cell.Style.Bg, first.Bg) // words on it may be dim (#673)
 	}
 }
 

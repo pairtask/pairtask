@@ -58,7 +58,9 @@ func TestChatFormattingHighlightedCommandExplanationHasReadableContrast(t *testi
 
 func TestChatFormattingHeaderAndFooterHaveReadableContrast(t *testing.T) {
 	h := v3DisplayHarness(t, false)
-	formattingReadableStyle(t, "title band", v3StyleAt(t, formattingRow(t, h, "pairtask operator chat"), "pairtask operator chat"))
+	band := formattingRow(t, h, "every room and direct message")
+	formattingReadableStyle(t, "title band", v3StyleAt(t, band, "All"))
+	formattingReadableStyle(t, "title band words", v3StyleAt(t, band, "every room"))
 	formattingReadableStyle(t, "footer band", v3StyleAt(t, formattingRow(t, h, "connected"), "connected"))
 }
 

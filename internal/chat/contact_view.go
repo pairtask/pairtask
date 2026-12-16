@@ -385,7 +385,7 @@ func (t *contactThread) bodyRows(m *Model, v protocol.ContactMessageView, text s
 	}
 	// formatBody indents the text as a body already, as in local chat.
 	b := lineBuilder{id: v.ID, inert: true}
-	b.formatBody(text, m.transcriptWidth())
+	b.formatBody(text, m.contactWidth())
 	t.bodies[key] = contactBodyLayout{text: text, width: m.width, rows: b.lines}
 	return b.lines
 }

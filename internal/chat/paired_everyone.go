@@ -268,8 +268,8 @@ func (m *Model) privateCard(s contactSides, v protocol.ContactMessageView, inner
 		head += ackMark(v)
 	}
 	out := []renderLine{{text: head}}
-	if ansi.StringWidth(head) > m.transcriptWidth() { // a narrow tab wraps the title, never cuts it
-		out = wrappedRows(head, wrap(head, m.transcriptWidth()), flush)
+	if ansi.StringWidth(head) > m.contactWidth() { // a narrow tab wraps the title, never cuts it
+		out = wrappedRows(head, wrap(head, m.contactWidth()), flush)
 	}
 	for _, line := range inner {
 		line.text = privateEdge.Render("│ ") + strings.TrimPrefix(line.text, string(body))

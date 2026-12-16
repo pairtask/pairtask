@@ -32,7 +32,7 @@ var (
 	// surprise.
 	bandStyle     = lipgloss.NewStyle().Background(lipgloss.Color("237")).Foreground(lipgloss.Color("252"))
 	bandTitle     = bandStyle.Bold(true)
-	bandMuted     = bandStyle.Foreground(lipgloss.Color("245"))
+	bandMuted     = bandStyle.Foreground(lipgloss.Color("248"))
 	bandCmd       = bandStyle.Foreground(lipgloss.Color("73"))
 	bandWarn      = bandStyle.Foreground(lipgloss.Color("214")).Bold(true)
 	everyoneStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("179")).Bold(true)
@@ -189,11 +189,22 @@ func (m *Model) titleBand() string {
 	if m.conv.selected.isRoom() {
 		return m.roomBar()
 	}
+	if m.conv.selected.common() {
+		return m.allBar()
+	}
 	title := chatTitle
 	if m.width < 52 {
 		title = "operator chat"
 	}
 	return bandTitle.Render(title) + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(title))))
+}
+
+// allBar is the All tab's band, shaped as a room's (#673): its name, then
+// dim what it holds, cut to the width.
+func (m *Model) allBar() string {
+	text := bandTitle.Render("All") + bandMuted.Render("   every room and direct message")
+	text = ansi.Truncate(text, m.width, "…")
+	return text + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(text))))
 }
 
 // roomBar is a room tab's top band (#673): the room, who is in it, and at
