@@ -311,10 +311,19 @@ func (m *Model) attentionRow(selected bool, it attention) []string {
 	}
 	rows := []string{it.state.style.Render(it.state.glyph) + " " + padCell(name, 21) + " " + it.what}
 	rows = append(rows, meansAndAction(it, m.transcriptWidth())...)
-	if ask := m.panelAsk(); ask != nil && ask.contact == it.contact && it.key == "s" {
-		rows = append(rows, shareConfirmRow(*ask))
+	if m.asksAbout(it) {
+		rows = append(rows, shareConfirmRow(*m.panelAsk()))
 	}
 	return rows
+}
+
+// asksAbout: the pending confirm is this item's share.
+func (m *Model) asksAbout(it attention) bool {
+	ask := m.panelAsk()
+	if ask == nil || it.key != "s" {
+		return false
+	}
+	return ask.contact == it.contact
 }
 
 // meansAndAction is the item's second line, the action at its right; on
@@ -342,25 +351,34 @@ func (m *Model) machineTable() []string {
 	if s.ContactsTotal == 0 {
 		return []string{"", "no paired machines yet; /pair open makes a code to share"}
 	}
-	rows := []string{"", titleStyle.Render(fmt.Sprintf("ALL (%d)", s.ContactsTotal)) +
-		mutedStyle.Render(strings.Repeat(" ", max(1, 24-len(fmt.Sprintf("ALL (%d)", s.ContactsTotal))))+tableHead)}
-	spaced := false
+	title := fmt.Sprintf("ALL (%d)", s.ContactsTotal)
+	rows := []string{"", titleStyle.Render(title) + mutedStyle.Render(strings.Repeat(" ", max(1, 24-len(title)))+tableHead)}
 	first := len(m.attentionItems())
 	for i, c := range s.Contacts {
 		rows = append(rows, m.machineRow(c, m.isSelected(first+i)))
-		if m.panel != nil && m.panel.open == c.IdentityKey {
-			rows = append(rows, machineDetails(c)...)
-		}
-		spaced = spaced || c.SpaceManaged
+		rows = append(rows, m.openDetails(c)...)
 	}
 	if s.ContactsTruncated {
 		rows = append(rows, fmt.Sprintf("(%d more not shown)", s.ContactsTotal-len(s.Contacts)))
 	}
-	if spaced {
-		rows = append(rows, "", mutedStyle.Render("\"via\" a space: the pairing lasts while that space includes both machines."),
-			mutedStyle.Render("/pair invite --repair NAME here and /pair redeem --repair there make it direct."))
+	return append(rows, spaceNote(s.Contacts)...)
+}
+
+// openDetails are the machine's details when ⏎ opened them, else none.
+func (m *Model) openDetails(c protocol.PairingContactView) []string {
+	if m.panel == nil || m.panel.open != c.IdentityKey {
+		return nil
 	}
-	return rows
+	return machineDetails(c)
+}
+
+// spaceNote is the note on space links, once, when any machine has one.
+func spaceNote(contacts []protocol.PairingContactView) []string {
+	if !slices.ContainsFunc(contacts, func(c protocol.PairingContactView) bool { return c.SpaceManaged }) {
+		return nil
+	}
+	return []string{"", mutedStyle.Render("\"via\" a space: the pairing lasts while that space includes both machines."),
+		mutedStyle.Render("/pair invite --repair NAME here and /pair redeem --repair there make it direct.")}
 }
 
 // The table's columns: machine, owner, link, state, agents you see.
@@ -412,22 +430,30 @@ func machineLink(c protocol.PairingContactView) string {
 // last read, and how many of this side's agents it no longer gets after a
 // re-pair; "—" before its tab has read anything.
 func (m *Model) agentsSeen(c protocol.PairingContactView) string {
-	t := m.contacts.threads[c.IdentityKey]
 	notShared := ""
 	if n := len(c.SharedBefore); n > 0 {
 		notShared = fmt.Sprintf("%d not shared", n)
 	}
-	if t == nil || !t.dirKnown || len(t.directory) == 0 {
-		if notShared != "" {
-			return notShared
-		}
+	seen := m.seenDirectory(c.IdentityKey)
+	switch {
+	case seen == "" && notShared == "":
 		return "—"
+	case seen == "":
+		return notShared
+	case notShared == "":
+		return seen
 	}
-	seen := agentNames(t.directory, "")
-	if notShared != "" {
-		seen += mutedStyle.Render(" · " + notShared)
+	return seen + mutedStyle.Render(" · "+notShared)
+}
+
+// seenDirectory is what the machine shares, as its tab last read; "" when
+// nothing or not read yet.
+func (m *Model) seenDirectory(contact string) string {
+	t := m.contacts.threads[contact]
+	if t == nil || !t.dirKnown {
+		return ""
 	}
-	return seen
+	return agentNames(t.directory, "")
 }
 
 // machineDetails are what ⏎ shows of a machine: key, who dials, since
@@ -525,7 +551,7 @@ func (m *Model) pairPanelKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case msg.String() == "down":
 		p.selected = min(max(0, len(entries)-1), p.selected+1)
 	case msg.String() == "enter":
-		p.open = toggled(p.open, selectedEntry(entries, p.selected).contact)
+		m.openSelected(entries)
 	case msg.Text == "h":
 		p.history = !p.history
 	case msg.Text == "s":
@@ -551,6 +577,24 @@ func sharesAgain(e pairEntry) string {
 		return ""
 	}
 	return e.contact
+}
+
+// openSelected shows or hides the selected machine's details, which sit
+// under its row in the table; from an attention item the selection moves
+// to that row, so the details show where the eye is (#673).
+func (m *Model) openSelected(entries []pairEntry) {
+	p := m.panel
+	e := selectedEntry(entries, p.selected)
+	p.open = toggled(p.open, e.contact)
+	if e.item == nil {
+		return
+	}
+	for i, other := range entries {
+		if other.item == nil && other.contact == e.contact {
+			p.selected = i
+			return
+		}
+	}
 }
 
 func toggled(open, key string) string {
@@ -616,45 +660,75 @@ func (m *Model) shareConfirmKey(msg tea.KeyPressMsg) tea.Cmd {
 // agents shared before the re-pair are still exactly those asked about.
 func (m *Model) askStands(ask shareAsk) bool {
 	c, ok := m.contact(ask.contact)
-	if !ok || unpairedHere(c) || c.PairingEpoch != ask.epoch {
+	if !ok || unpairedHere(c) {
 		return false
 	}
-	return slices.Equal(c.SharedBefore, ask.agents)
+	return c.PairingEpoch == ask.epoch && slices.Equal(c.SharedBefore, ask.agents)
 }
 
-// keepFocusVisible scrolls the screen so the selected line, and a confirm
-// row under it, stay in view.
+// keepFocusVisible scrolls the screen so the selected line, with its
+// confirm row or details, is in view as drawn: rows wrapped at the
+// pane's width, as panelRows wraps them.
 func (m *Model) keepFocusVisible() {
 	p := m.panel
-	focus := m.focusRow()
-	page := max(1, m.layout().transcript-1)
-	switch {
-	case focus < p.offset:
-		p.offset = max(0, focus-1)
-	case focus+2 >= p.offset+page:
-		p.offset = focus + 3 - page
+	start, end := m.focusSpan()
+	rows := m.pairPanelRows()
+	top, bottom := screenRows(rows[:min(start, len(rows))], m.width), screenRows(rows[:min(end, len(rows))], m.width)
+	body := max(1, m.layout().transcript-1)
+	if bottom > p.offset+body {
+		p.offset = bottom - body
+	}
+	if top < p.offset {
+		p.offset = top
 	}
 }
 
-// focusRow is the selected line's row on the screen, counted the way
-// pairPanelRows lays them out.
-func (m *Model) focusRow() int {
+// screenRows is how many screen rows rows take when drawn at width.
+func screenRows(rows []string, width int) int {
+	n := 0
+	for _, row := range rows {
+		n += len(wrap(row, max(minWidth, width)))
+	}
+	return n
+}
+
+// focusSpan is the selected line's block among pairPanelRows' rows: its
+// first row and the row after it, its confirm row or details included.
+func (m *Model) focusSpan() (int, int) {
 	items := m.attentionItems()
 	row := 1 + len(m.refreshRows())
-	if m.panel.selected < len(items) {
-		row += 2 // a blank and NEEDS ATTENTION
-		for i := 0; i < m.panel.selected; i++ {
-			row += len(m.attentionRow(false, items[i]))
-		}
-		return row
+	if i := m.panel.selected; i < len(items) {
+		start := row + 2 + m.itemRows(items[:i]) // a blank and NEEDS ATTENTION first
+		return start, start + len(m.attentionRow(false, items[i]))
 	}
-	row += len(m.attentionRows()) + len(m.waitingForYou()) + 3 // a blank, ALL, the first machine
-	s := m.pairing.snapshot
-	for i := 0; s != nil && i < m.panel.selected-len(items) && i < len(s.Contacts); i++ {
-		row++
-		if m.panel.open == s.Contacts[i].IdentityKey {
-			row += len(machineDetails(s.Contacts[i]))
-		}
-	}
-	return row - 1
+	row += len(m.attentionRows()) + len(m.waitingForYou()) + 2 // a blank and ALL
+	j := m.panel.selected - len(items)
+	start := row + m.machineRows(j)
+	return start, row + m.machineRows(j+1)
 }
+
+// itemRows are the rows the items take.
+func (m *Model) itemRows(items []attention) int {
+	n := 0
+	for _, it := range items {
+		n += len(m.attentionRow(false, it))
+	}
+	return n
+}
+
+// machineRows are the rows the table's first n machines take, details
+// included.
+func (m *Model) machineRows(n int) int {
+	s := m.pairing.snapshot
+	if s == nil {
+		return 0
+	}
+	rows := 0
+	for _, c := range s.Contacts[:min(n, len(s.Contacts))] {
+		rows += 1 + len(m.openDetails(c))
+	}
+	return rows
+}
+
+// confirming: the /pair screen waits for y or n.
+func (m *Model) confirming() bool { return m.panelAsk() != nil }

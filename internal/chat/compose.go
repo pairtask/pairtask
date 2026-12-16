@@ -488,7 +488,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.cancelConsentOpening()
 		return nil
 	}
-	if m.panel != nil && m.panel.confirm != nil { // a confirm row takes the next key, whatever it is (#673)
+	if m.confirming() { // a confirm row takes the next key, whatever it is (#673)
 		return m.shareConfirmKey(msg)
 	}
 	if cmd, handled := m.globalKey(msg); handled {
