@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -101,8 +102,9 @@ func (m *Model) attentionItems() []attention {
 		return nil
 	}
 	var items []attention
+	unique := func(word string) bool { return m.machineNamed(word) != "" }
 	for _, c := range s.Contacts {
-		items = append(items, contactAttention(c)...)
+		items = append(items, contactAttention(c, unique)...)
 	}
 	slices.SortStableFunc(items, func(a, b attention) int { return attentionRank(a) - attentionRank(b) })
 	return items
@@ -119,23 +121,34 @@ func attentionRank(a attention) int {
 }
 
 // contactAttention are one machine's items, if any.
-func contactAttention(c protocol.PairingContactView) []attention {
+func contactAttention(c protocol.PairingContactView, unique func(string) bool) []attention {
 	st := stateOf(c)
 	var out []attention
 	switch st.word {
 	case wordSyncCut:
 		out = append(out, attention{c.IdentityKey, st, syncCutWhat(c.Summary.Sync),
-			"Its messages may come late, and rooms it hosts may not list here.", "/pair check " + safe(machineName(c)), ""})
+			"Its messages may come late, and rooms it hosts may not list here.", checkAction(c, unique), ""})
 	case wordNotSeen:
 		out = append(out, attention{c.IdentityKey, st, notSeenWhat(c), "Its owner opens Pairtask on that machine to bring it back.", "", ""})
 	}
 	if len(c.SharedBefore) > 0 && !unpairedHere(c) {
-		out = append(out, attention{c.IdentityKey, st, remadeWhat(c), "Share them again if you still want it to reach them.", "s share both again", "s"})
+		out = append(out, attention{c.IdentityKey, st, remadeWhat(c), "Share " + themIt(len(c.SharedBefore)) + " again if you still want it to reach " + themIt(len(c.SharedBefore)) + ".",
+			"s share " + howMany(len(c.SharedBefore)) + " again", "s"})
 	}
 	for _, note := range contactNotes(c) {
 		out = append(out, attention{c.IdentityKey, st, note, "", "", ""})
 	}
 	return out
+}
+
+// checkAction is /pair check NAME when the machine's name is one word
+// that names it alone, else the check in its ⇄ tab.
+func checkAction(c protocol.PairingContactView, unique func(string) bool) string {
+	name := machineName(c)
+	if strings.ContainsFunc(name, unicode.IsSpace) || !unique(name) {
+		return "/pair check in its ⇄ tab"
+	}
+	return "/pair check " + safe(name)
 }
 
 // syncCutWhat says since when rounds fail, why, and how many in a row.
@@ -155,7 +168,10 @@ func syncCutWhat(s protocol.ContactSyncView) string {
 
 // notSeenWhat is "not seen since …", and that it has no name if so.
 func notSeenWhat(c protocol.PairingContactView) string {
-	what := "not seen since " + pairedSince(c)
+	what := "not seen since pairing " + when(c.EstablishedAt)
+	if c.MadeAt != nil {
+		what = "not seen since re-pairing " + when(*c.MadeAt)
+	}
 	if unnamed(c) {
 		what += " · no name set there"
 	}
@@ -181,6 +197,25 @@ func andList(names []string) string {
 		return strings.Join(safeNames, "")
 	}
 	return strings.Join(safeNames[:len(safeNames)-1], ", ") + " and " + safeNames[len(safeNames)-1]
+}
+
+// themIt is the pronoun for n agents.
+func themIt(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "them"
+}
+
+// howMany is "it", "both" or "all N" agents.
+func howMany(n int) string {
+	switch n {
+	case 1:
+		return "it"
+	case 2:
+		return "both"
+	}
+	return fmt.Sprintf("all %d", n)
 }
 
 // isAre is the verb for n names.
@@ -275,13 +310,26 @@ func (m *Model) attentionRow(selected bool, it attention) []string {
 		name = selectedName.Render(name)
 	}
 	rows := []string{it.state.style.Render(it.state.glyph) + " " + padCell(name, 21) + " " + it.what}
-	if it.means != "" || it.action != "" {
-		rows = append(rows, rightAligned(mutedStyle.Render("  "+it.means), it.action, m.transcriptWidth()))
-	}
-	if m.panel != nil && m.panel.confirm == it.contact && it.key == "s" {
-		rows = append(rows, m.shareConfirmRow(it.contact))
+	rows = append(rows, meansAndAction(it, m.transcriptWidth())...)
+	if ask := m.panelAsk(); ask != nil && ask.contact == it.contact && it.key == "s" {
+		rows = append(rows, shareConfirmRow(*ask))
 	}
 	return rows
+}
+
+// meansAndAction is the item's second line, the action at its right; on
+// a pane too narrow for both, the action gets a line of its own.
+func meansAndAction(it attention, width int) []string {
+	means := mutedStyle.Render("  " + it.means)
+	switch {
+	case it.means == "" && it.action == "":
+		return nil
+	case it.action == "":
+		return []string{means}
+	case ansi.StringWidth(means)+ansi.StringWidth(it.action)+3 <= width:
+		return []string{rightAligned(means, it.action, width)}
+	}
+	return []string{means, "    " + it.action}
 }
 
 // machineTable is every paired machine, one row each, then the note on
@@ -470,9 +518,6 @@ func (m *Model) pairEntries() []pairEntry {
 // cancels it.
 func (m *Model) pairPanelKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	p := m.panel
-	if p.confirm != "" {
-		return m.shareConfirmKey(msg), true
-	}
 	entries := m.pairEntries()
 	switch {
 	case msg.String() == "up":
@@ -484,10 +529,11 @@ func (m *Model) pairPanelKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case msg.Text == "h":
 		p.history = !p.history
 	case msg.Text == "s":
-		p.confirm = sharesAgain(selectedEntry(entries, p.selected))
+		p.confirm = m.askFor(sharesAgain(selectedEntry(entries, p.selected)))
 	default:
 		return nil, false
 	}
+	m.keepFocusVisible()
 	return nil, true
 }
 
@@ -514,27 +560,101 @@ func toggled(open, key string) string {
 	return key
 }
 
+// shareAsk is a share the operator was asked to confirm, frozen when
+// asked: the machine, its pairing, and exactly the agents shown.
+type shareAsk struct {
+	contact, name string
+	epoch         int64
+	agents        []string
+}
+
+// askFor freezes the share for contact as it stands now, or nil.
+func (m *Model) askFor(contact string) *shareAsk {
+	c, ok := m.contact(contact)
+	if contact == "" || !ok {
+		return nil
+	}
+	return &shareAsk{contact: contact, name: machineName(c), epoch: c.PairingEpoch, agents: slices.Clone(c.SharedBefore)}
+}
+
+// panelAsk is the open /pair screen's pending confirm, or nil.
+func (m *Model) panelAsk() *shareAsk {
+	if m.panel == nil {
+		return nil
+	}
+	return m.panel.confirm
+}
+
 // shareConfirmRow asks before sharing: sharing widens what the other
 // machine may reach, so it never happens on one key.
-func (m *Model) shareConfirmRow(contact string) string {
-	c, _ := m.contact(contact)
-	return "  " + titleStyle.Render("Share "+agentNames(c.SharedBefore, "")+" with "+safe(machineName(c))+"?") +
+func shareConfirmRow(ask shareAsk) string {
+	return "  " + titleStyle.Render("Share "+agentNames(ask.agents, "")+" with "+safe(ask.name)+"?") +
 		mutedStyle.Render("  y share · n cancel")
 }
 
-// shareConfirmKey is y, which shares the agents shared before the
-// re-pair again, or any other key, which cancels.
+// shareConfirmKey is y, which shares exactly the agents asked about, if
+// the machine and its pairing are still as they were; any other key,
+// paging included, cancels.
 func (m *Model) shareConfirmKey(msg tea.KeyPressMsg) tea.Cmd {
-	p := m.panel
-	contact := p.confirm
-	p.confirm = ""
-	c, ok := m.contact(contact)
-	if msg.Text != "y" || !ok {
+	ask := m.panel.confirm
+	m.panel.confirm = nil
+	if msg.Text != "y" {
 		m.status = "not shared"
 		return nil
 	}
-	msgOut := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: pairShare, ContactKey: c.IdentityKey,
-		MessageID: uuid.NewString(), ContactAgents: slices.Clone(c.SharedBefore)}
-	m.status = "sharing " + agentNames(c.SharedBefore, "") + " with " + safe(machineName(c)) + "…"
-	return m.request(kindContactShare, msgOut, c.IdentityKey, pairShare, msgOut.MessageID)
+	if !m.askStands(*ask) {
+		m.status = "not shared: " + safe(ask.name) + " changed since you were asked; s to see it again"
+		return nil
+	}
+	out := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: pairShare, ContactKey: ask.contact,
+		MessageID: uuid.NewString(), ContactAgents: slices.Clone(ask.agents)}
+	m.status = "sharing " + agentNames(ask.agents, "") + " with " + safe(ask.name) + "…"
+	return m.request(kindContactShare, out, ask.contact, pairShare, out.MessageID)
+}
+
+// askStands: the machine is still paired under the same pairing, and its
+// agents shared before the re-pair are still exactly those asked about.
+func (m *Model) askStands(ask shareAsk) bool {
+	c, ok := m.contact(ask.contact)
+	if !ok || unpairedHere(c) || c.PairingEpoch != ask.epoch {
+		return false
+	}
+	return slices.Equal(c.SharedBefore, ask.agents)
+}
+
+// keepFocusVisible scrolls the screen so the selected line, and a confirm
+// row under it, stay in view.
+func (m *Model) keepFocusVisible() {
+	p := m.panel
+	focus := m.focusRow()
+	page := max(1, m.layout().transcript-1)
+	switch {
+	case focus < p.offset:
+		p.offset = max(0, focus-1)
+	case focus+2 >= p.offset+page:
+		p.offset = focus + 3 - page
+	}
+}
+
+// focusRow is the selected line's row on the screen, counted the way
+// pairPanelRows lays them out.
+func (m *Model) focusRow() int {
+	items := m.attentionItems()
+	row := 1 + len(m.refreshRows())
+	if m.panel.selected < len(items) {
+		row += 2 // a blank and NEEDS ATTENTION
+		for i := 0; i < m.panel.selected; i++ {
+			row += len(m.attentionRow(false, items[i]))
+		}
+		return row
+	}
+	row += len(m.attentionRows()) + len(m.waitingForYou()) + 3 // a blank, ALL, the first machine
+	s := m.pairing.snapshot
+	for i := 0; s != nil && i < m.panel.selected-len(items) && i < len(s.Contacts); i++ {
+		row++
+		if m.panel.open == s.Contacts[i].IdentityKey {
+			row += len(machineDetails(s.Contacts[i]))
+		}
+	}
+	return row - 1
 }
