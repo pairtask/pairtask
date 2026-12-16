@@ -15,7 +15,7 @@ func contactMessagesPage(key string, rows ...protocol.ContactMessageView) protoc
 func contactMessagesHarness(t *testing.T, rows ...protocol.ContactMessageView) (*chatHarness, string) {
 	t.Helper()
 	key := "sha256:" + strings.Repeat("a", 64)
-	h := contactChatHarness(t, contactChatRow(key, "remote", true))
+	h := legacyContactChatHarness(t, contactChatRow(key, "remote", true)) // the older ⇄ addressing (#663)
 	h.input(chatKey(tea.KeyTab, 0))
 	req := h.take(protocol.TypeOperatorContact)
 	chatEqual(t, "select loads contact", req.ContactOp, protocol.ContactOpList)

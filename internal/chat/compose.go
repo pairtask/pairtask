@@ -36,8 +36,7 @@ type composer struct {
 	// legacy, that the shown draft was begun while the broker sent untagged
 	// text to their operator alone.
 	private privateDraft
-	legacy  bool
-	epoch   int64 // the pairing a ⇄ draft was begun under (#663)
+	slot    draftSlot // what the shown ⇄ draft was begun under (#663)
 }
 
 // replyTarget is frozen from a received entry when /reply runs.
