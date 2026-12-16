@@ -94,20 +94,28 @@ const gutterWidth = 2
 // gutterMark is the gutter of e's lines.
 func (m *Model) gutterMark(e *entry) string {
 	if e.direction == "received" && m.ackState(e) == AckNeeded {
-		return needStyle.Render("▌") + " "
+		return neededGutter
 	}
-	return "  "
+	return string(body)
 }
+
+// neededGutter is the bar, rendered once: the transcript asks for it on
+// every line of every waiting message at each frame.
+var neededGutter = needStyle.Render("▌") + " "
 
 // withGutter puts the gutter before each line: a body line's indent takes
 // it, a flush line moves over, and copying never takes it.
+// A blank gutter is the body indent itself, so body lines stay as they are
+// and only flush lines move: no string is built for them each frame.
 func withGutter(lines []renderLine, mark string) []renderLine {
 	for i := range lines {
 		l := &lines[i]
 		switch {
 		case l.text == "":
 		case strings.HasPrefix(l.text, string(body)):
-			l.text = mark + l.text[len(body):]
+			if mark != string(body) {
+				l.text = mark + l.text[len(body):]
+			}
 		default:
 			l.text = mark + l.text
 			l.clipboard.indent += gutterWidth
