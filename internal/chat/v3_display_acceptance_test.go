@@ -145,7 +145,7 @@ func TestChatV3DisplayDropsHeaderRuleBeforeLastTranscriptRow(t *testing.T) {
 	if strings.Contains(frame, strings.Repeat("─", 80)) {
 		t.Fatal("decorative header divider consumed the last transcript row")
 	}
-	v3Contains(t, frame, "needs ack")
+	v3Contains(t, frame, gutterBar)
 	v3Contains(t, frame, "to everyone")
 	v2FrameFits(t, h, 80, 5)
 }

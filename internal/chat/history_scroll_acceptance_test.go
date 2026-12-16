@@ -2,7 +2,6 @@ package chat_test
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -31,7 +30,7 @@ func TestChatHistoryScrollLoadsOlderAfterInboxWinsStartupRace(t *testing.T) {
 	chatEqual(t, "older cursor", older.PageRequest.BeforeSeq, uint64(4))
 	chatEqual(t, "frozen history bound", older.PageRequest.UpperSeq, uint64(5))
 	chatEqual(t, "repeated PgUp coalesces request", h.m.State().InFlight, 1)
-	previous := slices.Index(strings.Split(ansi.Strip(h.m.View().Content), "\n"), "  body four")
+	previous := bodyRowIndex(h, "  body four")
 	if previous < 0 {
 		t.Fatal("message at reading position is not visible")
 	}
@@ -39,7 +38,7 @@ func TestChatHistoryScrollLoadsOlderAfterInboxWinsStartupRace(t *testing.T) {
 	page.History.UpperSeq, page.History.More = 5, true
 	h.reply(older, page)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
-	current := slices.Index(strings.Split(ansi.Strip(h.m.View().Content), "\n"), "  body four")
+	current := bodyRowIndex(h, "  body four")
 	chatEqual(t, "prepending history preserves reading position", current, previous)
 	for range 8 {
 		h.input(chatKey(tea.KeyPgUp, 0))
