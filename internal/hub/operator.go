@@ -226,7 +226,7 @@ func (h *Hub) commitOperator(ctx context.Context, clients map[string]*Client, se
 	}
 	h.seq++
 	missed, err := h.store.PersistOperatorSend(ctx, store.OperatorMessage{Msg: out, Scope: send.scope, Recipients: recipients, Excluded: excluded,
-		AuditID: send.auditID, Assignees: assigned, RemoteAssignees: remoteAssigned, NeedsReach: send.scope.Kind == store.ScopeAll && len(recipients) == 0})
+		AuditID: send.auditID, Assignees: assigned, RemoteAssignees: remoteAssigned, NeedsReach: needsReach(send, recipients)})
 	if err != nil {
 		return protocol.Message{}, h.persistenceError(out.MessageID, err)
 	}
@@ -440,6 +440,12 @@ func (h *Hub) partitionBroadcast(ctx context.Context, candidates []*Client, room
 		}
 	}
 	return recipients, excluded, nil
+}
+
+// needsReach: a broadcast admitted with nobody here, which the store
+// keeps only if a copy goes to the room's members elsewhere (#663).
+func needsReach(send operatorSend, recipients []protocol.Recipient) bool {
+	return send.scope.Kind == store.ScopeAll && len(recipients) == 0
 }
 
 // checkBroadcastReach is checkBroadcastSize, but a room post with nobody
