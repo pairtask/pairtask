@@ -305,7 +305,7 @@ func (m *Model) syncRows(c protocol.PairingContactView) []renderLine {
 }
 
 // cutWords say since when sync is cut, where this side dials if it does,
-// and that messages wait for it.
+// and that messages may be late: some can still get through.
 func cutWords(c protocol.PairingContactView) string {
 	words := "sync cut"
 	if s := c.Summary.Sync; s.FailingSince != nil {
@@ -314,7 +314,7 @@ func cutWords(c protocol.PairingContactView) string {
 	if c.Destination != "" {
 		words += " · this side dials" + dialedAt(c)
 	}
-	return words + " · messages wait here and leave when it returns"
+	return words + " · messages may arrive late; each shows its own delivery state"
 }
 
 // syncLine is what this side knows of syncing with the contact.

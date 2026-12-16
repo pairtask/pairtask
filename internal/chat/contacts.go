@@ -187,11 +187,18 @@ func (m *Model) contactSegments(key viewKey) []hintSegment {
 	return append(segs, m.departureSegment(key))
 }
 
-// departureSegment is when a draft leaves; while the machine's sync is cut,
-// yellow: it is held until sync returns (#673).
+// failingUnpaused: the machine's sync rounds fail and no pause explains it.
+func failingUnpaused(c protocol.PairingContactView) bool {
+	return stateOf(c).word == wordSyncCut && pauseNoteOf(c) == ""
+}
+
+// departureSegment is when a draft leaves; while the machine's sync is
+// failing, yellow: it may be late (#673). Sync rounds can fail while some
+// messages still get through, so it never claims they are held. A pause
+// says its own thing on the card and comes first.
 func (m *Model) departureSegment(key viewKey) hintSegment {
-	if c, ok := m.contact(key.contact); ok && stateOf(c).word == wordSyncCut {
-		return hintSegment{" · held until sync with " + safe(navMachineName(c)) + " returns", navAway}
+	if c, ok := m.contact(key.contact); ok && failingUnpaused(c) {
+		return hintSegment{" · sync with " + safe(navMachineName(c)) + " is failing · delivery may be delayed", navAway}
 	}
 	return hintSegment{" · " + m.departureNote(key), mutedStyle}
 }
