@@ -308,12 +308,12 @@ func keepsRooms(st Store) bool {
 	return ok && r.KeepsRooms()
 }
 
-// carriesRoom refuses to send m when it has a room or author this
-// session's version doesn't carry. The store never offers one there; this
-// is the last check that none travels without them.
+// carriesRoom refuses to send m when it has a room, author or operator
+// flag this session's version doesn't carry. The store never offers one
+// there; this is the last check that none travels without them.
 func (s Session) carriesRoom(_ context.Context, m Message) error {
-	if s.Version < roomVersionOf(m) {
-		return fmt.Errorf("%w: room at version %d", ErrProtocol, s.Version)
+	if s.Version < fieldsVersionOf(m) {
+		return fmt.Errorf("%w: room or operator at version %d", ErrProtocol, s.Version)
 	}
 	return nil
 }

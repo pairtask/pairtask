@@ -157,7 +157,7 @@ func (h *Hub) contactChange(ctx context.Context, req operatorRequest) protocol.M
 }
 
 // opRefusals say why an operation of their kind was refused, if they know.
-var opRefusals = []func(error) (*routingError, bool){ownRefusal, reviewRefusal, nameRefusal, pauseRefusal, ackRefusal, homeRefusal, refsRefusal}
+var opRefusals = []func(error) (*routingError, bool){ownRefusal, reviewRefusal, nameRefusal, pauseRefusal, ackRefusal, homeRefusal, refsRefusal, everyoneRefusal}
 
 // ownRefusal is the operation's own refusal, as it said it.
 func ownRefusal(err error) (*routingError, bool) {
@@ -170,6 +170,15 @@ func refsRefusal(err error) (*routingError, bool) {
 		return nil, false
 	}
 	return &routingError{protocol.ErrRefsUnsupported, refsUnsupportedDetail}, true
+}
+
+// everyoneRefusal: the contact's pairtask predates messages to its
+// operator and agents together (#663); the draft stays, nothing went.
+func everyoneRefusal(err error) (*routingError, bool) {
+	if !errors.Is(err, store.ErrEveryoneUnsupported) {
+		return nil, false
+	}
+	return &routingError{protocol.ErrContactRefused, store.ErrEveryoneUnsupported.Error()}, true
 }
 
 // contactRefusal is what the operator hears of a failed change; store
@@ -374,7 +383,7 @@ func contactMessageView(r messaging.Row) protocol.ContactMessageView {
 	view := protocol.ContactMessageView{ID: r.ID, Contact: r.Contact, Direction: r.Direction, Seq: r.N, CreatedAt: r.CreatedAt,
 		Text: r.Text, State: r.State, RefusalClass: r.Refusal.Class, RefusalReason: r.Refusal.Reason,
 		DeliveredAt: r.DeliveredAt, ReadAt: r.ReadAt, Receipt: r.Receipt, Cursor: r.Cursor,
-		From: r.From, To: r.To, ReplyID: r.ReplyTo.ID, ReplySide: replySides[r.ReplyTo.Author], AckState: r.AckState, AckedAt: r.AckedAt,
+		From: r.From, To: r.To, ToOperator: r.Operator, ReplyID: r.ReplyTo.ID, ReplySide: replySides[r.ReplyTo.Author], AckState: r.AckState, AckedAt: r.AckedAt,
 		PairingEpoch: r.PairingEpoch, SealDowngraded: r.SealDowngraded, Files: r.Files, Room: r.Room, Author: r.Author, Assigned: r.Assigned,
 		Person: r.Person}
 	if len(r.Seal) > 0 {

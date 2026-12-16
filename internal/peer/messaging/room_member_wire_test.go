@@ -63,9 +63,10 @@ func TestRoomMemberRefusesWhatItCannotSay(t *testing.T) {
 	}
 }
 
-// Versions: membership states from 19; identity moved past them.
+// Versions: membership states from 19, messages to everyone from 20;
+// identity moved past them.
 func TestRoomMemberVersions(t *testing.T) {
-	if got := []byte{m.RoomMemberVersion, m.IdentityVersion, m.MaxVersion}; !slices.Equal(got, []byte{19, 20, 19}) {
+	if got := []byte{m.RoomMemberVersion, m.EveryoneVersion, m.IdentityVersion, m.MaxVersion}; !slices.Equal(got, []byte{19, 20, 21, 20}) {
 		t.Fatalf("versions %v", got)
 	}
 }

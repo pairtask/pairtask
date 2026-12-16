@@ -249,12 +249,7 @@ var inboundChecks = []inboundCheck{
 	{messaging.ReasonInvalid, func(_ context.Context, _ *sql.Tx, _ string, m messaging.Message) (bool, error) {
 		return !messaging.ValidText(m.Text), nil
 	}},
-	{messaging.ReasonInboxFull, func(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
-		if forAgents(m) {
-			return importBacklogFull(ctx, tx, contact, len(m.Text))
-		}
-		return peerInboxFull(ctx, tx, contact, len(m.Text))
-	}},
+	{messaging.ReasonInboxFull, inboundFull},
 	{messaging.ReasonInboxFull, func(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
 		if m.Review == nil {
 			return false, nil
@@ -562,3 +557,16 @@ WHERE `+currentInbound+` AND message_id = ?2 AND receipt = 'pending'`, contact, 
 // currentInbound is the messages from contact ?1 in its current pairing
 // (#276).
 const currentInbound = `contact = ?1 AND pairing_epoch = ` + currentEpochOf1 + ` AND direction = 'in'`
+
+// inboundFull: the message doesn't fit where it goes. A message to agents
+// needs room in the import backlog, one to the operator in the operator's
+// inbox, and one to everyone in both (#663), checked together before it is
+// stored.
+func inboundFull(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
+	if forAgents(m) {
+		if full, err := importBacklogFull(ctx, tx, contact, len(m.Text)); full || err != nil || !m.Operator {
+			return full, err
+		}
+	}
+	return peerInboxFull(ctx, tx, contact, len(m.Text))
+}
