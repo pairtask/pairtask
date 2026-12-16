@@ -97,7 +97,7 @@ func (h *Hub) deliverHere(ctx context.Context, clients map[string]*Client, s hom
 // message here takes, when it tags someone here, and the tagged agents as
 // resolved for delivery, so the store keeps the sessions they go to.
 func (h *Hub) contactSendRow(msg protocol.Message, auditID int64, home []protocol.Recipient) store.ContactSend {
-	send := store.ContactSend{OperationID: msg.MessageID, Contact: msg.ContactKey, Text: msg.ContactText, To: peerRecipients(msg), Operator: msg.ContactOperator,
+	send := store.ContactSend{OperationID: msg.MessageID, Contact: msg.ContactKey, Text: msg.ContactText, To: peerRecipients(msg), Operator: msg.ContactOperator, Epoch: msg.ContactEpoch,
 		AuditID: auditID, Now: h.contactNow(), Here: msg.ContactHere, OperatorHere: msg.ContactOperatorHere, Recipients: home,
 		Seal: sealBytes(msg.Seal), Files: msg.Files}
 	if sendsHere(msg) {

@@ -428,3 +428,13 @@ func (m *Model) modeSegments(key viewKey) ([]hintSegment, bool) {
 	}
 	return nil, false
 }
+
+// pinnedEpoch is the pairing a send names, where the broker takes it: the
+// one the draft was begun under, so a retry after pairing again is
+// refused there instead of reaching the new pairing (#663).
+func (m *Model) pinnedEpoch() int64 {
+	if !m.everyoneAvailable() {
+		return 0
+	}
+	return m.compose.slot.epoch
+}

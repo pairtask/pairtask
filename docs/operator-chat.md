@@ -158,8 +158,8 @@ A message to everyone shows `→ everyone on Office (their operator, codex-1@Off
 **Nothing widens on its own.** A draft you began before your broker could
 send to everyone was written for their operator alone: untagged, it turns
 private and goes so; addressed to their agents, it is held until you edit it
-or pick private. A draft begun before you paired with that workspace again is
-held once. A send whose answer was lost is never resent to everyone once the
+or pick private. A draft begun before you paired with that workspace again never goes to
+the new pairing, and neither does a retry of one: clear it to write anew. A send whose answer was lost is never resent to everyone once the
 broker can't carry it. Room tabs (`#room · machine`) post to the room; they
 have no private row.
 

@@ -114,7 +114,10 @@ const (
 	// CapabilityContactEveryone: a send takes contact_operator, one message
 	// to the contact's operator and the agents in contact_to together
 	// (#663). A broker without it ignores the field and sends to the agents
-	// alone, so a client sends it only to a broker that says this.
+	// alone, so a client sends it only to a broker that says this. A send
+	// may also name contact_epoch, the pairing it was written under: the
+	// broker refuses it once that pairing ended, so a retry never reaches a
+	// new one.
 	CapabilityContactEveryone = "contact_everyone"
 	// ContactAgentsMax bounds the agents one operation names.
 	ContactAgentsMax = 64
@@ -462,7 +465,7 @@ type ContactSyncView struct {
 // contactFields are the contact request fields each operation takes;
 // message_id is checked separately.
 var contactFields = map[string]contactFieldSet{
-	ContactOpSend:    {key: true, text: true, id: true, to: true, files: true},
+	ContactOpSend:    {key: true, text: true, id: true, to: true, files: true, epoch: true},
 	ContactOpList:    {key: true, before: true, after: true},
 	ContactOpRead:    {key: true, read: true, id: true, epoch: true},
 	ContactOpSync:    {key: true},

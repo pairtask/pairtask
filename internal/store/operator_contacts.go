@@ -35,6 +35,7 @@ type ContactSend struct {
 	OperationID, Contact, Text string
 	To                         []string             // the contact's agents, none for its operator (#222)
 	Operator                   bool                 // its operator too, beside the agents in To (#663, peer v20)
+	Epoch                      int64                // the pairing it was written under (#663): refused once that one ended; 0 for any
 	Review                     *messaging.ReviewAsk // a review request for the one agent in To (#235)
 	Supersedes                 string               // the operator's earlier request it replaces (#259), "" for none
 	Files                      []messaging.FileRef  // the files it names (#419), none on a review request
@@ -150,6 +151,9 @@ func (s *Store) contactSend(ctx context.Context, c ContactSend) (ContactSent, er
 			rows := []messaging.Row{held.Row}
 			err = withKept(ctx, tx, rows)
 			sent.Row = rows[0]
+			return err
+		}
+		if err := c.underPairing(ctx, tx); err != nil {
 			return err
 		}
 		m := messaging.Message{ID: c.OperationID, Text: c.Text, To: c.To, Operator: c.Operator, Review: c.Review, Seal: c.Seal, Files: c.Files}

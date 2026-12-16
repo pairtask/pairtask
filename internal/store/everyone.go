@@ -17,6 +17,26 @@ import (
 // speak messaging.EveryoneVersion.
 func (p *PeerMessages) KeepsEveryone() bool { return true }
 
+// ErrPairingChanged: a send names the pairing it was written under, and
+// that pairing ended: the workspace was paired again since.
+var ErrPairingChanged = errors.New("this was written before you paired with that workspace again; it wasn't sent to the new pairing")
+
+// underPairing refuses a send written under a pairing that isn't the
+// contact's current one (#663); one naming none goes to the current one.
+func (c ContactSend) underPairing(ctx context.Context, tx *sql.Tx) error {
+	if c.Epoch == 0 {
+		return nil
+	}
+	current, err := currentPairing(ctx, tx, c.Contact)
+	if err != nil {
+		return err
+	}
+	if current.epoch != c.Epoch {
+		return ErrPairingChanged
+	}
+	return nil
+}
+
 // agentsAlone: a message for this side's agents and not its operator,
 // which no human reads here.
 func agentsAlone(m messaging.Message) bool { return forAgents(m) && !m.Operator }

@@ -175,10 +175,12 @@ func refsRefusal(err error) (*routingError, bool) {
 // everyoneRefusal: the contact's pairtask predates messages to its
 // operator and agents together (#663); the draft stays, nothing went.
 func everyoneRefusal(err error) (*routingError, bool) {
-	if !errors.Is(err, store.ErrEveryoneUnsupported) {
-		return nil, false
+	for _, plain := range []error{store.ErrEveryoneUnsupported, store.ErrPairingChanged} {
+		if errors.Is(err, plain) {
+			return &routingError{protocol.ErrContactRefused, plain.Error()}, true
+		}
 	}
-	return &routingError{protocol.ErrContactRefused, store.ErrEveryoneUnsupported.Error()}, true
+	return nil, false
 }
 
 // contactRefusal is what the operator hears of a failed change; store
