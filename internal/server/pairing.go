@@ -15,6 +15,7 @@ import (
 	"github.com/pairtask/pairtask/internal/peer/firstcontact"
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/peer/shared"
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 // Inbound admission: unauthenticated handshakes have their own bound, and
@@ -201,7 +202,7 @@ func (p *PairingServer) messageSession(ctx context.Context, attempt attemptCtx, 
 		return
 	}
 	err := claim.Run(ctx, func(ctx context.Context) messaging.Frames { return conn.MessageFrames(ctx) }, first)
-	p.log.Info("message link ended", "cause", hub.PairingCause(err))
+	p.log.Info("message link ended", "cause", hub.PairingCause(err), "class", hub.SyncClass(err), "contact", protocol.ShortKey(conn.Connection().PeerLeaf))
 }
 
 // firstRound answers the first round, and returns the live link's claim
@@ -229,7 +230,10 @@ func (p *PairingServer) firstRound(netCtx, storeCtx context.Context, conn *first
 	p.hub.SessionVersionSeen(admitted)
 	p.hub.ConsentConflicts(contact, result.ConsentConflicts)
 	if err != nil {
-		p.log.Info("message session ended", "cause", hub.PairingCause(err))
+		// The class (a fixed token, never the error's text), the contact's
+		// short key and how far the round got: "other" alone named nothing.
+		p.log.Info("message session ended", "cause", hub.PairingCause(err), "class", hub.SyncClass(err), "contact", protocol.ShortKey(contact),
+			"received", result.Received, "sent", result.Sent)
 		return nil, hub.FirstRound{}
 	}
 	if err := hub.ClearRemotePause(storeCtx, admitted, version); err != nil {

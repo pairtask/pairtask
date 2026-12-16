@@ -57,6 +57,7 @@ type Hub struct {
 	copiesDue  atomic.Bool   // a room copy drain is due; signalled on pair.changed (#622)
 	paused     atomic.Bool   // the app's Off switch: reach no paired workspace (#492)
 	relayKick  chan struct{} // asks ServeRelays for a pass now
+	relays     relayHealth   // each space's listen slot, as ServeRelays last found it (desktop#138)
 	// inviteSettler ends due invites in the background (#494).
 	inviteSettler sync.WaitGroup
 	consent       hubConsent       // held requests and session authority (#293)
