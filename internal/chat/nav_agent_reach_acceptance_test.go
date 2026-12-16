@@ -13,9 +13,21 @@ func wideSpaceNav(h *chatHarness) {
 	h.input(chatKey('b', tea.ModCtrl))
 }
 
+// An agent its machine didn't share with this one is counted under the
+// machine, not listed (#673): nothing to open.
+func TestSpaceNavUnsharedAgentsAreCountedNotListed(t *testing.T) {
+	h := sharingMarkedSpaceChat(t)
+	wideSpaceNav(h)
+	side := canvasSidebar(h)
+	v3Contains(t, side, "1 agent not shared")
+	if strings.Contains(side, "unshared") {
+		t.Fatalf("an unshared agent is listed:\n%s", side)
+	}
+}
+
 func TestSpaceNavUnavailableAgentsDoNotPrefill(t *testing.T) {
 	for _, tc := range []struct{ name, reason string }{
-		{"unshared", "not shared"}, {"unverified", "sharing not confirmed"},
+		{"unverified", "sharing not confirmed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := sharingMarkedSpaceChat(t)

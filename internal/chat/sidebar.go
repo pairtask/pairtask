@@ -118,6 +118,9 @@ func (m *Model) sidebarList() ([]sidebarLine, int) {
 			selected = len(list)
 		}
 		list = append(list, sidebarLine{text: m.navRow(it), conv: true})
+		for _, n := range it.notes {
+			list = append(list, sidebarLine{text: mutedStyle.Render(fitName("    "+strings.Repeat(" ", n.depth)+n.text, m.sidebarCols()-2))})
+		}
 	}
 	return list, selected
 }

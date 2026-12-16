@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -71,6 +72,14 @@ type navItem struct {
 	right   string // a state ("unpaired", "away 2h", "offline") or "N hosts"
 	unread  int
 	needs   int
+	notes   []navNote // dim, unnumbered lines under the row, in the column only (#673)
+}
+
+// navNote is a line under a row that opens nothing: "2 agents not shared",
+// "+ machine, above".
+type navNote struct {
+	depth int
+	text  string
 }
 
 // navItems is the nav in order, numbered.
@@ -99,8 +108,12 @@ func (m *Model) navParts() navParts {
 			b.add(e)
 		}
 	}
+	direct := map[viewKey]bool{}
+	for _, p := range b.n.peers {
+		direct[p.key] = true
+	}
 	for _, key := range b.spaceKeys {
-		b.n.spaces = append(b.n.spaces, m.spaceItems(key, b.managed[key.spaceID])...)
+		b.n.spaces = append(b.n.spaces, listedAbove(m.spaceItems(key, b.managed[key.spaceID]), direct)...)
 	}
 	markHosts(b.n.spaces, b.n.peers, m.conv.selected)
 	return b.n
@@ -153,6 +166,31 @@ func (b *navBuilder) addContact(e conversationEntry) {
 		return
 	}
 	b.n.peers = append(b.n.peers, b.m.peerItems(e, b.owners)...)
+}
+
+// listedAbove takes out of a space's rows each host DIRECT PEERS lists
+// already, with its agents, and names them once under the space instead:
+// "+ machine, above" (#673). The space's host count keeps them.
+func listedAbove(items []navItem, direct map[viewKey]bool) []navItem {
+	out := items[:1:1]
+	var above []string
+	skipping := false
+	for _, it := range items[1:] {
+		if it.kind == navHost {
+			skipping = it.key.isContact() && direct[it.key]
+			if skipping {
+				above = append(above, ansi.Strip(it.name))
+			}
+		}
+		if !skipping {
+			out = append(out, it)
+		}
+	}
+	if len(above) > 0 {
+		last := &out[len(out)-1] // after the space's other hosts, as its last line
+		last.notes = append(last.notes, navNote{depth: 2, text: "+ " + strings.Join(above, ", ") + ", above"})
+	}
+	return out
 }
 
 // markHosts puts the selection band on a host whose pairing is open, when
@@ -330,10 +368,31 @@ func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.Spac
 	host.glyph = toneGlyph(host.tone)
 	items := []navItem{host}
 	at := agentAt{group: navSpaces, key: host.key, machine: machine, tone: host.tone, depth: 4}
+	unshared := 0
 	for _, a := range w.Agents {
-		items = append(items, spaceHostAgent(at, a))
+		item := spaceHostAgent(at, a)
+		if item.blocked == notSharedHere {
+			unshared++ // counted under the host, not listed (#673)
+			continue
+		}
+		items = append(items, item)
+	}
+	if unshared > 0 {
+		items[0].notes = append(items[0].notes, navNote{depth: 4, text: unsharedWords(unshared)})
 	}
 	return append(items, m.sharedAgentItems(at, w.Workspace, items)...)
+}
+
+// notSharedHere is why a space lists a host's agent this machine can't write
+// to: its operator didn't share it with this machine.
+const notSharedHere = "not shared with this machine"
+
+// unsharedWords counts a host's agents not shared with this machine.
+func unsharedWords(n int) string {
+	if n == 1 {
+		return "1 agent not shared"
+	}
+	return strconv.Itoa(n) + " agents not shared"
 }
 
 // sharedAgentItems are the agents a paired machine shares with this one
@@ -369,7 +428,7 @@ func spaceHostAgent(at agentAt, a protocol.SpaceAgent) navItem {
 
 func navReachLabel(problem string) string {
 	switch problem {
-	case "not shared with this machine":
+	case notSharedHere:
 		return "not shared"
 	case sharingUnknown:
 		return "sharing not confirmed"
