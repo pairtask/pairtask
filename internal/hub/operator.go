@@ -246,14 +246,16 @@ func (h *Hub) commitOperator(ctx context.Context, clients map[string]*Client, se
 // admittedRecipients are the send's frozen recipients once its tags can all
 // be assigned. A broadcast's tags are checked before its size, so a tag
 // naming an agent the message can't reach is named even when nobody could
-// get it; an untagged broadcast to nobody is refused as before.
+// get it; an untagged broadcast to nobody is refused as before. A room
+// post may have nobody here: its members on other machines get copies, and
+// the store refuses it only when no copy could go either (#663).
 func (h *Hub) admittedRecipients(ctx context.Context, clients map[string]*Client, out protocol.Message, send operatorSend) ([]protocol.Recipient, []string, *routingError) {
 	recipients, excluded, rerr := h.operatorRecipients(ctx, clients, out, send.scope)
 	if rerr == nil {
 		rerr = h.checkAssigned(ctx, clients, recipients, send)
 	}
 	if rerr == nil && send.scope.Kind == store.ScopeAll {
-		rerr = checkBroadcastSize(recipients)
+		rerr = checkBroadcastReach(recipients, out.Room)
 	}
 	if rerr != nil {
 		return nil, nil, rerr
@@ -438,6 +440,15 @@ func (h *Hub) partitionBroadcast(ctx context.Context, candidates []*Client, room
 		}
 	}
 	return recipients, excluded, nil
+}
+
+// checkBroadcastReach is checkBroadcastSize, but a room post with nobody
+// here is left to the store, which knows whether copies go elsewhere.
+func checkBroadcastReach(recipients []protocol.Recipient, room string) *routingError {
+	if len(recipients) == 0 && room != "" {
+		return nil
+	}
+	return checkBroadcastSize(recipients)
 }
 
 func checkBroadcastSize(recipients []protocol.Recipient) *routingError {
