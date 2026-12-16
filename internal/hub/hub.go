@@ -507,6 +507,9 @@ func (h *Hub) persistenceError(id string, err error) *routingError {
 	if errors.Is(err, store.ErrDuplicateMessage) {
 		return &routingError{protocol.ErrDuplicateMessage, err.Error()}
 	}
+	if errors.Is(err, store.ErrNoRoomReach) {
+		return &routingError{protocol.ErrRecipientUnavailable, "no eligible recipients"}
+	}
 	h.log.Error("persist message failed", "message_id", id, "error", err)
 	return &routingError{protocol.ErrInternal, "message not persisted"}
 }
