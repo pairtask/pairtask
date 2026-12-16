@@ -27,8 +27,17 @@ type machineState struct {
 	word  string
 }
 
-// selectedName marks the selected line's machine.
-var selectedName = lipgloss.NewStyle().Bold(true).Underline(true)
+// The /pair screen's colours, the frame's classes in this build's palette
+// (#673): yellow for what needs attention, grey for not seen, teal for a
+// command to type, dim for explanations, bold names, and the nav's
+// selected-row background for the cursor.
+var (
+	attnTitle    = needStyle
+	attnStyle    = queueStyle
+	greyStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	cmdStyle     = codeStyle
+	selectedName = pickStyle
+)
 
 // The words a machine's state takes.
 const (
@@ -46,13 +55,21 @@ const (
 func stateOf(c protocol.PairingContactView) machineState {
 	switch {
 	case unpairedHere(c):
-		return machineState{"○", mutedStyle, wordUnpaired}
+		return machineState{"○", greyStyle, wordUnpaired}
 	case c.Summary == nil:
-		return machineState{"○", mutedStyle, wordUnknown}
+		return machineState{"○", greyStyle, wordUnknown}
 	case !c.Confirmed:
 		return machineState{"●", queueStyle, wordPending}
 	}
 	return syncState(c.Summary.Sync)
+}
+
+// whatStyle is how an item's first line reads: yellow when rounds fail.
+func (s machineState) whatStyle() lipgloss.Style {
+	if s.word == wordSyncCut {
+		return attnStyle
+	}
+	return lipgloss.NewStyle()
 }
 
 // syncState is a confirmed machine's state from its rounds.
@@ -61,21 +78,16 @@ func syncState(s protocol.ContactSyncView) machineState {
 	case s.Live:
 		return machineState{"●", doneStyle, wordConnected}
 	case s.LastFailure != "" || s.Failures > 0:
-		return machineState{"◐", warnStyle, wordSyncCut}
+		return machineState{"◐", attnStyle, wordSyncCut}
 	case s.LastSuccess != nil:
 		return machineState{"●", doneStyle, wordIdle}
 	}
-	return machineState{"○", mutedStyle, wordNotSeen}
+	return machineState{"○", greyStyle, wordNotSeen}
 }
 
-// machineName is the one name a paired machine has here; its short key
-// when it has none.
-func machineName(c protocol.PairingContactView) string {
-	if unnamed(c) {
-		return protocol.ShortKey(c.IdentityKey)[:4]
-	}
-	return navMachineName(c)
-}
+// machineName is the one name a paired machine has here; the first four
+// characters of its key when it has none, the same everywhere (#673).
+func machineName(c protocol.PairingContactView) string { return navMachineName(c) }
 
 // unnamed: the machine has no name of its own or from this side.
 func unnamed(c protocol.PairingContactView) bool {
@@ -289,7 +301,7 @@ func (m *Model) attentionRows() []string {
 	if len(items) == 0 {
 		return nil
 	}
-	rows := []string{"", warnStyle.Render(fmt.Sprintf("NEEDS ATTENTION (%d)", len(items)))}
+	rows := []string{"", attnTitle.Render(fmt.Sprintf("NEEDS ATTENTION (%d)", len(items)))}
 	for i, it := range items {
 		rows = append(rows, m.attentionRow(m.isSelected(i), it)...)
 	}
@@ -306,10 +318,11 @@ func (m *Model) attentionRow(selected bool, it attention) []string {
 	if c, ok := m.contact(it.contact); ok {
 		name = safe(machineName(c))
 	}
+	name = padCell(titleStyle.Render(name), 21)
 	if selected {
-		name = selectedName.Render(name)
+		name = selectedName.Render(ansi.Strip(name))
 	}
-	rows := []string{it.state.style.Render(it.state.glyph) + " " + padCell(name, 21) + " " + it.what}
+	rows := []string{it.state.style.Render(it.state.glyph) + " " + name + " " + it.state.whatStyle().Render(it.what)}
 	rows = append(rows, meansAndAction(it, m.transcriptWidth())...)
 	if m.asksAbout(it) {
 		rows = append(rows, shareConfirmRow(*m.panelAsk()))
@@ -336,9 +349,9 @@ func meansAndAction(it attention, width int) []string {
 	case it.action == "":
 		return []string{means}
 	case ansi.StringWidth(means)+ansi.StringWidth(it.action)+3 <= width:
-		return []string{rightAligned(means, it.action, width)}
+		return []string{rightAligned(means, cmdStyle.Render(it.action), width)}
 	}
-	return []string{means, "    " + it.action}
+	return []string{means, "    " + cmdStyle.Render(it.action)}
 }
 
 // machineTable is every paired machine, one row each, then the note on
@@ -352,7 +365,11 @@ func (m *Model) machineTable() []string {
 		return []string{"", "no paired machines yet; /pair open makes a code to share"}
 	}
 	title := fmt.Sprintf("ALL (%d)", s.ContactsTotal)
-	rows := []string{"", titleStyle.Render(title) + mutedStyle.Render(strings.Repeat(" ", max(1, 24-len(title)))+tableHead)}
+	head := tableHead
+	if !m.anyOwner() {
+		head = strings.TrimPrefix(head, "owner     ")
+	}
+	rows := []string{"", titleStyle.Render(title) + mutedStyle.Render(strings.Repeat(" ", max(1, 24-len(title)))+head)}
 	first := len(m.attentionItems())
 	for i, c := range s.Contacts {
 		rows = append(rows, m.machineRow(c, m.isSelected(first+i)))
@@ -378,7 +395,7 @@ func spaceNote(contacts []protocol.PairingContactView) []string {
 		return nil
 	}
 	return []string{"", mutedStyle.Render("\"via\" a space: the pairing lasts while that space includes both machines."),
-		mutedStyle.Render("/pair invite --repair NAME here and /pair redeem --repair there make it direct.")}
+		cmdStyle.Render("/pair invite --repair NAME") + mutedStyle.Render(" here and ") + cmdStyle.Render("/pair redeem --repair") + mutedStyle.Render(" there make it direct.")}
 }
 
 // The table's columns: machine, owner, link, state, agents you see.
@@ -387,12 +404,15 @@ const tableHead = "owner     link                 state       agents you see"
 // machineRow is one machine in the table.
 func (m *Model) machineRow(c protocol.PairingContactView, selected bool) string {
 	st := stateOf(c)
-	name := padCell(safe(machineName(c)), 22)
+	name := padCell(titleStyle.Render(safe(machineName(c))), 22)
 	if selected {
-		name = selectedName.Render(name)
+		name = selectedName.Render(ansi.Strip(name))
 	}
-	return st.style.Render(st.glyph) + " " + name + padCell(m.ownerOf(c), 10) +
-		padCell(machineLink(c), 21) + st.style.Render(padCell(st.word, 12)) + m.agentsSeen(c)
+	row := st.style.Render(st.glyph) + " " + name
+	if m.anyOwner() {
+		row += mutedStyle.Render(padCell(m.ownerOf(c), 10))
+	}
+	return row + padCell(machineLink(c), 21) + st.style.Render(padCell(st.word, 12)) + m.agentsSeen(c)
 }
 
 // padCell is s cut or padded to width cells, styles kept.
@@ -407,12 +427,29 @@ func (m *Model) ownerOf(c protocol.PairingContactView) string {
 	owners := m.rosterOwners()
 	owner := owners[c.IdentityKey]
 	switch {
-	case owner == "":
-		return "—"
-	case owner == owners[m.selfIdentity()]:
+	case m.samePerson(c.IdentityKey), owner != "" && owner == owners[m.selfIdentity()]:
 		return "you"
+	case owner == "":
+		return ""
 	}
 	return safe(owner)
+}
+
+// samePerson: the machine signs with a person key this operator accepted
+// as their own (#636), as its tab last read.
+func (m *Model) samePerson(contact string) bool {
+	t := m.contacts.threads[contact]
+	if t == nil || t.personKeys == nil {
+		return false
+	}
+	return slices.ContainsFunc(t.personKeys.Keys, func(k protocol.PersonKey) bool { return k.Self && k.Accepted })
+}
+
+// anyOwner: some machine in the table has an owner to show; with none,
+// the column goes.
+func (m *Model) anyOwner() bool {
+	s := m.pairing.snapshot
+	return s != nil && slices.ContainsFunc(s.Contacts, func(c protocol.PairingContactView) bool { return m.ownerOf(c) != "" })
 }
 
 // machineLink is direct, or via the space that made it.
@@ -426,24 +463,14 @@ func machineLink(c protocol.PairingContactView) string {
 	return "via a space"
 }
 
-// agentsSeen are the agents that machine shares with this one, as its tab
-// last read, and how many of this side's agents it no longer gets after a
-// re-pair; "—" before its tab has read anything.
+// agentsSeen are that machine's agents shared with this one, as its tab
+// last read; "—" when none or not read yet. This side's agents it lost in
+// a re-pair are an attention item, never this column.
 func (m *Model) agentsSeen(c protocol.PairingContactView) string {
-	notShared := ""
-	if n := len(c.SharedBefore); n > 0 {
-		notShared = fmt.Sprintf("%d not shared", n)
-	}
-	seen := m.seenDirectory(c.IdentityKey)
-	switch {
-	case seen == "" && notShared == "":
-		return "—"
-	case seen == "":
-		return notShared
-	case notShared == "":
+	if seen := m.seenDirectory(c.IdentityKey); seen != "" {
 		return seen
 	}
-	return seen + mutedStyle.Render(" · "+notShared)
+	return mutedStyle.Render("—")
 }
 
 // seenDirectory is what the machine shares, as its tab last read; "" when
@@ -477,9 +504,9 @@ func machineDetails(c protocol.PairingContactView) []string {
 // right, each in a few words.
 func (m *Model) inviteHistoryRow() string {
 	s := m.pairing.snapshot
-	invite := titleStyle.Render("Invite") + "  none open · /pair open"
+	invite := mutedStyle.Render("Invite") + "  none open · " + cmdStyle.Render("/pair open")
 	if s != nil && s.Invitation != nil {
-		invite = titleStyle.Render("Invite") + "  " + s.Invitation.Summary() + " · expires " + when(s.Invitation.ExpiresAt)
+		invite = mutedStyle.Render("Invite") + "  " + s.Invitation.Summary() + " · expires " + when(s.Invitation.ExpiresAt)
 		if m.panel != nil && m.panel.code != "" {
 			invite += "  code " + titleStyle.Render(safe(m.panel.code)) + "  one-time; never send it in chat"
 		}
@@ -488,11 +515,20 @@ func (m *Model) inviteHistoryRow() string {
 	if s != nil {
 		n = len(m.waitRows(settled))
 	}
+	return rightAligned(invite, mutedStyle.Render("History")+"  "+m.historyWords(n), m.transcriptWidth())
+}
+
+// historyWords are how many entries the history holds and the key that
+// shows or hides them; "none" without a key when it is empty.
+func (m *Model) historyWords(n int) string {
+	if n == 0 {
+		return "none"
+	}
 	verb := "shows"
 	if m.panel != nil && m.panel.history {
 		verb = "hides"
 	}
-	return rightAligned(invite, titleStyle.Render("History")+fmt.Sprintf("  %d entries · h %s", n, verb), m.transcriptWidth())
+	return fmt.Sprintf("%d entries · ", n) + cmdStyle.Render("h "+verb)
 }
 
 // selfShortRow is this machine: its name and its key, short.
@@ -509,7 +545,7 @@ func (m *Model) selfShortRow() string {
 	if name == "" {
 		name = "unnamed (" + nameHint + ")"
 	}
-	row := titleStyle.Render("This machine") + "  " + safe(name)
+	row := mutedStyle.Render("This machine") + "  " + titleStyle.Render(safe(name))
 	if key != "" {
 		row += mutedStyle.Render(" · " + key)
 	}

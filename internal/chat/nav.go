@@ -464,7 +464,14 @@ func navMachineName(c protocol.PairingContactView) string {
 	if name := ownName(c); name != "" {
 		return name
 	}
-	return contactDisplay(c)
+	return machineShortID(c.IdentityKey)
+}
+
+// machineShortID is the four characters a machine without a name is shown
+// by, everywhere (#673).
+func machineShortID(key string) string {
+	short := protocol.ShortKey(key)
+	return short[:min(4, len(short))]
 }
 
 // contactTone is a paired machine's state and its right-hand label, as
@@ -481,6 +488,12 @@ func (m *Model) contactTone(key viewKey, c protocol.PairingContactView) (navTone
 	}
 	if c.UnpairedAt != nil {
 		return toneDown, "unpaired"
+	}
+	switch stateOf(c).word { // the same state as /pair (#673)
+	case wordSyncCut:
+		return toneAway, wordSyncCut
+	case wordNotSeen:
+		return toneDown, wordNotSeen
 	}
 	return toneUp, ""
 }
