@@ -424,15 +424,33 @@ func padCell(s string, width int) string {
 // ownerOf is who the machine belongs to, as a space's roster says: "you"
 // for this side's own person, "—" when no roster names it.
 func (m *Model) ownerOf(c protocol.PairingContactView) string {
-	owners := m.rosterOwners()
-	owner := owners[c.IdentityKey]
+	owner, ok := m.rosterPerson(c.IdentityKey)
 	switch {
-	case m.samePerson(c.IdentityKey), owner != "" && owner == owners[m.selfIdentity()]:
+	case m.samePerson(c.IdentityKey), ok && m.ownPerson(owner):
 		return "you"
-	case owner == "":
+	case !ok:
 		return ""
 	}
-	return safe(owner)
+	return safe(owner.Name)
+}
+
+// rosterPerson is the person a space's roster lists the machine under.
+func (m *Model) rosterPerson(workspace string) (protocol.SpacePerson, bool) {
+	for _, p := range m.spaceTabs.people {
+		for _, w := range p.Workspaces {
+			if w.Workspace == workspace {
+				return p, true
+			}
+		}
+	}
+	return protocol.SpacePerson{}, false
+}
+
+// ownPerson: p is the person this machine is listed under, by person ID,
+// never by a display name two people may share.
+func (m *Model) ownPerson(p protocol.SpacePerson) bool {
+	self, ok := m.rosterPerson(m.selfIdentity())
+	return ok && p.Person != "" && p.Person == self.Person
 }
 
 // samePerson: the machine signs with a person key this operator accepted
