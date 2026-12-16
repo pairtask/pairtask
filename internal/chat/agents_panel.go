@@ -94,7 +94,9 @@ func (m *Model) claimHolders() []string {
 	var ids []string
 	for _, page := range m.claims.byMessage {
 		for _, c := range page.Claims {
-			ids = append(ids, c.AgentID)
+			if c.State != protocol.ClaimReleased {
+				ids = append(ids, c.AgentID)
+			}
 		}
 		ids = append(ids, assignees(page)...)
 	}
@@ -107,7 +109,9 @@ func assignees(page protocol.ClaimPage) []string {
 	}
 	ids := make([]string, 0, len(page.Assignments))
 	for _, a := range page.Assignments {
-		ids = append(ids, a.AgentID)
+		if a.State != protocol.AssignmentReleased {
+			ids = append(ids, a.AgentID)
+		}
 	}
 	return ids
 }
@@ -128,10 +132,21 @@ func agentSections(lines []agentLine) (here, gone []agentLine) {
 func (m *Model) agentsPanelRows() []string {
 	lines := m.agentLines()
 	here, gone := agentSections(lines)
+	m.panel.focus = [2]int{} // set again by the section holding the selected agent
 	rows := append([]string{m.agentsTitle(), ""}, m.waitingRows(lines)...)
-	rows = append(rows, m.hereRows(here)...)
-	rows = append(rows, m.goneRows(gone, len(here))...)
+	rows = m.appendFocused(rows, m.hereRows(here), m.panel.selected < len(here))
+	rows = m.appendFocused(rows, m.goneRows(gone, len(here)), m.panel.selected >= len(here))
 	return append(rows, m.agentsNotes(lines)...)
+}
+
+// appendFocused appends a section; when it holds the selected agent, its
+// focus, counted within the section, is moved to count within rows.
+func (m *Model) appendFocused(rows, section []string, focused bool) []string {
+	if focused {
+		m.panel.focus[0] += len(rows)
+		m.panel.focus[1] += len(rows)
+	}
+	return append(rows, section...)
 }
 
 func (m *Model) agentsTitle() string {
@@ -175,7 +190,9 @@ func (m *Model) hereRows(here []agentLine) []string {
 			rows = append(rows, row)
 			continue
 		}
+		m.panel.focus[0] = len(rows)
 		rows = append(append(rows, m.picked(row)), m.agentDetails(a)...)
+		m.panel.focus[1] = len(rows)
 	}
 	return rows
 }
@@ -194,8 +211,10 @@ func (m *Model) goneRows(gone []agentLine, before int) []string {
 			rows = append(rows, row)
 			continue
 		}
+		m.panel.focus[0] = len(rows)
 		rows = append(append(rows, m.picked(row)), m.agentDetails(a)...)
 		rows = append(rows, m.detailIndent()+cmdStyle.Render("/forget "+a.id)+mutedStyle.Render("  removes it from this list"))
+		m.panel.focus[1] = len(rows)
 	}
 	return rows
 }
@@ -414,7 +433,7 @@ func (m *Model) doneToday(id string) int {
 }
 
 func doneSince(c protocol.Claim, t time.Time) bool {
-	return c.State == "done" && c.FinishedAt != nil && c.FinishedAt.After(t)
+	return c.State == protocol.ClaimDone && c.FinishedAt != nil && !c.FinishedAt.Before(t)
 }
 
 // agentsPanelKey: ↑/↓ move between agents, ⏎ opens all of one's claims.
@@ -430,6 +449,7 @@ func (m *Model) agentsPanelKey(msg tea.KeyPressMsg) bool {
 	default:
 		return false
 	}
+	p.follow = true
 	return true
 }
 
