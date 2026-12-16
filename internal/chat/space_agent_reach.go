@@ -40,7 +40,7 @@ func spaceAgentProblem(a protocol.SpaceAgent) string {
 			return "not connected"
 		}
 		if a.Why == protocol.SpaceNotShared {
-			return "not shared with this machine"
+			return notSharedHere
 		}
 	}
 	return sharingUnknown
