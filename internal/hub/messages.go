@@ -111,10 +111,16 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 // goroutine announces it to the operator session. Safe from any goroutine;
 // it never blocks.
 func (h *Hub) MessagesChanged(contact string) {
+	h.noteChange(func(w *messageWiring) { w.pending[contact] = true })
+}
+
+// noteChange records a change under the wiring's lock and wakes the Run
+// goroutine to announce it; it never blocks.
+func (h *Hub) noteChange(note func(*messageWiring)) {
 	w := &h.msgs
 	w.init()
 	w.mu.Lock()
-	w.pending[contact] = true
+	note(w)
 	w.mu.Unlock()
 	select {
 	case w.changed <- struct{}{}:
@@ -148,15 +154,7 @@ func (h *Hub) announceMessages() {
 // goroutine announces it with the contacts' changes. Safe from any
 // goroutine; it never blocks.
 func (h *Hub) RoomsChanged() {
-	w := &h.msgs
-	w.init()
-	w.mu.Lock()
-	w.rooms = true
-	w.mu.Unlock()
-	select {
-	case w.changed <- struct{}{}:
-	default:
-	}
+	h.noteChange(func(w *messageWiring) { w.rooms = true })
 }
 
 // messagePins admits a message session only from a confirmed contact this
