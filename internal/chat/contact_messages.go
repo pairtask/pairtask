@@ -64,6 +64,7 @@ type contactOp struct {
 	msg     protocol.Message
 	draft   string  // the draft a send came from, cleared only if unchanged
 	view    viewKey // the tab the draft was in, whose draft alone is cleared
+	private bool    // the draft was the tab's private one (#663): only that slot clears
 	unknown bool    // the answer was lost; resent after the reconnect
 }
 
@@ -404,7 +405,7 @@ func (m *Model) contactDraft(contact string) (*contactOp, bool) {
 	if m.opts.Seal != nil {
 		msg.Seal = m.opts.Seal(msg) // signed once, so a retry repeats it exactly (#115)
 	}
-	return &contactOp{msg: msg, draft: draft, view: contactKey(contact)}, true
+	return &contactOp{msg: msg, draft: draft, view: contactKey(contact), private: m.privateOn()}, true
 }
 
 // draftAddress is who the draft goes to and why it is held, if it is: a
@@ -412,6 +413,9 @@ func (m *Model) contactDraft(contact string) (*contactOp, bool) {
 // everyone there where the broker can (#663); else to the agents it
 // starts with, or to their operator.
 func (m *Model) draftAddress(contact, draft string) (address, string) {
+	if problem := m.draftHeld(contact); problem != "" {
+		return address{}, problem
+	}
 	switch {
 	case m.privateOn():
 		return address{text: draft}, ""
@@ -441,8 +445,8 @@ func (m *Model) contactSendResult(req pendingRequest, resp protocol.Message) tea
 		m.status = "not sent: " + refusalReason(resp)
 		return nil
 	}
-	if m.conv.selected == op.view && m.compose.editor.Value() == op.draft {
-		m.compose.resetDraft()
+	if m.conv.selected == op.view {
+		m.clearSentContactDraft(op)
 	}
 	t := m.contacts.thread(op.msg.ContactKey)
 	t.merge([]protocol.ContactMessageView{*resp.ContactMessage})
@@ -486,6 +490,10 @@ func (m *Model) contactsReconnected() tea.Cmd {
 func (m *Model) resendContactSend() tea.Cmd {
 	op := m.contacts.send
 	if op == nil || !op.unknown {
+		return nil
+	}
+	if op.msg.ContactOperator && !m.everyoneAvailable() {
+		m.status = "this broker no longer sends to everyone there; the message wasn't resent (upgrade it)" // an older broker would send to the agents alone
 		return nil
 	}
 	op.unknown = false

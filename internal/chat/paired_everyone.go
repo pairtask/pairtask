@@ -25,6 +25,7 @@ const (
 )
 
 var (
+	cardHead     = lipgloss.NewStyle().Bold(true)
 	privateEdge  = lipgloss.NewStyle().Foreground(lipgloss.Color("208"))
 	privateTitle = lipgloss.NewStyle().Foreground(lipgloss.Color("208")).Bold(true)
 )
@@ -45,16 +46,20 @@ func (m *Model) everyoneAvailable() bool {
 	return m.session.HasCapability(protocol.CapabilityContactEveryone)
 }
 
+// machineTab: k is a machine's ⇄ tab, never a room on that machine, whose
+// posts go to the room (#663).
+func (k viewKey) machineTab() bool { return k.isContact() && !k.isHosted() }
+
 // privateOn: the open ⇄ tab's draft is private.
 func (m *Model) privateOn() bool {
-	return m.conv.selected.isContact() && m.compose.private.on
+	return m.conv.selected.machineTab() && m.compose.private.on
 }
 
 // modeRows are the picker rows that switch a ⇄ tab's draft, offered while
 // the typed word could still be @operator: going private from the shared
 // draft, back from the private one.
 func (m *Model) modeRows(q pickQuery) []string {
-	if !m.everyoneAvailable() || !strings.HasPrefix(protocol.OperatorID, q.fragment) {
+	if !m.everyoneAvailable() || !m.conv.selected.machineTab() || !strings.HasPrefix(protocol.OperatorID, q.fragment) {
 		return nil
 	}
 	if m.compose.private.on {
@@ -224,7 +229,8 @@ func (m *Model) everyoneSegments(key viewKey) []hintSegment {
 // privateRow: a message between the two operators alone, in either
 // direction, where a ⇄ tab otherwise writes to everyone.
 func (m *Model) privateRow(v protocol.ContactMessageView) bool {
-	return m.everyoneAvailable() && v.From == "" && len(v.To) == 0 && !v.ToOperator && v.ReviewAsk == nil && v.Room == ""
+	return m.everyoneAvailable() && v.From == "" && len(v.To) == 0 && !v.ToOperator && v.ReviewAsk == nil && v.Room == "" &&
+		len(v.Here) == 0 && !v.OperatorHere
 }
 
 // privateCard frames a private message's lines as its card: an orange
@@ -234,7 +240,7 @@ func (m *Model) privateCard(s contactSides, v protocol.ContactMessageView, inner
 	if v.Direction == "in" {
 		who = "their operator @ " + safe(machineLabelOf(s.c)) + " → You"
 	}
-	head := privateEdge.Render("┌ ") + privateTitle.Render("Private 🔒 · "+who)
+	head := privateEdge.Render("┌ ") + cardHead.Render("Private 🔒 · "+who) // only the bracket is orange
 	if v.Direction == "in" {
 		head += ackMark(v)
 	}
@@ -248,4 +254,68 @@ func (m *Model) privateCard(s contactSides, v protocol.ContactMessageView, inner
 		foot += " · " + m.outboundState(v)
 	}
 	return append(out, renderLine{text: privateEdge.Render("└ ") + mutedStyle.Render(foot)})
+}
+
+// clearSentContactDraft clears the slot a settled send came from, if it still
+// holds the text sent: the shown draft when the tab is in the same mode,
+// else the parked one; the other slot is never touched.
+func (m *Model) clearSentContactDraft(op *contactOp) {
+	c := &m.compose
+	if c.private.on == op.private {
+		if c.editor.Value() == op.draft {
+			c.resetDraft()
+		}
+		return
+	}
+	if c.private.parked == op.draft {
+		c.private.parked = ""
+	}
+}
+
+// noteDraft keeps what a ⇄ draft was begun under: the pairing, and
+// whether the broker then sent untagged text to their operator alone
+// (legacy). An edit under the newer rule settles legacy; an empty tab
+// forgets both.
+func (m *Model) noteDraft() {
+	c := &m.compose
+	key := m.conv.selected
+	switch {
+	case !key.machineTab():
+		return
+	case c.draftEmpty() && strings.TrimSpace(c.private.parked) == "":
+		c.legacy, c.epoch = false, 0
+		return
+	case c.draftEmpty():
+		c.legacy = false
+	case !m.everyoneAvailable() && !c.private.on:
+		c.legacy = true
+	case m.everyoneAvailable():
+		c.legacy = false // edited where the tab writes to everyone: the operator chose
+	}
+	if contact, ok := m.contact(key.contact); ok && c.epoch == 0 {
+		c.epoch = contact.PairingEpoch
+	}
+}
+
+// draftHeld is why a ⇄ draft can't go as it stands, or "": it was begun
+// under another pairing with that workspace, or, addressed to agents
+// alone, under the older rule, which this tab no longer has. An untagged
+// one written for their operator alone turns private and goes so.
+func (m *Model) draftHeld(contact string) string {
+	c := &m.compose
+	if current, ok := m.contact(contact); ok && c.epoch != 0 && c.epoch != current.PairingEpoch {
+		c.epoch = current.PairingEpoch // seen: the next Enter sends under this pairing
+		return "this draft was written before you paired with " + safe(m.contactLabelOf(contactKey(contact))) + " again; check it, then Enter again"
+	}
+	if !c.legacy || !m.everyoneAvailable() || c.private.on {
+		return ""
+	}
+	a := contactAddress(c.editor.Value())
+	if len(a.to) > 0 || strings.TrimSpace(c.private.parked) != "" {
+		return "this draft was written for " + agentNames(a.to, "their operator") + " alone; a ⇄ message now goes to everyone there. Edit it to send it to everyone, or pick 🔒 private with @"
+	}
+	c.legacy = false
+	c.private = privateDraft{on: true}
+	m.status = "kept private: it was written for their operator alone"
+	return ""
 }

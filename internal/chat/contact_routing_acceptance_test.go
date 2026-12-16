@@ -56,7 +56,7 @@ func TestContactRoutingAcceptanceInvalidAddressesKeepDraft(t *testing.T) {
 }
 
 func TestContactRoutingAcceptanceMissingCapabilityCannotSendOrShare(t *testing.T) {
-	caps := slices.DeleteFunc(slices.Clone(protocol.SessionCapabilities), func(c string) bool { return c == protocol.CapabilityContactRouting })
+	caps := slices.DeleteFunc(withoutEveryoneCaps(), func(c string) bool { return c == protocol.CapabilityContactRouting })
 	h := pairingChatCapabilities(t, caps)
 	key := "sha256:" + strings.Repeat("a", 64)
 	v2Command(h, "/pair list")

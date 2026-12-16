@@ -210,6 +210,9 @@ func (m *Model) localOnlyProblem(a address) string {
 // why it is held; or, while a leading tag is unfinished, that it is being
 // written (#327). Never the agents here untagged.
 func (m *Model) recipientSegments(key viewKey) []hintSegment {
+	if key.isHosted() {
+		return []hintSegment{{"→ everyone in #" + safe(key.room) + " on " + safe(m.contactLabelOf(key)), everyoneStyle}}
+	}
 	if m.privateOn() {
 		return m.privateSegments(key)
 	}

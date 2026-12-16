@@ -32,8 +32,12 @@ type composer struct {
 	cmd    *commandLine
 	picker *picker
 	picked spacePicks
-	// private is a ⇄ tab's private draft to their operator alone (#663).
+	// private is a ⇄ tab's private draft to their operator alone (#663);
+	// legacy, that the shown draft was begun while the broker sent untagged
+	// text to their operator alone.
 	private privateDraft
+	legacy  bool
+	epoch   int64 // the pairing a ⇄ draft was begun under (#663)
 }
 
 // replyTarget is frozen from a received entry when /reply runs.
@@ -211,6 +215,7 @@ func (m *Model) afterEdit() {
 		c.pasted, c.slash = false, false
 	}
 	c.guard = "" // any edit arms the send guard again
+	m.noteDraft()
 	m.dropPicks()
 	m.refreshAgentPicker()
 }
