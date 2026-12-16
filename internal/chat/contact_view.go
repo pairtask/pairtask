@@ -333,7 +333,16 @@ func dialedAt(c protocol.PairingContactView) string {
 // command and is never drawn.
 func (m *Model) messageLines(c protocol.PairingContactView, v protocol.ContactMessageView, thread *contactThread) []renderLine {
 	s := sidesOf(c)
-	lines := append(m.messageHead(s, v), m.replyRows(s, v, thread.rows)...)
+	if m.privateRow(v) {
+		return m.privateCard(s, v, m.messageBody(s, v, thread, m.replyRows(s, v, thread.rows)))
+	}
+	return m.messageBody(s, v, thread, append(m.messageHead(s, v), m.replyRows(s, v, thread.rows)...))
+}
+
+// messageBody is a message's lines after lines: its text, its cards and
+// its status lines; a private card shows its outbound state at its foot.
+func (m *Model) messageBody(s contactSides, v protocol.ContactMessageView, thread *contactThread, lines []renderLine) []renderLine {
+	c := s.c
 	text := v.Text
 	switch {
 	case refusedHere(v):
@@ -349,7 +358,7 @@ func (m *Model) messageLines(c protocol.PairingContactView, v protocol.ContactMe
 	if m.pendingAvailable() {
 		lines = append(lines, plainRows(reviewCard(s, v))...)
 	}
-	return append(lines, m.messageStatusRows(s, v)...)
+	return append(lines, m.messageStatusRows(s, v, !m.privateRow(v))...)
 }
 
 // contactBodyLayout is one message's formatted body, reused when its text and

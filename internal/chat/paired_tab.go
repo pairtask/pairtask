@@ -21,6 +21,15 @@ type pickQuery struct{ contact, fragment string }
 // workspace shares, then, where the broker takes tags here, their tags
 // qualified and their operator, then ours as AGENT@here and our operator.
 func (m *Model) contactCandidates(q pickQuery) []string {
+	modes := m.modeRows(q)
+	if m.compose.private.on {
+		return modes // a private draft is text alone: nothing to tag
+	}
+	return append(modes, m.tagCandidates(q)...)
+}
+
+// tagCandidates are a ⇄ tab's tags, as contactCandidates lists them.
+func (m *Model) tagCandidates(q pickQuery) []string {
 	theirs := m.unnamed(m.sharedByContact(q.contact), q.fragment)
 	if !m.offersBothSides(q) {
 		return theirs

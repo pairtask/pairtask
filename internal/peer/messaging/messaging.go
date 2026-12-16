@@ -171,6 +171,9 @@ func ValidRouting(m Message) bool {
 	if !validSender(m.From) || len(m.To) > MaxAgents {
 		return false
 	}
+	if !validEveryone(m) {
+		return false
+	}
 	seen := map[string]bool{}
 	for _, a := range m.To {
 		if !ValidAgent(a) || seen[a] {

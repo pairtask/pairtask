@@ -44,6 +44,9 @@ type PeerLink struct {
 	Room     string
 	Author   *messaging.RoomAuthor
 	Assigned []string
+	// Operator: the receiving operator too, beside the agents in To
+	// (#663); a seal binds it.
+	Operator bool
 }
 
 // RoomRecipientPrefix starts the entry that names a message's room and
@@ -82,7 +85,7 @@ func SealNamesFiles(recipients []string, files []FileRef) bool {
 // long, so no recipient list can stand for a file list or the reverse.
 func (l PeerLink) Recipients() []string {
 	recipients := []string{l.Address()}
-	if len(l.To) == 0 && l.Room == "" {
+	if l.toOperator() {
 		recipients = append(recipients, OperatorID)
 	}
 	recipients = append(recipients, l.To...)
@@ -94,6 +97,15 @@ func (l PeerLink) Recipients() []string {
 	}
 	slices.Sort(recipients)
 	return slices.Compact(recipients)
+}
+
+// toOperator: the receiving operator is a recipient: named beside the
+// agents (#663), or the message is to no agent and in no room.
+func (l PeerLink) toOperator() bool {
+	if l.Operator {
+		return true
+	}
+	return len(l.To) == 0 && l.Room == ""
 }
 
 // ReplyRef is the parent as a header names it: "sender:<id>" for one the

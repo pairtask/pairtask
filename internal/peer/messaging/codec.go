@@ -25,7 +25,7 @@ const (
 	// MaxVersion is the newest version a default store speaks.
 	// IdentityVersion is newer, offered only by a store that exchanges
 	// identity (off until the chat can show identity verdicts itself).
-	MaxVersion byte = 19 // RoomMemberVersion
+	MaxVersion byte = 20 // EveryoneVersion
 )
 
 // LiveVersion is the first version whose sessions can stay open;
@@ -107,6 +107,10 @@ type Message struct {
 	// Person, version 18: what of a room message is a person's (#643);
 	// nil for none. Covered by Hash whenever set.
 	Person *RoomPerson `json:"person,omitempty"`
+	// Operator, version 20: the receiving operator is a recipient too,
+	// beside the agents in To (#663); only with To set. Covered by Hash
+	// whenever set.
+	Operator bool `json:"operator,omitempty"`
 }
 
 // ReplyRef names the message a reply answers: its ID in the namespace of
@@ -145,6 +149,7 @@ func (m Message) Hash() [32]byte {
 	parts = append(parts, roomParts(m)...)
 	parts = append(parts, assignedParts(m.Assigned)...)
 	parts = append(parts, personParts(m.Person)...)
+	parts = append(parts, operatorParts(m)...)
 	h := sha256.New()
 	for _, part := range parts {
 		var size [8]byte

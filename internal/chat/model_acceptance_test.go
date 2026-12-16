@@ -86,6 +86,18 @@ func newChatHarness(t *testing.T, bounds chat.Bounds) *chatHarness {
 	return newChatHarnessCaps(t, bounds, protocol.SessionCapabilities)
 }
 
+// newLegacyChatHarness is a broker with every capability but
+// contact_everyone: one that sends an untagged ⇄ draft to the other
+// operator alone, and a tagged one to those agents alone (before #663).
+func newLegacyChatHarness(t *testing.T, bounds chat.Bounds) *chatHarness {
+	return newChatHarnessCaps(t, bounds, withoutEveryoneCaps())
+}
+
+// withoutEveryoneCaps is every capability but contact_everyone.
+func withoutEveryoneCaps() []string {
+	return slices.DeleteFunc(slices.Clone(protocol.SessionCapabilities), func(c string) bool { return c == protocol.CapabilityContactEveryone })
+}
+
 func newChatHarnessCaps(t *testing.T, bounds chat.Bounds, caps []string) *chatHarness {
 	t.Helper()
 	return newChatHarnessWith(t, bounds, caps, nil)

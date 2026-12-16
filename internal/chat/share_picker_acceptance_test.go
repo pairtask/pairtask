@@ -13,7 +13,7 @@ import (
 func sharePickerHarness(t *testing.T, agents ...string) (*chatHarness, string) {
 	t.Helper()
 	key := "sha256:" + strings.Repeat("a", 64)
-	h := contactChatHarness(t, contactChatRow(key, "Office", true))
+	h := legacyContactChatHarness(t, contactChatRow(key, "Office", true)) // the older ⇄ addressing (#663)
 	h.input(chatKey(tea.KeyTab, 0))
 	req := h.take(protocol.TypeOperatorContact)
 	page := contactMessagesPage(key)

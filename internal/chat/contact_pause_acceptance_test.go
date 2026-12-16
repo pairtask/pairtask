@@ -24,7 +24,7 @@ func pauseChatContact(t *testing.T, paused bool) protocol.PairingContactView {
 
 func pauseChatHarness(t *testing.T, paused, supported bool) (*chatHarness, protocol.PairingContactView) {
 	t.Helper()
-	caps := slices.DeleteFunc(slices.Clone(protocol.SessionCapabilities), func(c string) bool { return c == "contact_pause" })
+	caps := slices.DeleteFunc(withoutEveryoneCaps(), func(c string) bool { return c == "contact_pause" })
 	if supported {
 		caps = append(caps, "contact_pause")
 	}

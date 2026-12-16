@@ -51,7 +51,13 @@ func (s contactSides) sender(v protocol.ContactMessageView) string {
 
 func (s contactSides) recipients(v protocol.ContactMessageView) string {
 	if v.Direction == "in" {
+		if v.ToOperator {
+			return "you, " + s.ours(v.To) // to this side's operator and agents together (#663)
+		}
 		return s.ours(v.To)
+	}
+	if v.ToOperator {
+		return "everyone on " + safe(machineLabelOf(s.c)) + " (their operator, " + s.theirs(v.To) + ")" + storedHome(v)
 	}
 	return s.theirs(v.To) + storedHome(v)
 }
@@ -129,7 +135,7 @@ func (m *Model) replyRows(s contactSides, v protocol.ContactMessageView, thread 
 // messageStatusRows are the review, the hold there (#293), the outbound
 // state, each acknowledgment and the review's IDs on either side: one muted
 // line each, in that order.
-func (m *Model) messageStatusRows(s contactSides, v protocol.ContactMessageView) []renderLine {
+func (m *Model) messageStatusRows(s contactSides, v protocol.ContactMessageView, withState bool) []renderLine {
 	var rows []string
 	if review := strings.TrimPrefix(reviewHead(s.ws, v, m.look(m.reviewSig.dotOff)), " · "); review != "" {
 		rows = append(rows, review)
@@ -137,7 +143,7 @@ func (m *Model) messageStatusRows(s contactSides, v protocol.ContactMessageView)
 	if consent := consentSummary(v.Consent, v.ConsentReason); consent != "" {
 		rows = append(rows, consent)
 	}
-	if v.Direction == "out" {
+	if v.Direction == "out" && withState {
 		rows = append(rows, m.outboundState(v))
 	}
 	if signed := m.signedRow(v); signed != "" {

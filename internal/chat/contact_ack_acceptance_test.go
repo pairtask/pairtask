@@ -36,7 +36,7 @@ func ackContactHarness(t *testing.T, available bool, summary protocol.ContactAck
 
 func ackContactsHarness(t *testing.T, available bool, contacts ...protocol.PairingContactView) *chatHarness {
 	t.Helper()
-	h := newChatHarness(t, chat.Bounds{})
+	h := newLegacyChatHarness(t, chat.Bounds{}) // operator messages without private cards (#663)
 	h.input(tea.WindowSizeMsg{Width: 120, Height: 30})
 	inbox, history := h.baseline()
 	h.reply(inbox, chatInbox())

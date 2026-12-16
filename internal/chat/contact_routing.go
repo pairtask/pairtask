@@ -44,6 +44,8 @@ type address struct {
 	operatorHere  bool
 	theirOperator bool
 	problem       string
+	// everyone: to their operator beside the agents in to (#663).
+	everyone bool
 }
 
 func contactAddress(draft string) address {
@@ -116,7 +118,9 @@ func (m *Model) contactShareResult(req pendingRequest, resp protocol.Message) te
 		return nil
 	}
 	t := m.contacts.thread(contact)
-	t.shared, t.directory, t.grants, t.dirKnown = resp.ContactPage.Shared, resp.ContactPage.Directory, resp.ContactPage.ReviewGrants, true
+	t.shared, t.grants = resp.ContactPage.Shared, resp.ContactPage.ReviewGrants
+	t.takeDirectory(resp.ContactPage.Directory)
+	m.heldIfMoved(contactKey(contact), t)
 	m.directoryChanged(contact)
 	t.merge(resp.ContactPage.Messages)
 	if c != nil {
@@ -206,8 +210,14 @@ func (m *Model) localOnlyProblem(a address) string {
 // why it is held; or, while a leading tag is unfinished, that it is being
 // written (#327). Never the agents here untagged.
 func (m *Model) recipientSegments(key viewKey) []hintSegment {
+	if segs, ok := m.modeSegments(key); ok {
+		return segs
+	}
 	if word, editing := m.editingTag(); editing {
 		return editingSegments(word)
+	}
+	if m.everyoneAvailable() {
+		return m.everyoneSegments(key)
 	}
 	ws := safe(m.contactTitle(key))
 	a := m.resolveAddress(contactAddress(m.compose.editor.Value()))

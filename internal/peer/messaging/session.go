@@ -486,7 +486,7 @@ func (s Session) decodeMessage(kind byte, frame []byte) (Message, error) {
 		if err != nil {
 			return m, err
 		}
-		return m, s.carriesRoom(context.Background(), m) // a person only from RoomPersonVersion
+		return m, s.carriesRoom(context.Background(), m) // a person only from RoomPersonVersion, the operator flag from EveryoneVersion
 	}
 	return DecodeMessage(frame)
 }

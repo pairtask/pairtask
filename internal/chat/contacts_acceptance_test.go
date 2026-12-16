@@ -40,6 +40,19 @@ func contactChatHarness(t *testing.T, rows ...protocol.PairingContactView) *chat
 	return h
 }
 
+// legacyContactChatHarness is contactChatHarness on a broker without
+// contact_everyone: a ⇄ tab's older rules, where an untagged draft goes to
+// their operator alone and a tagged one to those agents alone, and every
+// message between the operators reads as any other (#663). Everyone mode
+// is in everyone_chat_test.go and the everyone_*review tests.
+func legacyContactChatHarness(t *testing.T, rows ...protocol.PairingContactView) *chatHarness {
+	t.Helper()
+	h := newLegacyChatHarness(t, chat.Bounds{})
+	h.input(tea.WindowSizeMsg{Width: 120, Height: 30})
+	contactChatBaseline(h, rows...)
+	return h
+}
+
 func contactChatViews(h *chatHarness) []chat.ConversationView {
 	var out []chat.ConversationView
 	for _, view := range h.m.State().Conversations {
