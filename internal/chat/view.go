@@ -238,8 +238,13 @@ func (m *Model) footer() string {
 	if status != "" {
 		parts = append(parts, bandTitle.Render(ansi.Truncate(status, m.width, "…")))
 	}
-	parts = append(parts, m.reminders()...)
-	parts = append(parts, bandStyle.Render(m.facts()))
+	reminders := m.reminders()
+	parts = append(parts, reminders...)
+	facts := bandStyle.Render(m.facts())
+	if len(reminders) > 0 {
+		facts = sectionBreak + facts // what to act on, apart from the connection (#673)
+	}
+	parts = append(parts, facts)
 	if summary := m.statusSummary(); summary != "" {
 		parts = append(parts, bandStyle.Render(summary)) // lowest priority: dropped first
 	}
@@ -274,23 +279,30 @@ func (m *Model) keyHint(status string, used int) (string, int) {
 func fitParts(parts []string, width int) (string, int) {
 	line, used := "", 0
 	for _, part := range parts {
+		joiner := " · "
+		if rest, ok := strings.CutPrefix(part, sectionBreak); ok {
+			part, joiner = rest, "  │  "
+		}
 		need := ansi.StringWidth(part)
 		if line == "" && need > width {
 			part, need = ansi.Truncate(part, width, "…"), width
 		}
 		if line != "" {
-			need += 3
+			need += ansi.StringWidth(joiner)
 		}
 		if used+need > width {
 			continue
 		}
 		if line != "" {
-			line += bandStyle.Render(" · ")
+			line += bandStyle.Render(joiner)
 		}
 		line, used = line+part, used+need
 	}
 	return line, used
 }
+
+// sectionBreak starts a footer part that a rule, not a dot, sets apart.
+const sectionBreak = "\x00"
 
 // facts is the connection state and the counts, shorter on narrow terminals.
 func (m *Model) facts() string {

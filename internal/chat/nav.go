@@ -66,6 +66,7 @@ type navItem struct {
 	glyph   string
 	tone    navTone
 	name    string
+	aside   string // dim words after the name: a hosted room's "@machine", or "no name set"
 	owner   string
 	right   string // a state ("unpaired", "away 2h", "offline") or "N hosts"
 	unread  int
@@ -122,6 +123,8 @@ func (b *navBuilder) add(e conversationEntry) {
 		b.n.all = m.convItem(navAll, e, "*", "All")
 	case e.key.isRoom():
 		b.n.rooms = append(b.n.rooms, m.convItem(navRooms, e, "#", e.key.room))
+	case e.key.isHosted(): // a room on a paired machine sits with the rooms (#673)
+		b.n.rooms = append(b.n.rooms, m.hostedItem(e))
 	case e.key.isSpace():
 		b.spaceKeys = append(b.spaceKeys, e.key)
 	case e.key.isContact():
@@ -129,6 +132,16 @@ func (b *navBuilder) add(e conversationEntry) {
 	default:
 		b.n.here = append(b.n.here, m.convItem(navHere, e, "·", viewID(e.key)))
 	}
+}
+
+// hostedItem is a room on a paired machine, "# room @machine".
+func (m *Model) hostedItem(e conversationEntry) navItem {
+	it := m.convItem(navRooms, e, "#", e.key.room)
+	if c, ok := m.contact(e.key.contact); ok {
+		it.aside = "@" + safe(navMachineName(c))
+	}
+	it.unread = e.view.Unread
+	return it
 }
 
 // addContact puts a pairing a space made under that space, and the rest
@@ -191,7 +204,7 @@ func (m *Model) peerItems(e conversationEntry, owners map[string]string) []navIt
 	c, _ := m.pendingContact(e.key)
 	tone, right := m.contactTone(e.key, c)
 	peer := navItem{kind: navConv, group: navPeers, key: e.key, view: e.view, glyph: toneGlyph(tone), tone: tone,
-		name: safe(navMachineName(c)), owner: safe(owners[e.key.contact]), right: right, unread: e.view.Unread}
+		name: safe(navMachineName(c)), aside: unnamedAside(c), owner: m.otherOwner(e.key.contact, owners[e.key.contact]), right: right, unread: e.view.Unread}
 	items := []navItem{peer}
 	if t := m.contacts.threads[e.key.contact]; t != nil {
 		for _, a := range t.directory {
@@ -301,9 +314,9 @@ func (m *Model) offlineWord() string {
 
 // hostItems are one host and its agents.
 func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.SpaceWorkspace, scope string) []navItem {
-	host := navItem{kind: navHost, group: navSpaces, depth: 2, key: space, name: safe(w.Name), owner: safe(p.Name), tone: toneDown, right: m.offlineWord()}
+	host := navItem{kind: navHost, group: navSpaces, depth: 2, key: space, name: safe(w.Name), owner: m.otherOwner(w.Workspace, p.Name), tone: toneDown, right: m.offlineWord()}
 	if w.Name == "" {
-		host.name = protocol.MachineLabel("", w.Workspace)
+		host.name, host.aside = machineShortID(w.Workspace), noNameSet
 	}
 	machine := scope
 	if w.Online {
@@ -369,7 +382,7 @@ func navReachLabel(problem string) string {
 func (m *Model) managedHost(c protocol.PairingContactView) []navItem {
 	key := contactKey(c.IdentityKey)
 	tone, right := m.contactTone(key, c)
-	host := []navItem{{kind: navHost, group: navSpaces, depth: 2, key: key, glyph: toneGlyph(tone), tone: tone, name: safe(navMachineName(c)), right: right}}
+	host := []navItem{{kind: navHost, group: navSpaces, depth: 2, key: key, glyph: toneGlyph(tone), tone: tone, name: safe(navMachineName(c)), aside: unnamedAside(c), right: right}}
 	at := agentAt{group: navSpaces, key: key, tone: tone, depth: 4}
 	return append(host, m.sharedAgentItems(at, c.IdentityKey, nil)...)
 }
@@ -465,6 +478,29 @@ func navMachineName(c protocol.PairingContactView) string {
 		return name
 	}
 	return machineShortID(c.IdentityKey)
+}
+
+// noNameSet follows a machine shown by its short ID (#673).
+const noNameSet = "no name set"
+
+// unnamedAside is "no name set" for a machine with no name anywhere.
+func unnamedAside(c protocol.PairingContactView) string {
+	if c.LocalName == "" && ownName(c) == "" {
+		return noNameSet
+	}
+	return ""
+}
+
+// otherOwner is the owner shown beside a machine: none for one of yours
+// (#673), whose owner goes without saying.
+func (m *Model) otherOwner(workspace, owner string) string {
+	if m.samePerson(workspace) {
+		return ""
+	}
+	if p, ok := m.rosterPerson(workspace); ok && m.ownPerson(p) {
+		return ""
+	}
+	return safe(owner)
 }
 
 // machineShortID is the four characters a machine without a name is shown
