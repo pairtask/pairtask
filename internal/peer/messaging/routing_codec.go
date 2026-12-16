@@ -20,19 +20,27 @@ var (
 const MaxAgents = 64
 
 // EncodeRouted is a version 3 message: the fields of Message, then From,
-// To, and the reply's ID and author.
+// To, and the reply's ID and author. From version 20 a ninth field says
+// the operator is a recipient too, when it is.
 func EncodeRouted(m Message) ([]byte, error) {
+	if !everyoneCarriable(m) {
+		return nil, fmt.Errorf("%w: operator without agents", ErrProtocol)
+	}
 	to, err := encodeList(m.To)
 	if err != nil {
 		return nil, err
 	}
 	n := binary.BigEndian.AppendUint64(nil, m.N)
-	return encode(FrameRouted, []byte(m.ID), n, []byte(stamp(m.CreatedAt)), []byte(m.Text),
-		[]byte(m.From), to, []byte(m.ReplyTo.ID), []byte{m.ReplyTo.Author})
+	fields := [][]byte{[]byte(m.ID), n, []byte(stamp(m.CreatedAt)), []byte(m.Text),
+		[]byte(m.From), to, []byte(m.ReplyTo.ID), {m.ReplyTo.Author}}
+	if m.Operator {
+		fields = append(fields, operatorField)
+	}
+	return encode(FrameRouted, fields...)
 }
 
 func DecodeRouted(frame []byte) (Message, error) {
-	f, err := decode(frame, routedShape)
+	f, operator, err := decodeRoutedFields(frame)
 	if err != nil {
 		return Message{}, err
 	}
@@ -43,7 +51,10 @@ func DecodeRouted(frame []byte) (Message, error) {
 	if m.To, err = decodeList(f[5]); err != nil {
 		return Message{}, err
 	}
-	m.From = string(f[4])
+	m.From, m.Operator = string(f[4]), operator
+	if !everyoneCarriable(m) {
+		return Message{}, fmt.Errorf("%w: operator without agents", ErrProtocol)
+	}
 	m.ReplyTo, err = replyField(f[6], f[7])
 	return m, err
 }

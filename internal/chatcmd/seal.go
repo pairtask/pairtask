@@ -65,7 +65,7 @@ func RegisterPerson(ctx context.Context, socket string, keys *personkey.Keys) (p
 func SealHeader(msg protocol.Message, workspace string, at time.Time) signing.Header {
 	h := signing.Header{MessageID: msg.MessageID, SenderKind: signing.SenderOperator, SenderID: protocol.OperatorID, Workspace: workspace, CreatedAt: at}
 	if msg.Type == protocol.TypeOperatorContact {
-		h.Recipients, h.TextHash = protocol.PeerLink{Receiver: msg.ContactKey, To: msg.ContactTo, Files: msg.Files}.Recipients(), signing.TextHash(msg.ContactText)
+		h.Recipients, h.TextHash = protocol.PeerLink{Receiver: msg.ContactKey, To: msg.ContactTo, Operator: msg.ContactOperator, Files: msg.Files}.Recipients(), signing.TextHash(msg.ContactText)
 		return h
 	}
 	var body struct {

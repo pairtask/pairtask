@@ -19,7 +19,7 @@ func pairedMentionsChat(t *testing.T, capable bool) (*chatHarness, string) {
 
 func pairedMentionsChatNamed(t *testing.T, capable bool, name string) (*chatHarness, string) {
 	t.Helper()
-	caps := slices.Clone(protocol.SessionCapabilities)
+	caps := withoutEveryoneCaps()
 	if capable && !slices.Contains(caps, "paired_mentions") {
 		caps = append(caps, "paired_mentions")
 	}

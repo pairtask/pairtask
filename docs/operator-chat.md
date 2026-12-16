@@ -125,6 +125,50 @@ naming another workspace, or an agent not here, holds the draft, and so does
 naming their operator together with their agents. An older broker can't carry
 these tags, and the draft is held with that explanation.
 
+### A ⇄ tab like All (#663)
+
+Where your broker sends to everyone there (capability `contact_everyone`),
+a `⇄` tab works like All: a draft without a tag goes to their operator **and**
+every agent that workspace shares with you, together. The line above the
+draft says who: `→ everyone on Office: their operator, codex-1, reviewer`.
+A tag only says who should answer: `@codex-1 please rerun` still goes to
+everyone listed, with the tag in its text. A tag assigns nothing there; the
+agents see their name. If Office shares no agents, it goes to their operator
+alone; until the tab has heard what Office shares, the draft waits. If what
+Office shares changes while a draft waits, the line marks it and the first
+Enter only shows who gets it now; the next sends.
+
+**Private.** The first row of the `@` picker, while the word could still be
+`@operator`, is **🔒 Message their operator privately**. It turns the tab's
+draft private: to their operator alone, no agents there or here. A private
+draft is a draft of its own: switching never moves text between the two, and
+the shared draft comes back as you left it. The line above it reads
+`🔒 Private · their operator on Office only`. Esc, or the picker's
+**↩ Back to everyone**, returns to the shared draft; the private one is kept.
+A private message shows in the feed as a card with an orange bracket:
+
+```
+┌ Private 🔒 · You → their operator @ Office
+│ Can we talk about the deadline?
+└ 09:13 · delivered
+```
+
+A message to everyone shows `→ everyone on Office (their operator, codex-1@Office)`.
+
+**Nothing widens on its own.** A draft you began before your broker could
+send to everyone was written for their operator alone: untagged, it turns
+private and goes so; addressed to their agents, it is held until you edit it
+or pick private. A draft begun before you paired with that workspace again never goes to
+the new pairing, and neither does a retry of one: clear it to write anew. A send whose answer was lost is never resent to everyone once the
+broker can't carry it. Room tabs (`#room · machine`) post to the room; they
+have no private row.
+
+**Both machines need it.** One message to their operator and agents together
+needs peer v20 on both sides. If Office runs an older Pairtask, the send is
+refused with "that workspace runs an older Pairtask…" and the draft stays; a
+message already queued waits until Office upgrades. Use private, which any
+version carries, meanwhile.
+
 ### Agents advertised by a space
 
 A space roster advertises agents; it does not share them with your machine. On a

@@ -35,14 +35,18 @@ type contactThread struct {
 	oldest    int64                                  // the cursor below which older pages lie
 	more      bool                                   // older messages exist below oldest
 	sync      protocol.ContactSyncView
-	shared    []string                    // this workspace's agents the contact may message
-	directory []string                    // what the contact says it shares
-	dirKnown  bool                        // a page or share answer said it, if only that it's empty
-	grants    []protocol.ReviewGrantView  // what the contact may ask of agents here (#235)
-	offset    int                         // rows scrolled up from the newest
-	read      map[readRef]bool            // inbound messages a read was confirmed for
-	refused   map[readRef]bool            // inbound messages a read was refused for; not asked again until reloaded
-	acks      *protocol.ContactAckSummary // the operator's acknowledgments, as last heard (#287)
+	shared    []string // this workspace's agents the contact may message
+	directory []string // what the contact says it shares
+	dirKnown  bool     // a page or share answer said it, if only that it's empty
+	// audienceMoved: what the contact shares changed while a shared draft
+	// waited in its tab (#663); the next Enter shows it instead of sending.
+	audienceMoved bool
+	dirMoved      bool                        // the directory just changed; heldIfMoved decides
+	grants        []protocol.ReviewGrantView  // what the contact may ask of agents here (#235)
+	offset        int                         // rows scrolled up from the newest
+	read          map[readRef]bool            // inbound messages a read was confirmed for
+	refused       map[readRef]bool            // inbound messages a read was refused for; not asked again until reloaded
+	acks          *protocol.ContactAckSummary // the operator's acknowledgments, as last heard (#287)
 	// pendingKeys are the person keys the contact signed with that this
 	// side's operator hasn't accepted (#115).
 	pendingKeys  []string
@@ -60,6 +64,7 @@ type contactOp struct {
 	msg     protocol.Message
 	draft   string  // the draft a send came from, cleared only if unchanged
 	view    viewKey // the tab the draft was in, whose draft alone is cleared
+	private bool    // the draft was the tab's private one (#663): only that slot clears
 	unknown bool    // the answer was lost; resent after the reconnect
 }
 
@@ -188,6 +193,7 @@ func (m *Model) newestResult(req pendingRequest, page *protocol.ContactMessagePa
 	t := m.contacts.thread(contact)
 	current := req.ids[1] == strconv.FormatUint(t.gen, 10)
 	t.newestPage(page, current)
+	m.heldIfMoved(contactKey(contact), t)
 	if current {
 		m.cardsSeePage(contact, page)
 		before := m.status
@@ -258,7 +264,8 @@ func keepForward(old, v protocol.ContactMessageView) protocol.ContactMessageView
 // fetches the rest again, so no gap is ever drawn as continuous.
 func (t *contactThread) newestPage(page *protocol.ContactMessagePage, current bool) {
 	if !t.loaded || current {
-		t.sync, t.shared, t.directory, t.grants, t.dirKnown = page.Sync, page.Shared, page.Directory, page.ReviewGrants, true
+		t.sync, t.shared, t.grants = page.Sync, page.Shared, page.ReviewGrants
+		t.takeDirectory(page.Directory)
 		t.acks, t.pendingKeys, t.requireSeals = page.Acks, page.PendingPersonKeys, page.RequireSeals
 		t.personKeys = page.PersonKeys // none with no current pairing: no decision outlives it
 		t.signing = signingView{own: page.OwnIdentity, roots: page.SigningRoots}
@@ -387,21 +394,44 @@ func (m *Model) contactSubmit() tea.Cmd {
 // @, or as written to the contact's operator; a problem goes to the status.
 func (m *Model) contactDraft(contact string) (*contactOp, bool) {
 	draft := m.compose.editor.Value()
-	a := m.resolveAddress(contactAddress(draft))
-	problem := a.problem
-	if problem == "" {
-		problem = m.addressProblem(a)
-	}
+	a, problem := m.draftAddress(contact, draft)
 	if problem != "" {
 		m.status = problem
 		return nil, false
 	}
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: contact,
-		MessageID: uuid.NewString(), ContactText: a.text, ContactTo: a.to, ContactHere: a.here, ContactOperatorHere: a.operatorHere}
+		MessageID: uuid.NewString(), ContactText: a.text, ContactTo: a.to, ContactHere: a.here, ContactOperatorHere: a.operatorHere,
+		ContactOperator: a.everyone && len(a.to) > 0, ContactEpoch: m.pinnedEpoch()}
 	if m.opts.Seal != nil {
 		msg.Seal = m.opts.Seal(msg) // signed once, so a retry repeats it exactly (#115)
 	}
-	return &contactOp{msg: msg, draft: draft, view: contactKey(contact)}, true
+	return &contactOp{msg: msg, draft: draft, view: contactKey(contact), private: m.privateOn()}, true
+}
+
+// draftAddress is who the draft goes to and why it is held, if it is: a
+// private draft to their operator alone, as written; a shared one to
+// everyone there where the broker can (#663); else to the agents it
+// starts with, or to their operator.
+func (m *Model) draftAddress(contact, draft string) (address, string) {
+	key := contactKey(contact)
+	if problem := m.draftHeld(key); problem != "" {
+		return address{}, problem
+	}
+	switch {
+	case m.privateOn():
+		return address{text: draft}, ""
+	case !m.everyoneAvailable():
+		a := m.resolveAddress(contactAddress(draft))
+		if a.problem != "" {
+			return a, a.problem
+		}
+		return a, m.addressProblem(a)
+	case m.audienceMoved(key):
+		return address{}, m.status
+	}
+	a, problem := m.everyoneAddress(key)
+	a.everyone = true
+	return a, problem
 }
 
 // contactSendResult settles the send: the draft clears only if it still
@@ -416,8 +446,8 @@ func (m *Model) contactSendResult(req pendingRequest, resp protocol.Message) tea
 		m.status = "not sent: " + refusalReason(resp)
 		return nil
 	}
-	if m.conv.selected == op.view && m.compose.editor.Value() == op.draft {
-		m.compose.resetDraft()
+	if m.conv.selected == op.view {
+		m.clearSentContactDraft(op)
 	}
 	t := m.contacts.thread(op.msg.ContactKey)
 	t.merge([]protocol.ContactMessageView{*resp.ContactMessage})
@@ -461,6 +491,10 @@ func (m *Model) contactsReconnected() tea.Cmd {
 func (m *Model) resendContactSend() tea.Cmd {
 	op := m.contacts.send
 	if op == nil || !op.unknown {
+		return nil
+	}
+	if op.msg.ContactOperator && !m.everyoneAvailable() {
+		m.status = "this broker no longer sends to everyone there; the message wasn't resent (upgrade it)" // an older broker would send to the agents alone
 		return nil
 	}
 	op.unknown = false

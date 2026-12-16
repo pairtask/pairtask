@@ -135,6 +135,10 @@ func (m *Model) hostedSubmit(k viewKey) tea.Cmd {
 		m.status = problem
 		return nil
 	}
+	if m.compose.private.on { // never a private draft into a room (#663)
+		m.status = "a private draft goes to their operator alone: send it from the machine's ⇄ tab"
+		return nil
+	}
 	if m.guardSend() || m.contactSendHeld(k.contact) {
 		return nil // pasted command text, or the machine's sends are held
 	}

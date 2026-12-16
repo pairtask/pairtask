@@ -361,7 +361,7 @@ func (m *Model) allocateView() bool {
 
 // protected views are never evicted: a nonempty draft or a reply binding.
 func (v *view) protected() bool {
-	return !v.compose.draftEmpty() || v.compose.reply != nil || v.compose.to != nil
+	return !v.compose.draftEmpty() || v.compose.reply != nil || v.compose.to != nil || strings.TrimSpace(v.compose.private.parked) != ""
 }
 
 // freshComposer is a new draft sized to the window, with the view's placeholder.

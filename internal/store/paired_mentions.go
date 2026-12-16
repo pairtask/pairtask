@@ -91,14 +91,15 @@ func (b PairedBinding) conversationRef() *protocol.ConversationRef {
 	return &protocol.ConversationRef{Kind: protocol.ConversationContact, Contact: b.Contact, Root: b.RootLocalID, PeerAudience: b.Audience}
 }
 
-// peerAudience is who a message to the contact goes to there.
-func peerAudience(to []string) protocol.PeerAudience {
-	if len(to) == 0 {
+// peerAudience is who a message to the contact goes to there: its
+// operator, its agents, or both for a message to everyone (#663).
+func peerAudience(m messaging.Message) protocol.PeerAudience {
+	if len(m.To) == 0 {
 		return protocol.PeerAudience{Operator: true}
 	}
-	agents := slices.Clone(to)
+	agents := slices.Clone(m.To)
 	slices.Sort(agents)
-	return protocol.PeerAudience{Agents: slices.Compact(agents)}
+	return protocol.PeerAudience{Operator: m.Operator, Agents: slices.Compact(agents)}
 }
 
 // homeTargets are the send's tagged agents here, and its operator when
@@ -147,7 +148,7 @@ func shareHere(ctx context.Context, tx *sql.Tx, c ContactSend, peer messaging.Me
 	if err := insertAssignments(ctx, tx, OperatorMessage{Msg: msg, Assignees: c.Here}); err != nil {
 		return err
 	}
-	return bindThread(ctx, tx, threadRow{local: msg.MessageID, contact: c.Contact, root: msg.MessageID, peer: peer.ID, audience: peerAudience(peer.To)})
+	return bindThread(ctx, tx, threadRow{local: msg.MessageID, contact: c.Contact, root: msg.MessageID, peer: peer.ID, audience: peerAudience(peer)})
 }
 
 // messageSlot is the order a message takes: the one given, or the next.
@@ -383,8 +384,9 @@ func (p pairedReply) peerCopy() messaging.Message {
 		Text string `json:"text"`
 	}
 	_ = json.Unmarshal(p.Msg.Payload, &text) // the hub checked the payload
-	return messaging.Message{ID: p.Msg.MessageID, Text: text.Text, From: p.Msg.From, To: p.binding.Audience.Agents,
-		ReplyTo: messaging.ReplyRef{ID: p.binding.PeerID, Author: messaging.ReplyBySender}}
+	audience := p.binding.Audience
+	return messaging.Message{ID: p.Msg.MessageID, Text: text.Text, From: p.Msg.From, To: audience.Agents,
+		Operator: audience.Operator && len(audience.Agents) > 0, ReplyTo: messaging.ReplyRef{ID: p.binding.PeerID, Author: messaging.ReplyBySender}}
 }
 
 // keptRow is a reply kept in a contact's history here only, and why.

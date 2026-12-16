@@ -32,6 +32,11 @@ type composer struct {
 	cmd    *commandLine
 	picker *picker
 	picked spacePicks
+	// private is a ⇄ tab's private draft to their operator alone (#663);
+	// legacy, that the shown draft was begun while the broker sent untagged
+	// text to their operator alone.
+	private privateDraft
+	slot    draftSlot // what the shown ⇄ draft was begun under (#663)
 }
 
 // replyTarget is frozen from a received entry when /reply runs.
@@ -135,6 +140,7 @@ func (m *Model) escape() {
 	case m.stopNav():
 	case m.cancelLookup():
 		m.status = "review lookup cancelled: nothing sent"
+	case m.leavePrivate():
 	default:
 		m.cancelReply()
 	}
@@ -208,6 +214,7 @@ func (m *Model) afterEdit() {
 		c.pasted, c.slash = false, false
 	}
 	c.guard = "" // any edit arms the send guard again
+	m.noteDraft()
 	m.dropPicks()
 	m.refreshAgentPicker()
 }
@@ -294,6 +301,9 @@ func (m *Model) pickerKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 // complete replaces the typed "@fragment" with the picked ID. An ID that
 // can't be written as a mention becomes the /to audience instead.
 func (m *Model) complete(id string) {
+	if m.completeMode(id) {
+		return
+	}
 	c := &m.compose
 	// An agent named "all" must never become the everyone keyword.
 	if id == "all" || !writableMention(id) {

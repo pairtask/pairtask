@@ -258,6 +258,7 @@ var newChecks = []func(context.Context, *sql.Tx, outgoing) error{
 	func(ctx context.Context, tx *sql.Tx, o outgoing) error { return o.senderMaySpeak(ctx, tx) },
 	refsCarried,
 	roomsCarried,
+	everyoneCarried,
 	outboxRoom,
 }
 
@@ -426,7 +427,7 @@ type newRow struct {
 // state is a new row's: inbound for this side's agents is routed, never a
 // human's to read.
 func (r newRow) state() string {
-	if r.key.direction == messaging.DirIn && forAgents(r.m) {
+	if r.key.direction == messaging.DirIn && agentsAlone(r.m) {
 		return messaging.StateRouted
 	}
 	return initialState[r.key.direction]
@@ -439,10 +440,11 @@ func insertMessage(ctx context.Context, tx *sql.Tx, r newRow) error {
 	hash := m.Hash()
 	_, err := tx.ExecContext(ctx, `INSERT INTO peer_messages
 (contact, pairing_epoch, direction, message_id, n, created_at, text, text_bytes, text_hash, hash, state, stored_at,
-    from_agent, to_agents, reply_id, reply_author, local_id, review_ask)
-VALUES (?, `+currentEpoch+`, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    from_agent, to_agents, reply_id, reply_author, local_id, review_ask, to_operator)
+VALUES (?, `+currentEpoch+`, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		key.contact, key.contact, key.direction, m.ID, int64(m.N), msgStamp(m.CreatedAt), m.Text, len(m.Text), textHash(m.Text), hash[:],
-		r.state(), msgStamp(now), nullString(m.From), nullList(m.To), nullString(m.ReplyTo.ID), replyAuthor(m), nullString(r.localID), reviewAskJSON(m.Review))
+		r.state(), msgStamp(now), nullString(m.From), nullList(m.To), nullString(m.ReplyTo.ID), replyAuthor(m), nullString(r.localID), reviewAskJSON(m.Review),
+		m.Operator)
 	return err
 }
 
@@ -466,19 +468,24 @@ WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out'
 	return err
 }
 
-// What a session carries, by its version: every row; no review requests
-// before ReviewVersion; nothing to or from agents before RoutingVersion.
+// What a session carries, by its version: every row; nothing to everyone
+// before EveryoneVersion; no review requests before ReviewVersion; nothing
+// to or from agents before RoutingVersion.
 const (
 	carriedAll  = "1"
-	noReviewAsk = `review_ask IS NULL`
+	noEveryone  = `to_operator = 0`
+	noReviewAsk = `review_ask IS NULL AND ` + noEveryone
 	unroutedRow = `from_agent IS NULL AND to_agents IS NULL AND reply_id IS NULL AND ` + noReviewAsk
 )
 
 // carriedAt is the rows a session at version carries; 0 is the newest.
+// No message to everyone before EveryoneVersion (#663).
 func carriedAt(version byte) string {
 	switch {
-	case version == 0 || version >= messaging.ReviewVersion:
+	case version == 0 || version >= messaging.EveryoneVersion:
 		return carriedAll
+	case version >= messaging.ReviewVersion:
+		return noEveryone
 	case version >= messaging.RoutingVersion:
 		return noReviewAsk
 	}

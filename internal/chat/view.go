@@ -320,6 +320,9 @@ func (m *Model) pickerRows(l frameLayout) []string {
 func (m *Model) pickerLabel(p *picker, item string) string {
 	switch p.kind {
 	case PickerAgent:
+		if label := m.modeLabel(item); label != "" {
+			return label
+		}
 		return "  @" + safe(item) + m.agentPickNote(item)
 	case PickerArgument:
 		return m.argumentLabel(item)

@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS operator_contact_requests (
 type ContactSend struct {
 	OperationID, Contact, Text string
 	To                         []string             // the contact's agents, none for its operator (#222)
+	Operator                   bool                 // its operator too, beside the agents in To (#663, peer v20)
+	Epoch                      int64                // the pairing it was written under (#663): refused once that one ended; 0 for any
 	Review                     *messaging.ReviewAsk // a review request for the one agent in To (#235)
 	Supersedes                 string               // the operator's earlier request it replaces (#259), "" for none
 	Files                      []messaging.FileRef  // the files it names (#419), none on a review request
@@ -151,7 +153,10 @@ func (s *Store) contactSend(ctx context.Context, c ContactSend) (ContactSent, er
 			sent.Row = rows[0]
 			return err
 		}
-		m := messaging.Message{ID: c.OperationID, Text: c.Text, To: c.To, Review: c.Review, Seal: c.Seal, Files: c.Files}
+		if err := c.underPairing(ctx, tx); err != nil {
+			return err
+		}
+		m := messaging.Message{ID: c.OperationID, Text: c.Text, To: c.To, Operator: c.Operator, Review: c.Review, Seal: c.Seal, Files: c.Files}
 		if !validOutgoing(m) {
 			return fmt.Errorf("%w: ID, text, routing, review request or file references", messaging.ErrInvalid)
 		}
@@ -188,11 +193,14 @@ func (c ContactSend) fingerprint() []byte {
 	return operationFingerprint("send here", c.Contact, c.withSupersedes(parts)...)
 }
 
-// withSupersedes ends a fingerprint's parts with the files the send names
-// and the request a replacement replaces; any other send's parts stay as
-// they were.
+// withSupersedes ends a fingerprint's parts with the files the send names,
+// whether it is to everyone (#663) and the request a replacement replaces;
+// any other send's parts stay as they were.
 func (c ContactSend) withSupersedes(parts []string) []string {
 	parts = append(parts, fileParts(c.Files)...)
+	if c.Operator {
+		parts = append(parts, "operator")
+	}
 	if c.Supersedes == "" {
 		return parts
 	}

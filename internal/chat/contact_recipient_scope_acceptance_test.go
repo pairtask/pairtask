@@ -125,7 +125,7 @@ func TestContactRecipientScopeAcceptanceUnknownNameStillUsesPeerRefusalPath(t *t
 
 func TestContactRecipientScopeAcceptanceUnreadDirectoryDoesNotBlockLocalName(t *testing.T) {
 	key := "sha256:" + strings.Repeat("a", 64)
-	h := contactChatHarness(t, contactChatRow(key, "Office", true))
+	h := legacyContactChatHarness(t, contactChatRow(key, "Office", true)) // everyone mode waits for the directory instead (#663)
 	revision := h.m.State().Revision + 1
 	h.wire.in <- protocol.Message{Type: protocol.TypeEvent, Event: &protocol.SessionEvent{Kind: protocol.EventPresenceChanged, AgentID: "local-only", SessionID: "local-session", State: "connected", Watermark: protocol.Watermark{Epoch: "epoch", Revision: revision}}}
 	h.await(func() bool { return h.m.State().Revision == revision })

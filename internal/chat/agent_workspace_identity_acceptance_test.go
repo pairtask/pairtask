@@ -11,7 +11,7 @@ import (
 
 func workspaceIdentityHarness(t *testing.T, c protocol.PairingContactView, rows ...protocol.ContactMessageView) *chatHarness {
 	t.Helper()
-	h := contactChatHarness(t, c)
+	h := legacyContactChatHarness(t, c) // operator messages without private cards (#663)
 	h.input(tea.WindowSizeMsg{Width: 200, Height: 40})
 	h.input(chatKey(tea.KeyTab, 0))
 	req := h.take(protocol.TypeOperatorContact)

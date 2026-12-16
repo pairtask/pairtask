@@ -26,6 +26,7 @@ var usedCapabilities = map[string]string{
 	"CapabilityContactPause":        protocol.CapabilityContactPause,
 	"CapabilityContactReviews":      protocol.CapabilityContactReviews,
 	"CapabilityContactRouting":      protocol.CapabilityContactRouting,
+	"CapabilityContactEveryone":     protocol.CapabilityContactEveryone,
 	"CapabilityContactShareSync":    protocol.CapabilityContactShareSync,
 	"CapabilityContactUnpair":       protocol.CapabilityContactUnpair,
 	"CapabilityMentions":            protocol.CapabilityMentions,
