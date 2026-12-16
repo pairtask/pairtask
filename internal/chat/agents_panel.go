@@ -18,10 +18,10 @@ import (
 // the selected agent shows its details.
 
 const (
-	agentNameAt  = 3  // after the dot
-	agentStateAt = 21 // after the name
-	agentDoingAt = 32 // after the state
-	agentDetail  = 7  // "step   "
+	agentNameAt  = 3                           // after the dot
+	agentStateAt = 21                          // after the name
+	agentDoingAt = 32                          // after the state
+	agentDetail  = agentDoingAt - agentStateAt // details' text under "doing"
 )
 
 // agentLine is one agent: connected now or not, its protocol, and its last
@@ -183,7 +183,7 @@ func (m *Model) hereRows(here []agentLine) []string {
 		return []string{mutedStyle.Render("no agents online or seen yet")}
 	}
 	head := mutedStyle.Render(padCell("ON THIS MACHINE", agentStateAt) + padCell("state", agentDoingAt-agentStateAt) + "doing")
-	rows := []string{rightAligned(head, mutedStyle.Render("done today  status"), m.pairWidth())}
+	rows := []string{rightAligned(head, mutedStyle.Render("done today  updated"), m.pairWidth())}
 	for i, a := range here {
 		row := m.agentRowFit(m.agentLeft(a), m.agentRight(a))
 		if i != m.panel.selected {
@@ -243,11 +243,14 @@ func (m *Model) noStatus(a agentLine) string {
 // agentRight is the done-today count and the status's age, yellow past
 // two hours.
 func (m *Model) agentRight(a agentLine) string {
-	done := fmt.Sprintf("%10d", m.doneToday(a.id))
-	if a.st == nil {
-		return done + mutedStyle.Render(fmt.Sprintf("  %6s", "—"))
+	done := strings.Repeat(" ", 10) // nothing for none: a column of zeros reads as failure
+	if n := m.doneToday(a.id); n > 0 {
+		done = fmt.Sprintf("%10d", n)
 	}
-	when := fmt.Sprintf("  %6s", age(a.st.DeclaredAt))
+	if a.st == nil {
+		return done + mutedStyle.Render(fmt.Sprintf("  %7s", "—"))
+	}
+	when := fmt.Sprintf("  %7s", age(a.st.DeclaredAt))
 	if time.Since(a.st.DeclaredAt) > protocol.StatusStaleAfter {
 		return done + queueStyle.Render(when)
 	}
@@ -485,4 +488,29 @@ func (m *Model) forgetAgent(id string) {
 		}
 	}
 	m.status = "only an agent not seen for 2h+ can be forgotten: " + safe(id) + " isn't one"
+}
+
+// agentsFooter is the footer under /agents: who waits on you first, then
+// how many are online and not seen, then the connection (#673).
+func (m *Model) agentsFooter() []string {
+	lines := m.agentLines()
+	here, gone := agentSections(lines)
+	waiting, online := 0, 0
+	for _, a := range here {
+		if a.waitsOnYou() {
+			waiting++
+		}
+		if a.online {
+			online++
+		}
+	}
+	var parts []string
+	if waiting > 0 {
+		parts = append(parts, bandWarn.Render(fmt.Sprintf("%d waiting on you", waiting)))
+	}
+	counts := fmt.Sprintf("%d online", online)
+	if len(gone) > 0 {
+		counts += fmt.Sprintf(" · %d not seen", len(gone))
+	}
+	return append(parts, bandStyle.Render(counts), sectionBreak+bandStyle.Render(m.facts()))
 }
