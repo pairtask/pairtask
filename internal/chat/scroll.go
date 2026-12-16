@@ -203,6 +203,27 @@ type panel struct {
 	open     string
 	confirm  *shareAsk
 	history  bool
+	// focus is the selected block's rows as last built, [start, end), and
+	// follow asks the next render to scroll it into view (/agents, #673).
+	focus  [2]int
+	follow bool
+}
+
+// followFocus scrolls once so the focused block, as wrapped (at maps a
+// row to its first wrapped row), is within a page of body rows.
+func (p *panel) followFocus(at []int, body int) {
+	if !p.follow {
+		return
+	}
+	p.follow = false
+	last := len(at) - 1
+	top, bottom := at[min(p.focus[0], last)], at[min(p.focus[1], last)]
+	if bottom > p.offset+body {
+		p.offset = bottom - body
+	}
+	if top < p.offset {
+		p.offset = top
+	}
 }
 
 // scroll moves the panel by a page. A panel taller than the window shows
@@ -234,13 +255,17 @@ func (m *Model) panelRows(height int) []string {
 		rows = build(m)
 	}
 	var out []string
+	at := make([]int, 0, len(rows)+1) // where each row starts once wrapped
 	for _, row := range rows {
+		at = append(at, len(out))
 		out = append(out, wrap(row, max(minWidth, m.width))...)
 	}
+	at = append(at, len(out))
 	m.panel.rows = len(out)
 	if len(out) <= height {
 		return out
 	}
+	m.panel.followFocus(at, max(1, height-1))
 	// One row reports the position; every content row is reachable with PgDn.
 	body := max(1, height-1)
 	start := max(0, min(m.panel.offset, len(out)-body))
