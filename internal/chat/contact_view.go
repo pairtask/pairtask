@@ -228,7 +228,7 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []renderLine {
 	case pauseNoteOf(c) != "":
 		lines = append(lines, m.contactDetailRows(pauseNoteOf(c), warnStyle)...)
 	default:
-		lines = append(lines, m.contactDetailRows(m.syncLine(c.IdentityKey), mutedStyle)...)
+		lines = append(lines, m.syncRows(c)...)
 		if share := sharingLine(m.contacts.threads[c.IdentityKey]); share != "" && m.routingAvailable() {
 			lines = append(lines, m.contactDetailRows(share, mutedStyle)...)
 		}
@@ -293,6 +293,28 @@ func (m *Model) leavesAtOnce(key viewKey) bool {
 		return false
 	}
 	return t.sync.Live || t.sync.Dials
+}
+
+// syncRows are the card's sync line; while sync is cut, yellow, with when
+// it broke and what happens to messages (#673).
+func (m *Model) syncRows(c protocol.PairingContactView) []renderLine {
+	if stateOf(c).word == wordSyncCut {
+		return m.contactDetailRows(cutWords(c), navAway)
+	}
+	return m.contactDetailRows(m.syncLine(c.IdentityKey), mutedStyle)
+}
+
+// cutWords say since when sync is cut, where this side dials if it does,
+// and that messages wait for it.
+func cutWords(c protocol.PairingContactView) string {
+	words := "sync cut"
+	if s := c.Summary.Sync; s.FailingSince != nil {
+		words += " since " + s.FailingSince.Local().Format("15:04")
+	}
+	if c.Destination != "" {
+		words += " · this side dials" + dialedAt(c)
+	}
+	return words + " · messages wait here and leave when it returns"
 }
 
 // syncLine is what this side knows of syncing with the contact.
