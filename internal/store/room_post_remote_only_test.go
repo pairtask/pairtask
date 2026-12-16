@@ -18,7 +18,7 @@ func operatorRoomPost(t *testing.T, db *store.Store, id string) error {
 	pairOK(t, err)
 	msg := protocol.Message{Type: protocol.TypeMsg, MessageID: id, Seq: 1, TS: &messageAt, From: protocol.OperatorID, To: protocol.Broadcast,
 		Room: copyRoom, Origin: protocol.OriginOperator, Payload: []byte(`{"text":"anyone there?"}`), Durable: true, AckRequested: true}
-	_, err = db.PersistOperatorSend(ctx, store.OperatorMessage{Msg: msg, Scope: store.OperatorScope{Kind: store.ScopeAll}, AuditID: audit})
+	_, err = db.PersistOperatorSend(ctx, store.OperatorMessage{Msg: msg, Scope: store.OperatorScope{Kind: store.ScopeAll}, AuditID: audit, NeedsReach: true})
 	return err
 }
 
