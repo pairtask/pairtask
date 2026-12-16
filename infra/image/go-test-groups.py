@@ -18,7 +18,6 @@ its top-level tests, all at once, so the server's tail overlaps the rest.
 
 import json
 import os
-import re
 import statistics
 import subprocess
 import sys
@@ -29,16 +28,23 @@ HEAVY = "github.com/pairtask/pairtask/internal/server"
 TIMEOUT = "-timeout=1800s"
 GROUPS = int(os.environ.get("PAIRTASK_SERVER_TEST_GROUPS", "3"))
 WEIGHTS = Path(__file__).with_name("server-test-weights.json")
-RUNNABLE = re.compile(r"^(Test|Fuzz|Example)[A-Za-z0-9_]*$")
+RUNNABLE = ("Test", "Fuzz", "Example")  # what go test runs without -bench
 
 
 def listed(package: str) -> list[str]:
     """The top-level tests, fuzz seeds and examples go test would run."""
-    out = subprocess.run(["go", "test", "-list", ".*", package], check=True, capture_output=True, text=True).stdout
-    names = [line.strip() for line in out.splitlines() if RUNNABLE.match(line.strip())]
+    out = subprocess.run(["go", "test", "-list", ".*", package], check=True, stdout=subprocess.PIPE, text=True).stdout
+    names = runnable(out)
     if not names:
         sys.exit(f"go-test-groups: {package} lists no tests")
     return names
+
+
+def runnable(listing: str) -> list[str]:
+    """The names in go test -list output that go test runs: any name with
+    a runnable prefix, Unicode included; not its "ok" line or benchmarks."""
+    names = [line.strip() for line in listing.splitlines()]
+    return [n for n in names if n.startswith(RUNNABLE) and len(n.split()) == 1]
 
 
 def balanced(names: list[str], weights: dict[str, float], groups: int) -> list[list[str]]:
@@ -63,7 +69,7 @@ def exact(names: list[str], groups: list[list[str]]) -> None:
 
 
 def main() -> int:
-    packages = subprocess.run(["go", "list", "./..."], check=True, capture_output=True, text=True).stdout.split()
+    packages = subprocess.run(["go", "list", "./..."], check=True, stdout=subprocess.PIPE, text=True).stdout.split()
     if HEAVY not in packages:
         sys.exit(f"go-test-groups: {HEAVY} not found")
     rest = [p for p in packages if p != HEAVY]
