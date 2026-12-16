@@ -22,16 +22,31 @@ func TestRoomRoundDefersEmissionToHub(t *testing.T) {
 	if h.revision != 0 {
 		t.Fatalf("link advanced revision to %d before hub ran", h.revision)
 	}
-	select {
-	case <-h.pair.changed:
-	default:
-		t.Fatal("missing wake")
-	}
-	h.announceBackground()
+	drainRoomWake(t, &h, "shared")
 	h.announceBackground()
 	if h.revision != 2 {
 		t.Fatalf("want two coalesced events, got %d", h.revision)
 	}
+	checkRoomRoundEvents(t, w)
+	h.afterRoomRound("home", messaging.Result{RoomMembersKept: 1})
+	drainRoomWake(t, &h, "room-only")
+	if h.revision != 3 {
+		t.Fatalf("room-only change lost: revision %d", h.revision)
+	}
+}
+
+func drainRoomWake(t *testing.T, h *Hub, kind string) {
+	t.Helper()
+	select {
+	case <-h.pair.changed:
+		h.announceBackground()
+	default:
+		t.Fatalf("missing %s wake", kind)
+	}
+}
+
+func checkRoomRoundEvents(t *testing.T, w *EventWatch) {
+	t.Helper()
 	seen := map[string]bool{}
 	for range 2 {
 		select {
@@ -43,15 +58,5 @@ func TestRoomRoundDefersEmissionToHub(t *testing.T) {
 	}
 	if !seen[protocol.EventRoomsChanged] || !seen[protocol.EventContactMessagesChanged] {
 		t.Fatalf("got events %v", seen)
-	}
-	h.afterRoomRound("home", messaging.Result{RoomMembersKept: 1})
-	select {
-	case <-h.pair.changed:
-	default:
-		t.Fatal("missing room-only wake")
-	}
-	h.announceBackground()
-	if h.revision != 3 {
-		t.Fatalf("room-only change lost: revision %d", h.revision)
 	}
 }
