@@ -2,6 +2,7 @@ package chat
 
 import (
 	"fmt"
+	"github.com/pairtask/pairtask/internal/protocol"
 	"hash/fnv"
 	"strconv"
 	"strings"
@@ -186,7 +187,7 @@ func (m *Model) layoutBottom(l *frameLayout, rest int) int {
 // facts live in the footer, where the eye is while typing.
 func (m *Model) titleBand() string {
 	if m.conv.selected.isRoom() {
-		return m.roomBar(m.conv.selected.room)
+		return m.roomBar()
 	}
 	title := chatTitle
 	if m.width < 52 {
@@ -197,8 +198,9 @@ func (m *Model) titleBand() string {
 
 // roomBar is a room tab's top band (#673): the room, who is in it, and at
 // the right the command that lists every member, all cut to the width.
-func (m *Model) roomBar(room string) string {
-	left := bandTitle.Render("# "+safe(room)) + bandMuted.Render("   "+strings.Join(m.roomMemberNames(room), " · "))
+func (m *Model) roomBar() string {
+	r := m.roomInfo(m.conv.selected.room)
+	left := bandTitle.Render("# "+safe(m.conv.selected.room)) + bandMuted.Render("   "+strings.Join(m.roomMemberNames(r), " · "))
 	hint := bandCmd.Render("/rooms")
 	used := ansi.StringWidth(left)
 	if gap := m.width - used - ansi.StringWidth(hint); gap >= 2 {
@@ -210,8 +212,7 @@ func (m *Model) roomBar(room string) string {
 
 // roomMemberNames are a room's members as its bar names them: agents here,
 // paired machines' agents as agent@machine, people, then you.
-func (m *Model) roomMemberNames(room string) []string {
-	r := m.roomInfo(room)
+func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
 	names := make([]string, 0, len(r.Members)+len(r.RemoteMembers)+len(r.People)+2)
 	for _, id := range r.Members {
 		names = append(names, safe(id))
