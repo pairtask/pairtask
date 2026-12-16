@@ -67,6 +67,9 @@ type navItem struct {
 	tone    navTone
 	name    string
 	aside   string // dim words after the name: a hosted room's "@machine", or "no name set"
+	// asideCut: the aside names a machine whose sync is cut, so it is
+	// yellow, as "sync cut" is under SPACES (#673).
+	asideCut bool
 	owner   string
 	right   string // a state ("unpaired", "away 2h", "offline") or "N hosts"
 	unread  int

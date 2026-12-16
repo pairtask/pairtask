@@ -35,6 +35,7 @@ var (
 	bandMuted     = bandStyle.Foreground(lipgloss.Color("248"))
 	bandCmd       = bandStyle.Foreground(lipgloss.Color("73"))
 	bandWarn      = bandStyle.Foreground(lipgloss.Color("214")).Bold(true)
+	bandCut       = bandStyle.Foreground(lipgloss.Color("#D9A441")) // the nav's sync-cut yellow
 	everyoneStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("179")).Bold(true)
 	ruleStyle     = lipgloss.NewStyle().Faint(true)
 	// A paired workspace's tab is a slate band, apart from the local tabs
@@ -189,6 +190,9 @@ func (m *Model) titleBand() string {
 	if m.conv.selected.isRoom() {
 		return m.roomBar()
 	}
+	if m.conv.selected.isHosted() {
+		return m.hostedBar()
+	}
 	if m.conv.selected.common() {
 		return m.allBar()
 	}
@@ -216,6 +220,18 @@ func (m *Model) roomBar() string {
 	used := ansi.StringWidth(left)
 	if gap := m.width - used - ansi.StringWidth(hint); gap >= 2 {
 		return left + bandStyle.Render(strings.Repeat(" ", gap)) + hint
+	}
+	left = ansi.Truncate(left, m.width, "…")
+	return left + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(left))))
+}
+
+// hostedBar is a room on a paired machine's band: its name, then its
+// machine, yellow with the reason while that machine's sync is cut (#673).
+func (m *Model) hostedBar() string {
+	host, cut := m.roomHost(m.conv.selected)
+	left := bandTitle.Render("# "+safe(m.conv.selected.room)) + bandMuted.Render("   "+host)
+	if cut {
+		left = bandTitle.Render("# "+safe(m.conv.selected.room)) + bandCut.Render("   "+host+" · sync cut")
 	}
 	left = ansi.Truncate(left, m.width, "…")
 	return left + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(left))))

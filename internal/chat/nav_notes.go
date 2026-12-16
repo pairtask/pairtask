@@ -16,11 +16,20 @@ import (
 // hostedItem is a room on a paired machine, "# room @machine".
 func (m *Model) hostedItem(e conversationEntry) navItem {
 	it := m.convItem(navRooms, e, "#", e.key.room)
-	if c, ok := m.contact(e.key.contact); ok {
-		it.aside = "@" + safe(navMachineName(c))
-	}
+	it.aside, it.asideCut = m.roomHost(e.key)
 	it.unread = e.view.Unread
 	return it
+}
+
+// roomHost is a hosted room's "@machine", and whether that machine's sync
+// is cut (#673).
+func (m *Model) roomHost(key viewKey) (string, bool) {
+	c, ok := m.contact(key.contact)
+	if !ok {
+		return "", false
+	}
+	_, word := m.contactTone(contactKey(key.contact), c)
+	return "@" + safe(navMachineName(c)), word == wordSyncCut
 }
 
 // listedAbove takes out of a space's rows each host DIRECT PEERS lists
