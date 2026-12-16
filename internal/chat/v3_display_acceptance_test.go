@@ -13,7 +13,7 @@ import (
 
 func v3DisplayHarness(t *testing.T, partial bool) *chatHarness {
 	t.Helper()
-	h := newChatHarness(t, chat.Bounds{})
+	h := newLegacyChatHarness(t, chat.Bounds{}) // the older ⇄ audience line (#663)
 	h.input(tea.WindowSizeMsg{Width: 120, Height: 24})
 	snapshot := h.take(protocol.TypeOperatorSnapshot)
 	agents := []protocol.AgentPresence{{AgentID: "claude-1", SessionID: "claude", ProtocolVersion: protocol.Version}, {AgentID: "codex-1", SessionID: "codex", ProtocolVersion: protocol.Version}}

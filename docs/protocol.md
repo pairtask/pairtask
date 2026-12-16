@@ -1190,6 +1190,17 @@ A room's host tells each paired workspace in it its membership there, so the roo
 - **Out, only where it may matter.** Nobody-in is sent to a pairing that was handed a state with someone in, answered or not (the answer can be lost after the state was kept), and to one whose person was added to the room under v18, whose copies may have opened it there. A new pairing never hears an old pairing's rooms.
 - **The member's side** keeps the newest revision per (host, pairing, room); an older one is `stale`, the same one is kept again without change. The person's generation opens its presence as a copy would; none closes an open one, so a late copy never reopens it. Agents read the rooms they are in with `list_rooms` (`hosted_rooms`).
 
+## One message to a workspace's operator and agents (peer v20)
+
+A `⇄` message can go to the other workspace's operator and the agents it names together (#663), as an untagged draft in a local All tab goes to everyone. The operator's side is in [A ⇄ tab like All](operator-chat.md#a--tab-like-all-663).
+
+- **Peer messaging v20** (`EveryoneVersion`): the identity phase moves to v21. A store that doesn't keep such messages stops at v19.
+  - **`Message.Operator`**: the receiving operator is a recipient too, beside the agents in `To`. Only with `To` set (with none the operator already is the recipient), never on a review request or a room message. On the wire, a ninth field of `FrameRouted`, the single byte `1`; a frame without it is a v3 routed message as before, and the ninth field is a protocol error before v20, at either end. `Hash` covers it as an `"operator"` part, only when set, so no earlier hash changes.
+  - **Seals** name `operator` among the recipients when `To` is empty, as before, or `Operator` is set (`PeerLink.Operator`), beside the agents.
+- **The sender's side.** `operator_contact` send takes `contact_operator: true` with `contact_to` (refused without it); capability `contact_everyone`. A broker without the capability ignores the field and sends to the agents alone, so a client sends it only to a broker that says it. The store keeps it (`peer_messages.to_operator`) and in the send's fingerprint, so the same message ID can't drop it. A contact whose last session agreed less than v20 refuses a new one (`contact_refused`: "that workspace runs an older Pairtask…"); one queued before that is held (`peer_upgrade`) until a v20 session.
+- **The receiver's side.** The row is the operator's (`received`: unread, read and acknowledged as any) and the agents in `To` get it through the import, grants checked for them alone. It is refused `inbox_full` when either the operator's inbox or the import backlog is full, checked together before it is stored. Its text stays until the import has run, read or not. A reply from one of those agents goes back to the same audience, operator and agents (`PeerAudience`).
+- **Views.** `ContactMessageView.to_operator` marks such a message, both ways.
+
 ## Finding a paired workspace that moved (#284)
 
 Two `operator_contact` operations take no `contact_key` and serve a host

@@ -213,6 +213,9 @@ func (m *Model) recipientSegments(key viewKey) []hintSegment {
 	if key.isHosted() {
 		return []hintSegment{{"→ everyone in #" + safe(key.room) + " on " + safe(m.contactLabelOf(key)), everyoneStyle}}
 	}
+	if note := m.slotNote(key); note != "" {
+		return []hintSegment{{note, errStyle}}
+	}
 	if m.privateOn() {
 		return m.privateSegments(key)
 	}
