@@ -120,6 +120,10 @@ type OperatorMessage struct {
 	// RemoteAssignees are the room's remote members its tags assign
 	// (#622), whose copies say so.
 	RemoteAssignees []RemoteRoomMember
+	// NeedsReach: a room post the hub admitted with nobody here, on the
+	// strength of the room's members elsewhere (#663); refused with
+	// ErrNoRoomReach when no copy could go to them either.
+	NeedsReach bool
 }
 
 // PersistOperatorMessage commits the message, its frozen scope and the audit
@@ -138,12 +142,29 @@ func (s *Store) PersistOperatorSend(ctx context.Context, m OperatorMessage) (mis
 		return nil, err
 	}
 	defer tx.Rollback()
-	if missed, err = stageRoomCopies(ctx, tx, roomPost{msg: m.Msg, assigned: m.RemoteAssignees}); err != nil {
+	copies, err := stageRoomCopiesCounted(ctx, tx, roomPost{msg: m.Msg, assigned: m.RemoteAssignees})
+	if err != nil {
 		return nil, err
 	}
-	m.Excluded = append(m.Excluded, missed...)
-	return missed, persistOperator(ctx, tx, m)
+	if m.reachesNobody(copies) {
+		return nil, ErrNoRoomReach
+	}
+	m.Excluded = append(m.Excluded, copies.missed...)
+	return copies.missed, persistOperator(ctx, tx, m)
 }
+
+// reachesNobody: a post admitted on the strength of the room's members
+// elsewhere has nobody here and staged no copy for them either.
+func (m OperatorMessage) reachesNobody(copies stagedPost) bool {
+	if !m.NeedsReach {
+		return false
+	}
+	return len(m.Recipients) == 0 && copies.staged == 0
+}
+
+// ErrNoRoomReach: a room post with nobody here to get it staged no copy
+// for its members on other machines either (#663): it would reach no one.
+var ErrNoRoomReach = errors.New("no eligible recipients: nobody in the room is here, and no copy could go to its members on other machines")
 
 // persistOperator stores the message, its request, its assignments and its
 // audit, then commits.
