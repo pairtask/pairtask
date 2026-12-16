@@ -353,7 +353,7 @@ func (m *Model) mainArea(l frameLayout) []renderLine {
 		lines = m.transcriptWindow(l.transcript)
 	}
 	if pad := l.transcript - len(lines); pad > 0 {
-		if m.panel != nil && m.panel.kind == panelPairing { // the /pair screen sits under the bar; spare rows go below (#673)
+		if m.panel != nil && (m.panel.kind == panelPairing || m.panel.kind == panelAgents) { // /pair and /agents sit under the bar; spare rows go below (#673)
 			return append(lines, make([]renderLine, pad)...)
 		}
 		lines = append(make([]renderLine, pad, l.transcript), lines...)

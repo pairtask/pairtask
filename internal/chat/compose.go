@@ -546,6 +546,9 @@ func (m *Model) panelKey(msg tea.KeyPressMsg) tea.Cmd {
 			return cmd
 		}
 	}
+	if m.panel.kind == panelAgents && m.agentsPanelKey(msg) {
+		return nil
+	}
 	switch {
 	case msg.String() == "esc":
 		m.panel = nil

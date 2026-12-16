@@ -2,7 +2,6 @@ package chat
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -215,10 +214,8 @@ func (p *panel) scroll(direction, height int) {
 
 // panelBuilders are each panel's rows.
 var panelBuilders = map[string]func(*Model) []string{
-	panelHelp: (*Model).helpRows,
-	panelAgents: func(m *Model) []string {
-		return append([]string{titleStyle.Render("Agents") + mutedStyle.Render("  (Esc closes)")}, m.agentRows()...)
-	},
+	panelHelp:        (*Model).helpRows,
+	panelAgents:      (*Model).agentsPanelRows,
 	panelSpaceAgents: (*Model).spaceAgentRows,
 	panelStages:      (*Model).stageRows,
 	panelClaims:      (*Model).claimRows,
@@ -304,30 +301,6 @@ func (m *Model) toggleHelp() {
 		return
 	}
 	m.panel = &panel{kind: panelHelp}
-}
-
-// agentRows describes every known agent: online first, then seen.
-func (m *Model) agentRows() []string {
-	rows := append(m.onlineRows(), m.statusRows()...)
-	for _, id := range m.conversationIDs("") {
-		rows = append(rows, "○ "+safe(id)+"  seen in this conversation")
-	}
-	if m.agents.partial {
-		rows = append(rows, fmt.Sprintf("(presence list is partial: %d connected in total)", m.agents.total))
-	}
-	if len(rows) == 0 {
-		rows = []string{"no agents online or seen yet"}
-	}
-	return rows
-}
-
-func (m *Model) onlineRows() []string {
-	var rows []string
-	for _, a := range m.agents.list {
-		rows = append(rows, fmt.Sprintf("● %s  online · protocol v%d%s", safe(a.AgentID), a.ProtocolVersion, privateBroadcastNote(a.ProtocolVersion)))
-	}
-	sort.Strings(rows)
-	return rows
 }
 
 // privateBroadcastNote warns that an agent below v7 still broadcasts to
