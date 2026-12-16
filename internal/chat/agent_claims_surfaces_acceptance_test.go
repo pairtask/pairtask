@@ -86,17 +86,15 @@ func TestAgentClaimsSurfacesAcceptanceBothPartialLevelsAreVisible(t *testing.T) 
 	}
 }
 
-func TestAgentClaimsSurfacesAcceptanceHorizontalRuleBeforeDetails(t *testing.T) {
+// The selected agent's claims open under its own row (#673).
+func TestAgentClaimsSurfacesAcceptanceDetailsUnderTheSelectedRow(t *testing.T) {
 	_, panel := agentClaimsPanel(t, agentClaimsSnapshot(), "task-parent")
-	presence := strings.LastIndex(panel, "●")
-	details := strings.Index(panel, "◆")
-	if presence < 0 {
-		t.Fatalf("presence not found: %s", panel)
+	row := strings.Index(panel, "ON THIS MACHINE")
+	details := strings.Index(panel, "claims")
+	if row < 0 || details <= row {
+		t.Fatalf("claims not under the agent table: %s", panel)
 	}
-	if details <= presence {
-		t.Fatalf("presence and details not found: %s", panel)
-	}
-	v3Contains(t, panel[presence:details], "───")
+	v3Contains(t, panel[row:details], "alpha")
 }
 
 func TestAgentClaimsSurfacesAcceptanceRefreshAndNarrowFrames(t *testing.T) {

@@ -71,6 +71,14 @@ func noArgs(a argument) error {
 	return nil
 }
 
+// oneWordOrNone is nothing, or one word.
+func oneWordOrNone(a argument) error {
+	if len(strings.Fields(string(a))) > 1 {
+		return errors.New("takes at most one name")
+	}
+	return nil
+}
+
 func targetArg(a argument) error {
 	_, err := a.target()
 	return err
@@ -155,7 +163,7 @@ var commands = []command{
 	{name: "cards", usage: "clear", help: "clear this conversation's finished action cards; active ones stay", check: cardsArg, run: (*Model).cardsCommand},
 	{name: "reviews", help: "review requests: those needing you, running, asked, and all; /reviews open REF, /reviews more needs|asked", check: reviewsArg, run: (*Model).reviewsCommand},
 	{name: "close", help: "hide this conversation from the bar (nothing is deleted; new messages reopen it)", check: noArgs, run: (*Model).closeCommand},
-	{name: "forget", help: "remove this group or 1:1 from the bar until /chat reopens it (its messages stay in All)", check: noArgs, run: (*Model).forgetCommand},
+	{name: "forget", usage: "[AGENT]", help: "remove this group or 1:1 from the bar until /chat reopens it (its messages stay in All); with an agent, drop one not seen for 2h+ from /agents", check: oneWordOrNone, run: (*Model).forgetCommand},
 	{name: "stages", usage: "#n", help: "delivery stages of a sent message", check: targetArg, run: (*Model).stagesCommand, available: (*Model).hasSent},
 	{name: "claims", usage: "#n", help: "which agents claimed which tasks of a sent message (never an approval)", check: targetArg, run: (*Model).claimsCommand, available: (*Model).hasSent},
 	{name: "to", usage: `["id", …]`, help: "address IDs literally; /to alone clears", check: toArg, run: (*Model).toCommand},
