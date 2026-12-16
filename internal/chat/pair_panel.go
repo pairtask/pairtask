@@ -144,8 +144,9 @@ func contactAttention(c protocol.PairingContactView, unique func(string) bool) [
 		out = append(out, attention{c.IdentityKey, st, notSeenWhat(c), "Its owner opens Pairtask on that machine to bring it back.", "", ""})
 	}
 	if len(c.SharedBefore) > 0 && !unpairedHere(c) {
-		out = append(out, attention{c.IdentityKey, st, remadeWhat(c), "Share " + themIt(c.SharedBefore) + " again if you still want it to reach " + themIt(c.SharedBefore) + ".",
-			"s share " + howMany(c.SharedBefore) + " again", "s"})
+		lost := lostAgents(c.SharedBefore)
+		out = append(out, attention{c.IdentityKey, st, remadeWhat(c), "Share " + lost.themIt() + " again if you still want it to reach " + lost.themIt() + ".",
+			"s share " + lost.howMany() + " again", "s"})
 	}
 	for _, note := range contactNotes(c) {
 		out = append(out, attention{c.IdentityKey, st, note, "", "", ""})
@@ -196,7 +197,7 @@ func remadeWhat(c protocol.PairingContactView) string {
 	if c.MadeAt != nil {
 		what += " " + when(*c.MadeAt)
 	}
-	return what + ": " + andList(c.SharedBefore) + " " + isAre(c.SharedBefore) + " no longer shared"
+	return what + ": " + andList(c.SharedBefore) + " " + lostAgents(c.SharedBefore).isAre() + " no longer shared"
 }
 
 // andList is "a", "a and b", "a, b and c", escaped.
@@ -211,8 +212,11 @@ func andList(names []string) string {
 	return strings.Join(safeNames[:len(safeNames)-1], ", ") + " and " + safeNames[len(safeNames)-1]
 }
 
-// themIt is the pronoun for n agents.
-func themIt(agents []string) string {
+// lostAgents are agents a sentence speaks of, for its pronoun and verb.
+type lostAgents []string
+
+// themIt is the pronoun for them.
+func (agents lostAgents) themIt() string {
 	if len(agents) == 1 {
 		return "it"
 	}
@@ -220,7 +224,7 @@ func themIt(agents []string) string {
 }
 
 // howMany is "it", "both" or "all N" agents.
-func howMany(agents []string) string {
+func (agents lostAgents) howMany() string {
 	switch len(agents) {
 	case 1:
 		return "it"
@@ -230,8 +234,8 @@ func howMany(agents []string) string {
 	return fmt.Sprintf("all %d", len(agents))
 }
 
-// isAre is the verb for n names.
-func isAre(agents []string) string {
+// isAre is the verb for them.
+func (agents lostAgents) isAre() string {
 	if len(agents) == 1 {
 		return "is"
 	}
@@ -303,7 +307,7 @@ func (m *Model) attentionRows() []string {
 	}
 	rows := []string{"", attnTitle.Render(fmt.Sprintf("NEEDS ATTENTION (%d)", len(items)))}
 	for i, it := range items {
-		rows = append(rows, m.attentionRow(m.isSelected(i), it)...)
+		rows = append(rows, m.pickedIf(m.attentionRow(it), i)...)
 	}
 	return rows
 }
@@ -313,13 +317,13 @@ func (m *Model) isSelected(i int) bool { return m.panel != nil && m.panel.select
 
 // attentionRow is one item: glyph, name and what, then what it means and
 // the action at the right.
-func (m *Model) attentionRow(selected bool, it attention) []string {
+func (m *Model) attentionRow(it attention) []string {
 	name := ""
 	if c, ok := m.contact(it.contact); ok {
 		name = safe(machineName(c))
 	}
 	first := it.state.style.Render(it.state.glyph) + " " + padCell(titleStyle.Render(name), 21) + " " + it.state.whatStyle().Render(it.what)
-	rows := []string{m.selectable(first, selected)}
+	rows := []string{first}
 	rows = append(rows, meansAndAction(it, m.pairWidth())...)
 	if m.asksAbout(it) {
 		rows = append(rows, shareConfirmRow(*m.panelAsk()))
@@ -369,7 +373,7 @@ func (m *Model) machineTable() []string {
 	rows := []string{"", titleStyle.Render(title) + mutedStyle.Render(strings.Repeat(" ", max(1, 24-len(title)))+head)}
 	first := len(m.attentionItems())
 	for i, c := range s.Contacts {
-		rows = append(rows, m.machineRow(c, m.isSelected(first+i)))
+		rows = append(rows, m.pickedIf([]string{m.machineRow(c)}, first+i)...)
 		rows = append(rows, m.openDetails(c)...)
 	}
 	if s.ContactsTruncated {
@@ -399,25 +403,30 @@ func spaceNote(contacts []protocol.PairingContactView) []string {
 const tableHead = "owner     link                 state       agents you see"
 
 // machineRow is one machine in the table.
-func (m *Model) machineRow(c protocol.PairingContactView, selected bool) string {
+func (m *Model) machineRow(c protocol.PairingContactView) string {
 	st := stateOf(c)
 	row := st.style.Render(st.glyph) + " " + padCell(titleStyle.Render(safe(machineName(c))), 22)
 	if m.anyOwner() {
 		row += mutedStyle.Render(padCell(m.ownerOf(c), 10))
 	}
-	return m.selectable(row+padCell(machineLink(c), 21)+st.style.Render(padCell(st.word, 12))+m.agentsSeen(c), selected)
+	return row + padCell(machineLink(c), 21) + st.style.Render(padCell(st.word, 12)) + m.agentsSeen(c)
 }
 
 // pairWidth is the /pair screen's width: the pane's, at most 100 columns,
 // so what sits at the right stays near its row (#673).
 func (m *Model) pairWidth() int { return min(m.transcriptWidth(), 100) }
 
-// selectable is a row as the cursor shows it: the whole row, to the
-// screen's right edge, on the selected background, like the nav's.
-func (m *Model) selectable(row string, selected bool) string {
-	if !selected {
-		return row
+// pickedIf is an entry's rows with its first as the cursor shows it when
+// entry i is the selected one: the whole row, to the screen's right edge,
+// on the selected background, like the nav's.
+func (m *Model) pickedIf(rows []string, i int) []string {
+	if m.isSelected(i) {
+		rows[0] = m.picked(rows[0])
 	}
+	return rows
+}
+
+func (m *Model) picked(row string) string {
 	plain := ansi.Truncate(ansi.Strip(row), m.pairWidth(), "…")
 	return selectedName.Render(plain + strings.Repeat(" ", max(0, m.pairWidth()-ansi.StringWidth(plain))))
 }
@@ -762,7 +771,7 @@ func (m *Model) focusSpan() (int, int) {
 	row := 1 + len(m.refreshRows())
 	if i := m.panel.selected; i < len(items) {
 		start := row + 2 + m.itemRows(items[:i]) // a blank and NEEDS ATTENTION first
-		return start, start + len(m.attentionRow(false, items[i]))
+		return start, start + len(m.attentionRow(items[i]))
 	}
 	row += len(m.attentionRows()) + len(m.waitingForYou()) + 2 // a blank and ALL
 	j := m.panel.selected - len(items)
@@ -774,7 +783,7 @@ func (m *Model) focusSpan() (int, int) {
 func (m *Model) itemRows(items []attention) int {
 	n := 0
 	for _, it := range items {
-		n += len(m.attentionRow(false, it))
+		n += len(m.attentionRow(it))
 	}
 	return n
 }
