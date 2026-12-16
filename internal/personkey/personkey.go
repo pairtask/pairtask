@@ -200,12 +200,7 @@ func create(path keyFile, key ed25519.PrivateKey) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(string(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
-	return errors.Join(werr, f.Sync(), f.Close())
+	return path.publish(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})) // never seen half-written (#669)
 }
 
 // PersonKey is the person private key, for this host process to sign

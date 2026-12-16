@@ -163,29 +163,35 @@ func awaitDesktop(t *testing.T, what string, check func() bool) {
 
 func assertDesktopSockets(t *testing.T, dir string) {
 	t.Helper()
-	// The operator listener binds asynchronously after the node takes its lock.
-	awaitDesktop(t, "private operator socket", func() bool {
-		info, err := os.Lstat(desktop.OperatorSocketPath(dir))
-		return err == nil && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm() == 0600
-	})
+	// The agent and operator listeners bind in their own goroutines after
+	// the node takes its lock: wait for both before counting (#669).
+	for _, name := range []string{desktop.AgentSocketFile, desktop.OperatorSocketFile} {
+		awaitDesktop(t, "private socket "+name, func() bool { return privateSocket(filepath.Join(dir, name)) })
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sockets := 0
+	var sockets []string
 	for _, entry := range entries {
 		info, err := entry.Info()
 		if err != nil {
 			t.Fatal(err)
 		}
 		if info.Mode()&os.ModeSocket != 0 {
-			sockets++
+			sockets = append(sockets, entry.Name())
 			assertPrivateDesktopSocket(t, entry.Name(), info.Mode().Perm())
 		}
 	}
-	if sockets != 3 {
-		t.Fatalf("Desktop opened %d sockets, want node.sock, agents.sock and operator.sock", sockets)
+	if len(sockets) != 3 {
+		t.Fatalf("Desktop opened sockets %v, want node.sock, agents.sock and operator.sock", sockets)
 	}
+}
+
+// privateSocket: path is a socket only its owner may use.
+func privateSocket(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm() == 0600
 }
 
 func assertPrivateDesktopSocket(t *testing.T, name string, mode os.FileMode) {
