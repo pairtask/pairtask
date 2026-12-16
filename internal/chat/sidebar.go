@@ -190,13 +190,19 @@ func (m *Model) navBody(it navItem, width int) string {
 	if it.owner != "" {
 		owner = " · " + it.owner
 	}
-	name := it.name
-	if ansi.StringWidth(it.glyph+" "+name+owner) > width {
+	name, aside := it.name, ""
+	if it.aside != "" {
+		aside = " " + it.aside
+	}
+	if ansi.StringWidth(it.glyph+" "+name+aside+owner) > width {
 		owner = ""
+	}
+	if ansi.StringWidth(it.glyph+" "+name+aside) > width {
+		aside = ""
 		name = ansi.Truncate(name, max(1, width-2), "…")
 	}
 	glyph := toneStyle(it.tone).Render(it.glyph)
-	return glyph + " " + m.navNameStyle(it).Render(name) + mutedStyle.Render(owner)
+	return glyph + " " + m.navNameStyle(it).Render(name) + mutedStyle.Render(aside+owner)
 }
 
 // navNameStyle colours an agent's name by its kind; others are plain.

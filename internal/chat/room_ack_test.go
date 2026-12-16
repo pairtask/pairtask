@@ -134,12 +134,13 @@ func TestRoomAckPickerSaysOnlyThisRoom(t *testing.T) {
 	v3Contains(t, ansi.Strip(h.m.View().Content), "every received message in #alpha only")
 }
 
-func TestRoomAckBandShowsNoCountBeforeTheBrokerCountedTheRoom(t *testing.T) {
+// Before the broker counts a room, the band counts what the room's own tab
+// shows waiting (#673), never the whole inbox.
+func TestRoomAckBandCountsTheTabBeforeTheBrokerCountedTheRoom(t *testing.T) {
 	h := roomAckChat(t, true, false)
-	view := ansi.Strip(h.m.View().Content)
-	if strings.Contains(view, "need ack") {
-		t.Fatalf("a room tab showed a count before the room was counted: %q", view)
-	}
+	v3Contains(t, ansi.Strip(h.m.View().Content), "!2 to ack here · /ack all")
+	roomChatOpen(h, "beta")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "!1 to ack here · /ack all")
 }
 
 func TestRoomAckPickerOnAnOlderBrokerSaysAllIsNotAvailableHere(t *testing.T) {
