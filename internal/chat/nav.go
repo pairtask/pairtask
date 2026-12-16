@@ -480,19 +480,16 @@ func (m *Model) contactTone(key viewKey, c protocol.PairingContactView) (navTone
 	if k := m.pendingPairing(key); k != notPending {
 		return toneDown, k.words()
 	}
-	switch c.State {
-	case "unpaired":
-		return toneDown, "unpaired"
-	case "unreachable":
-		return toneAway, "away" + sinceLabel(c.StateSince)
-	}
-	if c.UnpairedAt != nil {
+	if c.State == "unpaired" || c.UnpairedAt != nil {
 		return toneDown, "unpaired"
 	}
-	switch stateOf(c).word { // the same state as /pair (#673)
-	case wordSyncCut:
+	word := stateOf(c).word // the same state as /pair (#673)
+	switch {
+	case word == wordSyncCut:
 		return toneAway, wordSyncCut
-	case wordNotSeen:
+	case c.State == "unreachable": // an older broker's word, without failure evidence
+		return toneAway, "away" + sinceLabel(c.StateSince)
+	case word == wordNotSeen:
 		return toneDown, wordNotSeen
 	}
 	return toneUp, ""
