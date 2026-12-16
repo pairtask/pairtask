@@ -484,12 +484,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.consent != nil { // the held-request preview takes every key first (#293)
 		return m.consentKey(msg)
 	}
-	if m.consentOpening != "" && msg.String() == "esc" {
-		m.cancelConsentOpening()
-		return nil
-	}
-	if m.confirming() { // a confirm row takes the next key, whatever it is (#673)
-		return m.shareConfirmKey(msg)
+	if cmd, handled := m.pendingKey(msg); handled {
+		return cmd
 	}
 	if cmd, handled := m.globalKey(msg); handled {
 		return cmd
@@ -600,4 +596,17 @@ func (m *Model) resize(size tea.WindowSizeMsg) {
 	for _, v := range m.conv.saved {
 		v.compose.setWidth(m.editorWidth(m.width >= boxMinWidth))
 	}
+}
+
+// pendingKey is a key something pending takes first: Esc while a held
+// request opens, and any key while the /pair screen asks y or n (#673).
+func (m *Model) pendingKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	if m.consentOpening != "" && msg.String() == "esc" {
+		m.cancelConsentOpening()
+		return nil, true
+	}
+	if m.confirming() {
+		return m.shareConfirmKey(msg), true
+	}
+	return nil, false
 }
