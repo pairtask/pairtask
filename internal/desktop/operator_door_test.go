@@ -3,8 +3,12 @@ package desktop_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -22,15 +26,48 @@ import (
 // chatSession opens the chat's own operator session on dir's node.
 func chatSession(t *testing.T, dir string) chat.Transport {
 	t.Helper()
-	tr, info, err := chat.SocketDialer(desktop.OperatorSocketPath(dir), 5*time.Second)(context.Background())
-	if err != nil {
-		t.Fatal("the chat can't open its session on the node:", err)
-	}
+	tr, info := dialDoor(t, desktop.OperatorSocketPath(dir))
 	t.Cleanup(func() { tr.Close() })
 	if len(info.Capabilities) == 0 {
 		t.Fatal("the session offers no capabilities")
 	}
 	return tr
+}
+
+// dialDoor opens the chat's session at path, as the chat does, trying
+// again while the door isn't listening yet: its socket file can be there a
+// moment before its listener (#669). Any other failure is fatal at once.
+func dialDoor(t *testing.T, path string) (chat.Transport, protocol.SessionInfo) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		tr, info, err := chat.SocketDialer(path, 5*time.Second)(context.Background())
+		if err == nil {
+			return tr, info
+		}
+		if !notListening(err) || time.Now().After(deadline) {
+			t.Fatal("the chat can't open its session on the node:", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// notListening: nothing listens at the door yet: no socket, or one whose
+// listener isn't up.
+func notListening(err error) bool {
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, fs.ErrNotExist)
+}
+
+// doorListens: the door at path takes a connection, not merely exists.
+func doorListens(path string) func() bool {
+	return func() bool {
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			return false
+		}
+		conn.Close()
+		return true
+	}
 }
 
 // nextEvent is the next frame of kind on the session, within 5 s.
@@ -62,7 +99,7 @@ func TestOperatorDoorIsPrivateAndServesTheChatSession(t *testing.T) {
 	n := ownerOf(t, dir)
 	defer n.Close()
 	path := desktop.OperatorSocketPath(dir)
-	eventually(t, "the operator door opens", func() bool { _, err := os.Stat(path); return err == nil })
+	eventually(t, "the operator door opens", doorListens(path))
 	tr := chatSession(t, dir)
 	info, err := os.Stat(path)
 	if err != nil {
@@ -90,7 +127,7 @@ func TestOperatorDoorTakesASignedSendFromTheNodesOwnKeys(t *testing.T) {
 	n := ownerOf(t, dir)
 	defer n.Close()
 	socket := desktop.OperatorSocketPath(dir)
-	eventually(t, "the operator door opens", func() bool { _, err := os.Stat(socket); return err == nil })
+	eventually(t, "the operator door opens", doorListens(socket))
 	macAgent(t, dir, "claude-code")
 	keys := filepath.Join(dir, desktop.PersonDir)
 	if _, err := personkey.Create(keys); err != nil {
@@ -138,7 +175,7 @@ func TestOperatorDoorReopensForTheNextOwner(t *testing.T) {
 	dir := shortDir(t)
 	first := ownerOf(t, dir)
 	path := desktop.OperatorSocketPath(dir)
-	eventually(t, "the first owner's door opens", func() bool { _, err := os.Stat(path); return err == nil })
+	eventually(t, "the first owner's door opens", doorListens(path))
 	chatSession(t, dir)
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
@@ -174,7 +211,7 @@ func TestTerminalChatAndAppShareReadState(t *testing.T) {
 	dir := shortDir(t)
 	n := ownerOf(t, dir)
 	defer n.Close()
-	eventually(t, "the operator door opens", func() bool { _, err := os.Stat(desktop.OperatorSocketPath(dir)); return err == nil })
+	eventually(t, "the operator door opens", doorListens(desktop.OperatorSocketPath(dir)))
 	agent := macAgent(t, dir, "claude-code")
 	id := send(t, agent, bridge.SendRequest{To: "operator", Text: "read me in either place"})
 	eventually(t, "the app sees the message waiting", func() bool { return unacknowledged(t, n) == 1 })
@@ -197,7 +234,7 @@ func TestTerminalChatHistorySurvivesARestartOnce(t *testing.T) {
 	dir := shortDir(t)
 	start := func() *desktop.Node {
 		n := ownerOf(t, dir)
-		eventually(t, "the operator door opens", func() bool { _, err := os.Stat(desktop.OperatorSocketPath(dir)); return err == nil })
+		eventually(t, "the operator door opens", doorListens(desktop.OperatorSocketPath(dir)))
 		return n
 	}
 	copies := func(id string) int {

@@ -17,11 +17,12 @@ export PATH="/usr/local/go/bin:$PATH" GOTOOLCHAIN=local CGO_ENABLED=0
 cd /root/build
 go mod download
 go mod verify
-# Each package gets 1800s here: the server suite took 821s on the ARM
-# image builder and passed 1200s on a slower runner with no test hung
-# (2026-11-30). Tests keep their own deadlines, so a hang still fails
-# within the budget; the images job allows 60 minutes for all of it.
-go test ./... -timeout=1800s
+# Each go test gets 1800s here, and tests keep their own deadlines, so a
+# hang still fails within the budget; the images job allows 60 minutes for
+# all of it. internal/server, the long pole, ran into its 1800s on slow ARM
+# runners (#667): it runs as three groups of its tests beside the other
+# packages, each test exactly once (go-test-groups.py).
+python3 infra/image/go-test-groups.py
 # Internal programs live off PATH in /usr/local/lib/pairtask; the CLI is `pairtask` (and `pk`).
 install -d -m 0755 /usr/local/lib/pairtask
 # A release build names its release in every program ("v1254"), the same
