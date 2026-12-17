@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"time"
@@ -56,8 +57,41 @@ func (o *OperatorServer) handleOperator(ctx context.Context, conn net.Conn) {
 		o.runSession(ctx, operatorSessionPeer{conn: conn, r: r, uid: uid}, msg)
 		return
 	}
+	if msg.Type == protocol.TypeOperatorFiles && protocol.FilesStream(msg.FilesRequest) {
+		o.serveFiles(ctx, conn, r, uid, msg)
+		return
+	}
 	o.reply(conn, o.hub.SubmitOperator(ctx, uid, msg))
 }
+
+// serveFiles serves an offer or a save (#640): an offer's bytes follow
+// its frame, already partly in r; a save's follow the answer. A save that
+// can't be written in full is cut short, so the caller never mistakes it
+// for the file.
+func (o *OperatorServer) serveFiles(ctx context.Context, conn net.Conn, r *bufio.Reader, uid int, msg protocol.Message) {
+	conn.SetReadDeadline(time.Now().Add(filesTimeout))
+	answer, file := o.hub.OperatorFilesStream(ctx, uid, msg, r)
+	conn.SetReadDeadline(time.Time{})
+	if file == nil {
+		o.reply(conn, answer)
+		return
+	}
+	defer file.Close()
+	conn.SetWriteDeadline(time.Now().Add(filesTimeout))
+	w := bufio.NewWriter(conn)
+	if err := protocol.WriteFrame(w, answer); err != nil {
+		return
+	}
+	if _, err := io.CopyN(w, file, answer.FilesResult.Body); err != nil {
+		o.log.Warn("operator save cut short", "error", err)
+		return
+	}
+	w.Flush()
+}
+
+// filesTimeout bounds moving one file over the operator socket: 25 MiB
+// takes well under a second locally.
+const filesTimeout = 2 * time.Minute
 
 func (o *OperatorServer) audit(ctx context.Context, uid int, result, detail string) {
 	if err := o.hub.AuditConnection(ctx, uid, result, detail); err != nil {

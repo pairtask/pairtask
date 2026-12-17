@@ -735,6 +735,7 @@ var operatorOnly = map[string]string{
 	protocol.TypeOperatorPairing:   "pairing is operator-only",
 	protocol.TypeOperatorInvite:    "invites are operator-only",
 	protocol.TypeOperatorContact:   "contact messages are operator-only",
+	protocol.TypeOperatorFiles:     "files are the operator's",
 	protocol.TypeOperatorSpace:     "spaces are operator-only",
 	protocol.TypeOperatorAttention: "do-not-disturb is set by the operator",
 }

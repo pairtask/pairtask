@@ -12,12 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
-	"golang.org/x/sys/unix"
+	"github.com/pairtask/pairtask/internal/safefile"
 )
 
 // Receiving a file (#640). An accepted offer is pulled a chunk at a time,
@@ -545,95 +544,53 @@ func (p *PeerMessages) OpenReleased(ctx context.Context, offerID, agent string, 
 // SaveFile copies a verified file to dest: a new file only, never through
 // a symlink, mode 0600 and never executable.
 func (p *PeerMessages) SaveFile(ctx context.Context, offerID, dest string, now time.Time) error {
-	f, err := p.verified(ctx, offerID, now)
+	src, f, err := p.OpenVerified(ctx, offerID, now)
 	if err != nil {
 		return err
 	}
-	src, err := p.receivedPath(inboxDir, f.Contact, offerID)
+	defer src.Close()
+	out, err := safefile.CreateNew(dest)
 	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnsafeDestination, err)
+	}
+	if err := out.CopyFrom(src); err != nil {
 		return err
 	}
-	if err := copyNew(src, dest); err != nil {
-		return err
-	}
-	_, err = p.db.ExecContext(ctx, `UPDATE file_offers_in SET saved_at = ?3 WHERE contact = ?1 AND offer_id = ?2`, f.Contact, offerID, msgStamp(now))
-	return err
+	return p.markSaved(ctx, f, now)
 }
 
 // ErrUnsafeDestination is a save to a path that goes through a symlink
 // or isn't a new file in a real directory.
-var ErrUnsafeDestination = errors.New("files: save only as a new file in a real directory, never through a symlink")
+var ErrUnsafeDestination = safefile.ErrUnsafe
 
-// copyNew copies src to dest, a new file only. The directory is reached
-// one component at a time from the root, each opened without following a
-// symlink, and the file is created relative to that handle, so nothing
-// swapped in along the way is followed. The only symlinks crossed are the
-// system's own at the root, owned by root, such as macOS's /var and /tmp.
-func copyNew(src, dest string) error {
-	if !filepath.IsAbs(dest) || filepath.Clean(dest) != dest || filepath.Base(dest) == string(filepath.Separator) {
-		return fmt.Errorf("%w: the destination must be a clean absolute path", ErrUnsafeDestination)
+// OpenVerified opens a verified file for this side's operator, who saves
+// it themselves.
+func (p *PeerMessages) OpenVerified(ctx context.Context, offerID string, now time.Time) (*os.File, IncomingFile, error) {
+	f, err := p.verified(ctx, offerID, now)
+	if err != nil {
+		return nil, f, err
 	}
-	dirfd, err := openDirNoFollow(filepath.Dir(dest))
+	path, err := p.receivedPath(inboxDir, f.Contact, offerID)
+	if err != nil {
+		return nil, f, err
+	}
+	h, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	return h, f, err
+}
+
+// MarkSaved records that the operator saved a verified file: only once
+// they wrote it out.
+func (p *PeerMessages) MarkSaved(ctx context.Context, offerID string, now time.Time) error {
+	f, err := p.verified(ctx, offerID, now)
 	if err != nil {
 		return err
 	}
-	defer unix.Close(dirfd)
-	in, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	name := filepath.Base(dest)
-	fd, err := unix.Openat(dirfd, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnsafeDestination, err)
-	}
-	out := os.NewFile(uintptr(fd), dest)
-	_, err = io.Copy(out, in)
-	if err == nil {
-		err = out.Sync()
-	}
-	if cerr := out.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		unix.Unlinkat(dirfd, name, 0)
-	}
+	return p.markSaved(ctx, f, now)
+}
+
+func (p *PeerMessages) markSaved(ctx context.Context, f IncomingFile, now time.Time) error {
+	_, err := p.db.ExecContext(ctx, `UPDATE file_offers_in SET saved_at = ?3 WHERE contact = ?1 AND offer_id = ?2`, f.Contact, f.OfferID, msgStamp(now))
 	return err
-}
-
-// openDirNoFollow opens an absolute directory without following any
-// symlink on the way, except a root-owned one directly under the root.
-func openDirNoFollow(dir string) (int, error) {
-	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return -1, err
-	}
-	parts := strings.Split(strings.TrimPrefix(dir, "/"), "/")
-	for i, part := range parts {
-		if part == "" {
-			continue
-		}
-		next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if err != nil && i == 0 && systemLink(fd, part) {
-			next, err = unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-		}
-		unix.Close(fd)
-		if err != nil {
-			return -1, fmt.Errorf("%w: %s: %v", ErrUnsafeDestination, part, err)
-		}
-		fd = next
-	}
-	return fd, nil
-}
-
-// systemLink: name, directly under the root, is a symlink root owns.
-func systemLink(rootfd int, name string) bool {
-	var st unix.Stat_t
-	if err := unix.Fstatat(rootfd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		return false
-	}
-	return st.Mode&unix.S_IFMT == unix.S_IFLNK && st.Uid == 0
 }
 
 // ExpireFiles ends what passed its expiry: offers stop standing and their
