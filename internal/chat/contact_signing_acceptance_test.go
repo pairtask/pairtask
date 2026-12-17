@@ -6,11 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/signing"
 )
 
-func contactSigningFixture(t *testing.T) (protocol.ContactMessageView, signingView) {
+func contactSigningFixture(t *testing.T, offers ...messaging.Offer) (protocol.ContactMessageView, signingView) {
 	t.Helper()
 	_, person, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -30,8 +31,12 @@ func contactSigningFixture(t *testing.T) (protocol.ContactMessageView, signingVi
 	row := protocol.ContactMessageView{ID: "signed-contact-row", Contact: contact, Direction: "in",
 		CreatedAt: now, Text: "signed content", To: []string{"our-agent"},
 		ReplyID: "parent", ReplySide: protocol.ReplyByReceiver}
+	if len(offers) > 0 {
+		row.Files = []protocol.FileRef{{Path: "notes", Size: 5, SHA256: strings.Repeat("a", 64)}}
+		row.Offers = offers
+	}
 	header := signing.Header{MessageID: row.ID, SenderKind: signing.SenderOperator, SenderID: protocol.OperatorID,
-		Workspace: contact, Recipients: (protocol.PeerLink{Receiver: own, To: row.To}).Recipients(),
+		Workspace: contact, Recipients: (protocol.PeerLink{Receiver: own, To: row.To, Files: row.Files, Offers: row.Offers}).Recipients(),
 		InReplyTo: "receiver:parent", CreatedAt: now, TextHash: signing.TextHash(row.Text)}
 	row.Seal = protocol.EncodeSeal(signing.Sign(device, []signing.Cert{cert}, personPublic, header))
 	view := signingView{own: own, roots: []protocol.SigningRoot{{KeyID: signing.KeyID(personPublic), Person: true,
@@ -99,5 +104,21 @@ func TestContactSigningAcceptanceChatBindsContactRecipientsAndReply(t *testing.T
 				t.Fatalf("changed signed contact field accepted: %+v", got)
 			}
 		})
+	}
+}
+
+func TestContactSigningBindsFileOffer(t *testing.T) {
+	offer := messaging.Offer{ID: strings.Repeat("a", 32), Expires: time.Now().UTC().Truncate(time.Millisecond).Add(time.Hour)}
+	row, roots := contactSigningFixture(t, offer)
+	if got := verifyContactRow(row, roots); got.State != signing.Verified {
+		t.Fatalf("intact offer: %+v", got)
+	}
+	row.Offers[0].Exec = true
+	if got := verifyContactRow(row, roots); got.State != signing.Invalid {
+		t.Fatalf("changed executable flag: %+v", got)
+	}
+	row.Offers = nil
+	if got := verifyContactRow(row, roots); got.State != signing.Invalid {
+		t.Fatalf("stripped offer: %+v", got)
 	}
 }
