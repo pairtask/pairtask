@@ -646,9 +646,9 @@ func (p *PeerMessages) markSaved(ctx context.Context, f IncomingFile, now time.T
 
 // ExpireFiles ends what passed its expiry: offers stop standing and their
 // snapshots go; received files, fetched or not, go too; so do uploads
-// never offered.
+// never offered, and any file no row keeps any more. Collect runs it.
 func (p *PeerMessages) ExpireFiles(ctx context.Context, now time.Time) error {
-	return errors.Join(p.expireOffered(ctx, now), p.expireReceived(ctx, now), p.expireUploads(now))
+	return errors.Join(p.expireOffered(ctx, now), p.expireReceived(ctx, now), p.expireUploads(now), p.sweepFiles(ctx, now))
 }
 
 func (p *PeerMessages) expireOffered(ctx context.Context, now time.Time) error {
