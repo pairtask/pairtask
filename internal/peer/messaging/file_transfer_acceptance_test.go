@@ -140,9 +140,12 @@ func TestFileTransferAcceptanceResumesAfterRestart(t *testing.T) {
 	f.closed(t, id, "worker")
 	sessionOK(t, f.receiver.db.Close())
 	f.receiver = fileSide(t, sessionDB(t, f.path), sessionContact)
-	pulls := f.pulls(t)
-	if len(pulls) == 0 || pulls[0].Offer != id || pulls[0].Offset != m.ChunkBytes {
-		t.Fatalf("lost durable prefix: %+v", pulls)
+	pull := f.nextFilePull(t)
+	if pull.Offer != id {
+		t.Fatalf("resumed wrong offer %q", pull.Offer)
+	}
+	if pull.Offset != m.ChunkBytes {
+		t.Fatalf("lost durable prefix: %+v", pull)
 	}
 	f.checkRoomProgress(t)
 	for range 14 {
@@ -151,10 +154,39 @@ func TestFileTransferAcceptanceResumesAfterRestart(t *testing.T) {
 		}
 		f.round(t)
 	}
-	row := f.incoming(t, id)
-	if row.State != "verified" || row.Label != oddFileLabel || row.Size != int64(len(want)) || row.SHA256 != fmt.Sprintf("%x", sha256.Sum256(want)) {
-		t.Fatalf("verified metadata: %+v", row)
+	f.checkSnapshot(t, id, want)
+	f.checkReleasedBytes(t, id, want)
+}
+
+func (f filePair) nextFilePull(t *testing.T) m.Pull {
+	t.Helper()
+	pulls := f.pulls(t)
+	if len(pulls) == 0 {
+		t.Fatal("no pending pull for unfinished file")
 	}
+	return pulls[0]
+}
+
+func (f filePair) checkSnapshot(t *testing.T, id string, want []byte) {
+	t.Helper()
+	row := f.incoming(t, id)
+	if row.State != "verified" {
+		t.Fatalf("state %q", row.State)
+	}
+	if row.Label != oddFileLabel {
+		t.Fatalf("changed label %q", row.Label)
+	}
+	if row.Size != int64(len(want)) {
+		t.Fatalf("snapshot size %d, want %d", row.Size, len(want))
+	}
+	if row.SHA256 != fmt.Sprintf("%x", sha256.Sum256(want)) {
+		t.Fatalf("snapshot digest %q", row.SHA256)
+	}
+}
+
+func (f filePair) checkReleasedBytes(t *testing.T, id string, want []byte) {
+	t.Helper()
+	ctx := t.Context()
 	f.closed(t, id, "worker")
 	sessionOK(t, f.in().ReleaseFile(ctx, id, "worker", sessionAt))
 	f.closed(t, id, "other")
@@ -180,9 +212,12 @@ func (f filePair) checkRoomProgress(t *testing.T) {
 	if len(recv.received) != 1 || recv.received[0].Room != "ops" {
 		t.Fatal("pending transfer delayed room join beyond one round")
 	}
-	pulls := f.pulls(t)
-	if len(pulls) == 0 || pulls[0].Offset <= m.ChunkBytes || pulls[0].Offset > (1+m.RoundChunks)*m.ChunkBytes {
-		t.Fatalf("unbounded or stalled transfer: %+v", pulls)
+	offset := f.nextFilePull(t).Offset
+	if offset <= m.ChunkBytes {
+		t.Fatalf("transfer stalled at %d", offset)
+	}
+	if offset > (1+m.RoundChunks)*m.ChunkBytes {
+		t.Fatalf("transfer exceeded one round at %d", offset)
 	}
 }
 
