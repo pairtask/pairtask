@@ -145,7 +145,7 @@ func (p *PeerMessages) Queue(ctx context.Context, o messaging.Outgoing) (messagi
 	if err := p.localOnly(); err != nil {
 		return messaging.Row{}, err
 	}
-	m := messaging.Message{ID: o.ID, Text: o.Text, From: o.From, To: o.To, ReplyTo: o.ReplyTo, Review: o.Review, Seal: o.Seal, Files: o.Files}
+	m := messaging.Message{ID: o.ID, Text: o.Text, From: o.From, To: o.To, ReplyTo: o.ReplyTo, Review: o.Review, Seal: o.Seal, Files: o.Files, Offers: o.Offers}
 	if !validOutgoing(m) {
 		return messaging.Row{}, fmt.Errorf("%w: ID, text, routing or file references", messaging.ErrInvalid)
 	}
@@ -170,7 +170,7 @@ func validOutgoing(m messaging.Message) bool {
 	if !messaging.ValidID(m.ID) || !messaging.ValidText(m.Text) {
 		return false
 	}
-	return messaging.ValidRouting(m) && validAsk(m) && validFiles(m)
+	return messaging.ValidRouting(m) && validAsk(m) && validFiles(m) && validOffers(m)
 }
 
 // validAsk: no review request, or one within the rules.
@@ -211,6 +211,9 @@ func queueIn(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error)
 		return row, err
 	}
 	if err := sameFiles(ctx, tx, o.key, o.m.Files); err != nil {
+		return messaging.Row{}, err
+	}
+	if err := sameOffers(ctx, tx, o.key, o.m.Offers); err != nil {
 		return messaging.Row{}, err
 	}
 	if err := sameRoom(ctx, tx, row, o.m); err != nil {

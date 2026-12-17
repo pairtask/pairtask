@@ -410,6 +410,8 @@ func encoderOf(m Message) func(Message) ([]byte, error) {
 	switch {
 	case hasRoom(m):
 		return EncodeRoom
+	case len(m.Offers) > 0:
+		return EncodeOffers
 	case len(m.Files) > 0:
 		return EncodeRefs
 	case m.Review != nil:
@@ -501,6 +503,7 @@ var frameDecoders = map[byte]struct {
 	FrameReviewAsk: {ReviewVersion, DecodeReviewAsk},
 	FrameRefs:      {RefsVersion, DecodeRefs},
 	FrameRoom:      {RoomVersion, DecodeRoom},
+	FrameOffers:    {OfferVersion, DecodeOffers},
 }
 
 // answerMessage stores, then answers; a store failure ends the session

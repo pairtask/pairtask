@@ -54,8 +54,11 @@ func decodeRoutedFields(frame []byte) ([][]byte, bool, error) {
 }
 
 // fieldsVersionOf is the first version that carries m's later fields: its
-// room, person or operator flag; 0 for a message without any.
+// offers, room, person or operator flag; 0 for a message without any.
 func fieldsVersionOf(m Message) byte {
+	if len(m.Offers) > 0 {
+		return OfferVersion
+	}
 	if m.Operator {
 		return EveryoneVersion
 	}

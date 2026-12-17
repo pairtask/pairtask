@@ -63,7 +63,7 @@ func (p *PeerMessages) collectContact(ctx context.Context, contact string, now t
 	defer tx.Rollback()
 	for _, step := range []func(context.Context, *sql.Tx, string, time.Time) error{
 		expireQueued, expireReceipts, expireAsks, expireConsentFor, collectText, pruneConsentPayloads, raiseFloor, pruneRouting,
-		collectAsks, pruneOutcomes, reclaimConsentRate, pruneClaims, pruneFiles, pruneRoomsStep,
+		collectAsks, pruneOutcomes, reclaimConsentRate, pruneClaims, pruneFiles, pruneOffers, pruneRoomsStep,
 	} {
 		if err := step(ctx, tx, contact, now); err != nil {
 			return err

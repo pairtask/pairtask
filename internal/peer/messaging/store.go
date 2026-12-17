@@ -24,6 +24,9 @@ type Outgoing struct {
 	Seal []byte
 	// Files, sent only at RefsVersion: the files the sender names (#419).
 	Files []FileRef `json:"files,omitempty"`
+	// Offers, sent only at OfferVersion: the files among Files offered to
+	// the contact (#640).
+	Offers []Offer `json:"offers,omitempty"`
 	// Room, sent only at RoomVersion: the sender's local room this
 	// message belongs to (#622).
 	Room string `json:"room,omitempty"`

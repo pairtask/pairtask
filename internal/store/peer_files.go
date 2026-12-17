@@ -129,13 +129,16 @@ func withFiles(ctx context.Context, q rowQuerier, rows []messaging.Row) error {
 	return nil
 }
 
-// withKept gives rows what is kept beside them: their seals and their
-// file references.
+// withKept gives rows what is kept beside them: their seals, their file
+// references and offers, and their rooms.
 func withKept(ctx context.Context, q rowQuerier, rows []messaging.Row) error {
 	if err := withSeals(ctx, q, rows); err != nil {
 		return err
 	}
 	if err := withFiles(ctx, q, rows); err != nil {
+		return err
+	}
+	if err := withOffers(ctx, q, rows); err != nil {
 		return err
 	}
 	return withRooms(ctx, q, rows)

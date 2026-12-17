@@ -229,7 +229,7 @@ var inboundChecks = []inboundCheck{
 		if !validSequence(m.N) || !messaging.ValidID(m.ID) {
 			return true, nil
 		}
-		return !messaging.ValidRouting(m) || !validAsk(m) || !validFiles(m), nil
+		return !messaging.ValidRouting(m) || !validAsk(m) || !validFiles(m) || !validOffers(m), nil
 	}},
 	{messaging.ReasonInvalidSeal, sealRefuses},
 	{messaging.ReasonNotShared, func(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
