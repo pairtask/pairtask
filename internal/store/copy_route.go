@@ -97,12 +97,15 @@ func relaySealed(seal []byte) bool {
 	return err == nil && parsed.Header.SenderKind == signing.SenderRelay
 }
 
-// sealsCarried refuses, at queueing, any message for a contact whose known
-// version predates seals: it would arrive with its seal stripped, and
-// nothing goes out unsigned (#662).
-func sealsCarried(ctx context.Context, tx *sql.Tx, o outgoing) error {
+// sealsCarried refuses, at queueing, a signed message for a contact whose
+// known version predates seals: it would arrive with its seal stripped,
+// and nothing goes out unsigned (#662).
+func sealsCarried(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) error {
+	if len(m.Seal) == 0 && m.From != messaging.SystemSender { // pairtask's own notices count as signed: they always are where a key is
+		return nil
+	}
 	var version int
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(peer_version, 0) FROM peer_contacts WHERE identity_key = ?`, o.key.contact).Scan(&version)
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(peer_version, 0) FROM peer_contacts WHERE identity_key = ?`, contact).Scan(&version)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -113,14 +116,16 @@ func sealsCarried(ctx context.Context, tx *sql.Tx, o outgoing) error {
 }
 
 // endUnsealed ends, for a session at a version before seals, every queued
-// message to the contact: refused for good, never sent with its seal
-// stripped.
+// signed message to the contact, and pairtask's own notices: refused for
+// good, never sent with a seal stripped.
 func endUnsealed(ctx context.Context, tx *sql.Tx, s refsSession) error {
 	if s.version == 0 || s.version >= messaging.SealVersion {
 		return nil
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE peer_messages SET state = 'refused', class = ?2, reason = ?3
-WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out' AND state = 'queued'`,
-		s.contact, messaging.Terminal, messaging.ReasonPeerTooOld)
+WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out' AND state = 'queued'
+    AND (COALESCE(from_agent, '') = ?4 OR EXISTS (SELECT 1 FROM peer_message_seals x WHERE x.contact = peer_messages.contact
+        AND x.pairing_epoch = peer_messages.pairing_epoch AND x.direction = 'out' AND x.message_id = peer_messages.message_id))`,
+		s.contact, messaging.Terminal, messaging.ReasonPeerTooOld, messaging.SystemSender)
 	return err
 }

@@ -8,8 +8,8 @@ import (
 // Seals (#115), version 10: a message travels with its sender's seal, the
 // signed header internal/signing checks. The frame wraps the one the
 // message would otherwise go as, so plain, routed and review messages carry
-// a seal alike; a peer before version 10 gets the inner frame alone, and
-// the sender records that the seal didn't travel.
+// a seal alike. A signed message never goes to a peer before version 10
+// (#662): its seal would be stripped, and nothing goes out unsigned.
 
 const (
 	// SealVersion is the first version that carries seals.

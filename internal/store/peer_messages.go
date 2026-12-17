@@ -261,7 +261,6 @@ var newChecks = []func(context.Context, *sql.Tx, outgoing) error{
 	},
 	func(ctx context.Context, tx *sql.Tx, o outgoing) error { return o.senderMaySpeak(ctx, tx) },
 	refsCarried,
-	sealsCarried,
 	offersCarried,
 	copiesCarried,
 	roomsCarried,
@@ -296,6 +295,9 @@ func queueNew(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error
 		if m.Seal = o.sealer(o.key.contact, m); len(m.Seal) == 0 {
 			return messaging.Row{}, ErrNotSigned
 		}
+	}
+	if err := sealsCarried(ctx, tx, o.key.contact, m); err != nil {
+		return messaging.Row{}, err
 	}
 	if len(m.Origin) > 0 && !messaging.CopyFits(m) {
 		return messaging.Row{}, fmt.Errorf("%w: too large to carry with both its seals", messaging.ErrInvalid)

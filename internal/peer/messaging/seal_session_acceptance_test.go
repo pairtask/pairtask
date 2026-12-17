@@ -20,64 +20,27 @@ type v9PeerStore interface {
 type legacySealPeer struct{ v9PeerStore }
 
 func TestSealSessionAcceptanceNewAndV9BothDirections(t *testing.T) {
-	newSide, _ := sessionFixture(t)
-	oldSide, _ := sessionFixture(t)
-	ctx := context.Background()
-	seal := []byte("opaque signature from new side")
-	_, err := newSide.PeerMessages().Queue(ctx, messaging.Outgoing{
-		Contact: sessionContact, ID: "new-to-old", Text: "legacy recipient", Now: sessionAt, Seal: seal,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = oldSide.PeerMessages().Queue(ctx, messaging.Outgoing{
-		Contact: sessionContact, ID: "old-to-new", Text: "unsigned sender", Now: sessionAt,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessionSuccess(t, sessionExchange(t, newSide.PeerMessages(), legacySealPeer{oldSide.PeerMessages()}, 0))
-	assertNewSideLegacyRows(t, sessionRows(t, newSide.PeerMessages(), 2), seal)
-	assertOldSideLegacyRows(t, sessionRows(t, oldSide.PeerMessages(), 2))
-}
-
-func assertNewSideLegacyRows(t *testing.T, rows []messaging.Row, seal []byte) {
-	t.Helper()
-	for _, row := range rows {
-		switch row.ID {
-		case "new-to-old":
-			assertDowngradedSenderRow(t, row, seal)
-		case "old-to-new":
-			assertUnsignedLegacyRow(t, row)
-		default:
-			t.Fatalf("unexpected new-side row: %+v", row)
-		}
-	}
-}
-
-func assertDowngradedSenderRow(t *testing.T, row messaging.Row, seal []byte) {
-	t.Helper()
-	if row.State != messaging.StateDelivered || !row.SealDowngraded {
-		t.Fatalf("new sender lost downgrade status: %+v", row)
-	}
-	if !bytes.Equal(row.Seal, seal) {
-		t.Fatalf("new sender lost original seal: %+v", row)
-	}
-}
-
-func assertUnsignedLegacyRow(t *testing.T, row messaging.Row) {
-	t.Helper()
-	if row.Direction != messaging.DirIn || len(row.Seal) != 0 {
-		t.Fatalf("legacy message appeared signed: %+v", row)
-	}
-}
-
-func assertOldSideLegacyRows(t *testing.T, rows []messaging.Row) {
-	t.Helper()
-	for _, row := range rows {
-		if row.ID == "new-to-old" {
-			assertUnsignedLegacyRow(t, row)
-		}
+	for _, dial := range []bool{false, true} {
+		t.Run(map[bool]string{false: "serve", true: "dial"}[dial], func(t *testing.T) {
+			newSide, _ := sessionFixture(t)
+			oldSide, _ := sessionFixture(t)
+			post, _ := sealOperatorMessage(t, sealBaseInbound(), sealSigner{"sender-person", "sender-device", sessionContact})
+			_, err := newSide.PeerMessages().Queue(t.Context(), messaging.Outgoing{Contact: sessionContact, ID: post.ID, Text: post.Text, Now: sessionAt, Seal: post.Seal})
+			sessionOK(t, err)
+			var left, right messaging.Store = newSide.PeerMessages(), legacySealPeer{oldSide.PeerMessages()}
+			if !dial {
+				left, right = right, left
+			}
+			sessionSuccess(t, sessionExchange(t, left, right, 0))
+			sessionRows(t, oldSide.PeerMessages(), 0)
+			row := legacyRow(t, newSide, 1, post.ID)
+			if row.State != messaging.StateRefused || row.Refusal.Class != messaging.Terminal || row.Refusal.Reason != messaging.ReasonPeerTooOld {
+				t.Fatalf("v9 delivery: state %s refusal %+v", row.State, row.Refusal)
+			}
+			if row.SealDowngraded || !bytes.Equal(row.Seal, post.Seal) {
+				t.Fatal("refusal stripped or downgraded the operator seal")
+			}
+		})
 	}
 }
 
