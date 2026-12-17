@@ -16,6 +16,11 @@ const (
 	FrameCopySealed byte = 50
 )
 
+// ReasonPeerTooOld is the terminal refusal of a relay's copy for a
+// contact whose version can't carry its author's seal: it is never sent
+// without it.
+const ReasonPeerTooOld = "peer_too_old"
+
 var copySealedShape = shape{FrameCopySealed, 3}
 
 // EncodeCopySealed wraps a message frame with its relay's seal and its

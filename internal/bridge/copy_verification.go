@@ -59,15 +59,17 @@ func readCopy(msg protocol.Message, self reader, now time.Time) (copyCheck, *pro
 	if err != nil {
 		return copyCheck{}, invalidCopy("unreadable seal")
 	}
-	originBytes, err := protocol.DecodeSealBytes(msg.Remote.Origin)
-	if err != nil {
+	c := copyCheck{msg: msg, self: self, relay: relay, text: frameText(msg.Payload), now: now}
+	if msg.Remote.Origin == "" {
+		return c, nil // a post that reached its relay unsigned: only the relay's word
+	}
+	if c.originBytes, err = protocol.DecodeSealBytes(msg.Remote.Origin); err != nil {
 		return copyCheck{}, invalidCopy("unreadable original seal")
 	}
-	origin, err := signing.ParseSeal(originBytes)
-	if err != nil {
+	if c.origin, err = signing.ParseSeal(c.originBytes); err != nil {
 		return copyCheck{}, invalidCopy("unreadable original seal")
 	}
-	return copyCheck{msg: msg, self: self, relay: relay, origin: origin, originBytes: originBytes, text: frameText(msg.Payload), now: now}, nil
+	return c, nil
 }
 
 func invalidCopy(reason string) *protocol.Verification {
@@ -132,6 +134,9 @@ func (c copyCheck) link() protocol.PeerLink {
 // when the author's seal verifies here and signed this post; the relay's
 // when that seal holds but its key isn't pinned here; invalid otherwise.
 func (c copyCheck) author(roots []protocol.SigningRoot) *protocol.Verification {
+	if len(c.originBytes) == 0 {
+		return c.relayed()
+	}
 	if !c.originSigned() {
 		return invalidCopy("the original seal is not this post's")
 	}
