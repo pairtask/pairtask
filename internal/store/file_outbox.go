@@ -239,30 +239,21 @@ func (p *PeerMessages) snapshot(id string, content io.Reader, label string) (sna
 		return snapshotFile{}, err
 	}
 	final := filepath.Join(dir, id)
-	tmp, err := ownTemp(final)
+	out, err := os.CreateTemp(dir, id+".*.tmp") // a new name of this writer's own, 0600
 	if err != nil {
 		return snapshotFile{}, err
 	}
-	snap, err := writeSnapshot(tmp, content)
+	defer os.Remove(out.Name()) // created here, so removing it takes nothing of another's
+	snap, err := writeSnapshot(out, content)
 	if err == nil {
-		err = publishNew(tmp, final)
+		err = publishNew(out.Name(), final)
 	}
-	os.Remove(tmp) // this writer's own; never another's
 	if err != nil {
 		return snapshotFile{}, err
 	}
 	snap.path = final
 	snap.exec = snap.exec || execLabel(label)
 	return snap, nil
-}
-
-// ownTemp is a temporary name beside final that only this writer uses.
-func ownTemp(final string) (string, error) {
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return final + "." + hex.EncodeToString(b) + ".tmp", nil
 }
 
 // publishNew gives the written file its final name without replacing one
@@ -277,13 +268,9 @@ func publishNew(tmp, final string) error {
 	return err
 }
 
-// writeSnapshot writes content to a new file at path, synced, refusing
+// writeSnapshot writes content to out, a file just created, synced and closed, refusing
 // one past MaxFileBytes.
-func writeSnapshot(path string, content io.Reader) (snapshotFile, error) {
-	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return snapshotFile{}, err
-	}
+func writeSnapshot(out *os.File, content io.Reader) (snapshotFile, error) {
 	snap, err := copySnapshot(out, content)
 	if err == nil && snap.size > messaging.MaxFileBytes {
 		err = ErrFileTooLarge
