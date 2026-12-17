@@ -58,7 +58,7 @@ func (h *Hub) admit(ctx context.Context, contact string) (messaging.Store, error
 	if err != nil {
 		return nil, err
 	}
-	return s, nil
+	return s.WithSealer(h.peerSealer(ctx)), nil
 }
 
 // errSpaceHeld is errSpacePaused when paused, else nil.

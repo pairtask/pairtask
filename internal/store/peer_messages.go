@@ -71,9 +71,19 @@ type PeerMessages struct {
 	own    *ownPresence // this node's kind and readers, shared (#497)
 	roster *joinRoster  // the verified maps' answer for join requests, shared (#628)
 	files  string       // where offered and received files are kept (#640); "" for none
+	// sealer signs, at offer, pairtask's own notices queued before they
+	// were signed (#662); set on a bound store by the hub, which holds the
+	// broker key.
+	sealer PeerSealer
 }
 
 var _ messaging.Store = (*PeerMessages)(nil)
+
+// WithSealer gives a bound store the broker's sealer for its notices.
+func (p *PeerMessages) WithSealer(sealer PeerSealer) *PeerMessages {
+	p.sealer = sealer
+	return p
+}
 
 // PeerMessages is the messaging store over this database.
 func (s *Store) PeerMessages() *PeerMessages {
@@ -529,6 +539,9 @@ func (p *PeerMessages) Offer(ctx context.Context, contact string, now time.Time,
 			return err
 		}
 		if err := endUnsealed(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
+			return err
+		}
+		if err := p.sealOrEnd(ctx, tx, contact); err != nil {
 			return err
 		}
 		if err := endUncarriedCopies(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
