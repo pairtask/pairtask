@@ -127,7 +127,7 @@ func TestGuestPersonPostKeepsTheHostsChatReadable(t *testing.T) {
 	operatorNoError(t, guest.f.db.QueryRow("SELECT pairing_epoch FROM peer_contacts WHERE identity_key=?", guest.key).Scan(&epoch))
 	reply := guest.f.signedSend(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: "room_post", ContactKey: guest.key,
 		ContactEpoch: epoch, Room: room, ContactText: "reply from person", InReplyTo: copy.MessageID,
-		MessageID: "9ca7a434-3b59-425e-ae31-601c2db31cee"})
+		ContactParent: copy.Remote.MessageID, MessageID: "9ca7a434-3b59-425e-ae31-601c2db31cee"})
 	operatorEqual(t, "person post result", reply.Type, protocol.TypeOperatorContactResult)
 	nextMessage(local)
 	post := checkChatTakes(t, host, "reply from person")

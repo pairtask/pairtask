@@ -63,7 +63,7 @@ func TestRemoteRoomPersonPastTwoFullHostInboxes(t *testing.T) {
 	operatorNoError(t, guest.f.db.QueryRow("SELECT pairing_epoch FROM peer_contacts WHERE identity_key=?", guest.key).Scan(&epoch))
 	req := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: "room_post", ContactKey: guest.key,
 		ContactEpoch: epoch, Room: room, InReplyTo: parent.MessageID, ContactText: "guest reply",
-		MessageID: "c4b30234-b05b-4746-9575-9027ab11a9b2"}
+		ContactParent: parent.Remote.MessageID, MessageID: "c4b30234-b05b-4746-9575-9027ab11a9b2"}
 	reply := guest.f.signedSend(req)
 	operatorEqual(t, "person post result", reply.Type, protocol.TypeOperatorContactResult)
 	checkHealthyRoomCopy(t, host, local, room)
