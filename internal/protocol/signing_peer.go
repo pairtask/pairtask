@@ -193,3 +193,22 @@ func ContactSealLink(msg Message) PeerLink {
 	}
 	return PeerLink{Receiver: msg.ContactKey, To: msg.ContactTo, Operator: msg.ContactOperator, Files: msg.Files}
 }
+
+// RelayedCopy: m is a room copy a workspace relays rather than its own
+// agent's message (#662): of its operator's post or a guest's.
+func RelayedCopy(m messaging.Message) bool {
+	return m.Room != "" && (m.From == "" || m.Author != nil)
+}
+
+// CopyAuthorSender is who a relayed copy's author is, as the relay's seal
+// names them: the agent that wrote it, or the operator.
+func CopyAuthorSender(m messaging.Message) string {
+	agent := m.From
+	if m.Author != nil {
+		agent = m.Author.Agent
+	}
+	if agent == "" {
+		return OperatorID
+	}
+	return agent
+}

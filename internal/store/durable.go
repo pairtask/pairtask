@@ -289,6 +289,11 @@ func readPending(ctx context.Context, tx *sql.Tx, id string, shows replayable) (
 	if len(messages) > MaxPendingMessages {
 		return nil, ErrInboxFull
 	}
+	for i := range messages {
+		if err := withCopyRoute(ctx, tx, &messages[i]); err != nil {
+			return nil, err
+		}
+	}
 	if err := shows.withAssignments(ctx, tx, messages, id); err != nil {
 		return nil, err
 	}

@@ -80,6 +80,9 @@ type SealStore interface {
 // seal from SealVersion on; before, the inner frame alone, and a seal
 // that couldn't travel is recorded.
 func (s Session) sealFrame(ctx context.Context, m Message, inner []byte) ([]byte, error) {
+	if len(m.Origin) > 0 { // carriesRoom held it to CopySealVersion
+		return EncodeCopySealed(inner, m.Seal, m.Origin)
+	}
 	if s.Version >= SealVersion {
 		return EncodeSealed(inner, m.Seal)
 	}
@@ -112,8 +115,9 @@ func (s Session) decodeSealed(frame []byte) (Message, error) {
 // when it keeps leaves too, RoomPersonVersion when it keeps people in
 // rooms, RoomMemberVersion when it keeps membership states,
 // EveryoneVersion when it keeps messages to its operator and agents
-// together, OfferVersion when it keeps file offers, and IdentityVersion
-// when it also exchanges identity.
+// together, OfferVersion when it keeps file offers, CopySealVersion when
+// it keeps relayed copies' original seals, and IdentityVersion when it
+// also exchanges identity.
 func sealVersionFor(st Store) byte {
 	for _, step := range sealLadder {
 		if !step.has(st) {
@@ -123,7 +127,7 @@ func sealVersionFor(st Store) byte {
 	if is, ok := st.(IdentityStore); ok && is.ExchangesIdentity() {
 		return IdentityVersion
 	}
-	return OfferVersion
+	return CopySealVersion
 }
 
 // sealLadder is each capability a store needs for the next version, in
@@ -144,6 +148,7 @@ var sealLadder = []struct {
 	{keepsRoomMembers, RoomPersonVersion},
 	{keepsEveryone, RoomMemberVersion},
 	{keepsOffers, EveryoneVersion},
+	{keepsOrigins, OfferVersion},
 }
 
 // sealSessionStore is a session's view of a store that keeps seals: its
