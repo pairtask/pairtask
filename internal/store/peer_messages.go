@@ -535,12 +535,12 @@ func (p *PeerMessages) Offer(ctx context.Context, contact string, now time.Time,
 		if err := holdForUpgrade(ctx, tx, contact, carried); err != nil {
 			return err
 		}
-		if err := endUncarriedRefs(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
-			return err
-		}
 		// Offers end first, so a message refused below for any reason never
 		// leaves a grant standing (#662).
 		if err := endUncarriedOffers(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
+			return err
+		}
+		if err := endUncarriedRefs(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
 			return err
 		}
 		if err := endUnsealed(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
