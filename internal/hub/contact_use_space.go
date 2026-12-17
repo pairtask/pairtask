@@ -71,13 +71,11 @@ func (h *Hub) startUseSpace(ctx context.Context, req operatorRequest, u useSpace
 	if err != nil {
 		return h.useSpaceDone(u, err)(ctx)
 	}
-	h.pair.workers.Add(1)
-	go func() {
-		defer h.pair.workers.Done()
+	h.pair.workers.Go(func() { // refused once shutdown began: nothing to release
 		netCtx, cancel := context.WithTimeout(h.pair.runCtx, useSpaceBudget)
 		defer cancel()
 		h.finishOperator(h.pair.runCtx, req, h.useSpaceDone(u, h.connectThrough(netCtx, u, intent)))
-	}()
+	})
 	return answerLater
 }
 

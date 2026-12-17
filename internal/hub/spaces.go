@@ -126,9 +126,7 @@ func (h *Hub) spaceOpFor(ctx context.Context, msg protocol.Message) (spaceHandle
 // then releases held, the space the job changed.
 func (h *Hub) startSpaceJob(req operatorRequest, job spaceJob, held string) {
 	runCtx := h.pair.runCtx
-	h.pair.workers.Add(1)
-	go func() {
-		defer h.pair.workers.Done()
+	if !h.pair.workers.Go(func() {
 		net, cancelNet := context.WithTimeout(runCtx, AttemptBudget)
 		defer cancelNet()
 		local, cancelLocal := context.WithTimeout(context.WithoutCancel(runCtx), AttemptBudget+PairingGrace)
@@ -141,7 +139,9 @@ func (h *Hub) startSpaceJob(req operatorRequest, job spaceJob, held string) {
 			}
 			return spaceAnswer(req.msg.MessageID, result)
 		})
-	}()
+	}) {
+		delete(h.spaceBusy, held) // shutdown began: no job holds it
+	}
 }
 
 func spaceJobError(err error) *routingError {

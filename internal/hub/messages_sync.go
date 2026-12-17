@@ -22,14 +22,14 @@ func (h *Hub) startMessageWorker(ctx context.Context) {
 		ticker = time.NewTicker(MessageActiveInterval)
 		tick = ticker.C
 	}
-	h.pair.workers.Add(1)
-	go func() {
-		defer h.pair.workers.Done()
+	if !h.pair.workers.Go(func() {
 		if ticker != nil {
 			defer ticker.Stop()
 		}
 		h.messageLoop(ctx, tick)
-	}()
+	}) {
+		stopTicker(ticker) // shutdown began: no worker
+	}
 }
 
 // messageSyncs bounds the sessions the worker runs at once, so an
