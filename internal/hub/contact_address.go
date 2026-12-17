@@ -199,9 +199,7 @@ type addressCheck struct {
 func (h *Hub) startAddressCheck(req operatorRequest, check addressCheck) {
 	probe := addressProbe{cfg: h.pair.cfg, identity: h.identity, pin: check.contact.IdentityKey, candidate: check.request.candidate}
 	runCtx := h.pair.runCtx
-	h.pair.workers.Add(1)
-	go func() {
-		defer h.pair.workers.Done()
+	if !h.pair.workers.Go(func() {
 		defer h.addresses.release(check.request)
 		netCtx, cancelNet := context.WithTimeout(runCtx, AttemptBudget)
 		defer cancelNet()
@@ -209,7 +207,9 @@ func (h *Hub) startAddressCheck(req operatorRequest, check addressCheck) {
 		defer cancelStore()
 		finish := h.settleAddress(storeCtx, check, probe.run(netCtx))
 		h.finishOperator(runCtx, req, finish)
-	}()
+	}) {
+		h.addresses.release(check.request) // shutdown began: nothing probes it
+	}
 }
 
 // addressProbe is what a probe needs: how to dial, who this workspace is,
