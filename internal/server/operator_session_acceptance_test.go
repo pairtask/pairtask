@@ -25,6 +25,7 @@ func (m sessionWire) text(key string) string {
 }
 
 type sessionProbe struct {
+	fixture *operatorFixture
 	*operatorPeer
 	next          int
 	reviewNotices map[string]bool
@@ -33,7 +34,7 @@ type sessionProbe struct {
 
 func sessionConnect(f *operatorFixture) (*sessionProbe, sessionWire) {
 	f.t.Helper()
-	p := &sessionProbe{operatorPeer: operatorDial(f.t, f.operator)}
+	p := &sessionProbe{operatorPeer: operatorDial(f.t, f.operator), fixture: f}
 	p.send(map[string]any{"type": "operator_session_open", "request_id": "open", "client": "acceptance"})
 	return p, p.frame()
 }
@@ -82,6 +83,9 @@ func (p *sessionProbe) request(kind string, fields map[string]any) (sessionWire,
 	p.next++
 	id := fmt.Sprintf("request-%d", p.next)
 	fields["type"], fields["request_id"] = kind, id
+	if kind == protocol.TypeOperatorContact && fields["contact_op"] == protocol.ContactOpSend && fields["seal"] == nil {
+		fields = p.fixture.signedFields(fields)
+	}
 	p.send(fields)
 	var events []sessionWire
 	for i := 0; i < 300; i++ {

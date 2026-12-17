@@ -54,7 +54,7 @@ func (h *Hub) OperatorFilesStream(ctx context.Context, uid int, msg protocol.Mes
 	var rerr *routingError
 	switch r.Op {
 	case protocol.FilesOffer:
-		res, rerr = h.filesOffer(ctx, r, body)
+		res, rerr = h.filesOffer(ctx, msg, body)
 	case protocol.FilesSave:
 		res, out, rerr = h.filesSave(ctx, r)
 	default:
@@ -97,10 +97,15 @@ func (h *Hub) auditFiles(ctx context.Context, uid int, msg protocol.Message, rer
 
 // filesOffer snapshots the body and offers it: the operator's offer needs
 // no approval.
-func (h *Hub) filesOffer(ctx context.Context, r *protocol.FilesRequest, body io.Reader) (protocol.FilesResult, *routingError) {
+func (h *Hub) filesOffer(ctx context.Context, msg protocol.Message, body io.Reader) (protocol.FilesResult, *routingError) {
+	r := msg.FilesRequest
+	signed, rerr := h.signedOffer(ctx, msg)
+	if rerr != nil {
+		return protocol.FilesResult{}, rerr
+	}
 	pm := h.store.PeerMessages()
 	f, err := pm.OfferFile(ctx, store.OfferFile{Contact: r.Contact, To: r.To, Content: exactly(body, r.Size), Label: r.Label, Text: r.Text,
-		At: h.contactNow()})
+		MessageID: r.MessageID, At: h.contactNow(), Signed: signed})
 	if err != nil {
 		return protocol.FilesResult{}, filesRoutingError(err)
 	}
@@ -236,6 +241,7 @@ func filesRoutingError(err error) *routingError {
 		err  error
 		code string
 	}{
+		{store.ErrOfferMismatch, protocol.ErrInvalidSeal},
 		{store.ErrUnknownOffer, protocol.ErrInvalidState},
 		{messaging.ErrUnknownContact, protocol.ErrUnknownRecipient},
 		{store.ErrUnpaired, protocol.ErrRecipientUnavailable},

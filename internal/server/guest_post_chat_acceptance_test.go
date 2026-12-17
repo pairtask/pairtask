@@ -119,13 +119,13 @@ func TestGuestPersonPostKeepsTheHostsChatReadable(t *testing.T) {
 	host, guest := sides[0], sides[1]
 	local, _ := roomPeer(host.f.operatorFixture, "local", protocol.Version, room)
 	host.personRoomChange("add_person", room)
-	got := roomOperator(host.f.operatorFixture, roomOperatorMessage("host-post", room))
+	got := signedRoomOperator(host.f.operatorFixture, roomOperatorMessage("host-post", room))
 	operatorEqual(t, "host post", got.text("stage"), "accepted")
 	nextMessage(local)
 	copy := guest.awaitPersonRoomCopy(room, "host-post")
 	var epoch int64
 	operatorNoError(t, guest.f.db.QueryRow("SELECT pairing_epoch FROM peer_contacts WHERE identity_key=?", guest.key).Scan(&epoch))
-	reply := guest.f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: "room_post", ContactKey: guest.key,
+	reply := guest.f.signedSend(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: "room_post", ContactKey: guest.key,
 		ContactEpoch: epoch, Room: room, ContactText: "reply from person", InReplyTo: copy.MessageID,
 		MessageID: "9ca7a434-3b59-425e-ae31-601c2db31cee"})
 	operatorEqual(t, "person post result", reply.Type, protocol.TypeOperatorContactResult)
@@ -145,7 +145,7 @@ func TestRoomCopyForPersonAndAgentKeepsTheGuestsChatReadable(t *testing.T) {
 	roomPeer(sides[1].f.operatorFixture, "worker", protocol.Version)
 	host, guest, local := remoteRoomPairFrom(t, sides, room, "worker")
 	host.personRoomChange("add_person", room)
-	got := roomOperator(host.f.operatorFixture, roomOperatorMessage("for-both", room))
+	got := signedRoomOperator(host.f.operatorFixture, roomOperatorMessage("for-both", room))
 	operatorEqual(t, "host post", got.text("stage"), "accepted")
 	nextMessage(local)
 	copy := guest.awaitPersonRoomCopy(room, "for-both")

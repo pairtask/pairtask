@@ -86,7 +86,7 @@ func (p *instantPair) assertOneConnection(t *testing.T) {
 
 func (side instantSide) send(t *testing.T, id, text string) {
 	t.Helper()
-	response := side.f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend,
+	response := side.f.signedSend(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend,
 		ContactKey: side.key, MessageID: id, ContactText: text})
 	operatorEqual(t, "send accepted", response.Type, protocol.TypeOperatorContactResult)
 }

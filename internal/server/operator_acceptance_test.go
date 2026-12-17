@@ -28,6 +28,7 @@ type operatorFixture struct {
 	agent, operator string
 	db              *sql.DB
 	endpoint        *OperatorServer
+	seal            func(protocol.Message) string
 }
 type operatorPeer struct {
 	net.Conn

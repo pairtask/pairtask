@@ -10,6 +10,7 @@ import (
 )
 
 type pairedTabAckFixture struct {
+	signer  contactSendSigner
 	h       *Hub
 	key     string
 	agent   *Client
@@ -19,8 +20,8 @@ type pairedTabAckFixture struct {
 
 func newPairedTabAckFixture(t *testing.T) *pairedTabAckFixture {
 	t.Helper()
-	h, key := remoteHubFixture(t)
-	f := &pairedTabAckFixture{h: h, key: key, clients: map[string]*Client{}}
+	h, key, person, device := signedContactSendFixture(t)
+	f := &pairedTabAckFixture{signer: contactSendSigner{h, key, person, device}, h: h, key: key, clients: map[string]*Client{}}
 	f.agent = newClient("local-worker")
 	f.agent.SessionID = "local-worker-online"
 	f.agent.ProtocolVersion = protocol.Version
@@ -35,6 +36,7 @@ func newPairedTabAckFixture(t *testing.T) *pairedTabAckFixture {
 func (f *pairedTabAckFixture) send(t *testing.T, id string) protocol.Message {
 	t.Helper()
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, MessageID: id, ContactKey: f.key, ContactText: "shared paired-tab body", ContactHere: []string{f.agent.ID}}
+	msg.Seal = f.signer.message(msg.MessageID, msg.ContactText).Seal
 	response := f.h.operatorContact(context.Background(), f.clients, operatorRequest{uid: 0, msg: msg})
 	messageSyncEqual(t, response.Type, protocol.TypeOperatorContactResult)
 	return response
