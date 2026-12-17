@@ -239,18 +239,42 @@ func (p *PeerMessages) snapshot(id string, content io.Reader, label string) (sna
 		return snapshotFile{}, err
 	}
 	final := filepath.Join(dir, id)
-	tmp := final + ".tmp"
+	tmp, err := ownTemp(final)
+	if err != nil {
+		return snapshotFile{}, err
+	}
 	snap, err := writeSnapshot(tmp, content)
 	if err == nil {
-		err = os.Rename(tmp, final)
+		err = publishNew(tmp, final)
 	}
+	os.Remove(tmp) // this writer's own; never another's
 	if err != nil {
-		os.Remove(tmp)
 		return snapshotFile{}, err
 	}
 	snap.path = final
 	snap.exec = snap.exec || execLabel(label)
 	return snap, nil
+}
+
+// ownTemp is a temporary name beside final that only this writer uses.
+func ownTemp(final string) (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return final + "." + hex.EncodeToString(b) + ".tmp", nil
+}
+
+// publishNew gives the written file its final name without replacing one
+// there (#662): a client chooses its offer's ID, and an ID already taken
+// keeps the file it names. The temporary name stays for the caller to
+// remove.
+func publishNew(tmp, final string) error {
+	err := os.Link(tmp, final)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%w: offer ID already used", ErrOfferMismatch)
+	}
+	return err
 }
 
 // writeSnapshot writes content to a new file at path, synced, refusing
