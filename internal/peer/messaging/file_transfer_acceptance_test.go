@@ -208,7 +208,8 @@ func TestFileTransferAcceptanceSave(t *testing.T) {
 	sessionOK(t, os.Symlink(dest, link))
 	parent := filepath.Join(dir, "parent")
 	sessionOK(t, os.Symlink(dir, parent))
-	for _, path := range []string{dest, link, filepath.Join(parent, "escape")} {
+	sessionOK(t, os.Mkdir(filepath.Join(dir, "child"), 0700))
+	for _, path := range []string{dest, link, filepath.Join(parent, "escape"), filepath.Join(parent, "child", "nested")} {
 		if err := f.in().SaveFile(ctx, id, path, sessionAt); err == nil {
 			t.Fatalf("accepted unsafe save to %q", path)
 		}

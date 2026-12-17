@@ -12,10 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"golang.org/x/sys/unix"
 )
 
 // Receiving a file (#640). An accepted offer is pulled a chunk at a time,
@@ -558,30 +560,35 @@ func (p *PeerMessages) SaveFile(ctx context.Context, offerID, dest string, now t
 	return err
 }
 
-// ErrUnsafeDestination is a save to a path whose directory is a symlink
-// or not a directory.
-var ErrUnsafeDestination = errors.New("files: save only into a real directory, never through a symlink")
+// ErrUnsafeDestination is a save to a path that goes through a symlink
+// or isn't a new file in a real directory.
+var ErrUnsafeDestination = errors.New("files: save only as a new file in a real directory, never through a symlink")
 
+// copyNew copies src to dest, a new file only. The directory is reached
+// one component at a time from the root, each opened without following a
+// symlink, and the file is created relative to that handle, so nothing
+// swapped in along the way is followed. The only symlinks crossed are the
+// system's own at the root, owned by root, such as macOS's /var and /tmp.
 func copyNew(src, dest string) error {
-	if !filepath.IsAbs(dest) {
-		return fmt.Errorf("%w: the destination must be an absolute path", ErrUnsafeDestination)
+	if !filepath.IsAbs(dest) || filepath.Clean(dest) != dest || filepath.Base(dest) == string(filepath.Separator) {
+		return fmt.Errorf("%w: the destination must be a clean absolute path", ErrUnsafeDestination)
 	}
-	dir, err := os.Lstat(filepath.Dir(dest))
+	dirfd, err := openDirNoFollow(filepath.Dir(dest))
 	if err != nil {
 		return err
 	}
-	if !dir.IsDir() || dir.Mode()&os.ModeSymlink != 0 {
-		return ErrUnsafeDestination
-	}
+	defer unix.Close(dirfd)
 	in, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	name := filepath.Base(dest)
+	fd, err := unix.Openat(dirfd, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrUnsafeDestination, err)
 	}
+	out := os.NewFile(uintptr(fd), dest)
 	_, err = io.Copy(out, in)
 	if err == nil {
 		err = out.Sync()
@@ -590,9 +597,43 @@ func copyNew(src, dest string) error {
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(dest)
+		unix.Unlinkat(dirfd, name, 0)
 	}
 	return err
+}
+
+// openDirNoFollow opens an absolute directory without following any
+// symlink on the way, except a root-owned one directly under the root.
+func openDirNoFollow(dir string) (int, error) {
+	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, err
+	}
+	parts := strings.Split(strings.TrimPrefix(dir, "/"), "/")
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if err != nil && i == 0 && systemLink(fd, part) {
+			next, err = unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		}
+		unix.Close(fd)
+		if err != nil {
+			return -1, fmt.Errorf("%w: %s: %v", ErrUnsafeDestination, part, err)
+		}
+		fd = next
+	}
+	return fd, nil
+}
+
+// systemLink: name, directly under the root, is a symlink root owns.
+func systemLink(rootfd int, name string) bool {
+	var st unix.Stat_t
+	if err := unix.Fstatat(rootfd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return false
+	}
+	return st.Mode&unix.S_IFMT == unix.S_IFLNK && st.Uid == 0
 }
 
 // ExpireFiles ends what passed its expiry: offers stop standing and their
