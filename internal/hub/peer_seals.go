@@ -64,10 +64,18 @@ func (b *brokerKey) stale(workspace string, now time.Time) bool {
 	return b == nil || b.cert.Workspace != workspace || now.Add(brokerCertRenew).After(b.cert.NotAfter)
 }
 
-// seal signs m as this workspace's agent m.From sent it to contact.
+// seal signs m as this workspace's agent m.From sent it to contact, or,
+// for a copy of a room post this workspace's operator or a guest wrote,
+// as this workspace relaying it (#662): the relay's seal names where the
+// copy goes and binds the author's own seal it carries.
 func (b *brokerKey) seal(contact string, m messaging.Message) []byte {
 	link := protocol.PeerLink{Receiver: contact, To: m.To, Operator: m.Operator, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Offers: m.Offers, Room: m.Room, Author: m.Author, Assigned: m.Assigned}
-	h := signing.Header{MessageID: m.ID, SenderKind: signing.SenderAgent, SenderID: m.From, Workspace: b.cert.Workspace,
+	kind, id := signing.SenderAgent, m.From
+	if protocol.RelayedCopy(m) {
+		kind, id = signing.SenderRelay, protocol.CopyAuthorSender(m)
+		link.Person, link.Origin = m.Person, m.Origin
+	}
+	h := signing.Header{MessageID: m.ID, SenderKind: kind, SenderID: id, Workspace: b.cert.Workspace,
 		Recipients: link.Recipients(), InReplyTo: link.ReplyRef(), CreatedAt: m.CreatedAt, TextHash: signing.TextHash(m.Text)}
 	return signing.Sign(b.key, []signing.Cert{b.cert}, b.root, h).Marshal()
 }
@@ -225,7 +233,13 @@ func (h *Hub) changePersonKey(ctx context.Context, req operatorRequest, auditID 
 // sender supplies neither a root decision nor an identity mark.
 func (h *Hub) stampPersonRoot(c *Client, m protocol.Message) protocol.Message {
 	m.SigningRoots = nil
-	if c.ProtocolVersion < protocol.SealVersion || !m.RemoteOperator() {
+	if c.ProtocolVersion < protocol.SealVersion {
+		return m
+	}
+	if m.Remote != nil && m.Remote.Route != nil {
+		return h.stampCopyRoot(m) // a room copy's author signed it, not the relay (#662)
+	}
+	if !m.RemoteOperator() {
 		return m
 	}
 	seal, err := protocol.DecodeSeal(m.Seal)
@@ -240,6 +254,29 @@ func (h *Hub) stampPersonRoot(c *Client, m protocol.Message) protocol.Message {
 		root.Approved = false
 		root.SelfSince = ""
 		root.TasksSince = ""
+	}
+	m.SigningRoots = []protocol.SigningRoot{root}
+	return m
+}
+
+// stampCopyRoot gives a room copy the root its author's person key has
+// here, when a person signed it: the relay that carried it never stands
+// in for that author's grant.
+func (h *Hub) stampCopyRoot(m protocol.Message) protocol.Message {
+	origin, err := protocol.DecodeSeal(m.Remote.Origin)
+	if err != nil || len(origin.Chain) != 1 || origin.Chain[0].Kind != signing.KindDevice {
+		return m
+	}
+	author := m.Remote.Contact
+	if a := m.Remote.Route.Author; a != nil {
+		author = a.Contact
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	root, err := h.store.CopyRoot(ctx, m, author, origin.Chain[0].Issuer)
+	if err != nil {
+		h.log.Error("person key unavailable", "error", err)
+		root.Approved, root.SelfSince, root.TasksSince = false, "", ""
 	}
 	m.SigningRoots = []protocol.SigningRoot{root}
 	return m
