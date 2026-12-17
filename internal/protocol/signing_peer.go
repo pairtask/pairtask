@@ -1,6 +1,8 @@
 package protocol
 
 import (
+	"crypto/sha512"
+	"encoding/hex"
 	"slices"
 	"strings"
 
@@ -50,6 +52,26 @@ type PeerLink struct {
 	// Offers are the files among Files offered to the receiver (#640): a
 	// seal binds exactly these, in this order, or none.
 	Offers []messaging.Offer
+	// Person is what of a room copy is a person's (#643); a relay's seal
+	// binds it with the room (#662). Agents' own seals leave it out.
+	Person *messaging.RoomPerson
+	// Origin is the author's own seal a relayed copy carries (#662): a
+	// relay's seal binds exactly these bytes, or none.
+	Origin []byte
+}
+
+// OriginRecipientPrefix starts the entry that names a copy's original
+// seal among its relay seal's recipients: the prefix, then 128 hex digits
+// of the SHA-512 of the original seal's bytes.
+const OriginRecipientPrefix = "origin-sha512:"
+
+// OriginDigest names an original seal by its bytes, "" for none.
+func OriginDigest(origin []byte) string {
+	if len(origin) == 0 {
+		return ""
+	}
+	sum := sha512.Sum512(origin)
+	return hex.EncodeToString(sum[:])
 }
 
 // RoomRecipientPrefix starts the entry that names a message's room and
@@ -119,8 +141,11 @@ func (l PeerLink) Recipients() []string {
 	if digest := messaging.OffersDigest(l.Offers); digest != "" {
 		recipients = append(recipients, OffersRecipientPrefix+digest)
 	}
-	if digest := messaging.RoomDigest(messaging.Message{To: l.To, Room: l.Room, Author: l.Author, Assigned: l.Assigned}); digest != "" {
+	if digest := messaging.RoomDigest(messaging.Message{To: l.To, Room: l.Room, Author: l.Author, Assigned: l.Assigned, Person: l.Person}); digest != "" {
 		recipients = append(recipients, RoomRecipientPrefix+digest)
+	}
+	if digest := OriginDigest(l.Origin); digest != "" {
+		recipients = append(recipients, OriginRecipientPrefix+digest)
 	}
 	slices.Sort(recipients)
 	return slices.Compact(recipients)
