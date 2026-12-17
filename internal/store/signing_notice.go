@@ -12,11 +12,10 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
-// A paired workspace on a version that can't sign (#395) is told how to
-// update, once per state: when it first shows up so, and again if it goes
-// back to such a version after signing. The notice comes from pairtask's own
-// sender, never from this side's operator, as an ordinary message its older
-// chat can show; newer chats draw it as a card by its first line.
+// A paired workspace on a version that can't sign (#395) was told how to
+// update, once per state. Since nothing goes out unsigned (#662), nothing
+// reaches such a version: the notice is never sent, only the state it
+// would have told is recorded, and this side's operator sees the alert.
 
 const signingDocs = "https://github.com/pairtask/pairtask/blob/main/docs/pairing.md#signed-messages"
 
@@ -40,7 +39,7 @@ func noteSigning(ctx context.Context, tx *sql.Tx, contact, state string) error {
 	}
 	if lead := signingNoticeLead[state]; lead != "" {
 		if err := queueSigningNotice(ctx, tx, contact, lead); err != nil {
-			return ignoreDeferred(err)
+			return ignoreDeferred(err) // a version that can't sign never gets it (#662)
 		}
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE peer_contacts SET signing_notice = ? WHERE identity_key = ?`, state, contact)
