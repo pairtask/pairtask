@@ -20,11 +20,20 @@ func (c *Client) verified(msg protocol.Message) protocol.Message {
 	if msg.Type != protocol.TypeMsg || c.protocolVersion < protocol.SealVersion {
 		return msg
 	}
+	self := reader{c.agentID, c.ownWorkspace}
+	if roomCopy(msg) {
+		// The relay verifies under its workspace's key, the author under
+		// the root the broker found for that author (#662).
+		msg.Verification = verifyCopy(msg, c.roots, append(slices.Clone(msg.SigningRoots), c.roots...), self, time.Now())
+		c.recognize(&msg)
+		msg.SigningRoots = nil
+		return msg
+	}
 	roots := c.roots
 	if msg.RemoteOperator() && len(msg.SigningRoots) == 1 {
 		roots = msg.SigningRoots
 	}
-	msg.Verification = c.ownOperator(msg, verifyFrame(msg, roots, reader{c.agentID, c.ownWorkspace}, time.Now()))
+	msg.Verification = c.ownOperator(msg, verifyFrame(msg, roots, self, time.Now()))
 	c.recognize(&msg)
 	msg.SigningRoots = nil
 	return msg
@@ -199,23 +208,40 @@ func remoteID(msg protocol.Message) string {
 
 // recognize labels a valid operator signature without upgrading its trust. The
 // signature's issuer is the person key, not the device that signed it.
+//
+// A room copy's author is recognised by the author's own seal and the
+// time the author signed it (#662): the relay's seal and time never stand
+// in for them.
 func (c *Client) recognize(m *protocol.Message) {
 	v := m.Verification
-	if !signedPerson(v) || !directOperator(m, v.Signer.Workspace) {
+	if !signedPerson(v) || c.ownWorkspace == "" {
+		return
+	}
+	if roomCopy(*m) {
+		c.recognizeCopy(m, v)
+		return
+	}
+	if !directOperator(m, v.Signer.Workspace) {
 		return
 	}
 	root := m.SigningRoots[0]
-	if c.ownWorkspace == "" {
-		return
-	}
 	seal, ok := personSeal(m.Seal, root)
-	if !ok {
-		return
-	}
-	if !c.signedAddress(m.Remote, seal.Header) {
+	if !ok || !c.signedAddress(m, seal.Header) {
 		return
 	}
 	recognizeSigner(v, root, seal.Header.CreatedAt)
+}
+
+// recognizeCopy recognises a room copy's author, already verified with the
+// copy, by the one root the broker found for that author.
+func (c *Client) recognizeCopy(m *protocol.Message, v *protocol.Verification) {
+	if len(m.SigningRoots) != 1 || m.SigningRoots[0].Workspace != v.Signer.Workspace {
+		return
+	}
+	root := m.SigningRoots[0]
+	if seal, ok := personSeal(m.Remote.Origin, root); ok {
+		recognizeSigner(v, root, seal.Header.CreatedAt)
+	}
 }
 
 func recognizeSigner(v *protocol.Verification, root protocol.SigningRoot, signed time.Time) {
@@ -250,7 +276,14 @@ func directOperator(m *protocol.Message, workspace string) bool {
 	return m.RemoteOperator() && m.Remote.Author == "" && m.Remote.Contact == workspace && len(m.SigningRoots) == 1
 }
 
-func (c *Client) signedAddress(remote *protocol.Remote, h signing.Header) bool {
+// signedAddress: the header was signed for this workspace and this agent,
+// or, for a guest's post to a room here, for this workspace and that room
+// (#662): a room post counts as a direct message to its members.
+func (c *Client) signedAddress(m *protocol.Message, h signing.Header) bool {
+	if guestPost(*m) {
+		return reader{c.agentID, c.ownWorkspace}.roomLink(*m).Binds(h)
+	}
+	remote := m.Remote
 	link := protocol.PeerLink{Contact: remote.Contact, Receiver: c.ownWorkspace, ReplyID: remote.ReplyID, ReplyAuthor: remote.ReplyAuthor}
 	return slices.Contains(h.Recipients, link.Address()) && slices.Contains(h.Recipients, c.agentID) && h.InReplyTo == link.ReplyRef()
 }
