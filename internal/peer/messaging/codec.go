@@ -25,7 +25,7 @@ const (
 	// MaxVersion is the newest version a default store speaks.
 	// IdentityVersion is newer, offered only by a store that exchanges
 	// identity (off until the chat can show identity verdicts itself).
-	MaxVersion byte = 20 // EveryoneVersion
+	MaxVersion byte = 21 // OfferVersion
 )
 
 // LiveVersion is the first version whose sessions can stay open;

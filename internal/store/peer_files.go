@@ -91,16 +91,20 @@ func scanFiles(data sql.NullString) ([]messaging.FileRef, error) {
 }
 
 // importedPayload is what an imported message says to this side's agents:
-// its text, and the files it names, as data.
+// its text, the files it names and those it offers, as data.
 func importedPayload(ctx context.Context, tx *sql.Tx, imp RemoteImport) (json.RawMessage, error) {
 	rows := []messaging.Row{{Contact: imp.Contact, PairingEpoch: imp.source().epoch, Direction: messaging.DirIn, Message: messaging.Message{ID: imp.RemoteID}}}
 	if err := withFiles(ctx, tx, rows); err != nil {
 		return nil, err
 	}
+	if err := withOffers(ctx, tx, rows); err != nil {
+		return nil, err
+	}
 	return json.Marshal(struct {
-		Text  string              `json:"text"`
-		Files []messaging.FileRef `json:"files,omitempty"`
-	}{imp.Text, rows[0].Files})
+		Text   string              `json:"text"`
+		Files  []messaging.FileRef `json:"files,omitempty"`
+		Offers []messaging.Offer   `json:"offers,omitempty"`
+	}{imp.Text, rows[0].Files, rows[0].Offers})
 }
 
 // fileParts is what a send's fingerprint covers of the files it names;
