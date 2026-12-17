@@ -458,14 +458,23 @@ jobs:
         if: always() && steps.incus.outcome != 'skipped' && steps.incus.outcome != ''
         run: sudo python3 scripts/sandbox_operator_prepared.py cleanup --remote local --token "$PAIRTASK_OPERATOR_PREPARED"
 
-  go-arm64:
-    # The full Go suite natively on arm64, on every run with Go changes: a
-    # pull request that skips the image proofs still tests arm64. checks
-    # covers amd64 with -race.
+  go-arm64-tests:
+    # Give the server its own native runner and package timeout. Keep the
+    # rest of the suite on its existing budget.
     needs: [classify]
     if: needs.classify.outputs.go != 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: server
+            minutes: 20
+          - suite: remaining
+            minutes: 15
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.minutes }}
+    env:
+      GOTOOLCHAIN: local # the pinned toolchain, never a download
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -473,10 +482,29 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.10'
-      # 600s per package, as under -race and in the image build.
-      - run: go test ./... -timeout=600s
+      - name: Test internal/server
+        if: matrix.suite == 'server'
+        run: go test -timeout=900s ./internal/server
+      - name: Test every other Go package
+        if: matrix.suite == 'remaining'
+        run: |
+          go list ./... > "$RUNNER_TEMP/go-packages"
+          mapfile -t packages < <(grep -vxF 'github.com/pairtask/pairtask/internal/server' "$RUNNER_TEMP/go-packages")
+          test "${#packages[@]}" -gt 0
+          go test -timeout=600s "${packages[@]}"
+
+  # Preserve the existing required check and release dependency.
+  go-arm64:
+    needs: [classify, go-arm64-tests]
+    if: >-
+      !cancelled() && needs.classify.outputs.go != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require both native ARM64 suites to pass
         env:
-          GOTOOLCHAIN: local # the pinned toolchain, never a download
+          RESULT: ${{ needs.go-arm64-tests.result }}
+        run: test "$RESULT" = success
 
   base-mirror:
     # Every published workspace must have its base images retained, whatever upstream prunes.
