@@ -59,9 +59,7 @@ func TestSpaceOnlyPairingHoldsMessagesAndResumesAtSameEpoch(t *testing.T) {
 		t.Fatal("a space-only pairing accepted an inbound message session while its map was lapsed")
 	}
 
-	row, err := f.hub.store.PeerMessages().Queue(f.ctx, messaging.Outgoing{
-		Contact: f.target, ID: "sent-during-space-outage", Text: "Wait through the outage", Now: f.now,
-	})
+	row, err := f.hub.store.PeerMessages().Queue(f.ctx, signedSessionOutgoing(t, f.hub, f.target, "sent-during-space-outage", "Wait through the outage"))
 	messageWorkerOK(t, err)
 	messageSyncEqual(t, row.State, messaging.StateQueued)
 	contact, found, err := f.hub.store.Contact(f.ctx, f.target)
@@ -219,6 +217,7 @@ func (f *spaceOutageFixture) deliverAfterOutage(t *testing.T, contact peer.Conta
 	db, err := store.Open(t.TempDir() + "/remote.db")
 	messageWorkerOK(t, err)
 	t.Cleanup(func() { db.Close() })
+	messageWorkerOK(t, db.InitIdentity(ctx, remote.Fingerprint()))
 	_, err = db.InstallSpaceContact(ctx, peer.SpaceInstall{
 		Contact: peer.Contact{IdentityKey: f.self, Name: "Local", Invited: true, EstablishedAt: f.now},
 		Space:   f.mapBefore.Space, ConnectID: [16]byte{1}, PairingID: [32]byte{2}, Role: "joiner",

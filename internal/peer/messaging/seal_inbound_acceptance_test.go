@@ -35,7 +35,7 @@ func sealOperatorMessage(t *testing.T, m messaging.Message, signer sealSigner) (
 	})
 	header := signing.Header{
 		MessageID: m.ID, SenderKind: signing.SenderOperator, SenderID: protocol.OperatorID,
-		Workspace: signer.workspace, Recipients: (protocol.PeerLink{Receiver: sealReceiver, To: m.To}).Recipients(),
+		Workspace: signer.workspace, Recipients: (protocol.PeerLink{Receiver: sealReceiver, To: m.To, Files: m.Files, Offers: m.Offers}).Recipients(),
 		InReplyTo: (protocol.PeerLink{ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author}).ReplyRef(),
 		CreatedAt: sessionAt, TextHash: signing.TextHash(m.Text),
 	}

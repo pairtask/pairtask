@@ -11,26 +11,29 @@ import (
 
 func epochSessionMessageFixture(t *testing.T, dial bool) (*epochSessionStore, *scriptFrames) {
 	t.Helper()
-	db, _ := sessionFixture(t)
+	db := sealInboundFixture(t)
+	post := messaging.Message{ID: "epoch-message", N: 1, Text: "body", CreatedAt: sessionAt}
+	post, _ = sealOperatorMessage(t, post, sealSigner{"epoch-person", "epoch-device", sessionContact})
 	if dial {
-		_, err := db.PeerMessages().Queue(context.Background(), messaging.Outgoing{Contact: sessionContact, ID: "epoch-message", Text: "body", Now: sessionAt})
+		_, err := db.PeerMessages().Queue(context.Background(), messaging.Outgoing{Contact: sessionContact, ID: post.ID, Text: post.Text, Now: sessionAt, Seal: post.Seal})
 		sessionOK(t, err)
 	}
 	bound, err := db.PeerMessages().Admit(context.Background(), sessionContact)
 	sessionOK(t, err)
 	st := &epochSessionStore{PeerMessages: bound, id: bytes.Repeat([]byte{3}, 32)}
-	next := epochSessionMessageAnswer(t, dial)
-	frames := &scriptFrames{input: [][]byte{epochSessionHello(t, 9), epochSessionID(t, st.id), next}}
+	next := epochSessionMessageAnswer(t, dial, post)
+	frames := &scriptFrames{input: [][]byte{epochSessionHello(t, messaging.SealVersion), epochSessionID(t, st.id), next}}
 	return st, frames
 }
-func epochSessionMessageAnswer(t *testing.T, dial bool) []byte {
+func epochSessionMessageAnswer(t *testing.T, dial bool, m messaging.Message) []byte {
 	t.Helper()
 	if dial {
 		b, e := messaging.EncodeStored(messaging.Stored{ID: "epoch-message"})
 		return sessionFrame(t, b, e)
 	}
-	m := messaging.Message{ID: "epoch-message", N: 1, Text: "body", CreatedAt: sessionAt}
-	b, e := messaging.EncodeRouted(m)
+	inner, err := messaging.EncodeRouted(m)
+	sessionOK(t, err)
+	b, e := messaging.EncodeSealed(inner, m.Seal)
 	return sessionFrame(t, b, e)
 }
 func epochSessionCheckPrefix(t *testing.T, frames *scriptFrames, id []byte) {
