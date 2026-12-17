@@ -194,14 +194,8 @@ func sealCheckFor(ctx context.Context, tx *sql.Tx, contact string) (sealCheck, e
 // sealBinds: the seal signs this message from this contact, to exactly the
 // recipients and reply the frame names.
 func sealBinds(seal signing.Seal, contact, own string, m messaging.Message) bool {
-	h := seal.Header
-	kind, id := signing.SenderAgent, m.From
-	if m.From == "" {
-		kind, id = signing.SenderOperator, protocol.OperatorID
-	}
-	link := protocol.PeerLink{Contact: contact, Receiver: own, To: m.To, Operator: m.Operator, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Room: m.Room, Author: m.Author, Assigned: m.Assigned}
-	frame := signing.Frame{MessageID: m.ID, SenderKind: kind, SenderID: id, Text: m.Text, Addresses: []string{link.Address()}}
-	return link.Binds(h) && seal.Matches(frame) == nil
+	link, frame := sealFrame(contact, own, m)
+	return link.Binds(seal.Header) && seal.Matches(frame) == nil
 }
 
 // ownIdentity is this workspace's identity key, once it has one.
