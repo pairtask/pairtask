@@ -184,9 +184,12 @@ const (
 	ErrForbidden             = "forbidden"
 	ErrInvalidReply          = "invalid_reply"
 	ErrUnsupportedOperation  = "unsupported_operation"
-	ErrOwnerBusy             = "owner_busy"
-	ErrInvalidState          = "invalid_state"
-	ErrInvalidMessage        = "invalid_message"
+	// ErrUnsignedRefused: what would leave this workspace carries no seal
+	// that verifies here (#662); nothing goes out unsigned.
+	ErrUnsignedRefused = "unsigned_refused"
+	ErrOwnerBusy       = "owner_busy"
+	ErrInvalidState    = "invalid_state"
+	ErrInvalidMessage  = "invalid_message"
 )
 
 // Recipient freezes broadcast membership at acceptance, including inbox ownership.

@@ -183,3 +183,13 @@ func (l PeerLink) Binds(h signing.Header) bool {
 	}
 	return h.Workspace == l.Contact && slices.Equal(h.Recipients, l.Recipients()) && h.InReplyTo == l.ReplyRef()
 }
+
+// ContactSealLink is the link an operator's contact send is signed for: to
+// that workspace's agents or operator, or, for a post to a room it hosts
+// (#662), to that room, as any guest's post there is signed.
+func ContactSealLink(msg Message) PeerLink {
+	if msg.ContactOp == ContactOpRoomPost {
+		return PeerLink{Receiver: msg.ContactKey, Room: msg.Room, Files: msg.Files}
+	}
+	return PeerLink{Receiver: msg.ContactKey, To: msg.ContactTo, Operator: msg.ContactOperator, Files: msg.Files}
+}
