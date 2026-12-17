@@ -20,6 +20,9 @@ func TestSealNoticeBacklogAcceptanceBrokerSignsOnce(t *testing.T) {
 	messageWorkerOK(t, err)
 	t.Cleanup(func() { db.Close() })
 	h := New(db, 0, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if problem := h.loadIdentity(ctx); problem != "" {
+		t.Fatal(problem)
+	}
 	contact := remoteHubContact(t, h, 1)
 	now := time.Now()
 	_, err = db.PeerMessages().Queue(ctx, messaging.Outgoing{Contact: contact, ID: "old-notice", Text: protocol.SigningNoticeMarker, Now: now})
