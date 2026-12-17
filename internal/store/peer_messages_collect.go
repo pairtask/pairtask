@@ -14,7 +14,7 @@ import (
 // queued one's or one staged for agents), settled held requests lose their
 // payload, the replay floor rises past old tombstones (held requests' too),
 // what routing kept for forgotten messages goes, and so do forgotten
-// messages' file references.
+// messages' file references. Shared files past their retention go too.
 func (p *PeerMessages) Collect(ctx context.Context, now time.Time) error {
 	if err := p.localOnly(); err != nil {
 		return err
@@ -28,7 +28,7 @@ func (p *PeerMessages) Collect(ctx context.Context, now time.Time) error {
 			return err
 		}
 	}
-	return nil
+	return p.ExpireFiles(ctx, now) // files expire with or without a session (#640)
 }
 
 func messageContacts(ctx context.Context, db *sql.DB) ([]string, error) {

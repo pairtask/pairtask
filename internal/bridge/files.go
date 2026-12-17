@@ -308,6 +308,14 @@ func (c *Client) copyChunk(ctx context.Context, want protocol.IncomingFileView, 
 	return offset, offset < want.Size, nil
 }
 
+// listedSize: a size this side takes, from 0 to 25 MiB.
+func listedSize(f protocol.IncomingFileView) error {
+	if f.Size < 0 || f.Size > protocol.MaxOfferBytes {
+		return fmt.Errorf("save_file: the broker lists %d bytes: not a file this side takes", f.Size)
+	}
+	return nil
+}
+
 func (c *Client) chunkAt(ctx context.Context, offerID string, offset int64) (*protocol.FileChunk, error) {
 	out, err := c.fileRequest(ctx, protocol.Message{Type: protocol.TypeFileGet, FileGet: &protocol.FileGet{OfferID: offerID, Offset: offset}},
 		protocol.TypeFileGetResult)
@@ -337,7 +345,7 @@ func (c *Client) listed(ctx context.Context, offerID string) (protocol.IncomingF
 	}
 	for _, f := range list.Incoming {
 		if f.OfferID == offerID {
-			return f, nil
+			return f, listedSize(f)
 		}
 	}
 	return protocol.IncomingFileView{}, errors.New("save_file: no such file for you; the files tool lists those you may read")
