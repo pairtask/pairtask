@@ -91,16 +91,20 @@ func scanFiles(data sql.NullString) ([]messaging.FileRef, error) {
 }
 
 // importedPayload is what an imported message says to this side's agents:
-// its text, and the files it names, as data.
+// its text, the files it names and those it offers, as data.
 func importedPayload(ctx context.Context, tx *sql.Tx, imp RemoteImport) (json.RawMessage, error) {
 	rows := []messaging.Row{{Contact: imp.Contact, PairingEpoch: imp.source().epoch, Direction: messaging.DirIn, Message: messaging.Message{ID: imp.RemoteID}}}
 	if err := withFiles(ctx, tx, rows); err != nil {
 		return nil, err
 	}
+	if err := withOffers(ctx, tx, rows); err != nil {
+		return nil, err
+	}
 	return json.Marshal(struct {
-		Text  string              `json:"text"`
-		Files []messaging.FileRef `json:"files,omitempty"`
-	}{imp.Text, rows[0].Files})
+		Text   string              `json:"text"`
+		Files  []messaging.FileRef `json:"files,omitempty"`
+		Offers []messaging.Offer   `json:"offers,omitempty"`
+	}{imp.Text, rows[0].Files, rows[0].Offers})
 }
 
 // fileParts is what a send's fingerprint covers of the files it names;
@@ -129,13 +133,16 @@ func withFiles(ctx context.Context, q rowQuerier, rows []messaging.Row) error {
 	return nil
 }
 
-// withKept gives rows what is kept beside them: their seals and their
-// file references.
+// withKept gives rows what is kept beside them: their seals, their file
+// references and offers, and their rooms.
 func withKept(ctx context.Context, q rowQuerier, rows []messaging.Row) error {
 	if err := withSeals(ctx, q, rows); err != nil {
 		return err
 	}
 	if err := withFiles(ctx, q, rows); err != nil {
+		return err
+	}
+	if err := withOffers(ctx, q, rows); err != nil {
 		return err
 	}
 	return withRooms(ctx, q, rows)

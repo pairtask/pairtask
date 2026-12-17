@@ -70,13 +70,14 @@ type PeerMessages struct {
 	moved  bool         // a session through it changed its contact's version (#115)
 	own    *ownPresence // this node's kind and readers, shared (#497)
 	roster *joinRoster  // the verified maps' answer for join requests, shared (#628)
+	files  string       // where offered and received files are kept (#640); "" for none
 }
 
 var _ messaging.Store = (*PeerMessages)(nil)
 
 // PeerMessages is the messaging store over this database.
 func (s *Store) PeerMessages() *PeerMessages {
-	return &PeerMessages{db: s.db, gate: s.gate, own: s.own, roster: s.roster}
+	return &PeerMessages{db: s.db, gate: s.gate, own: s.own, roster: s.roster, files: filesDirOf(s.path)}
 }
 
 // confirmedContact: a contact row whose pairing wasn't ended since (#276)
@@ -145,7 +146,7 @@ func (p *PeerMessages) Queue(ctx context.Context, o messaging.Outgoing) (messagi
 	if err := p.localOnly(); err != nil {
 		return messaging.Row{}, err
 	}
-	m := messaging.Message{ID: o.ID, Text: o.Text, From: o.From, To: o.To, ReplyTo: o.ReplyTo, Review: o.Review, Seal: o.Seal, Files: o.Files}
+	m := messaging.Message{ID: o.ID, Text: o.Text, From: o.From, To: o.To, ReplyTo: o.ReplyTo, Review: o.Review, Seal: o.Seal, Files: o.Files, Offers: o.Offers}
 	if !validOutgoing(m) {
 		return messaging.Row{}, fmt.Errorf("%w: ID, text, routing or file references", messaging.ErrInvalid)
 	}
@@ -170,7 +171,7 @@ func validOutgoing(m messaging.Message) bool {
 	if !messaging.ValidID(m.ID) || !messaging.ValidText(m.Text) {
 		return false
 	}
-	return messaging.ValidRouting(m) && validAsk(m) && validFiles(m)
+	return messaging.ValidRouting(m) && validAsk(m) && validFiles(m) && validOffers(m)
 }
 
 // validAsk: no review request, or one within the rules.
@@ -211,6 +212,9 @@ func queueIn(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error)
 		return row, err
 	}
 	if err := sameFiles(ctx, tx, o.key, o.m.Files); err != nil {
+		return messaging.Row{}, err
+	}
+	if err := sameOffers(ctx, tx, o.key, o.m.Offers); err != nil {
 		return messaging.Row{}, err
 	}
 	if err := sameRoom(ctx, tx, row, o.m); err != nil {
@@ -257,6 +261,7 @@ var newChecks = []func(context.Context, *sql.Tx, outgoing) error{
 	},
 	func(ctx context.Context, tx *sql.Tx, o outgoing) error { return o.senderMaySpeak(ctx, tx) },
 	refsCarried,
+	offersCarried,
 	roomsCarried,
 	everyoneCarried,
 	outboxRoom,
@@ -508,6 +513,9 @@ func (p *PeerMessages) Offer(ctx context.Context, contact string, now time.Time,
 			return err
 		}
 		if err := endUncarriedRefs(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
+			return err
+		}
+		if err := endUncarriedOffers(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
 			return err
 		}
 		rows, err := queryRows(ctx, tx, `WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+`

@@ -46,6 +46,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runOperatorSpace(ctx, args[1:], stdout, stderr)
 	case "peer":
 		return runPeer(ctx, args[1:], stdout, stderr)
+	case "files":
+		return runFiles(ctx, args[1:], stdout, stderr)
 	}
 	return runStatus(ctx, args, stdout, stderr)
 }

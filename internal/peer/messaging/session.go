@@ -54,6 +54,9 @@ type Result struct {
 	RoomLeavesSent, RoomLeavesApplied int
 	// Membership states of rooms, at RoomMemberVersion (#663).
 	RoomMembersSent, RoomMembersKept int
+	// File pulls (#640): chunks this side received and served, and its
+	// pulls the contact refused.
+	ChunksReceived, ChunksSent, PullsRefused int
 	// Identity statements (#392) this side sent and had answered, and the
 	// peer's this side judged.
 	IdentitySent, IdentityReceived int
@@ -278,6 +281,7 @@ func (s Session) phasePairs() [][2]phase {
 	_, consent := s.consent()
 	_, claims := s.claims()
 	_, joins := s.roomJoins()
+	_, offers := s.offers()
 	var pairs [][2]phase
 	for _, o := range []optionalPhase{
 		{identity, [][2]phase{{s.sendIdentity, s.receiveIdentity}}},
@@ -289,6 +293,7 @@ func (s Session) phasePairs() [][2]phase {
 		{consent, [][2]phase{{s.sendConsentOutcomes, s.receiveConsentOutcomes}}},
 		{claims, [][2]phase{{s.sendClaimNotices, s.receiveClaimNotices}}},
 		{joins, [][2]phase{{s.sendRoomJoins, s.receiveRoomJoins}}},
+		{offers, [][2]phase{{s.sendPulls, s.servePulls}}},
 	} {
 		if o.on {
 			pairs = append(pairs, o.pairs...)
@@ -410,6 +415,8 @@ func encoderOf(m Message) func(Message) ([]byte, error) {
 	switch {
 	case hasRoom(m):
 		return EncodeRoom
+	case len(m.Offers) > 0:
+		return EncodeOffers
 	case len(m.Files) > 0:
 		return EncodeRefs
 	case m.Review != nil:
@@ -501,6 +508,7 @@ var frameDecoders = map[byte]struct {
 	FrameReviewAsk: {ReviewVersion, DecodeReviewAsk},
 	FrameRefs:      {RefsVersion, DecodeRefs},
 	FrameRoom:      {RoomVersion, DecodeRoom},
+	FrameOffers:    {OfferVersion, DecodeOffers},
 }
 
 // answerMessage stores, then answers; a store failure ends the session

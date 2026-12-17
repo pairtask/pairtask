@@ -35,7 +35,7 @@ const (
 )
 
 const (
-	Version                 = RemoteLeaveVersion
+	Version                 = FileShareVersion
 	AcknowledgmentVersion   = 2
 	DurableVersion          = 3
 	OriginVersion           = 4
@@ -221,6 +221,12 @@ type Message struct {
 	Files               []FileRef           `json:"files,omitempty"`                // msg with workspace, operator_contact send (v31): the files it names, as data (#419)
 	Attention           string              `json:"attention,omitempty"`            // msg (broker -> agent, v32): suppressed or urgent; set by the broker only
 	Urgent              bool                `json:"urgent,omitempty"`               // operator_send (v32): interrupt through DND
+	FilesRequest        *FilesRequest       `json:"files_request,omitempty"`        // operator_files (#640)
+	FilesResult         *FilesResult        `json:"files_result,omitempty"`         // operator_files_result (#640)
+	FilePut             *FilePut            `json:"file_put,omitempty"`             // file_put and its result (v37)
+	FileOffer           *FileOffer          `json:"file_offer,omitempty"`           // file_offer (v37)
+	FileGet             *FileGet            `json:"file_get,omitempty"`             // file_get (v37)
+	FileChunk           *FileChunk          `json:"file_chunk,omitempty"`           // file_get_result (v37)
 	AttentionOp         string              `json:"attention_op,omitempty"`         // operator_attention: on, off or status
 	AttentionState      *AttentionState     `json:"attention_state,omitempty"`      // operator_attention_result
 	AttentionSummary    *AttentionSummary   `json:"attention_summary,omitempty"`    // attention_summary
@@ -281,86 +287,86 @@ type Message struct {
 	// RemoteVisible and RemoteReason answer a claim change on a message
 	// from a paired workspace (#419): whether the change was queued to be
 	// shown there, and the reason code when it wasn't. Absent otherwise.
-	RemoteVisible       *bool                    `json:"remote_visible,omitempty"`
-	RemoteReason        string                   `json:"remote_reason,omitempty"`
-	DecisionSummary     string                   `json:"decision_summary,omitempty"`      // decision_request: one line for the operator
-	DecisionKey         string                   `json:"decision_key,omitempty"`          // decision_request: the agent's stable key, for replay
-	AnchorMessageID     string                   `json:"anchor_message_id,omitempty"`     // decision_request: the chat message the operator answers; empty asks the broker to post one
-	Decision            *Decision                `json:"decision,omitempty"`              // decision_result
-	AgentRoleText       string                   `json:"agent_role_text,omitempty"`       // role_set: the sender's one-line role; empty clears
-	AgentRole           *AgentRole               `json:"agent_role,omitempty"`            // role_result
-	FeedbackLimit       int                      `json:"feedback_limit,omitempty"`        // classifier_feedback_get: items to list
-	ClassifierFeedback  *ClassifierFeedback      `json:"classifier_feedback,omitempty"`   // classifier_feedback_result
-	Seal                string                   `json:"seal,omitempty"`                  // v29: the sender's signed header, base64; set by the operator's client, kept by the broker (#115)
-	Verification        *Verification            `json:"verification,omitempty"`          // v29: the recipient's own verdict on seal; never sent to a broker
-	SigningRoots        []SigningRoot            `json:"signing_roots,omitempty"`         // v29 welcome roots or current remote operator root on delivery
-	IdentityOp          string                   `json:"identity_op,omitempty"`           // operator_identity: register or status
-	IdentityKey         string                   `json:"identity_key,omitempty"`          // operator_identity register: the person public key, base64
-	Identity            *IdentityView            `json:"identity,omitempty"`              // operator_identity_result
-	ReviewID            string                   `json:"review_id,omitempty"`             // review frames (#201): the review concerned
-	ReviewOp            string                   `json:"review_op,omitempty"`             // operator_review: what to do
-	ReviewSpec          *ReviewSpec              `json:"review_spec,omitempty"`           // operator_review request
-	Revisions           *Revisions               `json:"revisions,omitempty"`             // review_prepare: the revisions resolved
-	Attempt             int                      `json:"attempt,omitempty"`               // review_restart, review_submit, review_publication: the current attempt
-	Verdict             *Verdict                 `json:"verdict,omitempty"`               // review_submit
-	PublicationStep     *PublicationUpdate       `json:"publication,omitempty"`           // review_publication
-	IntentAcquired      *bool                    `json:"intent_acquired,omitempty"`       // review_result for a step to submitting: this call took the intent, so it may write
-	ReviewReason        string                   `json:"review_reason,omitempty"`         // review_decline, operator_review cancel
-	Review              *ReviewView              `json:"review,omitempty"`                // review_result, operator_review_result: one review
-	ReviewPage          *ReviewPage              `json:"review_page,omitempty"`           // review_result, operator_review_result: a list of reviews
-	ReviewBefore        string                   `json:"review_before,omitempty"`         // operator_review awaiting, asked: the page after this cursor
-	ReviewAskRefs       []ReviewAskRef           `json:"review_ask_refs,omitempty"`       // operator_review asked: exactly these requests (v20)
-	ReviewAdvisories    []ReviewAdvisory         `json:"review_advisories,omitempty"`     // operator_contact_result, request_review answer: advice on a review request queued (#304)
-	ContactHere         []string                 `json:"contact_here,omitempty"`          // operator_contact send: this side's agents tagged @AGENT@here (#278)
-	ContactOperatorHere bool                     `json:"contact_operator_here,omitempty"` // operator_contact send: this side's operator tagged @operator
-	Conversation        *ConversationRef         `json:"conversation,omitempty"`          // output only: the shared conversation a delivery belongs to
-	PeerDelivery        *PeerDelivery            `json:"peer_delivery,omitempty"`         // output only: whether a reply's peer copy was queued
-	ContactHeld         *HeldView                `json:"contact_held,omitempty"`          // output only, on an accepted stage: earlier messages to that workspace wait because its inbox is full (#511)
-	ReviewAwaiting      *ReviewAwaitingPage      `json:"review_awaiting,omitempty"`       // operator_review_result for awaiting
-	ReviewAsked         *ReviewAskedPage         `json:"review_asked,omitempty"`          // operator_review_result for asked
-	ReviewCounts        *ReviewCounts            `json:"review_counts,omitempty"`         // operator_review_result for counts
-	ReviewFailed        *ReviewFailedPage        `json:"review_failed,omitempty"`         // operator_review_result for failed (v19)
-	ContactOp           string                   `json:"contact_op,omitempty"`            // operator_contact (#210): what to do
-	ContactKey          string                   `json:"contact_key,omitempty"`           // operator_contact: the contact's identity key
-	ContactText         string                   `json:"contact_text,omitempty"`          // operator_contact send
-	ContactRead         []string                 `json:"contact_read,omitempty"`          // operator_contact read: the received IDs shown
-	ContactTo           []string                 `json:"contact_to,omitempty"`            // operator_contact send: the contact's agents it is to (#222)
-	ContactOperator     bool                     `json:"contact_operator,omitempty"`      // operator_contact send: the contact's operator too, beside contact_to (#663)
+	RemoteVisible       *bool               `json:"remote_visible,omitempty"`
+	RemoteReason        string              `json:"remote_reason,omitempty"`
+	DecisionSummary     string              `json:"decision_summary,omitempty"`      // decision_request: one line for the operator
+	DecisionKey         string              `json:"decision_key,omitempty"`          // decision_request: the agent's stable key, for replay
+	AnchorMessageID     string              `json:"anchor_message_id,omitempty"`     // decision_request: the chat message the operator answers; empty asks the broker to post one
+	Decision            *Decision           `json:"decision,omitempty"`              // decision_result
+	AgentRoleText       string              `json:"agent_role_text,omitempty"`       // role_set: the sender's one-line role; empty clears
+	AgentRole           *AgentRole          `json:"agent_role,omitempty"`            // role_result
+	FeedbackLimit       int                 `json:"feedback_limit,omitempty"`        // classifier_feedback_get: items to list
+	ClassifierFeedback  *ClassifierFeedback `json:"classifier_feedback,omitempty"`   // classifier_feedback_result
+	Seal                string              `json:"seal,omitempty"`                  // v29: the sender's signed header, base64; set by the operator's client, kept by the broker (#115)
+	Verification        *Verification       `json:"verification,omitempty"`          // v29: the recipient's own verdict on seal; never sent to a broker
+	SigningRoots        []SigningRoot       `json:"signing_roots,omitempty"`         // v29 welcome roots or current remote operator root on delivery
+	IdentityOp          string              `json:"identity_op,omitempty"`           // operator_identity: register or status
+	IdentityKey         string              `json:"identity_key,omitempty"`          // operator_identity register: the person public key, base64
+	Identity            *IdentityView       `json:"identity,omitempty"`              // operator_identity_result
+	ReviewID            string              `json:"review_id,omitempty"`             // review frames (#201): the review concerned
+	ReviewOp            string              `json:"review_op,omitempty"`             // operator_review: what to do
+	ReviewSpec          *ReviewSpec         `json:"review_spec,omitempty"`           // operator_review request
+	Revisions           *Revisions          `json:"revisions,omitempty"`             // review_prepare: the revisions resolved
+	Attempt             int                 `json:"attempt,omitempty"`               // review_restart, review_submit, review_publication: the current attempt
+	Verdict             *Verdict            `json:"verdict,omitempty"`               // review_submit
+	PublicationStep     *PublicationUpdate  `json:"publication,omitempty"`           // review_publication
+	IntentAcquired      *bool               `json:"intent_acquired,omitempty"`       // review_result for a step to submitting: this call took the intent, so it may write
+	ReviewReason        string              `json:"review_reason,omitempty"`         // review_decline, operator_review cancel
+	Review              *ReviewView         `json:"review,omitempty"`                // review_result, operator_review_result: one review
+	ReviewPage          *ReviewPage         `json:"review_page,omitempty"`           // review_result, operator_review_result: a list of reviews
+	ReviewBefore        string              `json:"review_before,omitempty"`         // operator_review awaiting, asked: the page after this cursor
+	ReviewAskRefs       []ReviewAskRef      `json:"review_ask_refs,omitempty"`       // operator_review asked: exactly these requests (v20)
+	ReviewAdvisories    []ReviewAdvisory    `json:"review_advisories,omitempty"`     // operator_contact_result, request_review answer: advice on a review request queued (#304)
+	ContactHere         []string            `json:"contact_here,omitempty"`          // operator_contact send: this side's agents tagged @AGENT@here (#278)
+	ContactOperatorHere bool                `json:"contact_operator_here,omitempty"` // operator_contact send: this side's operator tagged @operator
+	Conversation        *ConversationRef    `json:"conversation,omitempty"`          // output only: the shared conversation a delivery belongs to
+	PeerDelivery        *PeerDelivery       `json:"peer_delivery,omitempty"`         // output only: whether a reply's peer copy was queued
+	ContactHeld         *HeldView           `json:"contact_held,omitempty"`          // output only, on an accepted stage: earlier messages to that workspace wait because its inbox is full (#511)
+	ReviewAwaiting      *ReviewAwaitingPage `json:"review_awaiting,omitempty"`       // operator_review_result for awaiting
+	ReviewAsked         *ReviewAskedPage    `json:"review_asked,omitempty"`          // operator_review_result for asked
+	ReviewCounts        *ReviewCounts       `json:"review_counts,omitempty"`         // operator_review_result for counts
+	ReviewFailed        *ReviewFailedPage   `json:"review_failed,omitempty"`         // operator_review_result for failed (v19)
+	ContactOp           string              `json:"contact_op,omitempty"`            // operator_contact (#210): what to do
+	ContactKey          string              `json:"contact_key,omitempty"`           // operator_contact: the contact's identity key
+	ContactText         string              `json:"contact_text,omitempty"`          // operator_contact send
+	ContactRead         []string            `json:"contact_read,omitempty"`          // operator_contact read: the received IDs shown
+	ContactTo           []string            `json:"contact_to,omitempty"`            // operator_contact send: the contact's agents it is to (#222)
+	ContactOperator     bool                `json:"contact_operator,omitempty"`      // operator_contact send: the contact's operator too, beside contact_to (#663)
 	// operator_contact send also takes contact_epoch (#663): the pairing it was written under, 0 for any current one
-	ContactAgents       []string                 `json:"contact_agents,omitempty"`        // operator_contact share and unshare: this workspace's agents
-	ContactReviewGrant  *ContactReviewGrant      `json:"contact_review_grant,omitempty"`  // operator_contact review_grant (#235)
-	ContactApprove      *bool                    `json:"contact_approve,omitempty"`       // operator_contact review_decide
-	ContactBefore       int64                    `json:"contact_before,omitempty"`        // operator_contact list: a cursor, 0 for the newest
-	ContactAfter        *int64                   `json:"contact_after,omitempty"`         // operator_contact list: the oldest messages above this cursor, 0 for the very oldest (#425)
-	ContactEpoch        int64                    `json:"contact_epoch,omitempty"`         // operator_contact read and ack: the pairing, 0 for the current one; unpair: the epoch shown (#276)
-	RoomGen             uint64                   `json:"room_gen,omitempty"`              // operator_contact room_post: the membership the draft was written in, 0 for any (#663)
-	ContactMessage      *ContactMessageView      `json:"contact_message,omitempty"`       // operator_contact_result for send
-	ContactPage         *ContactMessagePage      `json:"contact_page,omitempty"`          // operator_contact_result for list and read
-	ContactSync         *ContactSyncView         `json:"contact_sync,omitempty"`          // operator_contact_result for sync
-	ContactMarked       *int                     `json:"contact_marked,omitempty"`        // operator_contact_result for read: newly marked
-	ContactAck          []string                 `json:"contact_ack,omitempty"`           // operator_contact ack: the message IDs
-	ContactAckUpto      int64                    `json:"contact_ack_upto,omitempty"`      // operator_contact ack: every message up to this cursor
-	ContactAcked        *int                     `json:"contact_acked,omitempty"`         // operator_contact_result for ack: newly acknowledged
-	ContactAcks         *ContactAckSummary       `json:"contact_acks,omitempty"`          // operator_contact_result for ack: the contact's acknowledgments after it
-	ContactConfirm      string                   `json:"contact_confirm,omitempty"`       // operator_contact unpair: the contact's full identity key again, exactly (#276)
-	ContactSpace        string                   `json:"contact_space,omitempty"`         // operator_contact use_space: the shared space to connect through (#585)
-	ContactUnpaired     *ContactUnpairView       `json:"contact_unpaired,omitempty"`      // operator_contact_result for unpair and block: the durable result
-	ContactAllowed      *ContactAllowView        `json:"contact_allowed,omitempty"`       // operator_contact_result for allow: the durable result
-	Client              string                   `json:"client,omitempty"`                // operator_session_open
-	Session             *SessionInfo             `json:"session,omitempty"`               // operator_session
-	Owner               *SessionInfo             `json:"owner,omitempty"`                 // owner_busy
-	Snapshot            *OperatorSnapshot        `json:"snapshot,omitempty"`              // operator_snapshot response
-	Stages              *StagePage               `json:"stages,omitempty"`                // operator_message_stages response
-	Event               *SessionEvent            `json:"event,omitempty"`                 // event
-	AfterAgent          string                   `json:"after_agent,omitempty"`           // operator_message_stages
-	Limit               int                      `json:"limit,omitempty"`                 // operator_message_stages
-	History             *HistoryPage             `json:"history,omitempty"`               // operator_history response
-	ClassifierRequest   *ClassifierReportRequest `json:"classifier_request,omitempty"`    // operator_classifier_report request
-	ClassifierReport    *ClassifierReport        `json:"classifier_report,omitempty"`     // operator_classifier_report response
-	Payload             json.RawMessage          `json:"payload,omitempty"`               // msg: opaque JSON
-	Code                string                   `json:"code,omitempty"`                  // error
-	Detail              string                   `json:"detail,omitempty"`                // error
-	TS                  *time.Time               `json:"ts,omitempty"`                    // msg (broker -> client), UTC; pointer so zero is omitted
+	ContactAgents      []string                 `json:"contact_agents,omitempty"`       // operator_contact share and unshare: this workspace's agents
+	ContactReviewGrant *ContactReviewGrant      `json:"contact_review_grant,omitempty"` // operator_contact review_grant (#235)
+	ContactApprove     *bool                    `json:"contact_approve,omitempty"`      // operator_contact review_decide
+	ContactBefore      int64                    `json:"contact_before,omitempty"`       // operator_contact list: a cursor, 0 for the newest
+	ContactAfter       *int64                   `json:"contact_after,omitempty"`        // operator_contact list: the oldest messages above this cursor, 0 for the very oldest (#425)
+	ContactEpoch       int64                    `json:"contact_epoch,omitempty"`        // operator_contact read and ack: the pairing, 0 for the current one; unpair: the epoch shown (#276)
+	RoomGen            uint64                   `json:"room_gen,omitempty"`             // operator_contact room_post: the membership the draft was written in, 0 for any (#663)
+	ContactMessage     *ContactMessageView      `json:"contact_message,omitempty"`      // operator_contact_result for send
+	ContactPage        *ContactMessagePage      `json:"contact_page,omitempty"`         // operator_contact_result for list and read
+	ContactSync        *ContactSyncView         `json:"contact_sync,omitempty"`         // operator_contact_result for sync
+	ContactMarked      *int                     `json:"contact_marked,omitempty"`       // operator_contact_result for read: newly marked
+	ContactAck         []string                 `json:"contact_ack,omitempty"`          // operator_contact ack: the message IDs
+	ContactAckUpto     int64                    `json:"contact_ack_upto,omitempty"`     // operator_contact ack: every message up to this cursor
+	ContactAcked       *int                     `json:"contact_acked,omitempty"`        // operator_contact_result for ack: newly acknowledged
+	ContactAcks        *ContactAckSummary       `json:"contact_acks,omitempty"`         // operator_contact_result for ack: the contact's acknowledgments after it
+	ContactConfirm     string                   `json:"contact_confirm,omitempty"`      // operator_contact unpair: the contact's full identity key again, exactly (#276)
+	ContactSpace       string                   `json:"contact_space,omitempty"`        // operator_contact use_space: the shared space to connect through (#585)
+	ContactUnpaired    *ContactUnpairView       `json:"contact_unpaired,omitempty"`     // operator_contact_result for unpair and block: the durable result
+	ContactAllowed     *ContactAllowView        `json:"contact_allowed,omitempty"`      // operator_contact_result for allow: the durable result
+	Client             string                   `json:"client,omitempty"`               // operator_session_open
+	Session            *SessionInfo             `json:"session,omitempty"`              // operator_session
+	Owner              *SessionInfo             `json:"owner,omitempty"`                // owner_busy
+	Snapshot           *OperatorSnapshot        `json:"snapshot,omitempty"`             // operator_snapshot response
+	Stages             *StagePage               `json:"stages,omitempty"`               // operator_message_stages response
+	Event              *SessionEvent            `json:"event,omitempty"`                // event
+	AfterAgent         string                   `json:"after_agent,omitempty"`          // operator_message_stages
+	Limit              int                      `json:"limit,omitempty"`                // operator_message_stages
+	History            *HistoryPage             `json:"history,omitempty"`              // operator_history response
+	ClassifierRequest  *ClassifierReportRequest `json:"classifier_request,omitempty"`   // operator_classifier_report request
+	ClassifierReport   *ClassifierReport        `json:"classifier_report,omitempty"`    // operator_classifier_report response
+	Payload            json.RawMessage          `json:"payload,omitempty"`              // msg: opaque JSON
+	Code               string                   `json:"code,omitempty"`                 // error
+	Detail             string                   `json:"detail,omitempty"`               // error
+	TS                 *time.Time               `json:"ts,omitempty"`                   // msg (broker -> client), UTC; pointer so zero is omitted
 	// Pending consent (#293).
 	ContactConsentBefore int64                 `json:"contact_consent_before,omitempty"` // consent_list: page before this cursor
 	ConsentDecide        *ConsentDecideRequest `json:"consent_decide,omitempty"`
