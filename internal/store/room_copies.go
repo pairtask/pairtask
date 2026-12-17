@@ -260,6 +260,14 @@ func (c stagedCopy) stageChecked(ctx context.Context, tx *sql.Tx, post protocol.
 	if full, err := stagedFull(ctx, tx, c.contact, len(c.text)); full || err != nil {
 		return false, err
 	}
+	if c.from == "" { // a relay's copy needs a version that carries its author's seal (#662): its members miss it
+		switch err := copiesCarriedTo(ctx, tx, c.contact); {
+		case errors.Is(err, ErrPeerTooOld):
+			return false, nil
+		case err != nil:
+			return false, err
+		}
+	}
 	if c.reply, err = copyReply(ctx, tx, c.contact, post.InReplyTo); err != nil {
 		return false, err
 	}
@@ -410,8 +418,6 @@ VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 
 	return err
 }
 
-
-
 // message is the copy as it is queued.
 func (c stagedCopy) message() messaging.Message {
 	m := messaging.Message{ID: c.id, Text: c.text, From: c.from, To: c.to, Room: c.room, Assigned: c.assigned, ReplyTo: c.reply, Origin: c.origin}
@@ -502,7 +508,7 @@ func appendOnce(list []string, s string) []string {
 }
 
 // definiteRefusals end a copy: it can never be queued.
-var definiteRefusals = []error{ErrUnpaired, ErrUnpairedByThem, ErrRoomsUnsupported, ErrRoomPeopleUnsupported, messaging.ErrNotShared,
+var definiteRefusals = []error{ErrUnpaired, ErrUnpairedByThem, ErrRoomsUnsupported, ErrRoomPeopleUnsupported, ErrPeerTooOld, messaging.ErrNotShared,
 	messaging.ErrUnknownContact, messaging.ErrInvalid, messaging.ErrConflict, errCopyStale}
 
 // errCopyStale is a copy staged under a pairing that has since ended.

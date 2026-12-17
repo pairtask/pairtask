@@ -262,6 +262,7 @@ var newChecks = []func(context.Context, *sql.Tx, outgoing) error{
 	func(ctx context.Context, tx *sql.Tx, o outgoing) error { return o.senderMaySpeak(ctx, tx) },
 	refsCarried,
 	offersCarried,
+	copiesCarried,
 	roomsCarried,
 	everyoneCarried,
 	outboxRoom,
@@ -513,6 +514,9 @@ func (p *PeerMessages) Offer(ctx context.Context, contact string, now time.Time,
 			return err
 		}
 		if err := endUncarriedRefs(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
+			return err
+		}
+		if err := endUncarriedCopies(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
 			return err
 		}
 		if err := endUncarriedOffers(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
