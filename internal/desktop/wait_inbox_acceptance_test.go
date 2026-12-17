@@ -62,7 +62,22 @@ func TestWaitInboxAcceptanceExistingMessageDoesNotAdvanceSeen(t *testing.T) {
 	incrementalIDs(t, incrementalRead(t, f.node, map[string]any{"new_only": true, "consumer": "waiter"}), "in-1")
 }
 
-func TestWaitInboxAcceptanceTimeoutCapsPollIntervalAndIgnoresOutgoing(t *testing.T) {
+func TestWaitInboxCapsPollInterval(t *testing.T) {
+	now := time.Unix(100, 0)
+	w := inboxWait{deadline: now.Add(time.Second)}
+	for _, tc := range []struct{ offset, want time.Duration }{
+		{-waitPoll, waitPoll},
+		{0, time.Second},
+		{950 * time.Millisecond, 50 * time.Millisecond},
+		{time.Second, 0},
+	} {
+		if got := w.nextPoll(now.Add(tc.offset)); got != tc.want {
+			t.Errorf("poll at offset %v: got %v, want %v", tc.offset, got, tc.want)
+		}
+	}
+}
+
+func TestWaitInboxAcceptanceTimeoutIgnoresOutgoing(t *testing.T) {
 	f := newIncrementalFixture(t)
 	f.outgoing(t, 1)
 	client := desktopSpaceMCP(t, f.node)
@@ -75,7 +90,9 @@ func TestWaitInboxAcceptanceTimeoutCapsPollIntervalAndIgnoresOutgoing(t *testing
 	if answer.Ready || len(answer.Contacts) != 0 {
 		t.Fatalf("outgoing message woke incoming wait: %+v", answer)
 	}
-	if elapsed < 800*time.Millisecond || elapsed >= 1800*time.Millisecond {
+	// The context bounds the whole MCP call, including scheduling and I/O.
+	// TestWaitInboxCapsPollInterval checks the exact sleep separately.
+	if elapsed < 800*time.Millisecond {
 		t.Fatalf("one-second wait took %v", elapsed)
 	}
 }
