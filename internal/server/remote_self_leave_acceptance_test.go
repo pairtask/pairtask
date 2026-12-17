@@ -18,7 +18,7 @@ func TestGuestLeavesOneHostedRoomThroughTool(t *testing.T) {
 	mcpTool(t, worker, "join_room", map[string]any{"room": room})
 	post := func(id string) {
 		t.Helper()
-		got := roomOperator(host.f.operatorFixture, roomOperatorMessage(id, room))
+		got := signedRoomOperator(host.f.operatorFixture, roomOperatorMessage(id, room))
 		operatorEqual(t, "post", got.text("stage"), "accepted")
 		nextMessage(local)
 	}

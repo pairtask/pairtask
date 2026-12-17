@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 )
 
 // File sharing (#640): the operator offers a file to a paired workspace,
@@ -47,6 +49,42 @@ type FilesRequest struct {
 	OfferID  string            `json:"offer_id,omitempty"`
 	Agent    string            `json:"agent,omitempty"`
 	Settings *FileSettingsView `json:"settings,omitempty"`
+	// An offer is the operator's own, signed by their client (#662): the
+	// frame's seal signs the offer's message, whose ID, offer ID, expiry
+	// and executable judgment the client chose here. The broker reads the
+	// file's size and SHA-256 itself and refuses one that differs.
+	MessageID string     `json:"message_id,omitempty"`
+	Expires   *time.Time `json:"expires,omitempty"`
+	Exec      bool       `json:"exec,omitempty"`
+	SHA256    string     `json:"sha256,omitempty"`
+}
+
+// OfferText is the text an offer goes with: the sender's, else a short
+// default naming the file. The operator's client signs the same.
+func OfferText(label, text string) string {
+	if text == "" {
+		return "Sent a file: " + label
+	}
+	return text
+}
+
+// OfferSealed is the offer an operator's signed request makes: the file as
+// the client read it and the offer it chose (#662).
+func (r FilesRequest) OfferSealed() (FileRef, messaging.Offer) {
+	ref := FileRef{Path: r.Label, Size: r.Size, SHA256: r.SHA256}
+	offer := messaging.Offer{ID: r.OfferID}
+	if r.Expires != nil {
+		offer.Expires = r.Expires.UTC().Truncate(time.Millisecond)
+	}
+	offer.Exec = r.Exec
+	return ref, offer
+}
+
+// OfferSealLink is the link an operator's file offer is signed for: to the
+// contact's agents in to, or its operator, naming exactly that file and
+// offer (#662).
+func OfferSealLink(contact string, to []string, ref FileRef, offer messaging.Offer) PeerLink {
+	return PeerLink{Receiver: contact, To: to, Files: []FileRef{ref}, Offers: []messaging.Offer{offer}}
 }
 
 // FileSettingsView are a broker's three file settings: receive is ask,

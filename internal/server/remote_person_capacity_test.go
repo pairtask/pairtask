@@ -54,7 +54,7 @@ func TestRemoteRoomPersonPastTwoFullHostInboxes(t *testing.T) {
 	host, guest := sides[0], sides[1]
 	local, _ := roomPeer(host.f.operatorFixture, "local", protocol.Version, room)
 	host.personRoomChange("add_person", room)
-	root := roomOperator(host.f.operatorFixture, roomOperatorMessage("root", room))
+	root := signedRoomOperator(host.f.operatorFixture, roomOperatorMessage("root", room))
 	operatorEqual(t, "host post", root.text("stage"), "accepted")
 	nextMessage(local)
 	parent := guest.awaitPersonRoomCopy(room, "root")
@@ -64,7 +64,7 @@ func TestRemoteRoomPersonPastTwoFullHostInboxes(t *testing.T) {
 	req := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: "room_post", ContactKey: guest.key,
 		ContactEpoch: epoch, Room: room, InReplyTo: parent.MessageID, ContactText: "guest reply",
 		MessageID: "c4b30234-b05b-4746-9575-9027ab11a9b2"}
-	reply := guest.f.send(req)
+	reply := guest.f.signedSend(req)
 	operatorEqual(t, "person post result", reply.Type, protocol.TypeOperatorContactResult)
 	checkHealthyRoomCopy(t, host, local, room)
 }

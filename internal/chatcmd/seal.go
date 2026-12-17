@@ -64,6 +64,13 @@ func RegisterPerson(ctx context.Context, socket string, keys *personkey.Keys) (p
 // here, or a contact send to a paired workspace's operator or agents.
 func SealHeader(msg protocol.Message, workspace string, at time.Time) signing.Header {
 	h := signing.Header{MessageID: msg.MessageID, SenderKind: signing.SenderOperator, SenderID: protocol.OperatorID, Workspace: workspace, CreatedAt: at}
+	if msg.Type == protocol.TypeOperatorFiles && msg.FilesRequest != nil {
+		r := msg.FilesRequest
+		ref, offer := r.OfferSealed()
+		h.MessageID = r.MessageID
+		h.Recipients, h.TextHash = protocol.OfferSealLink(r.Contact, r.To, ref, offer).Recipients(), signing.TextHash(protocol.OfferText(r.Label, r.Text))
+		return h
+	}
 	if msg.Type == protocol.TypeOperatorContact {
 		h.Recipients, h.TextHash = protocol.ContactSealLink(msg).Recipients(), signing.TextHash(msg.ContactText)
 		return h

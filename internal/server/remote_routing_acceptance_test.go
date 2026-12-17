@@ -25,7 +25,7 @@ func (side instantSide) shareRemoteAgents(t *testing.T, agents ...string) {
 
 func (side instantSide) sendRemoteAgents(t *testing.T, id string, agents ...string) {
 	t.Helper()
-	r := side.f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: side.key, ContactTo: agents, ContactText: "remote operator question", MessageID: id})
+	r := side.f.signedSend(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: side.key, ContactTo: agents, ContactText: "remote operator question", MessageID: id})
 	operatorEqual(t, "routed send accepted", r.Type, protocol.TypeOperatorContactResult)
 }
 
