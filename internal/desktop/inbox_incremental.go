@@ -365,14 +365,19 @@ func (w *inboxWait) run(ctx context.Context) (WaitResult, error) {
 			return WaitResult{}, err
 		}
 		out := WaitResult{Ready: len(unseen) > 0, Contacts: unseen, Undelivered: w.undelivered(ctx)}
-		left := time.Until(w.deadline)
+		left := w.nextPoll(time.Now())
 		if out.answers() || left <= 0 {
 			return out, nil
 		}
-		if err := sleep(ctx, min(waitPoll, left)); err != nil {
+		if err := sleep(ctx, left); err != nil {
 			return WaitResult{}, err
 		}
 	}
+}
+
+// nextPoll caps the sleep at the time remaining, even on the first poll.
+func (w *inboxWait) nextPoll(now time.Time) time.Duration {
+	return min(waitPoll, w.deadline.Sub(now))
 }
 
 // sync asks each workspace for a session, at most every waitSync.
