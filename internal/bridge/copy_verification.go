@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/signing"
 )
@@ -80,6 +81,12 @@ func (c copyCheck) relayHolds(roots []protocol.SigningRoot) *protocol.Verificati
 	h := c.relay.Header
 	if h.SenderKind != signing.SenderRelay || h.Workspace != c.msg.Remote.Contact {
 		return invalidCopy("not a relay of the sending workspace")
+	}
+	if !messaging.ValidRoom(c.msg.Remote.Room) {
+		return invalidCopy("a room copy names no room")
+	}
+	if _, id := c.authorSender(); h.SenderID != id {
+		return invalidCopy("relayed as another sender")
 	}
 	if r := signing.Verify(&c.relay, protocol.RootsOf(roots), c.now); r.State != signing.Verified {
 		return invalidCopy("relay seal does not verify: " + r.Reason)
@@ -158,7 +165,7 @@ func (c copyCheck) originSigned() bool {
 	if c.msg.Remote.Route.Author != nil {
 		return c.guestOriginal(h)
 	}
-	return h.MessageID == c.msg.Remote.MessageID && c.hostOriginal(h)
+	return h.MessageID == c.msg.Remote.MessageID && c.hostOriginal(h) && signedFiles(h, c.msg.Payload)
 }
 
 // authorSender is who the author's seal must name: the operator, or the
