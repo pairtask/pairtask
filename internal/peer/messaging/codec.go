@@ -111,6 +111,9 @@ type Message struct {
 	// beside the agents in To (#663); only with To set. Covered by Hash
 	// whenever set.
 	Operator bool `json:"operator,omitempty"`
+	// Offers, version 21: the files among Files offered to the contact
+	// (#640); only with Files. Covered by Hash whenever there are any.
+	Offers []Offer `json:"offers,omitempty"`
 }
 
 // ReplyRef names the message a reply answers: its ID in the namespace of
@@ -146,6 +149,7 @@ func (m Message) Hash() [32]byte {
 		parts = append(append(parts, "review"), m.Review.parts()...)
 	}
 	parts = append(parts, refParts(m.Files)...)
+	parts = append(parts, offerParts(m.Offers)...)
 	parts = append(parts, roomParts(m)...)
 	parts = append(parts, assignedParts(m.Assigned)...)
 	parts = append(parts, personParts(m.Person)...)
@@ -198,7 +202,7 @@ type wireFrame []byte
 func (f wireFrame) sized() bool { return len(f) >= 2 && len(f) <= MaxFrameBytes }
 
 func (f wireFrame) known() bool {
-	return f[0] == frameVersion && f[1] >= FrameHello && f[1] <= FrameRoomMemberReply
+	return f[0] == frameVersion && f[1] >= FrameHello && f[1] <= FramePullRefused
 }
 
 // shape is a frame type and its exact number of fields.
