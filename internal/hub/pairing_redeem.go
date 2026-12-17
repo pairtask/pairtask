@@ -7,7 +7,6 @@ import (
 	"net"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -104,7 +103,7 @@ type pairingWiring struct {
 	joiner    *peer.Joiner
 	endpoint  atomic.Pointer[PairingEndpoint]
 	redeeming atomic.Bool
-	workers   sync.WaitGroup
+	workers   workerGroup
 	runCtx    context.Context
 	settle    settleState
 	changed   chan struct{}          // one pending background announcement, coalescing the rest
@@ -227,7 +226,7 @@ func (h *Hub) beginPairing(ctx context.Context) {
 func (h *Hub) settlePairing() {
 	done := make(chan struct{})
 	go func() {
-		h.pair.workers.Wait()
+		h.pair.workers.closeAndWait()
 		close(done)
 	}()
 	select {
@@ -416,9 +415,7 @@ func (h *Hub) startRedeem(pending *peer.PendingJoin, destination string) {
 	ep := h.pair.endpoint.Load()
 	cfg, runCtx := h.pair.cfg, h.pair.runCtx
 	h.pair.redeeming.Store(true)
-	h.pair.workers.Add(1)
-	go func() {
-		defer h.pair.workers.Done()
+	if !h.pair.workers.Go(func() {
 		defer h.pair.redeeming.Store(false)
 		netCtx, cancelNet := context.WithTimeout(runCtx, AttemptBudget)
 		defer cancelNet()
@@ -434,7 +431,9 @@ func (h *Hub) startRedeem(pending *peer.PendingJoin, destination string) {
 		if settleCandidate(rec) {
 			h.settleSoon(runCtx, rec.OperationID)
 		}
-	}()
+	}) {
+		h.pair.redeeming.Store(false) // shutdown began: nothing redeems
+	}
 }
 
 // pairingCauses name why a redemption or an inbound attempt ended, without

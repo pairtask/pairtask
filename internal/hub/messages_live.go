@@ -288,15 +288,16 @@ func (h *Hub) goLive(ctx context.Context, d *dialedLink) {
 	delete(w.failures, d.link.contact)
 	w.cancelRedial(d.link.contact) // back up: the old outage's timer is moot
 	w.mu.Unlock()
-	h.pair.workers.Add(1)
-	go func() {
-		defer h.pair.workers.Done()
+	if !h.pair.workers.Go(func() {
 		defer d.conn.Close()
 		open := func(ctx context.Context) messaging.Frames { return d.conn.MessageFrames(ctx) }
 		err := h.runLink(ctx, d.link, h.link(open, d.link, d.first).RunDialer)
 		h.releaseLive(d.link.contact, d.link)
 		h.afterLink(ctx, d.link, err)
-	}()
+	}) {
+		d.conn.Close() // shutdown began: the link isn't kept
+		h.releaseLive(d.link.contact, d.link)
+	}
 }
 
 // afterLink reconnects: at once after a rotation, within a second after the
