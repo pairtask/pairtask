@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -66,6 +67,8 @@ func TestCheckInboxAndSendSayWhenTheirInboxHoldsOurMessages(t *testing.T) {
 	desktopSpaceCheck(t, held != nil && held.Reason == protocol.HeldInboxFull && held.Queued == 1, "held: %+v", held)
 
 	// The next message is told it waits behind the held one.
+	_, err := s.Share(ctx, f.contact, []string{DesktopApp}, time.Now())
+	incrementalOK(t, err)
 	message, err := f.node.send(ctx, SendArgs{To: f.contact, Text: "another"})
 	incrementalOK(t, err)
 	sent := SendResult{Message: message, Held: f.node.heldBy(ctx, message.Contact)}

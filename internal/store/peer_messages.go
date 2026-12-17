@@ -278,6 +278,10 @@ func (o outgoing) admitted(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// ErrNotSigned: a message that must be signed couldn't be (#662), such as
+// an app's send on a broker without a workspace key; it never goes.
+var ErrNotSigned = errors.New("this message can't be signed here, so it isn't sent")
+
 // queueNew queues a new message with the next sequence, and records the
 // review request it is, if it is one.
 func queueNew(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error) {
@@ -288,7 +292,9 @@ func queueNew(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error
 	m := o.m
 	m.N, m.CreatedAt = n, o.now.UTC()
 	if len(m.Seal) == 0 && o.sealer != nil {
-		m.Seal = o.sealer(o.key.contact, m)
+		if m.Seal = o.sealer(o.key.contact, m); len(m.Seal) == 0 {
+			return messaging.Row{}, ErrNotSigned
+		}
 	}
 	if len(m.Origin) > 0 && !messaging.CopyFits(m) {
 		return messaging.Row{}, fmt.Errorf("%w: too large to carry with both its seals", messaging.ErrInvalid)

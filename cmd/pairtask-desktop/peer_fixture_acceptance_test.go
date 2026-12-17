@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/pairtask/pairtask/internal/chatcmd"
 	"github.com/pairtask/pairtask/internal/hub"
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/pake"
+	"github.com/pairtask/pairtask/internal/personkey"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/server"
 	"github.com/pairtask/pairtask/internal/store"
@@ -29,6 +31,7 @@ import (
 // pairing or message transport by writing directly to the database.
 type fullPeerFixture struct {
 	operatorSocket string
+	signer         func() func(protocol.Message) string
 	agentSocket    string
 	destination    string
 	stop           func()
@@ -108,6 +111,17 @@ func startFullPeerFixture(t *testing.T) *fullPeerFixture {
 	}
 	t.Cleanup(stop)
 	f := &fullPeerFixture{operatorSocket: operatorSocket, agentSocket: agentSocket, destination: listener.Addr().String(), stop: stop}
+	f.signer = sync.OnceValue(func() func(protocol.Message) string {
+		keys := filepath.Join(dir, "person")
+		if _, err := personkey.Create(keys); err != nil {
+			t.Fatal(err)
+		}
+		seal, err := chatcmd.Sealer(t.Context(), operatorSocket, keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seal
+	})
 	f.call(t, protocol.Message{Type: protocol.TypeOperatorPairing, PairingOp: protocol.PairingOpStatus})
 	return f
 }
@@ -133,6 +147,9 @@ func (f *fullPeerFixture) call(t *testing.T, req protocol.Message) protocol.Mess
 	t.Helper()
 	if req.MessageID == "" {
 		req.MessageID = uuid.NewString()
+	}
+	if req.Type == protocol.TypeOperatorContact && req.ContactOp == protocol.ContactOpSend && req.Seal == "" && req.ContactApp == "" {
+		req.Seal = f.signer()(req)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

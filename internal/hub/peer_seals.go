@@ -89,6 +89,9 @@ func (h *Hub) contactSealRefused(ctx context.Context, msg protocol.Message) *rou
 		return &routingError{protocol.ErrMalformedFrame, "verification is each recipient's own and cannot be sent"}
 	}
 	signed := msg.ContactOp == protocol.ContactOpSend || msg.ContactOp == protocol.ContactOpRoomPost
+	if msg.ContactApp != "" {
+		return appSendRefused(msg)
+	}
 	switch {
 	case msg.Seal == "" && signed:
 		return errUnsigned()
@@ -284,4 +287,22 @@ func (h *Hub) stampCopyRoot(m protocol.Message) protocol.Message {
 	}
 	m.SigningRoots = []protocol.SigningRoot{root}
 	return m
+}
+
+// appSendRefused checks an app's contact send (#662): only a send, by the
+// one app that may write here, and never with the operator's seal, which
+// an app never carries. This broker signs it as that agent's.
+func appSendRefused(msg protocol.Message) *routingError {
+	switch {
+	case msg.ContactOp != protocol.ContactOpSend:
+		return &routingError{protocol.ErrMalformedFrame, "only a contact send names an app"}
+	case msg.Seal != "":
+		return &routingError{protocol.ErrMalformedFrame, "an app's send never carries the operator's seal"}
+	case sendsHere(msg):
+		return &routingError{protocol.ErrMalformedFrame, "an app's send goes to the paired workspace only, never to anyone here"}
+	}
+	if msg.ContactApp != protocol.DesktopApp {
+		return &routingError{protocol.ErrMalformedFrame, "contact_app names no app that may write here"}
+	}
+	return nil
 }

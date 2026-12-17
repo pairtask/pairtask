@@ -192,6 +192,10 @@ func contactRefusal(err error) *routingError {
 		}
 	}
 	switch {
+	case errors.Is(err, store.ErrNotSigned):
+		return errUnsigned()
+	case errors.Is(err, messaging.ErrNotShared):
+		return &routingError{protocol.ErrContactRefused, "this app isn't shared with that workspace: share it there first (/pair share), as any agent"}
 	case errors.Is(err, messaging.ErrConflict):
 		return &routingError{protocol.ErrContactRefused, "message_id already names another operation"}
 	case errors.Is(err, messaging.ErrOutboxFull):

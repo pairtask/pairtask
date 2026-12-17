@@ -52,6 +52,10 @@ type ContactSend struct {
 	// Seal is the operator's own seal on the send (#115), checked by the
 	// hub; nil for an unsigned one.
 	Seal []byte
+	// From is the app that wrote it, an agent here, "" for the operator
+	// (#662); Sealer signs an app's send as that agent's.
+	From   string
+	Sealer PeerSealer
 }
 
 // ContactRead is one operator read of messages shown to the operator.
@@ -156,14 +160,14 @@ func (s *Store) contactSend(ctx context.Context, c ContactSend) (ContactSent, er
 		if err := c.underPairing(ctx, tx); err != nil {
 			return err
 		}
-		m := messaging.Message{ID: c.OperationID, Text: c.Text, To: c.To, Operator: c.Operator, Review: c.Review, Seal: c.Seal, Files: c.Files}
+		m := messaging.Message{ID: c.OperationID, Text: c.Text, From: c.From, To: c.To, Operator: c.Operator, Review: c.Review, Seal: c.Seal, Files: c.Files}
 		if !validOutgoing(m) {
 			return fmt.Errorf("%w: ID, text, routing, review request or file references", messaging.ErrInvalid)
 		}
 		if sent.Advice, err = askAdvice(ctx, tx, c.Contact, m); err != nil {
 			return err
 		}
-		if sent.Row, err = queueIn(ctx, tx, outgoing{key: key, m: m, now: c.Now, supersedes: c.Supersedes}); err != nil {
+		if sent.Row, err = queueIn(ctx, tx, outgoing{key: key, m: m, now: c.Now, supersedes: c.Supersedes, sealer: c.Sealer}); err != nil {
 			return err
 		}
 		return shareHere(ctx, tx, c, m)
@@ -179,6 +183,11 @@ func (s *Store) contactSend(ctx context.Context, c ContactSend) (ContactSent, er
 // between them unnoticed; any other send keeps the fingerprint it always had.
 // A replacement (#259) adds the request it replaces last.
 func (c ContactSend) fingerprint() []byte {
+	if c.From != "" { // an app's send is its own operation, never the operator's (#662)
+		app := c
+		app.From = ""
+		return operationFingerprint("app send", c.Contact, c.From, string(app.fingerprint()))
+	}
 	review := reviewAskJSON(c.Review)
 	here := c.homeTargets()
 	if len(here) == 0 {
