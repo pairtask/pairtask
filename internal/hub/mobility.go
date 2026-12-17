@@ -197,16 +197,16 @@ type candidateRun struct {
 func (h *Hub) startCandidates(req operatorRequest, run candidateRun) {
 	run.uid, run.opID = req.uid, req.msg.MessageID
 	runCtx := h.pair.runCtx
-	h.pair.workers.Add(1)
-	go func() {
-		defer h.pair.workers.Done()
+	if !h.pair.workers.Go(func() {
 		defer h.addresses.release(run.slot)
 		results, moved := h.probeCandidates(runCtx, run, req.msg.ContactCandidates)
 		h.finishOperator(runCtx, req, func(ctx context.Context) protocol.Message {
 			h.candidatesMoved(moved)
 			return h.candidatesAnswer(ctx, req.msg, results)
 		})
-	}()
+	}) {
+		h.addresses.release(run.slot) // shutdown began: nothing probes them
+	}
 }
 
 // probeCandidates tries each candidate against the contacts still failing,

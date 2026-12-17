@@ -169,11 +169,9 @@ func (h *Hub) fenceDials() {
 	if h.store == nil {
 		return
 	}
-	h.pair.workers.Add(1)
-	go func() {
-		defer h.pair.workers.Done()
+	h.pair.workers.Go(func() { // refused once shutdown began: nothing to release
 		h.checkDestinations()
-	}()
+	})
 }
 
 // checkDestinations adopts each contact's stored destination: one that
