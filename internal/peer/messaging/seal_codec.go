@@ -51,7 +51,7 @@ func DecodeSealed(frame []byte) (inner, seal []byte, err error) {
 // each with its own decoder.
 var sealable = map[byte]func([]byte) (Message, error){
 	FrameMessage: DecodeMessage, FrameRouted: DecodeRouted, FrameReviewAsk: DecodeReviewAsk, FrameRefs: DecodeRefs,
-	FrameRoom: DecodeRoom,
+	FrameRoom: DecodeRoom, FrameOffers: DecodeOffers,
 }
 
 // wellFormedMessage: frame is a message frame that its own decoder reads.
@@ -112,7 +112,8 @@ func (s Session) decodeSealed(frame []byte) (Message, error) {
 // when it keeps leaves too, RoomPersonVersion when it keeps people in
 // rooms, RoomMemberVersion when it keeps membership states,
 // EveryoneVersion when it keeps messages to its operator and agents
-// together, and IdentityVersion when it also exchanges identity.
+// together, OfferVersion when it keeps file offers, and IdentityVersion
+// when it also exchanges identity.
 func sealVersionFor(st Store) byte {
 	for _, step := range sealLadder {
 		if !step.has(st) {
@@ -122,7 +123,7 @@ func sealVersionFor(st Store) byte {
 	if is, ok := st.(IdentityStore); ok && is.ExchangesIdentity() {
 		return IdentityVersion
 	}
-	return EveryoneVersion
+	return OfferVersion
 }
 
 // sealLadder is each capability a store needs for the next version, in
@@ -142,6 +143,7 @@ var sealLadder = []struct {
 	{keepsRoomPeople, RoomLeaveVersion},
 	{keepsRoomMembers, RoomPersonVersion},
 	{keepsEveryone, RoomMemberVersion},
+	{keepsOffers, EveryoneVersion},
 }
 
 // sealSessionStore is a session's view of a store that keeps seals: its

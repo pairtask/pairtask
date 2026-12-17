@@ -13,9 +13,9 @@ type identityEnabled struct{ *store.PeerMessages }
 
 func (identityEnabled) ExchangesIdentity() bool { return true }
 
-// A default store supports room people, but never negotiates the
+// A default store supports file offers, but never negotiates the
 // experimental identity phase. Room-only peers must still agree on v15.
-func TestIdentityExchangeDefaultsToEveryoneVersion(t *testing.T) {
+func TestIdentityExchangeDefaultsToOfferVersion(t *testing.T) {
 	for _, tc := range []struct{ offer, want byte }{
 		{15, messaging.RoomVersion},
 		{16, messaging.RoomJoinVersion},
@@ -23,7 +23,8 @@ func TestIdentityExchangeDefaultsToEveryoneVersion(t *testing.T) {
 		{18, messaging.RoomPersonVersion},
 		{19, messaging.RoomMemberVersion},
 		{20, messaging.EveryoneVersion},
-		{21, messaging.EveryoneVersion},
+		{21, messaging.OfferVersion},
+		{22, messaging.OfferVersion},
 	} {
 		db, _ := sessionFixture(t)
 		bound, err := db.PeerMessages().Admit(context.Background(), sessionContact)

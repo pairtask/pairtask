@@ -47,6 +47,9 @@ type PeerLink struct {
 	// Operator: the receiving operator too, beside the agents in To
 	// (#663); a seal binds it.
 	Operator bool
+	// Offers are the files among Files offered to the receiver (#640): a
+	// seal binds exactly these, in this order, or none.
+	Offers []messaging.Offer
 }
 
 // RoomRecipientPrefix starts the entry that names a message's room and
@@ -78,6 +81,27 @@ func SealNamesFiles(recipients []string, files []FileRef) bool {
 	return digest != "" && len(named) == 1 && named[0] == FilesRecipientPrefix+digest
 }
 
+// OffersRecipientPrefix starts the entry that names a message's file
+// offers among its seal's recipients: the prefix, then 128 hex digits.
+const OffersRecipientPrefix = "offers-sha512:"
+
+// SealNamesOffers: a header's recipients name exactly these offers: no
+// offers entry for a message without any, else the one entry for them in
+// this order. As with files, a recipient short enough to be an agent ID
+// is an agent, never the entry.
+func SealNamesOffers(recipients []string, offers []messaging.Offer) bool {
+	var named []string
+	for _, r := range recipients {
+		if len(r) > messaging.AgentIDBytes && strings.HasPrefix(r, OffersRecipientPrefix) {
+			named = append(named, r)
+		}
+	}
+	if len(offers) == 0 {
+		return len(named) == 0
+	}
+	return len(named) == 1 && named[0] == OffersRecipientPrefix+messaging.OffersDigest(offers)
+}
+
 // Recipients are the message's recipients as its seal names them, sorted;
 // with them, for a message naming files, one entry that names exactly
 // those files, so the seal covers them without another header field. That
@@ -91,6 +115,9 @@ func (l PeerLink) Recipients() []string {
 	recipients = append(recipients, l.To...)
 	if digest := messaging.RefsDigest(l.Files); digest != "" {
 		recipients = append(recipients, FilesRecipientPrefix+digest)
+	}
+	if digest := messaging.OffersDigest(l.Offers); digest != "" {
+		recipients = append(recipients, OffersRecipientPrefix+digest)
 	}
 	if digest := messaging.RoomDigest(messaging.Message{To: l.To, Room: l.Room, Author: l.Author, Assigned: l.Assigned}); digest != "" {
 		recipients = append(recipients, RoomRecipientPrefix+digest)

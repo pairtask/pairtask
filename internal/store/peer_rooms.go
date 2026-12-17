@@ -403,12 +403,15 @@ WHERE pm.contact = ? AND pm.pairing_epoch = ? AND pm.direction = 'out' AND pm.me
 }
 
 // keepBeside stores what a new message carries beside its row: its seal,
-// its file references and its room.
+// its file references and offers, and its room.
 func keepBeside(ctx context.Context, tx *sql.Tx, key messageKey, m messaging.Message) error {
 	if err := keepSeal(ctx, tx, key, m.Seal); err != nil {
 		return err
 	}
 	if err := keepFiles(ctx, tx, key, m.Files); err != nil {
+		return err
+	}
+	if err := keepOffers(ctx, tx, key, m); err != nil {
 		return err
 	}
 	return keepRoom(ctx, tx, key, m)

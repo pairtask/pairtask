@@ -159,7 +159,7 @@ var (
 // message to the operator or to agents, with or without file references,
 // never a review request.
 var roomCarriers = map[byte]func([]byte) (Message, error){
-	FrameMessage: DecodeMessage, FrameRouted: DecodeRouted, FrameRefs: DecodeRefs,
+	FrameMessage: DecodeMessage, FrameRouted: DecodeRouted, FrameRefs: DecodeRefs, FrameOffers: DecodeOffers,
 }
 
 // EncodeRoom is a message with a room: the frame it would go as without
