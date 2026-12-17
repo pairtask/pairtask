@@ -70,13 +70,14 @@ type PeerMessages struct {
 	moved  bool         // a session through it changed its contact's version (#115)
 	own    *ownPresence // this node's kind and readers, shared (#497)
 	roster *joinRoster  // the verified maps' answer for join requests, shared (#628)
+	files  string       // where offered and received files are kept (#640); "" for none
 }
 
 var _ messaging.Store = (*PeerMessages)(nil)
 
 // PeerMessages is the messaging store over this database.
 func (s *Store) PeerMessages() *PeerMessages {
-	return &PeerMessages{db: s.db, gate: s.gate, own: s.own, roster: s.roster}
+	return &PeerMessages{db: s.db, gate: s.gate, own: s.own, roster: s.roster, files: filesDirOf(s.path)}
 }
 
 // confirmedContact: a contact row whose pairing wasn't ended since (#276)

@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS file_offers_in (
     state         TEXT NOT NULL,
     reason        TEXT NOT NULL DEFAULT '',
     received      INTEGER NOT NULL DEFAULT 0,
+    approved      INTEGER NOT NULL DEFAULT 0,
     released      TEXT NOT NULL DEFAULT '[]',
     saved_at      TEXT NOT NULL DEFAULT '',
     created_at    TEXT NOT NULL,
@@ -153,10 +154,17 @@ func offersReceived(ctx context.Context, tx *sql.Tx, key messageKey, m messaging
 	now := msgStamp(time.Now())
 	for _, o := range m.Offers {
 		f := m.Files[o.Ref]
-		state := firstState(settings, f.Path, o.Exec)
-		res, err := tx.ExecContext(ctx, `INSERT INTO file_offers_in (contact, pairing_epoch, offer_id, message_id, ref, to_agents, label, size, sha256, exec_hint, state, created_at, expires_at)
-VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) ON CONFLICT (contact, offer_id) DO NOTHING`,
-			key.contact, o.ID, key.id, o.Ref, string(to), f.Path, f.Size, f.SHA256, o.Exec, state, now, msgStamp(o.Expires))
+		state, reason := firstState(settings, f.Path, o.Exec), ""
+		if state == IncomingFetching {
+			if err := roomFor(ctx, tx, key.contact, f.Size); errors.Is(err, ErrFilesQuota) {
+				state, reason = IncomingAwaiting, ReasonQuota
+			} else if err != nil {
+				return err
+			}
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO file_offers_in (contact, pairing_epoch, offer_id, message_id, ref, to_agents, label, size, sha256, exec_hint, state, reason, created_at, expires_at)
+VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT (contact, offer_id) DO NOTHING`,
+			key.contact, o.ID, key.id, o.Ref, string(to), f.Path, f.Size, f.SHA256, o.Exec, state, reason, now, msgStamp(o.Expires))
 		if err != nil {
 			return err
 		}
