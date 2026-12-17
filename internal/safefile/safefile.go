@@ -28,8 +28,9 @@ var systemLinks = map[string]string{"var": "private/var", "tmp": "private/tmp", 
 // handle, so a directory renamed meanwhile changes nothing.
 type New struct {
 	*os.File
-	dir  int
-	name string
+	dir      int
+	name     string
+	dev, ino uint64
 }
 
 // Commit syncs and closes the file; a failure removes it.
@@ -59,10 +60,17 @@ func (n *New) Close() error {
 	return err
 }
 
+// unlink removes the file it made, and nothing else: a name now holding
+// another file, put there meanwhile, is left alone.
 func (n *New) unlink() {
-	if n.dir >= 0 {
-		unix.Unlinkat(n.dir, n.name, 0)
+	if n.dir < 0 {
+		return
 	}
+	var st unix.Stat_t
+	if unix.Fstatat(n.dir, n.name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || uint64(st.Dev) != n.dev || uint64(st.Ino) != n.ino {
+		return
+	}
+	unix.Unlinkat(n.dir, n.name, 0)
 }
 
 func (n *New) closeDir() {
@@ -133,7 +141,14 @@ func create(anchor int, rel string, fromRoot bool, name string) (*New, error) {
 		unix.Close(fd)
 		return nil, fmt.Errorf("%w: %v", ErrUnsafe, err)
 	}
-	return &New{File: os.NewFile(uintptr(nfd), name), dir: fd, name: last}, nil
+	var st unix.Stat_t
+	if err := unix.Fstat(nfd, &st); err != nil {
+		unix.Close(nfd)
+		unix.Unlinkat(fd, last, 0)
+		unix.Close(fd)
+		return nil, err
+	}
+	return &New{File: os.NewFile(uintptr(nfd), name), dir: fd, name: last, dev: uint64(st.Dev), ino: uint64(st.Ino)}, nil
 }
 
 // systemLink: name, directly under the root, is one of systemLinks, owned

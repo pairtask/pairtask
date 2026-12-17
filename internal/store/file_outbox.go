@@ -225,6 +225,9 @@ func (p *PeerMessages) recordOffer(ctx context.Context, f *OfferedFile, text str
 	if err := requireContact(ctx, tx, contactKey(f.Contact)); err != nil {
 		return err
 	}
+	if err := errors.Join(senderShared(ctx, tx, f.Contact, f.From), offersCarriedTo(ctx, tx, f.Contact)); err != nil {
+		return err
+	}
 	if f.State, err = offerState(ctx, tx, f.From, f.Contact); err != nil {
 		return err
 	}
@@ -383,10 +386,11 @@ func (p *PeerMessages) RevokeOffer(ctx context.Context, offerID string, now time
 	return p.dropSnapshot(offerID)
 }
 
-// OfferedFiles are the files this side offered the contact, in its
-// current pairing, newest first.
+// OfferedFiles are the files this side offered the contact, "" for every
+// contact, in its current pairing, newest first.
 func (p *PeerMessages) OfferedFiles(ctx context.Context, contact string, now time.Time) ([]OfferedFile, error) {
-	rows, err := p.db.QueryContext(ctx, `SELECT offer_id FROM file_offers_out WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` ORDER BY created_at DESC, offer_id`, contact)
+	rows, err := p.db.QueryContext(ctx, `SELECT offer_id FROM file_offers_out WHERE (?1 = '' OR contact = ?1)
+    AND pairing_epoch = `+currentEpochFor("file_offers_out.contact")+` ORDER BY created_at DESC, offer_id`, contact)
 	if err != nil {
 		return nil, err
 	}

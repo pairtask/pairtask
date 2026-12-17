@@ -78,7 +78,7 @@ func TestFilesSurfaceCLISave(t *testing.T) {
 		size int
 		body []byte
 	}{
-		{"success", len(data), data}, {"empty", 0, nil}, {"short", len(data), data[:100]}, {"exists", len(data), data},
+		{"success", len(data), data}, {"empty", 0, nil}, {"short", len(data), data[:100]}, {"negative", -1, nil}, {"exists", len(data), data},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path, requests := fileSaveSocket(t, tc.body, tc.size)
@@ -95,14 +95,14 @@ func TestFilesSurfaceCLISave(t *testing.T) {
 				ops = append(ops, <-requests)
 			}
 			got, err := os.ReadFile(dest)
-			if tc.name == "short" || tc.name == "exists" {
+			if tc.name == "short" || tc.name == "negative" || tc.name == "exists" {
 				if exit == 0 || slices.Contains(ops, "saved") {
 					t.Fatalf("failed save reported success: %v exit %d", ops, exit)
 				}
 				if tc.name == "exists" && string(got) != "original" {
 					t.Fatal("overwrote destination")
 				}
-				if tc.name == "short" && (!os.IsNotExist(err) || !slices.Equal(ops, []string{"save"})) {
+				if (tc.name == "short" || tc.name == "negative") && (!os.IsNotExist(err) || !slices.Equal(ops, []string{"save"})) {
 					t.Fatalf("truncated stream: %v file error %v", ops, err)
 				}
 				return
