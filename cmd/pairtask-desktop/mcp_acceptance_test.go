@@ -75,6 +75,7 @@ func assertCodeNotEchoed(t *testing.T, redeem *mcp.CallToolResult, code string) 
 
 func (f *desktopMCPFixture) exchange(t *testing.T) {
 	t.Helper()
+	f.shareApp(t, f.bIdentity)
 	var sent desktop.SendResult
 	decodeDesktopMCP(t, desktopTool(t, f.client, "send", map[string]any{"to": f.bIdentity, "text": "via Desktop MCP"}), &sent)
 	if sent.Message.ID == "" {

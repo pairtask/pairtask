@@ -364,6 +364,11 @@ func (n *Node) redeemPinned(ctx context.Context, args RedeemArgs, repair string)
 	return *out.PairingJoin, nil
 }
 
+// DesktopApp is the agent Claude Desktop writes to paired workspaces as
+// (#662): signed by this workspace's broker as that app, never with the
+// person's key, so the other side sees the app, not the person.
+const DesktopApp = protocol.DesktopApp
+
 // send writes to the contact named in args.To.
 func (n *Node) send(ctx context.Context, args SendArgs) (protocol.ContactMessageView, error) {
 	if err := protocol.ValidateFiles(args.Files); err != nil {
@@ -377,7 +382,7 @@ func (n *Node) send(ctx context.Context, args SendArgs) (protocol.ContactMessage
 		return protocol.ContactMessageView{}, err
 	}
 	out, err := n.ask(ctx, protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend,
-		ContactKey: to.contact.IdentityKey, ContactText: args.Text, ContactTo: to.agents, Files: args.Files}, protocol.TypeOperatorContactResult)
+		ContactKey: to.contact.IdentityKey, ContactText: args.Text, ContactTo: to.agents, Files: args.Files, ContactApp: DesktopApp}, protocol.TypeOperatorContactResult)
 	if err != nil || out.ContactMessage == nil {
 		return protocol.ContactMessageView{}, errors.Join(err, missing(out.ContactMessage == nil))
 	}

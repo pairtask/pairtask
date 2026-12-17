@@ -357,6 +357,12 @@ type Message struct {
 	// parent's ID there (#662): the post answers it, and the operator's
 	// seal names it as that workspace wrote it.
 	ContactParent string `json:"contact_parent,omitempty"`
+	// ContactApp is the app writing a contact send through this
+	// workspace's control plane, by its agent ID here, such as
+	// claude-desktop (#662). Its send goes as that agent's, signed by
+	// this workspace's broker: never as the operator, and never with the
+	// operator's own seal.
+	ContactApp string `json:"contact_app,omitempty"`
 	// operator_contact send also takes contact_epoch (#663): the pairing it was written under, 0 for any current one
 	ContactAgents      []string                 `json:"contact_agents,omitempty"`       // operator_contact share and unshare: this workspace's agents
 	ContactReviewGrant *ContactReviewGrant      `json:"contact_review_grant,omitempty"` // operator_contact review_grant (#235)

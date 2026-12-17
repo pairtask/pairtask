@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/store"
 )
@@ -100,6 +101,12 @@ func (h *Hub) contactSendRow(msg protocol.Message, auditID int64, home []protoco
 	send := store.ContactSend{OperationID: msg.MessageID, Contact: msg.ContactKey, Text: msg.ContactText, To: peerRecipients(msg), Operator: msg.ContactOperator, Epoch: msg.ContactEpoch,
 		AuditID: auditID, Now: h.contactNow(), Here: msg.ContactHere, OperatorHere: msg.ContactOperatorHere, Recipients: home,
 		Seal: sealBytes(msg.Seal), Files: msg.Files}
+	if msg.ContactApp != "" { // an app's send goes as its agent, signed by this broker (#662)
+		send.From, send.Sealer = msg.ContactApp, h.peerSealer(context.Background())
+		if send.Sealer == nil {
+			send.Sealer = refuseUnsigned // no workspace key: it can't be signed, so it never goes
+		}
+	}
 	if sendsHere(msg) {
 		send.Seq = h.seq + 1
 	}
@@ -226,3 +233,6 @@ func homePayload(text string) json.RawMessage {
 	payload, _ := json.Marshal(map[string]string{"text": text}) // a map of strings always encodes
 	return payload
 }
+
+// refuseUnsigned seals nothing: what it is asked to sign isn't sent.
+func refuseUnsigned(string, messaging.Message) []byte { return nil }
