@@ -624,5 +624,5 @@ WHERE state IN ('offered', 'awaiting_approval', 'fetching', 'verified') AND expi
 		fmt.Sscan(pair, &contact, &offer)
 		errs = append(errs, p.dropReceived(contact, offer))
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, p.expireUploads(now))...)
 }

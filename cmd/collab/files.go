@@ -258,6 +258,10 @@ func (c filesCommand) receive(ctx context.Context, out *safefile.New, stderr io.
 		out.Abort()
 		return err
 	}
+	if body := resp.FilesResult.Body; body < 0 || body > protocol.MaxOfferBytes {
+		out.Abort()
+		return fmt.Errorf("the broker announced %d bytes: not a file this side takes", body)
+	}
 	return out.CopyFrom(exactBody(br, resp.FilesResult.Body))
 }
 

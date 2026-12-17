@@ -159,3 +159,60 @@ func needOffer(r *FilesRequest) error {
 	}
 	return nil
 }
+
+// FileShareVersion: an agent offers, lists and reads shared files
+// (#640). Its adapter moves the bytes in frames of at most
+// FileFrameBytes, reading and writing paths with the agent's own rights;
+// the broker never opens a path an agent names.
+const FileShareVersion = 37
+
+// Agent file frames, each answered by its _result or an error.
+const (
+	TypeFilePut         = "file_put"          // file_put: bytes of an upload, in order
+	TypeFilePutResult   = "file_put_result"   // file_put: its size so far
+	TypeFileOffer       = "file_offer"        // file_offer: offer an upload to a paired workspace
+	TypeFileOfferResult = "file_offer_result" // files_result.offered
+	TypeFilesList       = "files_list"        // what this agent may read, and what it offered
+	TypeFilesListResult = "files_list_result" // files_result
+	TypeFileGet         = "file_get"          // file_get: bytes of a file this agent may read
+	TypeFileGetResult   = "file_get_result"   // file_chunk
+)
+
+// FileFrameBytes is the most bytes one agent file frame carries.
+const FileFrameBytes = 256 << 10
+
+// FilePut is the next bytes of an upload: offset is its size so far.
+type FilePut struct {
+	UploadID string `json:"upload_id"`
+	Offset   int64  `json:"offset"`
+	Data     []byte `json:"data,omitempty"`
+}
+
+// FileOffer offers an upload to a paired workspace, by key or name, for
+// its agents in to, or its operator when none.
+type FileOffer struct {
+	UploadID  string   `json:"upload_id"`
+	Workspace string   `json:"workspace"`
+	To        []string `json:"to,omitempty"`
+	Label     string   `json:"label"`
+	Text      string   `json:"text,omitempty"`
+}
+
+// FileGet asks for a file's bytes from offset.
+type FileGet struct {
+	OfferID string `json:"offer_id"`
+	Offset  int64  `json:"offset"`
+}
+
+// FileChunk is a file's bytes from offset; size is the whole file's.
+type FileChunk struct {
+	OfferID string `json:"offer_id"`
+	Offset  int64  `json:"offset"`
+	Size    int64  `json:"size"`
+	Data    []byte `json:"data,omitempty"`
+}
+
+// ValidUploadID: 32 lower-case hex digits.
+func ValidUploadID(id string) bool {
+	return len(id) == 32 && !strings.ContainsFunc(id, notLowerHex)
+}

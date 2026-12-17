@@ -35,7 +35,7 @@ const (
 )
 
 const (
-	Version                 = RemoteLeaveVersion
+	Version                 = FileShareVersion
 	AcknowledgmentVersion   = 2
 	DurableVersion          = 3
 	OriginVersion           = 4
@@ -223,6 +223,10 @@ type Message struct {
 	Urgent              bool                `json:"urgent,omitempty"`               // operator_send (v32): interrupt through DND
 	FilesRequest        *FilesRequest       `json:"files_request,omitempty"`        // operator_files (#640)
 	FilesResult         *FilesResult        `json:"files_result,omitempty"`         // operator_files_result (#640)
+	FilePut             *FilePut            `json:"file_put,omitempty"`             // file_put and its result (v37)
+	FileOffer           *FileOffer          `json:"file_offer,omitempty"`           // file_offer (v37)
+	FileGet             *FileGet            `json:"file_get,omitempty"`             // file_get (v37)
+	FileChunk           *FileChunk          `json:"file_chunk,omitempty"`           // file_get_result (v37)
 	AttentionOp         string              `json:"attention_op,omitempty"`         // operator_attention: on, off or status
 	AttentionState      *AttentionState     `json:"attention_state,omitempty"`      // operator_attention_result
 	AttentionSummary    *AttentionSummary   `json:"attention_summary,omitempty"`    // attention_summary

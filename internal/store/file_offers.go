@@ -269,8 +269,13 @@ func offersCarried(ctx context.Context, tx *sql.Tx, o outgoing) error {
 	if len(o.m.Offers) == 0 {
 		return nil
 	}
+	return offersCarriedTo(ctx, tx, o.key.contact)
+}
+
+// offersCarriedTo: the contact's version, when known, carries offers.
+func offersCarriedTo(ctx context.Context, tx *sql.Tx, contact string) error {
 	var version int
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(peer_version, 0) FROM peer_contacts WHERE identity_key = ?`, o.key.contact).Scan(&version)
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(peer_version, 0) FROM peer_contacts WHERE identity_key = ?`, contact).Scan(&version)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}

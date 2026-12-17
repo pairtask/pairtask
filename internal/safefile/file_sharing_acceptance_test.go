@@ -68,3 +68,18 @@ func TestFilesSurfaceCleanupAfterRename(t *testing.T) {
 		t.Errorf("partial file remains: %v", err)
 	}
 }
+
+func TestFilesSurfaceCleanupAfterReplacement(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "target")
+	out, err := safefile.CreateNew(dest)
+	checkSave(t, err)
+	checkSave(t, os.Rename(dest, filepath.Join(dir, "moved")))
+	checkSave(t, os.WriteFile(dest, []byte("replacement"), 0600))
+	out.Abort()
+	data, err := os.ReadFile(dest)
+	checkSave(t, err)
+	if string(data) != "replacement" {
+		t.Fatal("cleanup changed the replacement")
+	}
+}
