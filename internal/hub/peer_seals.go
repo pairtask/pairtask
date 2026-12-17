@@ -74,16 +74,20 @@ func (b *brokerKey) seal(contact string, m messaging.Message) []byte {
 
 // contactSealRefused checks an operator contact send's seal, the
 // operator's own, carried to the contact: it must verify here and sign
-// exactly this send to that contact. A send without one goes unsigned.
+// exactly this send to that contact. Nothing goes out unsigned (#662): a
+// send or room post without one is refused.
 func (h *Hub) contactSealRefused(ctx context.Context, msg protocol.Message) *routingError {
 	if msg.Verification != nil {
 		return &routingError{protocol.ErrMalformedFrame, "verification is each recipient's own and cannot be sent"}
 	}
-	if msg.Seal == "" {
+	signed := msg.ContactOp == protocol.ContactOpSend || msg.ContactOp == protocol.ContactOpRoomPost
+	switch {
+	case msg.Seal == "" && signed:
+		return errUnsigned()
+	case msg.Seal == "":
 		return nil
-	}
-	if msg.ContactOp != protocol.ContactOpSend {
-		return &routingError{protocol.ErrMalformedFrame, "only a contact send carries a seal"}
+	case !signed:
+		return &routingError{protocol.ErrMalformedFrame, "only a contact send or room post carries a seal"}
 	}
 	seal, rerr := h.ownOperatorSeal(ctx, msg.Seal)
 	if rerr != nil {
@@ -95,9 +99,18 @@ func (h *Hub) contactSealRefused(ctx context.Context, msg protocol.Message) *rou
 	return nil
 }
 
+// errUnsigned refuses what would go out unsigned (#662).
+func errUnsigned() *routingError {
+	return &routingError{protocol.ErrUnsignedRefused, "nothing goes out unsigned: sign in with your operator key (pairtask operator identity init)"}
+}
+
 // contactSealSigns: the seal is the operator's for this very send.
 func contactSealSigns(seal signing.Seal, msg protocol.Message) bool {
-	want := protocol.PeerLink{Receiver: msg.ContactKey, To: peerRecipients(msg), Operator: msg.ContactOperator, Files: msg.Files}.Recipients()
+	link := protocol.ContactSealLink(msg)
+	if msg.ContactOp == protocol.ContactOpSend {
+		link.To = peerRecipients(msg)
+	}
+	want := link.Recipients()
 	frame := signing.Frame{MessageID: msg.MessageID, SenderKind: signing.SenderOperator, SenderID: protocol.OperatorID,
 		Text: msg.ContactText, Addresses: want}
 	return slices.Equal(seal.Header.Recipients, want) && seal.Header.InReplyTo == "" && seal.Matches(frame) == nil

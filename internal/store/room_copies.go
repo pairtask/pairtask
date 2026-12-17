@@ -141,6 +141,21 @@ func roomCopyAudience(ctx context.Context, tx *sql.Tx, p roomPost) (copyAudience
 
 func (a copyAudience) empty() bool { return len(a.members) == 0 && len(a.persons) == 0 }
 
+// RoomReachesPeers reports whether a post to room now would be copied to
+// a paired workspace: an agent or person of one is in it (#662). "" is
+// no room.
+func (s *Store) RoomReachesPeers(ctx context.Context, room string) (bool, error) {
+	if room == "" {
+		return false, nil
+	}
+	members, err := roomAudience(ctx, s.db, room)
+	if err != nil {
+		return false, err
+	}
+	persons, err := roomPersons(ctx, s.db, room)
+	return !(copyAudience{members, persons}).empty(), err
+}
+
 // copyTarget is one workspace's part of a post: its agents, sorted, and
 // its person's generation, 0 for none.
 type copyTarget struct {

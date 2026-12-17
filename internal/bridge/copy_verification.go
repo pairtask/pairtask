@@ -82,8 +82,8 @@ func (c copyCheck) relayHolds(roots []protocol.SigningRoot) *protocol.Verificati
 	if h.SenderKind != signing.SenderRelay || h.Workspace != c.msg.Remote.Contact {
 		return invalidCopy("not a relay of the sending workspace")
 	}
-	if !messaging.ValidRoom(c.msg.Remote.Room) {
-		return invalidCopy("a room copy names no room")
+	if !c.carriable() {
+		return invalidCopy("a room copy names no room it could carry")
 	}
 	if _, id := c.authorSender(); h.SenderID != id {
 		return invalidCopy("relayed as another sender")
@@ -98,6 +98,14 @@ func (c copyCheck) relayHolds(roots []protocol.SigningRoot) *protocol.Verificati
 		return invalidCopy("the file references are not the ones signed")
 	}
 	return nil
+}
+
+// carriable: the copy names a room and a route a room may carry, so its
+// relay's seal binds them: a room digest exists for it.
+func (c copyCheck) carriable() bool {
+	r := c.msg.Remote.Route
+	m := messaging.Message{To: r.To, Room: c.msg.Remote.Room, Author: r.Author, Assigned: r.Assigned, Person: r.Person}
+	return messaging.ValidRoom(m.Room) && messaging.RoomDigest(m) != ""
 }
 
 // signedHere: the relay signed this message and text, for this
