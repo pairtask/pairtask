@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer"
@@ -47,6 +48,32 @@ func (h *Hub) peerSealer(ctx context.Context) store.PeerSealer {
 		h.broker = newBrokerKey(h.identity, now)
 	}
 	return h.broker.seal
+}
+
+// workerKey is a broker key of its own for sessions' workers (#662): they
+// sign pairtask's queued notices off the hub goroutine, so they never touch
+// the hub's key or load the identity; the lock keeps renewals in order.
+type workerKey struct {
+	mu  sync.Mutex
+	key *brokerKey
+}
+
+// workerSealer seals for a session's worker under the identity the hub
+// goroutine loaded, nil before it has.
+func (h *Hub) workerSealer() store.PeerSealer {
+	id := h.sealIdentity.Load()
+	if id == nil {
+		return nil
+	}
+	return func(contact string, m messaging.Message) []byte {
+		w := &h.workerKey
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if now := time.Now(); w.key.stale(id.Fingerprint(), now) {
+			w.key = newBrokerKey(id, now)
+		}
+		return w.key.seal(contact, m)
+	}
 }
 
 func newBrokerKey(id *peer.WorkspaceIdentity, now time.Time) *brokerKey {

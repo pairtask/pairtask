@@ -89,16 +89,18 @@ type Hub struct {
 	revision     uint64
 	gen          uint64
 	statuses     statusState
-	pairing      *peer.Invitations       // operator pairing (#178); memory only
-	identity     *peer.WorkspaceIdentity // loaded at Run's start or on a pairing request; never replaced
-	ownNameMu    sync.Mutex              // one read-sign-write of this machine's name record at a time (#557)
-	broker       *brokerKey              // seals agents' messages to paired workspaces (#115); hub goroutine only
-	pair         pairingWiring           // redemption and the inbound endpoint
-	msgs         messageWiring           // message sessions with contacts (#210)
-	addresses    addressChecks           // /pair address probes running now
-	find         findState               // the discovery helper's latest report (#284); memory only
-	live         liveWiring              // their live links (#222)
-	reviewClock  func() time.Time        // review lifecycle times (#201); nil is time.Now
+	pairing      *peer.Invitations                      // operator pairing (#178); memory only
+	identity     *peer.WorkspaceIdentity                // loaded at Run's start or on a pairing request; never replaced
+	ownNameMu    sync.Mutex                             // one read-sign-write of this machine's name record at a time (#557)
+	broker       *brokerKey                             // seals agents' messages to paired workspaces (#115); hub goroutine only
+	workerKey    workerKey                              // seals pairtask's queued notices on session workers (#662)
+	sealIdentity atomic.Pointer[peer.WorkspaceIdentity] // identity as loaded, for those workers
+	pair         pairingWiring                          // redemption and the inbound endpoint
+	msgs         messageWiring                          // message sessions with contacts (#210)
+	addresses    addressChecks                          // /pair address probes running now
+	find         findState                              // the discovery helper's latest report (#284); memory only
+	live         liveWiring                             // their live links (#222)
+	reviewClock  func() time.Time                       // review lifecycle times (#201); nil is time.Now
 }
 
 // New creates a Hub. startSeq is the last persisted sequence number
