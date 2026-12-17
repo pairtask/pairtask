@@ -69,7 +69,7 @@ func changedSigning(found bool, told, state string) bool {
 func queueSigningNotice(ctx context.Context, tx *sql.Tx, contact, lead string) error {
 	m := messaging.Message{ID: uuid.NewString(), From: messaging.SystemSender, Text: signingNoticeText(lead)}
 	_, err := queueRow(ctx, tx, outgoing{key: messageKey{contact, messaging.DirOut, m.ID}, m: m, now: time.Now(), system: true})
-	if errors.Is(err, messaging.ErrOutboxFull) {
+	if errors.Is(err, messaging.ErrOutboxFull) || errors.Is(err, ErrPeerTooOld) { // waits for room, or for a peer that can take a signed notice (#662)
 		return errNoticeDeferred
 	}
 	return err
