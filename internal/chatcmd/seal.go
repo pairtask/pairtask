@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/personkey"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/signing"
@@ -73,6 +74,9 @@ func SealHeader(msg protocol.Message, workspace string, at time.Time) signing.He
 	}
 	if msg.Type == protocol.TypeOperatorContact {
 		h.Recipients, h.TextHash = protocol.ContactSealLink(msg).Recipients(), signing.TextHash(msg.ContactText)
+		if msg.ContactOp == protocol.ContactOpRoomPost && msg.ContactParent != "" {
+			h.InReplyTo = protocol.PeerLink{ReplyID: msg.ContactParent, ReplyAuthor: messaging.ReplyByReceiver}.ReplyRef()
+		}
 		return h
 	}
 	var body struct {
