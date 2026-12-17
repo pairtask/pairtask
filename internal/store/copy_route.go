@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -127,5 +128,52 @@ WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out'
     AND (COALESCE(from_agent, '') = ?4 OR EXISTS (SELECT 1 FROM peer_message_seals x WHERE x.contact = peer_messages.contact
         AND x.pairing_epoch = peer_messages.pairing_epoch AND x.direction = 'out' AND x.message_id = peer_messages.message_id))`,
 		s.contact, messaging.Terminal, messaging.ReasonPeerTooOld, messaging.SystemSender)
+	return err
+}
+
+// sealOrEnd, on a session's bound store, leaves no queued message unsigned
+// (#662): pairtask's own notice queued before it was signed is signed now
+// by the broker, as its agent; any other, such as one queued before this
+// pairtask signed everything, is refused for good, visibly, never sent.
+// No operator's message is ever signed after the fact.
+func (p *PeerMessages) sealOrEnd(ctx context.Context, tx *sql.Tx, contact string) error {
+	if p.fence == nil {
+		return nil
+	}
+	rows, err := queryRows(ctx, tx, `WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out' AND state = 'queued'
+    AND NOT EXISTS (SELECT 1 FROM peer_message_seals x WHERE x.contact = peer_messages.contact AND x.pairing_epoch = peer_messages.pairing_epoch
+        AND x.direction = 'out' AND x.message_id = peer_messages.message_id)`, contact)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if err := p.sealNow(ctx, tx, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sealNow signs an unsigned notice or ends an unsigned message.
+func (p *PeerMessages) sealNow(ctx context.Context, tx *sql.Tx, r storedRow) error {
+	key := messageKey{r.Contact, messaging.DirOut, r.ID}
+	if r.From == messaging.SystemSender && p.sealer != nil {
+		rows := []messaging.Row{r.Row}
+		if err := withKept(ctx, tx, rows); err != nil {
+			return err
+		}
+		if seal := p.sealer(r.Contact, rows[0].Message); len(seal) > 0 {
+			return keepSeal(ctx, tx, key, seal)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE peer_messages SET state = 'refused', class = ?4, reason = ?5
+WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = ?2 AND message_id = ?3 AND state = 'queued'`,
+		key.contact, key.direction, key.id, messaging.Terminal, messaging.ReasonUnsigned); err != nil {
+		return err
+	}
+	// Its file offers stop standing with it: nothing serves a file whose
+	// offer never went (#640).
+	_, err := tx.ExecContext(ctx, `UPDATE file_offers_out SET state = 'revoked', decided_at = ?3 WHERE contact = ?1 AND message_id = ?2 AND state = 'offered'`,
+		key.contact, key.id, msgStamp(time.Now()))
 	return err
 }
