@@ -122,7 +122,7 @@ func TestRemoteRoomPersonPostsOnlyToExplicitHost(t *testing.T) {
 	operatorNoError(t, guest.f.db.QueryRow("SELECT pairing_epoch FROM peer_contacts WHERE identity_key=?", guest.key).Scan(&epoch))
 	req := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: "room_post", ContactKey: guest.key,
 		ContactEpoch: epoch, Room: room, ContactText: "reply from person", InReplyTo: copy.MessageID,
-		MessageID: "9ca7a434-3b59-425e-ae31-601c2db31cee"}
+		ContactParent: copy.Remote.MessageID, MessageID: "9ca7a434-3b59-425e-ae31-601c2db31cee"}
 	reply := guest.f.signedSend(req)
 	operatorEqual(t, "person post result", reply.Type, protocol.TypeOperatorContactResult)
 	answer := nextMessage(local)
@@ -136,7 +136,7 @@ func TestRemoteRoomPersonPostsOnlyToExplicitHost(t *testing.T) {
 	guest.personRoomChange("leave_hosted", room)
 	waitForGuestExit(t, host, room, "")
 	req.MessageID = "6357bc0d-378a-413f-ae95-ce63b19fa375"
-	req.InReplyTo = ""
+	req.InReplyTo, req.ContactParent = "", ""
 	out := guest.f.signedSend(req)
 	if out.Type == protocol.TypeError {
 		return

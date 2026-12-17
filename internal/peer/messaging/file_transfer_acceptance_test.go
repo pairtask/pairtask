@@ -39,8 +39,8 @@ func pairedFiles(t *testing.T) filePair {
 	_, err = b.PeerMessages().Share(t.Context(), sessionContact, []string{"worker"}, sessionAt)
 	sessionOK(t, err)
 	f := filePair{fileSide(t, a, sealReceiver), fileSide(t, b, sessionContact), path}
-	if v := exchange(t, f.sender, f.receiver); v != m.OfferVersion {
-		t.Fatalf("negotiated %d, want %d", v, m.OfferVersion)
+	if v := exchange(t, f.sender, f.receiver); v != m.CopySealVersion {
+		t.Fatalf("negotiated %d, want %d", v, m.CopySealVersion)
 	}
 	return f
 }

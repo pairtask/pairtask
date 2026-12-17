@@ -353,6 +353,10 @@ type Message struct {
 	ContactRead         []string            `json:"contact_read,omitempty"`          // operator_contact read: the received IDs shown
 	ContactTo           []string            `json:"contact_to,omitempty"`            // operator_contact send: the contact's agents it is to (#222)
 	ContactOperator     bool                `json:"contact_operator,omitempty"`      // operator_contact send: the contact's operator too, beside contact_to (#663)
+	// ContactParent is, for a room post to a paired workspace's room, the
+	// parent's ID there (#662): the post answers it, and the operator's
+	// seal names it as that workspace wrote it.
+	ContactParent string `json:"contact_parent,omitempty"`
 	// operator_contact send also takes contact_epoch (#663): the pairing it was written under, 0 for any current one
 	ContactAgents      []string                 `json:"contact_agents,omitempty"`       // operator_contact share and unshare: this workspace's agents
 	ContactReviewGrant *ContactReviewGrant      `json:"contact_review_grant,omitempty"` // operator_contact review_grant (#235)

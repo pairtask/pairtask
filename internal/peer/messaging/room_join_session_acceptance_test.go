@@ -53,7 +53,7 @@ func TestGroupRoomJoinPhaseBothDirections(t *testing.T) {
 	a.reason = "unknown_request"
 	b.pending = []m.RoomJoin{earlier}
 	v, result := exchangeResult(t, dial, serve)
-	if v != m.OfferVersion {
+	if v != m.CopySealVersion {
 		t.Fatalf("negotiated %d", v)
 	}
 	if result.RoomJoinsSent != 1 || result.RoomJoinsStored != 1 {

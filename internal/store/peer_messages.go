@@ -290,6 +290,9 @@ func queueNew(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error
 	if len(m.Seal) == 0 && o.sealer != nil {
 		m.Seal = o.sealer(o.key.contact, m)
 	}
+	if len(m.Origin) > 0 && !messaging.CopyFits(m) {
+		return messaging.Row{}, fmt.Errorf("%w: too large to carry with both its seals", messaging.ErrInvalid)
+	}
 	if err := insertMessage(ctx, tx, newRow{key: o.key, m: m, now: o.now, localID: o.localID}); err != nil {
 		return messaging.Row{}, err
 	}

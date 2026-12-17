@@ -26,7 +26,7 @@ var copySealedShape = shape{FrameCopySealed, 3}
 // EncodeCopySealed wraps a message frame with its relay's seal and its
 // author's.
 func EncodeCopySealed(inner, seal, origin []byte) ([]byte, error) {
-	if len(seal) > MaxSealBytes || len(origin) > MaxSealBytes || len(origin) == 0 {
+	if len(seal) == 0 || len(seal) > MaxSealBytes || len(origin) == 0 || len(origin) > MaxSealBytes {
 		return nil, fmt.Errorf("%w: copy seals", ErrProtocol)
 	}
 	return encode(FrameCopySealed, inner, seal, origin)
@@ -73,4 +73,16 @@ type OriginStore interface {
 func keepsOrigins(st Store) bool {
 	o, ok := st.(OriginStore)
 	return ok && o.KeepsOrigins()
+}
+
+// CopyFits: m, a relay's copy with its two seals, fits one frame. One
+// that doesn't is refused when it is queued, so it never stalls a
+// session.
+func CopyFits(m Message) bool {
+	inner, err := encoderOf(m)(m)
+	if err != nil {
+		return false
+	}
+	const fieldPrefix = 2
+	return 2+3*fieldPrefix+len(inner)+len(m.Seal)+len(m.Origin) <= MaxFrameBytes
 }

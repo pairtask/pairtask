@@ -334,6 +334,25 @@ type RoomPost struct {
 	InReplyTo string
 	AuditID   int64
 	Now       time.Time
+	// Seal is the operator's client's seal of the post (#662), sent as the
+	// post's own once Signs finds it signs the post exactly as queued.
+	Seal  []byte
+	Signs func(messaging.Message) error
+}
+
+// sealer is what seals the post: the operator's own seal, once it signs
+// exactly m; none without one.
+func (p RoomPost) sealer(m messaging.Message) (PeerSealer, error) {
+	if len(p.Seal) == 0 {
+		return nil, nil
+	}
+	if p.Signs != nil {
+		if err := p.Signs(m); err != nil {
+			return nil, err
+		}
+	}
+	seal := p.Seal
+	return func(string, messaging.Message) []byte { return seal }, nil
 }
 
 // fingerprint is what the post's operation ID stands for.
@@ -360,7 +379,11 @@ func (s *Store) OperatorRoomPost(ctx context.Context, p RoomPost) (ContactSent, 
 		if err != nil {
 			return err
 		}
-		sent.Row, err = queueIn(ctx, tx, outgoing{key: key, m: m, now: p.Now})
+		sealer, err := p.sealer(m)
+		if err != nil {
+			return err
+		}
+		sent.Row, err = queueIn(ctx, tx, outgoing{key: key, m: m, now: p.Now, sealer: sealer})
 		return err
 	})
 	return sent, err

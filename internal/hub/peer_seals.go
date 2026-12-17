@@ -112,16 +112,20 @@ func errUnsigned() *routingError {
 	return &routingError{protocol.ErrUnsignedRefused, "nothing goes out unsigned: sign in with your operator key (pairtask operator identity init)"}
 }
 
-// contactSealSigns: the seal is the operator's for this very send.
+// contactSealSigns: the seal is the operator's for this very send. A room
+// post's parent is checked once the store has resolved it (#662).
 func contactSealSigns(seal signing.Seal, msg protocol.Message) bool {
 	link := protocol.ContactSealLink(msg)
+	parentFree := seal.Header.InReplyTo == ""
 	if msg.ContactOp == protocol.ContactOpSend {
 		link.To = peerRecipients(msg)
+	} else {
+		parentFree = true
 	}
 	want := link.Recipients()
 	frame := signing.Frame{MessageID: msg.MessageID, SenderKind: signing.SenderOperator, SenderID: protocol.OperatorID,
 		Text: msg.ContactText, Addresses: want}
-	return slices.Equal(seal.Header.Recipients, want) && seal.Header.InReplyTo == "" && seal.Matches(frame) == nil
+	return slices.Equal(seal.Header.Recipients, want) && parentFree && seal.Matches(frame) == nil
 }
 
 // sealBytes is a checked seal as the store keeps it; nil for none.
