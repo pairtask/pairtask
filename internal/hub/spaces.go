@@ -242,6 +242,7 @@ func (h *Hub) pinView(p space.Pin) protocol.SpacePin {
 func (h *Hub) labelledPinView(p space.Pin, labels map[string]string) protocol.SpacePin {
 	v := h.pinView(p)
 	v.Name = labels[p.Space]
+	v.Relay = h.relays.of(p.Space)
 	return v
 }
 

@@ -210,6 +210,7 @@ func (s relaySlots) wanted(ctx context.Context) (map[string]bool, error) {
 // dropUnwanted closes the slots of spaces no longer wanted: left, unbound,
 // or hosting now.
 func (s relaySlots) dropUnwanted(wanted map[string]bool) {
+	s.h.relays.forget(wanted)
 	for id, slot := range s.live {
 		if !wanted[id] {
 			slot.close()
@@ -222,6 +223,7 @@ func (s relaySlots) dropUnwanted(wanted map[string]bool) {
 func (s relaySlots) keep(ctx context.Context, spaceID string) {
 	slot := s.live[spaceID]
 	if slot != nil && slot.open() {
+		s.h.relays.opened(spaceID, time.Now())
 		s.renewReach(ctx, spaceID, slot)
 		return
 	}
@@ -230,8 +232,12 @@ func (s relaySlots) keep(ctx context.Context, spaceID string) {
 	}
 	next, err := s.open(ctx, spaceID, slot)
 	if err != nil {
+		s.h.relays.failed(spaceID, err, time.Now())
 		s.h.log.Info("relay slot not open", "space", spaceID, "err", err)
 		return
+	}
+	if next.open() {
+		s.h.relays.opened(spaceID, time.Now())
 	}
 	s.live[spaceID] = next
 }
