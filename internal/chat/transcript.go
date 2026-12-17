@@ -412,6 +412,7 @@ func (m *Model) receivedStatus(e *entry) string {
 }
 
 func (m *Model) sentStatus(e *entry) string {
+	const separator = " · "
 	var parts []string
 	if e.conflict {
 		parts = append(parts, "CONFLICT: content changed under this ID")
@@ -420,7 +421,7 @@ func (m *Model) sentStatus(e *entry) string {
 	if e.stagesTruncated {
 		parts = append(parts, fmt.Sprintf("more: /stages #%d", e.msg.Seq))
 	}
-	text := strings.Join(parts, "      ")
+	text := strings.Join(parts, separator)
 	took := m.tookWords(e)
 	switch {
 	case took == "" && text == "":
@@ -430,7 +431,7 @@ func (m *Model) sentStatus(e *entry) string {
 	case text == "":
 		return took
 	}
-	return took + mutedStyle.Render("      "+text)
+	return took + mutedStyle.Render(separator+text)
 }
 
 // tookWords are the claims on a sent message as receipts (#673):
