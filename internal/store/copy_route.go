@@ -47,7 +47,7 @@ func withCopyRoute(ctx context.Context, q rowQuerier, msg *protocol.Message) err
 // ErrPeerTooOld refuses a relay's copy for a workspace whose pairtask
 // can't carry its author's seal (#662): it would arrive unsigned, so it
 // never goes; its members there miss the post until they update.
-var ErrPeerTooOld = errors.New("peer_too_old: that workspace's pairtask is too old to receive signed room posts")
+var ErrPeerTooOld = errors.New("peer_too_old: that workspace's pairtask is too old to receive signed messages")
 
 // copiesCarriedTo: the contact's version, when known, carries original
 // seals.
@@ -95,4 +95,32 @@ func (p *PeerMessages) KeepsOrigins() bool { return true }
 func relaySealed(seal []byte) bool {
 	parsed, err := signing.ParseSeal(seal)
 	return err == nil && parsed.Header.SenderKind == signing.SenderRelay
+}
+
+// sealsCarried refuses, at queueing, any message for a contact whose known
+// version predates seals: it would arrive with its seal stripped, and
+// nothing goes out unsigned (#662).
+func sealsCarried(ctx context.Context, tx *sql.Tx, o outgoing) error {
+	var version int
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(peer_version, 0) FROM peer_contacts WHERE identity_key = ?`, o.key.contact).Scan(&version)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if version > 0 && version < int(messaging.SealVersion) {
+		return ErrPeerTooOld
+	}
+	return nil
+}
+
+// endUnsealed ends, for a session at a version before seals, every queued
+// message to the contact: refused for good, never sent with its seal
+// stripped.
+func endUnsealed(ctx context.Context, tx *sql.Tx, s refsSession) error {
+	if s.version == 0 || s.version >= messaging.SealVersion {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE peer_messages SET state = 'refused', class = ?2, reason = ?3
+WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out' AND state = 'queued'`,
+		s.contact, messaging.Terminal, messaging.ReasonPeerTooOld)
+	return err
 }

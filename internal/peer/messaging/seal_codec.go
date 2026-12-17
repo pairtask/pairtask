@@ -77,8 +77,7 @@ type SealStore interface {
 }
 
 // sealFrame is how m's frame travels in this session: wrapped with its
-// seal from SealVersion on; before, the inner frame alone, and a seal
-// that couldn't travel is recorded.
+// seal from SealVersion on; before, a signed message never travels.
 func (s Session) sealFrame(ctx context.Context, m Message, inner []byte) ([]byte, error) {
 	if len(m.Origin) > 0 { // carriesRoom held it to CopySealVersion
 		return EncodeCopySealed(inner, m.Seal, m.Origin)
@@ -86,10 +85,8 @@ func (s Session) sealFrame(ctx context.Context, m Message, inner []byte) ([]byte
 	if s.Version >= SealVersion {
 		return EncodeSealed(inner, m.Seal)
 	}
-	if st, ok := s.Store.(SealStore); ok && len(m.Seal) > 0 {
-		if err := st.SealDowngraded(ctx, s.Contact, m.ID); err != nil {
-			return nil, err
-		}
+	if len(m.Seal) > 0 { // nothing goes out with its seal stripped (#662); the store never offers one
+		return nil, fmt.Errorf("%w: a signed message at version %d", ErrProtocol, s.Version)
 	}
 	return inner, nil
 }
