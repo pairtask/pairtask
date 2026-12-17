@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"encoding/json"
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"slices"
 	"time"
 
@@ -101,7 +102,23 @@ func signedFiles(h signing.Header, payload json.RawMessage) bool {
 	case body.Files != nil:
 		files = *body.Files
 	}
-	return protocol.SealNamesFiles(h.Recipients, files)
+	return protocol.SealNamesFiles(h.Recipients, files) && signedOffers(h, payload)
+}
+
+// signedOffers: the offers the payload carries are exactly the ones the
+// header signed (#640), as signedFiles checks the files.
+func signedOffers(h signing.Header, payload json.RawMessage) bool {
+	var body struct {
+		Offers *[]messaging.Offer `json:"offers"`
+	}
+	var offers []messaging.Offer
+	switch err := json.Unmarshal(payload, &body); {
+	case err != nil && json.Valid(payload):
+		return false // an offers field of another shape
+	case body.Offers != nil:
+		offers = *body.Offers
+	}
+	return protocol.SealNamesOffers(h.Recipients, offers)
 }
 
 // frameOf is what the seal must have signed for msg to be what it says.
@@ -138,7 +155,7 @@ func guestPost(msg protocol.Message) bool {
 // under, as its seal must name it: from that workspace to this one, to
 // the room, with the files it names, answering the parent it names.
 func (r reader) roomLink(msg protocol.Message) protocol.PeerLink {
-	return protocol.PeerLink{Contact: msg.Remote.Contact, Receiver: r.workspace, Room: msg.Room, Files: payloadFiles(msg.Payload),
+	return protocol.PeerLink{Contact: msg.Remote.Contact, Receiver: r.workspace, Room: msg.Room, Files: payloadFiles(msg.Payload), Offers: payloadOffers(msg.Payload),
 		ReplyID: msg.Remote.ReplyID, ReplyAuthor: msg.Remote.ReplyAuthor}
 }
 
@@ -150,6 +167,16 @@ func payloadFiles(payload json.RawMessage) []protocol.FileRef {
 	}
 	_ = json.Unmarshal(payload, &body)
 	return body.Files
+}
+
+// payloadOffers are the file offers a payload carries, none for a payload
+// without them; signedOffers refuses any other shape.
+func payloadOffers(payload json.RawMessage) []messaging.Offer {
+	var body struct {
+		Offers []messaging.Offer `json:"offers"`
+	}
+	_ = json.Unmarshal(payload, &body)
+	return body.Offers
 }
 
 // signedID is the ID msg's seal signed: a paired workspace's message keeps
