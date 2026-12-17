@@ -63,14 +63,18 @@ func (n *New) Close() error {
 // unlink removes the file it made, and nothing else: a name now holding
 // another file, put there meanwhile, is left alone.
 func (n *New) unlink() {
-	if n.dir < 0 {
-		return
+	if n.dir >= 0 && n.stillMine() {
+		unix.Unlinkat(n.dir, n.name, 0)
 	}
+}
+
+// stillMine: the name still holds the file it made.
+func (n *New) stillMine() bool {
 	var st unix.Stat_t
-	if unix.Fstatat(n.dir, n.name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || uint64(st.Dev) != n.dev || uint64(st.Ino) != n.ino {
-		return
+	if unix.Fstatat(n.dir, n.name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
+		return false
 	}
-	unix.Unlinkat(n.dir, n.name, 0)
+	return uint64(st.Dev) == n.dev && uint64(st.Ino) == n.ino
 }
 
 func (n *New) closeDir() {
@@ -95,74 +99,130 @@ func (n *New) CopyFrom(src io.Reader) error {
 // CreateNew creates dest, a clean absolute path, as a new file with mode
 // 0600.
 func CreateNew(dest string) (*New, error) {
-	if !filepath.IsAbs(dest) || filepath.Clean(dest) != dest || dest == string(filepath.Separator) {
+	if !cleanAbs(dest) {
 		return nil, fmt.Errorf("%w: the destination must be a clean absolute path", ErrUnsafe)
 	}
 	root, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
-	return create(root, strings.TrimPrefix(dest, "/"), true, dest)
+	return walk{fd: root, aliases: true}.create(target{strings.TrimPrefix(dest, "/"), dest})
 }
 
 // CreateUnder creates rel, a clean relative path inside dir, as a new
 // file with mode 0600; it never leaves dir.
 func CreateUnder(dir, rel string) (*New, error) {
-	if rel == "" || filepath.IsAbs(rel) || filepath.Clean(rel) != rel || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+	if !cleanRel(rel) {
 		return nil, fmt.Errorf("%w: the destination must be a clean relative path inside the working directory", ErrUnsafe)
 	}
 	anchor, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
-	return create(anchor, rel, false, filepath.Join(dir, rel))
+	return walk{fd: anchor}.create(target{rel, filepath.Join(dir, rel)})
 }
 
-// create walks rel's directories from anchor, which it closes, and
-// creates its last component. fromRoot: anchor is "/", where macOS's own
-// aliases may be crossed.
-func create(anchor int, rel string, fromRoot bool, name string) (*New, error) {
-	parts := strings.Split(rel, "/")
-	fd := anchor
-	for i, part := range parts[:len(parts)-1] {
-		next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if err != nil && fromRoot && i == 0 && systemLink(fd, part) {
-			next, err = unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-		}
-		unix.Close(fd)
+// cleanAbs: an absolute path, already clean, naming more than the root.
+func cleanAbs(p string) bool {
+	switch {
+	case !filepath.IsAbs(p):
+		return false
+	case p == string(filepath.Separator):
+		return false
+	}
+	return filepath.Clean(p) == p
+}
+
+// cleanRel: a relative path, already clean, that stays below its anchor.
+func cleanRel(p string) bool {
+	switch {
+	case p == "", filepath.IsAbs(p):
+		return false
+	case p == ".", p == "..", strings.HasPrefix(p, "../"):
+		return false
+	}
+	return filepath.Clean(p) == p
+}
+
+// target is a new file: rel, the path below the anchor, and name, what
+// the file is called.
+type target struct{ rel, name string }
+
+// walk is a directory handle on the way to a new file. aliases: it is the
+// root, where macOS's own aliases may be crossed, at the first step only.
+type walk struct {
+	fd      int
+	aliases bool
+}
+
+// create walks t's directories, closing each handle it leaves, and
+// creates its last component.
+func (w walk) create(t target) (*New, error) {
+	parts := strings.Split(t.rel, "/")
+	for _, part := range parts[:len(parts)-1] {
+		next, err := w.step(part)
+		unix.Close(w.fd)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s: %v", ErrUnsafe, part, err)
 		}
-		fd = next
+		w.fd, w.aliases = next, false
 	}
-	last := parts[len(parts)-1]
-	nfd, err := unix.Openat(fd, last, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	return w.newFile(target{parts[len(parts)-1], t.name})
+}
+
+// step opens the directory part below w without following a symlink, but
+// for one of macOS's own aliases directly under the root.
+func (w walk) step(part string) (int, error) {
+	next, err := unix.Openat(w.fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err == nil {
+		return next, nil
+	}
+	if !w.aliases {
+		return next, err
+	}
+	if !systemLink(w.fd, part) {
+		return next, err
+	}
+	return unix.Openat(w.fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+}
+
+// newFile creates t.rel, one component, in w's directory, keeping the
+// handle for Commit or Abort.
+func (w walk) newFile(t target) (*New, error) {
+	last := t.rel
+	nfd, err := unix.Openat(w.fd, last, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
-		unix.Close(fd)
+		unix.Close(w.fd)
 		return nil, fmt.Errorf("%w: %v", ErrUnsafe, err)
 	}
+	n := &New{File: os.NewFile(uintptr(nfd), t.name), dir: w.fd, name: last}
 	var st unix.Stat_t
 	if err := unix.Fstat(nfd, &st); err != nil {
-		unix.Close(nfd)
-		unix.Unlinkat(fd, last, 0)
-		unix.Close(fd)
+		n.File.Close()
+		unix.Unlinkat(w.fd, last, 0)
+		n.closeDir()
 		return nil, err
 	}
-	return &New{File: os.NewFile(uintptr(nfd), name), dir: fd, name: last, dev: uint64(st.Dev), ino: uint64(st.Ino)}, nil
+	n.dev, n.ino = uint64(st.Dev), uint64(st.Ino)
+	return n, nil
 }
 
 // systemLink: name, directly under the root, is one of systemLinks, owned
 // by root and pointing exactly where macOS points it.
 func systemLink(rootfd int, name string) bool {
 	want, ok := systemLinks[name]
-	if !ok {
-		return false
-	}
-	var st unix.Stat_t
-	if err := unix.Fstatat(rootfd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil || st.Mode&unix.S_IFMT != unix.S_IFLNK || st.Uid != 0 {
+	if !ok || !rootOwnedLink(rootfd, name) {
 		return false
 	}
 	buf := make([]byte, 64)
 	n, err := unix.Readlinkat(rootfd, name, buf)
 	return err == nil && strings.TrimPrefix(string(buf[:n]), "/") == want
+}
+
+func rootOwnedLink(dirfd int, name string) bool {
+	var st unix.Stat_t
+	if unix.Fstatat(dirfd, name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
+		return false
+	}
+	return st.Mode&unix.S_IFMT == unix.S_IFLNK && st.Uid == 0
 }

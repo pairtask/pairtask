@@ -139,18 +139,11 @@ func (c *Client) OfferFile(ctx context.Context, r OfferFileRequest) (*protocol.F
 	if err := c.filesSupported(); err != nil {
 		return nil, err
 	}
-	f, err := os.Open(r.Path)
+	f, info, err := openOffered(r.Path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > protocol.MaxOfferBytes {
-		return nil, errors.New("offer_file: a regular file of at most 25 MiB")
-	}
 	upload, err := c.upload(ctx, f)
 	if err != nil {
 		return nil, err
@@ -167,33 +160,74 @@ func (c *Client) OfferFile(ctx context.Context, r OfferFileRequest) (*protocol.F
 	return out.FilesResult, nil
 }
 
-// upload stages r's bytes with the broker under a new upload ID.
+// openOffered opens a regular file of at most 25 MiB, with this adapter's
+// own rights, which are the agent's.
+func openOffered(path string) (*os.File, os.FileInfo, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !offerable(info) {
+		err = errors.New("offer_file: a regular file of at most 25 MiB")
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
+}
+
+func offerable(info os.FileInfo) bool {
+	if !info.Mode().IsRegular() {
+		return false
+	}
+	return info.Size() <= protocol.MaxOfferBytes
+}
+
+// upload stages r's bytes with the broker under a new upload ID, in
+// frames; an empty file is one empty frame.
 func (c *Client) upload(ctx context.Context, r io.Reader) (string, error) {
 	id := make([]byte, 16)
 	rand.Read(id)
-	upload := hex.EncodeToString(id)
+	u := uploading{id: hex.EncodeToString(id)}
 	buf := make([]byte, protocol.FileFrameBytes)
-	var offset int64
 	for {
 		n, err := io.ReadFull(r, buf)
-		if n > 0 || offset == 0 {
-			out, perr := c.fileRequest(ctx, protocol.Message{Type: protocol.TypeFilePut,
-				FilePut: &protocol.FilePut{UploadID: upload, Offset: offset, Data: buf[:n]}}, protocol.TypeFilePutResult)
-			if perr != nil {
-				return "", perr
-			}
-			offset += int64(n)
-			if out.FilePut == nil || out.FilePut.Offset != offset {
-				return "", errors.New("offer_file: the broker staged another size")
-			}
+		if perr := c.putChunk(ctx, &u, buf[:n]); perr != nil {
+			return "", perr
 		}
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return upload, nil
+			return u.id, nil
 		}
 		if err != nil {
 			return "", err
 		}
 	}
+}
+
+// uploading is an upload and its size so far.
+type uploading struct {
+	id     string
+	offset int64
+}
+
+// putChunk stages data after what u holds; nothing for no data once the
+// upload started.
+func (c *Client) putChunk(ctx context.Context, u *uploading, data []byte) error {
+	if len(data) == 0 && u.offset > 0 {
+		return nil
+	}
+	out, err := c.fileRequest(ctx, protocol.Message{Type: protocol.TypeFilePut,
+		FilePut: &protocol.FilePut{UploadID: u.id, Offset: u.offset, Data: data}}, protocol.TypeFilePutResult)
+	if err != nil {
+		return err
+	}
+	u.offset += int64(len(data))
+	if out.FilePut == nil || out.FilePut.Offset != u.offset {
+		return errors.New("offer_file: the broker staged another size")
+	}
+	return nil
 }
 
 func (c *Client) Files(ctx context.Context) (*protocol.FilesResult, error) {
@@ -235,53 +269,76 @@ type downloaded struct {
 	sum  string
 }
 
-// download writes the file's bytes into w and checks them against the
-// digest the broker lists for it.
+// download writes the file's bytes into w, each chunk checked against the
+// file as the broker lists it, and the whole against its digest.
 func (c *Client) download(ctx context.Context, offerID string, w io.Writer) (downloaded, error) {
-	want, err := c.listedDigest(ctx, offerID)
+	want, err := c.listed(ctx, offerID)
 	if err != nil {
 		return downloaded{}, err
 	}
 	h := sha256.New()
-	var offset int64
-	for {
-		out, err := c.fileRequest(ctx, protocol.Message{Type: protocol.TypeFileGet, FileGet: &protocol.FileGet{OfferID: offerID, Offset: offset}},
-			protocol.TypeFileGetResult)
-		if err != nil {
-			return downloaded{}, err
-		}
-		chunk := out.FileChunk
-		if chunk == nil || chunk.Offset != offset || chunk.Size > protocol.MaxOfferBytes || offset+int64(len(chunk.Data)) > chunk.Size {
-			return downloaded{}, errors.New("save_file: the broker answered another part of the file")
-		}
-		if _, err := io.MultiWriter(w, h).Write(chunk.Data); err != nil {
-			return downloaded{}, err
-		}
-		offset += int64(len(chunk.Data))
-		if offset == chunk.Size {
-			break
-		}
-		if len(chunk.Data) == 0 {
-			return downloaded{}, errors.New("save_file: the file ended early")
-		}
+	out := io.MultiWriter(w, h)
+	offset, err := int64(0), error(nil)
+	for more := true; more && err == nil; {
+		offset, more, err = c.copyChunk(ctx, want, offset, out)
 	}
-	got := hex.EncodeToString(h.Sum(nil))
-	if got != want {
+	if err != nil {
+		return downloaded{}, err
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != want.SHA256 {
 		return downloaded{}, errors.New("save_file: the bytes don't match the file's digest; nothing was kept")
 	}
-	return downloaded{offset, got}, nil
+	return downloaded{offset, want.SHA256}, nil
 }
 
-// listedDigest is the digest of a file this agent may read.
-func (c *Client) listedDigest(ctx context.Context, offerID string) (string, error) {
+// copyChunk writes the chunk at offset into w, checked against the listed
+// file, and says where the next begins and whether there is one.
+func (c *Client) copyChunk(ctx context.Context, want protocol.IncomingFileView, offset int64, w io.Writer) (int64, bool, error) {
+	chunk, err := c.chunkAt(ctx, want.OfferID, offset)
+	if err != nil {
+		return offset, false, err
+	}
+	if !chunkFits(chunk, want, offset) {
+		return offset, false, errors.New("save_file: the broker answered another part of the file; nothing was kept")
+	}
+	if _, err := w.Write(chunk.Data); err != nil {
+		return offset, false, err
+	}
+	offset += int64(len(chunk.Data))
+	return offset, offset < want.Size, nil
+}
+
+func (c *Client) chunkAt(ctx context.Context, offerID string, offset int64) (*protocol.FileChunk, error) {
+	out, err := c.fileRequest(ctx, protocol.Message{Type: protocol.TypeFileGet, FileGet: &protocol.FileGet{OfferID: offerID, Offset: offset}},
+		protocol.TypeFileGetResult)
+	if err != nil {
+		return nil, err
+	}
+	if out.FileChunk == nil {
+		return nil, errors.New("save_file: the broker answered no bytes")
+	}
+	return out.FileChunk, nil
+}
+
+// chunkFits: the chunk is of the listed file, where it was asked for,
+// within a frame, and makes progress unless the file is empty.
+func chunkFits(chunk *protocol.FileChunk, want protocol.IncomingFileView, offset int64) bool {
+	end := offset + int64(len(chunk.Data))
+	sameFile := chunk.OfferID == want.OfferID && chunk.Size == want.Size
+	inPlace := chunk.Offset == offset && len(chunk.Data) <= protocol.FileFrameBytes && end <= want.Size
+	return sameFile && inPlace && (len(chunk.Data) > 0 || want.Size == 0)
+}
+
+// listed is a file this agent may read, as the files list shows it.
+func (c *Client) listed(ctx context.Context, offerID string) (protocol.IncomingFileView, error) {
 	list, err := c.Files(ctx)
 	if err != nil {
-		return "", err
+		return protocol.IncomingFileView{}, err
 	}
 	for _, f := range list.Incoming {
 		if f.OfferID == offerID {
-			return f.SHA256, nil
+			return f, nil
 		}
 	}
-	return "", errors.New("save_file: no such file for you; the files tool lists those you may read")
+	return protocol.IncomingFileView{}, errors.New("save_file: no such file for you; the files tool lists those you may read")
 }

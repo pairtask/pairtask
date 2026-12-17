@@ -151,26 +151,54 @@ func offersReceived(ctx context.Context, tx *sql.Tx, key messageKey, m messaging
 	if err != nil {
 		return err
 	}
-	now := msgStamp(time.Now())
 	for _, o := range m.Offers {
-		f := m.Files[o.Ref]
-		state, reason := firstState(settings, f.Path, o.Exec), ""
-		if state == IncomingFetching {
-			if err := roomFor(ctx, tx, key.contact, f.Size); errors.Is(err, ErrFilesQuota) {
-				state, reason = IncomingAwaiting, ReasonQuota
-			} else if err != nil {
-				return err
-			}
-		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO file_offers_in (contact, pairing_epoch, offer_id, message_id, ref, to_agents, label, size, sha256, exec_hint, state, reason, created_at, expires_at)
-VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT (contact, offer_id) DO NOTHING`,
-			key.contact, o.ID, key.id, o.Ref, string(to), f.Path, f.Size, f.SHA256, o.Exec, state, reason, now, msgStamp(o.Expires))
-		if err != nil {
+		in := incomingOffer{key: key, offer: o, file: m.Files[o.Ref], to: string(to)}
+		if in.state, in.reason, err = startState(ctx, tx, settings, in); err != nil {
 			return err
 		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			return errors.Join(err, fmt.Errorf("%w: offer ID already used", messaging.ErrConflict))
+		if err := insertIncoming(ctx, tx, in); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// incomingOffer is one offer received on the message under key, with
+// where it starts.
+type incomingOffer struct {
+	key           messageKey
+	offer         messaging.Offer
+	file          messaging.FileRef
+	to            string
+	state, reason string
+}
+
+// startState is firstState, held for the operator when fetching it would
+// pass the quota.
+func startState(ctx context.Context, tx *sql.Tx, s FileSettings, in incomingOffer) (string, string, error) {
+	state := firstState(s, in.file.Path, in.offer.Exec)
+	if state != IncomingFetching {
+		return state, "", nil
+	}
+	err := roomFor(ctx, tx, in.key.contact, in.file.Size)
+	if errors.Is(err, ErrFilesQuota) {
+		return IncomingAwaiting, ReasonQuota, nil
+	}
+	return state, "", err
+}
+
+// insertIncoming keeps in; an offer ID this contact used already is a
+// conflict.
+func insertIncoming(ctx context.Context, tx *sql.Tx, in incomingOffer) error {
+	o, f := in.offer, in.file
+	res, err := tx.ExecContext(ctx, `INSERT INTO file_offers_in (contact, pairing_epoch, offer_id, message_id, ref, to_agents, label, size, sha256, exec_hint, state, reason, created_at, expires_at)
+VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT (contact, offer_id) DO NOTHING`,
+		in.key.contact, o.ID, in.key.id, o.Ref, in.to, f.Path, f.Size, f.SHA256, o.Exec, in.state, in.reason, msgStamp(time.Now()), msgStamp(o.Expires))
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(err, fmt.Errorf("%w: offer ID already used", messaging.ErrConflict))
 	}
 	return nil
 }
@@ -193,7 +221,7 @@ func firstState(s FileSettings, label string, execHint bool) string {
 // sameOffers: the message kept under key offers exactly these, in this
 // order; anything else is the same ID with other content.
 func sameOffers(ctx context.Context, tx *sql.Tx, key messageKey, offers []messaging.Offer) error {
-	held, err := offersOf(ctx, tx, key.contact, 0, key.direction, key.id)
+	held, err := offersOf(ctx, tx, key, 0)
 	if err != nil {
 		return err
 	}
@@ -209,7 +237,8 @@ func sameOffer(a, b messaging.Offer) bool {
 
 // offersOf is a message's offers in its pairing; epoch 0 is the contact's
 // current one.
-func offersOf(ctx context.Context, q rowQuerier, contact string, epoch int64, direction, id string) ([]messaging.Offer, error) {
+func offersOf(ctx context.Context, q rowQuerier, key messageKey, epoch int64) ([]messaging.Offer, error) {
+	contact, direction, id := key.contact, key.direction, key.id
 	var data sql.NullString
 	var err error
 	if epoch == 0 {
@@ -234,7 +263,7 @@ WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = ?2 AN
 func withOffers(ctx context.Context, q rowQuerier, rows []messaging.Row) error {
 	for i := range rows {
 		r := &rows[i]
-		offers, err := offersOf(ctx, q, r.Contact, epochOf(r.PairingEpoch), r.Direction, r.ID)
+		offers, err := offersOf(ctx, q, messageKey{r.Contact, r.Direction, r.ID}, epochOf(r.PairingEpoch))
 		if err != nil {
 			return err
 		}
