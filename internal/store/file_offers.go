@@ -256,3 +256,50 @@ func pruneOffers(ctx context.Context, tx *sql.Tx, contact string, _ time.Time) e
 // KeepsOffers: this store keeps offers and serves pulls, so its sessions
 // speak messaging.OfferVersion.
 func (p *PeerMessages) KeepsOffers() bool { return true }
+
+// ErrOffersUnsupported refuses a message with offers for a contact whose
+// last session agreed a version that carries none.
+var ErrOffersUnsupported = errors.New(messaging.ReasonOffersUnsupported + ": that contact's workspace needs a newer pairtask to receive files")
+
+// offersCarried refuses a new message with offers for a contact whose
+// last session, in its current pairing, agreed a version without them. A
+// contact whose version isn't known yet is let through: Offer ends the
+// message if it then turns out older.
+func offersCarried(ctx context.Context, tx *sql.Tx, o outgoing) error {
+	if len(o.m.Offers) == 0 {
+		return nil
+	}
+	var version int
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(peer_version, 0) FROM peer_contacts WHERE identity_key = ?`, o.key.contact).Scan(&version)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if version > 0 && version < int(messaging.OfferVersion) {
+		return ErrOffersUnsupported
+	}
+	return nil
+}
+
+// endUncarriedOffers ends, for a session at a version without offers, the
+// contact's queued messages that carry any: refused for good on this
+// side, never offered without them, and their offers stop standing.
+func endUncarriedOffers(ctx context.Context, tx *sql.Tx, s refsSession) error {
+	if s.version == 0 || s.version >= messaging.OfferVersion {
+		return nil
+	}
+	ended, err := queryPairs(ctx, tx, `UPDATE peer_messages SET state = 'refused', class = ?2, reason = ?3
+WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out' AND state = 'queued'
+    AND EXISTS (SELECT 1 FROM peer_message_offers f WHERE f.contact = peer_messages.contact AND f.pairing_epoch = peer_messages.pairing_epoch
+        AND f.direction = 'out' AND f.message_id = peer_messages.message_id)
+RETURNING message_id, COALESCE(from_agent, '')`, s.contact, messaging.Terminal, messaging.ReasonOffersUnsupported)
+	if err != nil {
+		return err
+	}
+	for _, m := range ended {
+		if _, err := tx.ExecContext(ctx, `UPDATE file_offers_out SET state = 'revoked', decided_at = ?3 WHERE contact = ?1 AND message_id = ?2 AND state = 'offered'`,
+			s.contact, m[0], msgStamp(s.now)); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // The pulls phase (#640), last in a session at OfferVersion: the dialer
@@ -28,7 +29,7 @@ func (s Session) sendPulls(ctx context.Context, r *Result) error {
 	for range RoundChunks {
 		pulls, err := os.PendingPulls(ctx, s.Contact, 1, s.Now())
 		if err != nil {
-			return storeErr(err)
+			return err
 		}
 		if len(pulls) == 0 {
 			break
@@ -59,7 +60,7 @@ func (s Session) pull(ctx context.Context, os OfferStore, p Pull, r *Result) err
 			return fmt.Errorf("%w: refusal of another offer", ErrProtocol)
 		}
 		r.PullsRefused++
-		return storeErr(os.PullRefused(ctx, s.Contact, refusal, s.Now()))
+		return os.PullRefused(ctx, s.Contact, refusal, s.Now())
 	}
 	c, err := DecodeChunk(frame)
 	if err != nil {
@@ -69,10 +70,7 @@ func (s Session) pull(ctx context.Context, os OfferStore, p Pull, r *Result) err
 		return fmt.Errorf("%w: chunk for another range", ErrProtocol)
 	}
 	if err := os.ChunkReceived(ctx, s.Contact, c, s.Now()); err != nil {
-		if errors.Is(err, ErrProtocol) {
-			return err
-		}
-		return storeErr(err)
+		return err
 	}
 	r.ChunksReceived++
 	return nil
@@ -114,8 +112,37 @@ func (s Session) answerPull(ctx context.Context, os OfferStore, p Pull, r *Resul
 		}
 	}
 	if err != nil {
-		return storeErr(err)
+		return err
 	}
 	r.ChunksSent++
 	return s.send(EncodeChunk(c))
+}
+
+// offerHalf is a session store's offers, when its store keeps them; every
+// failure is marked as the store's, except a chunk that breaks the
+// protocol.
+type offerHalf struct{ os OfferStore }
+
+func (h offerHalf) KeepsOffers() bool { return h.os != nil && h.os.KeepsOffers() }
+
+func (h offerHalf) PendingPulls(ctx context.Context, contact string, max int, now time.Time) ([]Pull, error) {
+	out, err := h.os.PendingPulls(ctx, contact, max, now)
+	return out, storeErr(err)
+}
+
+func (h offerHalf) ChunkReceived(ctx context.Context, contact string, c Chunk, now time.Time) error {
+	return peerErr(h.os.ChunkReceived(ctx, contact, c, now), ErrProtocol)
+}
+
+func (h offerHalf) PullRefused(ctx context.Context, contact string, r PullRefusal, now time.Time) error {
+	return storeErr(h.os.PullRefused(ctx, contact, r, now))
+}
+
+// ServePull keeps the refusals unmarked: they are answers, not failures.
+func (h offerHalf) ServePull(ctx context.Context, contact string, p Pull, now time.Time) (Chunk, error) {
+	c, err := h.os.ServePull(ctx, contact, p, now)
+	if errors.Is(err, ErrOfferGone) || errors.Is(err, ErrOfferRange) || errors.Is(err, ErrOfferBusy) {
+		return c, err
+	}
+	return c, storeErr(err)
 }

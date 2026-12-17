@@ -48,6 +48,31 @@ const (
 	ReasonLength     = "length_mismatch"
 )
 
+// fileTx is a transaction or the database: what the file calls read and
+// write through.
+type fileTx interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// inFence runs fn in a transaction, for the contact this store admits
+// only: an admitted store never serves or keeps another contact's files.
+func (p *PeerMessages) inFence(ctx context.Context, contact string, fn func(*sql.Tx) error) error {
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := p.checkFence(ctx, tx, contact); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // IncomingFile is one file a contact offered this side.
 type IncomingFile struct {
 	OfferID   string `json:"offer_id"`
@@ -183,7 +208,17 @@ FROM file_offers_in WHERE state IN ('fetching', 'verified')`, contact).Scan(&min
 // PendingPulls are this side's next pulls of the contact's offers: one
 // per file being fetched, from its durable offset, oldest first.
 func (p *PeerMessages) PendingPulls(ctx context.Context, contact string, max int, now time.Time) ([]messaging.Pull, error) {
-	rows, err := p.db.QueryContext(ctx, `SELECT offer_id, received, size FROM file_offers_in
+	var out []messaging.Pull
+	err := p.inFence(ctx, contact, func(tx *sql.Tx) error {
+		var err error
+		out, err = pendingPulls(ctx, tx, contact, max, now)
+		return err
+	})
+	return out, err
+}
+
+func pendingPulls(ctx context.Context, tx *sql.Tx, contact string, max int, now time.Time) ([]messaging.Pull, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT offer_id, received, size FROM file_offers_in
 WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND state = 'fetching' AND expires_at > ?2
 ORDER BY created_at, offer_id LIMIT ?3`, contact, msgStamp(now), max)
 	if err != nil {
@@ -221,7 +256,11 @@ type fetching struct {
 // shows an executable the settings ask about stops the fetch for the
 // operator. The final chunk checks the whole file before it is kept.
 func (p *PeerMessages) ChunkReceived(ctx context.Context, contact string, c messaging.Chunk, now time.Time) error {
-	f, err := p.fetchingOf(ctx, contact, c.Offer)
+	return p.inFence(ctx, contact, func(tx *sql.Tx) error { return p.chunkReceived(ctx, tx, contact, c) })
+}
+
+func (p *PeerMessages) chunkReceived(ctx context.Context, tx *sql.Tx, contact string, c messaging.Chunk) error {
+	f, err := fetchingOf(ctx, tx, contact, c.Offer)
 	if err != nil {
 		return err
 	}
@@ -229,7 +268,7 @@ func (p *PeerMessages) ChunkReceived(ctx context.Context, contact string, c mess
 		return fmt.Errorf("%w: chunk at %d, expected %d", messaging.ErrProtocol, c.Offset, f.Received)
 	}
 	if f.Received+int64(len(c.Data)) > f.Size || (c.Final && f.Received+int64(len(c.Data)) != f.Size) {
-		return p.failReceived(ctx, f, ReasonLength)
+		return p.failReceived(ctx, tx, f, ReasonLength)
 	}
 	path, err := p.receivedPath(partialDir, contact, c.Offer)
 	if err != nil {
@@ -239,31 +278,31 @@ func (p *PeerMessages) ChunkReceived(ctx context.Context, contact string, c mess
 		return err
 	}
 	received := f.Received + int64(len(c.Data))
-	if c.Offset == 0 && !f.approved && p.holdsExecutable(ctx, c.Data, f.Label) {
-		_, err := p.db.ExecContext(ctx, `UPDATE file_offers_in SET received = ?3, state = 'awaiting_approval', reason = ?4 WHERE contact = ?1 AND offer_id = ?2`,
+	if c.Offset == 0 && !f.approved && holdsExecutable(ctx, tx, c.Data, f.Label) {
+		_, err := tx.ExecContext(ctx, `UPDATE file_offers_in SET received = ?3, state = 'awaiting_approval', reason = ?4 WHERE contact = ?1 AND offer_id = ?2`,
 			contact, c.Offer, received, ReasonExecutable)
 		return err
 	}
-	if _, err := p.db.ExecContext(ctx, `UPDATE file_offers_in SET received = ?3 WHERE contact = ?1 AND offer_id = ?2`, contact, c.Offer, received); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE file_offers_in SET received = ?3 WHERE contact = ?1 AND offer_id = ?2`, contact, c.Offer, received); err != nil {
 		return err
 	}
 	if !c.Final {
 		return nil
 	}
 	f.Received = received
-	return p.verifyReceived(ctx, f, path)
+	return p.verifyReceived(ctx, tx, f, path)
 }
 
 // holdsExecutable: the settings fetch without asking but not an
 // executable, and this file's start or label shows one.
-func (p *PeerMessages) holdsExecutable(ctx context.Context, start []byte, label string) bool {
-	s, err := fileSettings(ctx, p.db)
+func holdsExecutable(ctx context.Context, q rowQuerier, start []byte, label string) bool {
+	s, err := fileSettings(ctx, q)
 	return err != nil || (s.Receive != ReceiveFull && IsExecutable(start[:min(len(start), ExecSniffBytes)], label))
 }
 
-func (p *PeerMessages) fetchingOf(ctx context.Context, contact, offerID string) (fetching, error) {
+func fetchingOf(ctx context.Context, q rowQuerier, contact, offerID string) (fetching, error) {
 	var f fetching
-	row := p.db.QueryRowContext(ctx, `SELECT `+incomingColumns+`, approved FROM file_offers_in
+	row := q.QueryRowContext(ctx, `SELECT `+incomingColumns+`, approved FROM file_offers_in
 WHERE contact = ?1 AND offer_id = ?2 AND pairing_epoch = `+currentEpochOf1+` AND state = 'fetching'`, contact, offerID)
 	inc, err := scanIncoming(scanTail{row, &f.approved})
 	f.IncomingFile = inc
@@ -303,13 +342,13 @@ func writeAt(path string, offset int64, data []byte) error {
 
 // verifyReceived checks a whole file against its reference: kept in the
 // inbox when it matches, else dropped and recorded as failed.
-func (p *PeerMessages) verifyReceived(ctx context.Context, f fetching, partial string) error {
+func (p *PeerMessages) verifyReceived(ctx context.Context, tx fileTx, f fetching, partial string) error {
 	sum, head, err := hashFile(partial)
 	if err != nil {
 		return err
 	}
 	if sum != f.SHA256 {
-		return p.failReceived(ctx, f, ReasonMismatch)
+		return p.failReceived(ctx, tx, f, ReasonMismatch)
 	}
 	kept, err := p.receivedPath(inboxDir, f.Contact, f.OfferID)
 	if err != nil {
@@ -321,7 +360,7 @@ func (p *PeerMessages) verifyReceived(ctx context.Context, f fetching, partial s
 	if err := os.Rename(partial, kept); err != nil {
 		return err
 	}
-	_, err = p.db.ExecContext(ctx, `UPDATE file_offers_in SET state = 'verified', exec = ?3, reason = '' WHERE contact = ?1 AND offer_id = ?2`,
+	_, err = tx.ExecContext(ctx, `UPDATE file_offers_in SET state = 'verified', exec = ?3, reason = '' WHERE contact = ?1 AND offer_id = ?2`,
 		f.Contact, f.OfferID, IsExecutable(head, f.Label))
 	return err
 }
@@ -340,8 +379,8 @@ func hashFile(path string) (string, []byte, error) {
 	return hex.EncodeToString(h.Sum(nil)), head.b, nil
 }
 
-func (p *PeerMessages) failReceived(ctx context.Context, f fetching, reason string) error {
-	if _, err := p.db.ExecContext(ctx, `UPDATE file_offers_in SET state = 'failed', reason = ?3 WHERE contact = ?1 AND offer_id = ?2`, f.Contact, f.OfferID, reason); err != nil {
+func (p *PeerMessages) failReceived(ctx context.Context, tx fileTx, f fetching, reason string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE file_offers_in SET state = 'failed', reason = ?3 WHERE contact = ?1 AND offer_id = ?2`, f.Contact, f.OfferID, reason); err != nil {
 		return err
 	}
 	return p.dropReceived(f.Contact, f.OfferID)
@@ -351,14 +390,18 @@ func (p *PeerMessages) failReceived(ctx context.Context, f fetching, reason stri
 // bad range ends the fetch; a busy one is pulled again later.
 func (p *PeerMessages) PullRefused(ctx context.Context, contact string, r messaging.PullRefusal, _ time.Time) error {
 	if r.Reason == messaging.ReasonOfferBusy {
-		return nil
+		return p.inFence(ctx, contact, func(*sql.Tx) error { return nil })
 	}
 	state := IncomingRefused
 	if r.Reason == messaging.ReasonOfferRange {
 		state = IncomingFailed
 	}
-	if _, err := p.db.ExecContext(ctx, `UPDATE file_offers_in SET state = ?3, reason = ?4 WHERE contact = ?1 AND offer_id = ?2 AND state = 'fetching'`,
-		contact, r.Offer, state, r.Reason); err != nil {
+	err := p.inFence(ctx, contact, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE file_offers_in SET state = ?3, reason = ?4 WHERE contact = ?1 AND offer_id = ?2 AND state = 'fetching'
+    AND pairing_epoch = `+currentEpochOf1, contact, r.Offer, state, r.Reason)
+		return err
+	})
+	if err != nil {
 		return err
 	}
 	return p.dropReceived(contact, r.Offer)
@@ -370,8 +413,10 @@ func (p *PeerMessages) PullRefused(ctx context.Context, contact string, r messag
 func (p *PeerMessages) ServePull(ctx context.Context, contact string, pl messaging.Pull, now time.Time) (messaging.Chunk, error) {
 	var size int64
 	var expires string
-	err := p.db.QueryRowContext(ctx, `SELECT size, expires_at FROM file_offers_out
+	err := p.inFence(ctx, contact, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT size, expires_at FROM file_offers_out
 WHERE offer_id = ?1 AND contact = ?2 AND pairing_epoch = `+currentEpochAt(2)+` AND state = 'offered'`, pl.Offer, contact).Scan(&size, &expires)
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return messaging.Chunk{}, messaging.ErrOfferGone
 	}
@@ -513,7 +558,21 @@ func (p *PeerMessages) SaveFile(ctx context.Context, offerID, dest string, now t
 	return err
 }
 
+// ErrUnsafeDestination is a save to a path whose directory is a symlink
+// or not a directory.
+var ErrUnsafeDestination = errors.New("files: save only into a real directory, never through a symlink")
+
 func copyNew(src, dest string) error {
+	if !filepath.IsAbs(dest) {
+		return fmt.Errorf("%w: the destination must be an absolute path", ErrUnsafeDestination)
+	}
+	dir, err := os.Lstat(filepath.Dir(dest))
+	if err != nil {
+		return err
+	}
+	if !dir.IsDir() || dir.Mode()&os.ModeSymlink != 0 {
+		return ErrUnsafeDestination
+	}
 	in, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err

@@ -52,6 +52,10 @@ const (
 	ReasonOfferGone  = "offer_gone"  // unknown, expired, revoked or from another pairing
 	ReasonOfferRange = "offer_range" // a range outside the file
 	ReasonOfferBusy  = "offer_busy"  // try again in a later round
+	// ReasonOffersUnsupported ends, on the sender's side only, a message
+	// with offers for a contact whose version carries none: it is never
+	// sent without them.
+	ReasonOffersUnsupported = "offers_unsupported"
 )
 
 var pullReasons = map[string]bool{ReasonOfferGone: true, ReasonOfferRange: true, ReasonOfferBusy: true}

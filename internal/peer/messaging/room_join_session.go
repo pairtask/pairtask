@@ -158,12 +158,14 @@ type (
 		joinHalf
 		leaveHalf
 		memberHalf
+		offerHalf
 	}
 	identityJoinSessionStore struct {
 		identitySessionStore
 		joinHalf
 		leaveHalf
 		memberHalf
+		offerHalf
 	}
 )
 
@@ -180,14 +182,18 @@ func wrapNamed(st Store, named nameSessionStore) Store {
 	if keepsRoomMembers(st) {
 		members.ms = st.(RoomMemberStore)
 	}
+	offers := offerHalf{}
+	if keepsOffers(st) {
+		offers.os = st.(OfferStore)
+	}
 	is, ok := st.(IdentityStore)
 	switch {
 	case ok && joins:
-		return identityJoinSessionStore{identitySessionStore{named, is}, joinHalf{js}, leaves, members}
+		return identityJoinSessionStore{identitySessionStore{named, is}, joinHalf{js}, leaves, members, offers}
 	case ok:
 		return identitySessionStore{named, is}
 	case joins:
-		return joinSessionStore{named, joinHalf{js}, leaves, members}
+		return joinSessionStore{named, joinHalf{js}, leaves, members, offers}
 	}
 	return named
 }
