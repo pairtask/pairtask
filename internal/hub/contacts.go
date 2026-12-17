@@ -194,6 +194,8 @@ func contactRefusal(err error) *routingError {
 	switch {
 	case errors.Is(err, store.ErrNotSigned):
 		return errUnsigned()
+	case errors.Is(err, store.ErrPeerTooOld):
+		return &routingError{protocol.ErrContactRefused, "that workspace's pairtask is too old to receive signed messages: it needs an update first"}
 	case errors.Is(err, messaging.ErrNotShared):
 		return &routingError{protocol.ErrContactRefused, "this app isn't shared with that workspace: share it there first (/pair share), as any agent"}
 	case errors.Is(err, messaging.ErrConflict):
