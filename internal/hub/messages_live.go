@@ -238,7 +238,8 @@ type outbox struct {
 	now     time.Time
 }
 
-// waiting: messages, read receipts or review outcomes still to send.
+// waiting: messages, read receipts, file pulls or review outcomes still
+// to send.
 func (o outbox) waiting(ctx context.Context) bool {
 	queued, err := o.s.Offer(ctx, o.contact, o.now, messaging.Limit{Count: 1, Bytes: messaging.SessionBytes})
 	if err == nil && len(queued) > 0 {
@@ -246,6 +247,9 @@ func (o outbox) waiting(ctx context.Context) bool {
 	}
 	if reads, err := o.s.PendingReads(ctx, o.contact, 1); err == nil && len(reads) > 0 {
 		return true
+	}
+	if pulls, err := o.s.PendingPulls(ctx, o.contact, 1, o.now); err == nil && len(pulls) > 0 {
+		return true // a file still being fetched: another round pulls more of it (#640)
 	}
 	outcomes, err := o.s.PendingOutcomes(ctx, o.contact, 1)
 	return err == nil && len(outcomes) > 0
