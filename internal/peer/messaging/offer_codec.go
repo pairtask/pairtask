@@ -103,16 +103,33 @@ func ValidOffers(m Message) bool {
 	if !carriable(m.Files) || len(m.Offers) > len(m.Files) {
 		return false
 	}
-	refs, ids := map[int]bool{}, map[string]bool{}
+	seen := offersSeen{refs: map[int]bool{}, ids: map[string]bool{}}
 	for _, o := range m.Offers {
-		if !ValidOfferID(o.ID) || o.Ref < 0 || o.Ref >= len(m.Files) || refs[o.Ref] || ids[o.ID] || o.Expires.IsZero() {
+		if !seen.add(o, m.Files) {
 			return false
 		}
-		if m.Files[o.Ref].Size > MaxFileBytes {
-			return false
-		}
-		refs[o.Ref], ids[o.ID] = true, true
 	}
+	return true
+}
+
+// offersSeen are the references and IDs a message's offers took so far.
+type offersSeen struct {
+	refs map[int]bool
+	ids  map[string]bool
+}
+
+// add takes o: a valid offer of a reference and an ID no other took, for
+// a file within MaxFileBytes.
+func (s offersSeen) add(o Offer, files []FileRef) bool {
+	switch {
+	case !ValidOfferID(o.ID), o.Expires.IsZero(), s.ids[o.ID]:
+		return false
+	case o.Ref < 0, o.Ref >= len(files), s.refs[o.Ref]:
+		return false
+	case files[o.Ref].Size > MaxFileBytes:
+		return false
+	}
+	s.refs[o.Ref], s.ids[o.ID] = true, true
 	return true
 }
 
@@ -141,7 +158,7 @@ const offerEntryBytes = OfferIDBytes + 1 + 8 + 1
 // nothing after.
 func decodeOfferList(b []byte) ([]Offer, error) {
 	count := refCount(b)
-	if count < 1 || count > MaxFileRefs || len(b) != 1+count*offerEntryBytes {
+	if !offerListFits(b, count) {
 		return nil, fmt.Errorf("%w: file offers", ErrProtocol)
 	}
 	offers := make([]Offer, 0, count)
@@ -159,6 +176,15 @@ func decodeOfferList(b []byte) ([]Offer, error) {
 		})
 	}
 	return offers, nil
+}
+
+// offerListFits: 1 to MaxFileRefs entries, exactly.
+func offerListFits(b []byte, count int) bool {
+	switch {
+	case count < 1, count > MaxFileRefs:
+		return false
+	}
+	return len(b) == 1+count*offerEntryBytes
 }
 
 // offersDomain separates what OffersDigest hashes from any other use of
@@ -264,18 +290,38 @@ func EncodePull(p Pull) ([]byte, error) {
 }
 
 func DecodePull(frame []byte) (Pull, error) {
-	f, err := decode(frame, pullShape)
+	return decodeChecked(frame, pullShape, "pull", []int{OfferIDBytes, 8, 4}, func(f [][]byte) (Pull, bool) {
+		p := Pull{Offer: hex.EncodeToString(f[0]), Offset: int64(binary.BigEndian.Uint64(f[1])), Length: int(binary.BigEndian.Uint32(f[2]))}
+		return p, p.Valid()
+	})
+}
+
+// decodeChecked decodes a frame of shape whose fields have the given
+// lengths (-1: any), then builds and checks its value.
+func decodeChecked[T any](frame []byte, shape shape, name string, lengths []int, build func([][]byte) (T, bool)) (T, error) {
+	var zero T
+	f, err := decode(frame, shape)
 	if err != nil {
-		return Pull{}, err
+		return zero, err
 	}
-	if len(f[0]) != OfferIDBytes || len(f[1]) != 8 || len(f[2]) != 4 {
-		return Pull{}, fmt.Errorf("%w: pull", ErrProtocol)
+	if !fieldsSized(f, lengths) {
+		return zero, fmt.Errorf("%w: %s", ErrProtocol, name)
 	}
-	p := Pull{Offer: hex.EncodeToString(f[0]), Offset: int64(binary.BigEndian.Uint64(f[1])), Length: int(binary.BigEndian.Uint32(f[2]))}
-	if !p.Valid() {
-		return Pull{}, fmt.Errorf("%w: pull", ErrProtocol)
+	v, ok := build(f)
+	if !ok {
+		return zero, fmt.Errorf("%w: %s", ErrProtocol, name)
 	}
-	return p, nil
+	return v, nil
+}
+
+// fieldsSized: each field has its length, -1 for any.
+func fieldsSized(f [][]byte, lengths []int) bool {
+	for i, n := range lengths {
+		if n >= 0 && len(f[i]) != n {
+			return false
+		}
+	}
+	return true
 }
 
 func EncodeChunk(c Chunk) ([]byte, error) {
@@ -290,18 +336,10 @@ func EncodeChunk(c Chunk) ([]byte, error) {
 }
 
 func DecodeChunk(frame []byte) (Chunk, error) {
-	f, err := decode(frame, chunkShape)
-	if err != nil {
-		return Chunk{}, err
-	}
-	if len(f[0]) != OfferIDBytes || len(f[1]) != 8 || len(f[3]) != 1 || f[3][0] > 1 {
-		return Chunk{}, fmt.Errorf("%w: chunk", ErrProtocol)
-	}
-	c := Chunk{Offer: hex.EncodeToString(f[0]), Offset: int64(binary.BigEndian.Uint64(f[1])), Data: f[2], Final: f[3][0] == 1}
-	if !c.Valid() {
-		return Chunk{}, fmt.Errorf("%w: chunk", ErrProtocol)
-	}
-	return c, nil
+	return decodeChecked(frame, chunkShape, "chunk", []int{OfferIDBytes, 8, -1, 1}, func(f [][]byte) (Chunk, bool) {
+		c := Chunk{Offer: hex.EncodeToString(f[0]), Offset: int64(binary.BigEndian.Uint64(f[1])), Data: f[2], Final: f[3][0] == 1}
+		return c, f[3][0] <= 1 && c.Valid()
+	})
 }
 
 func EncodePullRefused(r PullRefusal) ([]byte, error) {
@@ -312,14 +350,9 @@ func EncodePullRefused(r PullRefusal) ([]byte, error) {
 }
 
 func DecodePullRefused(frame []byte) (PullRefusal, error) {
-	f, err := decode(frame, pullRefusedShape)
-	if err != nil {
-		return PullRefusal{}, err
-	}
-	if len(f[0]) != OfferIDBytes || !pullReasons[string(f[1])] {
-		return PullRefusal{}, fmt.Errorf("%w: pull refusal", ErrProtocol)
-	}
-	return PullRefusal{Offer: hex.EncodeToString(f[0]), Reason: string(f[1])}, nil
+	return decodeChecked(frame, pullRefusedShape, "pull refusal", []int{OfferIDBytes, -1}, func(f [][]byte) (PullRefusal, bool) {
+		return PullRefusal{Offer: hex.EncodeToString(f[0]), Reason: string(f[1])}, pullReasons[string(f[1])]
+	})
 }
 
 // offerParts is what Hash covers of a message's offers, in order; none for

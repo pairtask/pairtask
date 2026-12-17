@@ -134,7 +134,7 @@ var filesOps = map[string]func(*Hub, context.Context, *protocol.FilesRequest, ti
 		return h.store.PeerMessages().RejectIncoming(ctx, r.OfferID, now)
 	},
 	protocol.FilesApprove: func(h *Hub, ctx context.Context, r *protocol.FilesRequest, now time.Time) error {
-		return h.store.PeerMessages().ApproveOffer(ctx, r.OfferID, now)
+		return h.store.PeerMessages().ApproveOfferSealed(ctx, r.OfferID, now, h.peerSealer(ctx)) // sealed as the agent's, as if it went at once
 	},
 	protocol.FilesDeny: func(h *Hub, ctx context.Context, r *protocol.FilesRequest, now time.Time) error {
 		return h.store.PeerMessages().DenyOffer(ctx, r.OfferID, now)

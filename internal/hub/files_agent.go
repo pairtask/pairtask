@@ -51,7 +51,7 @@ func (h *Hub) filePut(ctx context.Context, in Inbound) protocol.Message {
 	if rerr := agentFilesRefused(in); rerr != nil {
 		return agentFilesError(in, rerr)
 	}
-	if put == nil || !protocol.ValidUploadID(put.UploadID) || len(put.Data) > protocol.FileFrameBytes || put.Offset < 0 {
+	if !validPut(put) {
 		return statusError(in.Msg.RequestID, protocol.ErrMalformedFrame, "file_put needs an upload_id of 32 lower-case hex digits, an offset and at most 256 KiB of data")
 	}
 	size, err := h.store.PeerMessages().StageUpload(in.From.ID, put.UploadID, put.Offset, put.Data)
@@ -63,33 +63,66 @@ func (h *Hub) filePut(ctx context.Context, in Inbound) protocol.Message {
 }
 
 func (h *Hub) fileOffer(ctx context.Context, in Inbound) protocol.Message {
-	o := in.Msg.FileOffer
 	if rerr := agentFilesRefused(in); rerr != nil {
 		return agentFilesError(in, rerr)
 	}
-	if o == nil || !protocol.ValidUploadID(o.UploadID) || o.Label == "" || o.Workspace == "" {
+	if !validFileOffer(in.Msg.FileOffer) {
 		return statusError(in.Msg.RequestID, protocol.ErrMalformedFrame, "file_offer needs an upload_id, a workspace and a label")
 	}
-	contact, err := h.store.ResolveWorkspace(ctx, o.Workspace)
-	if err != nil {
-		rerr := workspaceError(err)
-		return statusError(in.Msg.RequestID, rerr.code, rerr.detail)
-	}
-	f, err := h.store.PeerMessages().OfferUpload(ctx, o.UploadID, store.OfferFile{Contact: contact, From: in.From.ID, To: o.To, Label: o.Label,
-		Text: o.Text, At: h.contactNow(), Sealer: h.peerSealer(ctx)})
-	if err != nil {
-		return agentFilesError(in, agentFileError(err))
-	}
-	if f.State == store.OfferOffered {
-		h.filesMoved(contact)
-	} else {
-		h.MessagesChanged(contact) // the operator sees it waiting
+	f, rerr := h.offerUpload(ctx, in)
+	if rerr != nil {
+		return agentFilesError(in, rerr)
 	}
 	res, rerr := h.filesResult(ctx, []store.OfferedFile{f}, nil)
 	if rerr != nil {
 		return agentFilesError(in, rerr)
 	}
 	return protocol.Message{Type: protocol.TypeFileOfferResult, RequestID: in.Msg.RequestID, FilesResult: &res}
+}
+
+// offerUpload offers the agent's upload to the workspace it names, and
+// wakes the link, or the operator's view of a file waiting for them.
+func (h *Hub) offerUpload(ctx context.Context, in Inbound) (store.OfferedFile, *routingError) {
+	o := in.Msg.FileOffer
+	contact, err := h.store.ResolveWorkspace(ctx, o.Workspace)
+	if err != nil {
+		return store.OfferedFile{}, workspaceError(err)
+	}
+	f, err := h.store.PeerMessages().OfferUpload(ctx, o.UploadID, store.OfferFile{Contact: contact, From: in.From.ID, To: o.To, Label: o.Label,
+		Text: o.Text, At: h.contactNow(), Sealer: h.peerSealer(ctx)})
+	if err != nil {
+		return f, agentFileError(err)
+	}
+	if f.State == store.OfferOffered {
+		h.filesMoved(contact)
+	} else {
+		h.MessagesChanged(contact) // the operator sees it waiting
+	}
+	return f, nil
+}
+
+func validPut(put *protocol.FilePut) bool {
+	switch {
+	case put == nil, put.Offset < 0, len(put.Data) > protocol.FileFrameBytes:
+		return false
+	}
+	return protocol.ValidUploadID(put.UploadID)
+}
+
+func validFileOffer(o *protocol.FileOffer) bool {
+	switch {
+	case o == nil, o.Label == "", o.Workspace == "":
+		return false
+	}
+	return protocol.ValidUploadID(o.UploadID)
+}
+
+func validFileGet(g *protocol.FileGet) bool {
+	switch {
+	case g == nil, g.Offset < 0:
+		return false
+	}
+	return protocol.ValidUploadID(g.OfferID)
 }
 
 func (h *Hub) filesList(ctx context.Context, in Inbound) protocol.Message {
@@ -112,7 +145,7 @@ func (h *Hub) fileGet(ctx context.Context, in Inbound) protocol.Message {
 	if rerr := agentFilesRefused(in); rerr != nil {
 		return agentFilesError(in, rerr)
 	}
-	if g == nil || !protocol.ValidUploadID(g.OfferID) || g.Offset < 0 {
+	if !validFileGet(g) {
 		return statusError(in.Msg.RequestID, protocol.ErrMalformedFrame, "file_get needs an offer_id and an offset")
 	}
 	f, err := h.store.PeerMessages().OpenReleased(ctx, g.OfferID, in.From.ID, h.contactNow())

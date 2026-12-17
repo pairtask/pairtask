@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -52,21 +53,13 @@ func (s Session) pull(ctx context.Context, os OfferStore, p Pull, r *Result) err
 		return err
 	}
 	if kind, _ := Kind(frame); kind == FramePullRefused {
-		refusal, err := DecodePullRefused(frame)
-		if err != nil {
-			return err
-		}
-		if refusal.Offer != p.Offer {
-			return fmt.Errorf("%w: refusal of another offer", ErrProtocol)
-		}
-		r.PullsRefused++
-		return os.PullRefused(ctx, s.Contact, refusal, s.Now())
+		return s.refused(ctx, os, p, frame, r)
 	}
 	c, err := DecodeChunk(frame)
 	if err != nil {
 		return err
 	}
-	if c.Offer != p.Offer || c.Offset != p.Offset || len(c.Data) > p.Length {
+	if !p.answeredBy(c) {
 		return fmt.Errorf("%w: chunk for another range", ErrProtocol)
 	}
 	if err := os.ChunkReceived(ctx, s.Contact, c, s.Now()); err != nil {
@@ -74,6 +67,27 @@ func (s Session) pull(ctx context.Context, os OfferStore, p Pull, r *Result) err
 	}
 	r.ChunksReceived++
 	return nil
+}
+
+// refused keeps the contact's refusal of pull p.
+func (s Session) refused(ctx context.Context, os OfferStore, p Pull, frame []byte, r *Result) error {
+	refusal, err := DecodePullRefused(frame)
+	if err != nil {
+		return err
+	}
+	if refusal.Offer != p.Offer {
+		return fmt.Errorf("%w: refusal of another offer", ErrProtocol)
+	}
+	r.PullsRefused++
+	return os.PullRefused(ctx, s.Contact, refusal, s.Now())
+}
+
+// answeredBy: c is of p's offer, at its offset, within its length.
+func (p Pull) answeredBy(c Chunk) bool {
+	if c.Offer != p.Offer {
+		return false
+	}
+	return c.Offset == p.Offset && len(c.Data) <= p.Length
 }
 
 // servePulls answers the contact's pulls until its End: each with a chunk
@@ -138,10 +152,18 @@ func (h offerHalf) PullRefused(ctx context.Context, contact string, r PullRefusa
 	return storeErr(h.os.PullRefused(ctx, contact, r, now))
 }
 
+// pullRefusals are a served pull's answers that refuse it.
+var pullRefusals = []error{ErrOfferGone, ErrOfferRange, ErrOfferBusy}
+
+// pullAnswer: err is a refusal to answer with.
+func pullAnswer(err error) bool {
+	return slices.ContainsFunc(pullRefusals, func(e error) bool { return errors.Is(err, e) })
+}
+
 // ServePull keeps the refusals unmarked: they are answers, not failures.
 func (h offerHalf) ServePull(ctx context.Context, contact string, p Pull, now time.Time) (Chunk, error) {
 	c, err := h.os.ServePull(ctx, contact, p, now)
-	if errors.Is(err, ErrOfferGone) || errors.Is(err, ErrOfferRange) || errors.Is(err, ErrOfferBusy) {
+	if pullAnswer(err) {
 		return c, err
 	}
 	return c, storeErr(err)

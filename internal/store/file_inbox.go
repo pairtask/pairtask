@@ -132,12 +132,24 @@ WHERE (?1 = '' OR contact = ?1) AND pairing_epoch = `+currentEpochFor("file_offe
 		if err != nil {
 			return nil, err
 		}
-		if !now.Before(f.Expires) && f.State != IncomingRejected && f.State != IncomingFailed && f.State != IncomingRefused {
+		if shownExpired(f, now) {
 			f.State = IncomingExpired
 		}
 		out = append(out, f)
 	}
 	return out, rows.Err()
+}
+
+// endedIncoming are the states a file keeps past its expiry: it never
+// was, or never will be, kept.
+var endedIncoming = map[string]bool{IncomingRejected: true, IncomingFailed: true, IncomingRefused: true}
+
+// shownExpired: the file passed its expiry while it could still be kept.
+func shownExpired(f IncomingFile, now time.Time) bool {
+	if now.Before(f.Expires) {
+		return false
+	}
+	return !endedIncoming[f.State]
 }
 
 // incoming is one offer this side received, in its contact's current
@@ -212,16 +224,23 @@ func (p *PeerMessages) PendingPulls(ctx context.Context, contact string, max int
 	var out []messaging.Pull
 	err := p.inFence(ctx, contact, func(tx *sql.Tx) error {
 		var err error
-		out, err = pendingPulls(ctx, tx, contact, max, now)
+		out, err = pendingPulls(ctx, tx, pullsDue{contact, max, now})
 		return err
 	})
 	return out, err
 }
 
-func pendingPulls(ctx context.Context, tx *sql.Tx, contact string, max int, now time.Time) ([]messaging.Pull, error) {
+// pullsDue asks for at most max pulls from contact, due at now.
+type pullsDue struct {
+	contact string
+	max     int
+	now     time.Time
+}
+
+func pendingPulls(ctx context.Context, tx *sql.Tx, d pullsDue) ([]messaging.Pull, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT offer_id, received, size FROM file_offers_in
 WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND state = 'fetching' AND expires_at > ?2
-ORDER BY created_at, offer_id LIMIT ?3`, contact, msgStamp(now), max)
+ORDER BY created_at, offer_id LIMIT ?3`, d.contact, msgStamp(d.now), d.max)
 	if err != nil {
 		return nil, err
 	}
@@ -268,30 +287,63 @@ func (p *PeerMessages) chunkReceived(ctx context.Context, tx *sql.Tx, contact st
 	if c.Offset != f.Received {
 		return fmt.Errorf("%w: chunk at %d, expected %d", messaging.ErrProtocol, c.Offset, f.Received)
 	}
-	if f.Received+int64(len(c.Data)) > f.Size || (c.Final && f.Received+int64(len(c.Data)) != f.Size) {
+	if !chunkFits(f, c) {
 		return p.failReceived(ctx, tx, f, ReasonLength)
 	}
-	path, err := p.receivedPath(partialDir, contact, c.Offer)
+	path, err := p.writeChunk(f, c)
 	if err != nil {
 		return err
 	}
-	if err := writeAt(path, f.Received, c.Data); err != nil {
-		return err
+	f.Received += int64(len(c.Data))
+	if c.Offset == 0 && holdsFirstChunk(ctx, tx, f, c.Data) {
+		return setReceived(ctx, tx, f, ReasonExecutable)
 	}
-	received := f.Received + int64(len(c.Data))
-	if c.Offset == 0 && !f.approved && holdsExecutable(ctx, tx, c.Data, f.Label) {
-		_, err := tx.ExecContext(ctx, `UPDATE file_offers_in SET received = ?3, state = 'awaiting_approval', reason = ?4 WHERE contact = ?1 AND offer_id = ?2`,
-			contact, c.Offer, received, ReasonExecutable)
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE file_offers_in SET received = ?3 WHERE contact = ?1 AND offer_id = ?2`, contact, c.Offer, received); err != nil {
+	if err := setReceived(ctx, tx, f, ""); err != nil {
 		return err
 	}
 	if !c.Final {
 		return nil
 	}
-	f.Received = received
 	return p.verifyReceived(ctx, tx, f, path)
+}
+
+// chunkFits: the chunk stays within the file, and a final one ends it.
+func chunkFits(f fetching, c messaging.Chunk) bool {
+	end := f.Received + int64(len(c.Data))
+	if end > f.Size {
+		return false
+	}
+	return !c.Final || end == f.Size
+}
+
+// holdsFirstChunk: a file the operator didn't approve shows an executable
+// the settings ask about.
+func holdsFirstChunk(ctx context.Context, q rowQuerier, f fetching, start []byte) bool {
+	if f.approved {
+		return false
+	}
+	return holdsExecutable(ctx, q, start, f.Label)
+}
+
+// writeChunk writes c's bytes into f's partial file, and names it.
+func (p *PeerMessages) writeChunk(f fetching, c messaging.Chunk) (string, error) {
+	path, err := p.receivedPath(partialDir, f.Contact, c.Offer)
+	if err != nil {
+		return "", err
+	}
+	return path, writeAt(path, f.Received, c.Data)
+}
+
+// setReceived records what arrived of f: still fetching, or held for the
+// operator for reason hold.
+func setReceived(ctx context.Context, tx *sql.Tx, f fetching, hold string) error {
+	state := IncomingFetching
+	if hold != "" {
+		state = IncomingAwaiting
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE file_offers_in SET received = ?3, state = ?4, reason = ?5 WHERE contact = ?1 AND offer_id = ?2`,
+		f.Contact, f.OfferID, f.Received, state, hold)
+	return err
 }
 
 // holdsExecutable: the settings fetch without asking but not an
@@ -450,9 +502,8 @@ func (p *PeerMessages) readSnapshot(offerID string, offset int64, n int) ([]byte
 	}
 	defer in.Close()
 	data := make([]byte, n)
-	got, err := in.ReadAt(data, offset)
-	if err != nil && !(errors.Is(err, io.EOF) && got == n) {
-		return nil, err
+	if got, err := in.ReadAt(data, offset); got < n {
+		return nil, err // ReadAt says why it read less
 	}
 	return data, nil
 }
@@ -594,35 +645,44 @@ func (p *PeerMessages) markSaved(ctx context.Context, f IncomingFile, now time.T
 }
 
 // ExpireFiles ends what passed its expiry: offers stop standing and their
-// snapshots go; received files, fetched or not, go too.
+// snapshots go; received files, fetched or not, go too; so do uploads
+// never offered.
 func (p *PeerMessages) ExpireFiles(ctx context.Context, now time.Time) error {
-	at := msgStamp(now)
-	outRows, err := p.db.QueryContext(ctx, `UPDATE file_offers_out SET state = 'expired', decided_at = ?1
-WHERE state IN ('offered', 'pending_approval') AND expires_at <= ?1 RETURNING offer_id`, at)
+	return errors.Join(p.expireOffered(ctx, now), p.expireReceived(ctx, now), p.expireUploads(now))
+}
+
+func (p *PeerMessages) expireOffered(ctx context.Context, now time.Time) error {
+	rows, err := p.db.QueryContext(ctx, `UPDATE file_offers_out SET state = 'expired', decided_at = ?1
+WHERE state IN ('offered', 'pending_approval') AND expires_at <= ?1 RETURNING offer_id`, msgStamp(now))
 	if err != nil {
 		return err
 	}
-	out, err := scanStrings(outRows)
+	ids, err := scanStrings(rows)
 	if err != nil {
 		return err
 	}
 	var errs []error
-	for _, id := range out {
+	for _, id := range ids {
 		errs = append(errs, p.dropSnapshot(id))
 	}
-	inRows, err := p.db.QueryContext(ctx, `UPDATE file_offers_in SET state = 'expired'
-WHERE state IN ('offered', 'awaiting_approval', 'fetching', 'verified') AND expires_at <= ?1 RETURNING contact || ' ' || offer_id`, at)
+	return errors.Join(errs...)
+}
+
+func (p *PeerMessages) expireReceived(ctx context.Context, now time.Time) error {
+	rows, err := p.db.QueryContext(ctx, `UPDATE file_offers_in SET state = 'expired'
+WHERE state IN ('offered', 'awaiting_approval', 'fetching', 'verified') AND expires_at <= ?1 RETURNING contact || ' ' || offer_id`, msgStamp(now))
 	if err != nil {
 		return err
 	}
-	in, err := scanStrings(inRows)
+	pairs, err := scanStrings(rows)
 	if err != nil {
 		return err
 	}
-	for _, pair := range in {
+	var errs []error
+	for _, pair := range pairs {
 		var contact, offer string
 		fmt.Sscan(pair, &contact, &offer)
 		errs = append(errs, p.dropReceived(contact, offer))
 	}
-	return errors.Join(append(errs, p.expireUploads(now))...)
+	return errors.Join(errs...)
 }

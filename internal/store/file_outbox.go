@@ -103,10 +103,6 @@ type OfferedFile struct {
 // at once, or once the operator approves it when the settings say an
 // agent's file waits.
 func (p *PeerMessages) OfferFile(ctx context.Context, req OfferFile) (OfferedFile, error) {
-	now := req.At
-	if now.IsZero() {
-		now = time.Now()
-	}
 	if err := p.localOnly(); err != nil {
 		return OfferedFile{}, err
 	}
@@ -118,24 +114,55 @@ func (p *PeerMessages) OfferFile(ctx context.Context, req OfferFile) (OfferedFil
 	if err != nil {
 		return OfferedFile{}, err
 	}
+	send := req.offerSend(id, snap)
+	if err := validOffered(send.f); err != nil {
+		os.Remove(snap.path)
+		return OfferedFile{}, err
+	}
+	if err := p.recordOffer(ctx, &send); err != nil {
+		os.Remove(snap.path)
+		return OfferedFile{}, err
+	}
+	return send.f, nil
+}
+
+// offerSend is an offer of snap, with its message's text and time.
+func (req OfferFile) offerSend(id string, snap snapshotFile) offerSend {
+	now := req.At
+	if now.IsZero() {
+		now = time.Now()
+	}
 	f := OfferedFile{OfferID: id, Contact: req.Contact, MessageID: req.MessageID, From: req.From, To: req.To,
 		Label: req.Label, Size: snap.size, SHA256: snap.sha256, Exec: snap.exec, Expires: now.Add(messaging.FileRetention).UTC()}
 	if f.MessageID == "" {
 		f.MessageID = "file-" + id
 	}
-	if !(messaging.FileRef{Path: f.Label, Size: f.Size, SHA256: f.SHA256}).Valid() || !messaging.ValidID(f.MessageID) {
-		os.Remove(snap.path)
-		return OfferedFile{}, fmt.Errorf("%w: label or message ID", messaging.ErrInvalid)
-	}
 	text := req.Text
 	if text == "" {
 		text = "Sent a file: " + f.Label
 	}
-	if err := p.recordOffer(ctx, &f, text, now, req.Sealer); err != nil {
-		os.Remove(snap.path)
-		return OfferedFile{}, err
+	return offerSend{f: f, text: text, now: now, sealer: req.Sealer}
+}
+
+// validOffered: a label and message ID a message can carry.
+func validOffered(f OfferedFile) error {
+	ref := messaging.FileRef{Path: f.Label, Size: f.Size, SHA256: f.SHA256}
+	if !ref.Valid() {
+		return fmt.Errorf("%w: label", messaging.ErrInvalid)
 	}
-	return f, nil
+	if !messaging.ValidID(f.MessageID) {
+		return fmt.Errorf("%w: message ID", messaging.ErrInvalid)
+	}
+	return nil
+}
+
+// offerSend is an offer on its way: the file, its message's text, when,
+// and the sealer of a message that goes at once.
+type offerSend struct {
+	f      OfferedFile
+	text   string
+	now    time.Time
+	sealer PeerSealer
 }
 
 func newOfferID() (string, error) {
@@ -166,20 +193,7 @@ func (p *PeerMessages) snapshot(id string, content io.Reader, label string) (sna
 	}
 	final := filepath.Join(dir, id)
 	tmp := final + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return snapshotFile{}, err
-	}
-	snap, err := copySnapshot(out, content)
-	if err == nil && snap.size > messaging.MaxFileBytes {
-		err = ErrFileTooLarge
-	}
-	if err == nil {
-		err = out.Sync()
-	}
-	if cerr := out.Close(); err == nil {
-		err = cerr
-	}
+	snap, err := writeSnapshot(tmp, content)
 	if err == nil {
 		err = os.Rename(tmp, final)
 	}
@@ -190,6 +204,23 @@ func (p *PeerMessages) snapshot(id string, content io.Reader, label string) (sna
 	snap.path = final
 	snap.exec = snap.exec || execLabel(label)
 	return snap, nil
+}
+
+// writeSnapshot writes content to a new file at path, synced, refusing
+// one past MaxFileBytes.
+func writeSnapshot(path string, content io.Reader) (snapshotFile, error) {
+	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return snapshotFile{}, err
+	}
+	snap, err := copySnapshot(out, content)
+	if err == nil && snap.size > messaging.MaxFileBytes {
+		err = ErrFileTooLarge
+	}
+	if err == nil {
+		err = out.Sync()
+	}
+	return snap, errors.Join(err, out.Close())
 }
 
 // copySnapshot copies at most one byte past the limit, hashing it and
@@ -216,36 +247,48 @@ func (w *headWriter) Write(p []byte) (int, error) {
 
 // recordOffer keeps the offer and, when it needn't wait, queues its
 // message in the same transaction.
-func (p *PeerMessages) recordOffer(ctx context.Context, f *OfferedFile, text string, now time.Time, sealer PeerSealer) error {
+func (p *PeerMessages) recordOffer(ctx context.Context, o *offerSend) error {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := requireContact(ctx, tx, contactKey(f.Contact)); err != nil {
+	if err := mayOffer(ctx, tx, o.f); err != nil {
 		return err
 	}
-	if err := errors.Join(senderShared(ctx, tx, f.Contact, f.From), offersCarriedTo(ctx, tx, f.Contact)); err != nil {
+	if o.f.State, err = offerState(ctx, tx, o.f.From, o.f.Contact); err != nil {
 		return err
 	}
-	if f.State, err = offerState(ctx, tx, f.From, f.Contact); err != nil {
+	if err := insertOffer(ctx, tx, *o); err != nil {
 		return err
 	}
-	to, err := json.Marshal(nonNil(f.To))
-	if err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO file_offers_out (offer_id, contact, pairing_epoch, message_id, ref, from_agent, to_agents, label, size, sha256, exec, text, state, created_at, expires_at)
-VALUES (?1, ?2, `+currentEpochAt(2)+`, ?3, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
-		f.OfferID, f.Contact, f.MessageID, f.From, string(to), f.Label, f.Size, f.SHA256, f.Exec, text, f.State, msgStamp(now), msgStamp(f.Expires)); err != nil {
-		return err
-	}
-	if f.State == OfferOffered {
-		if err := queueOffer(ctx, tx, *f, text, now, sealer); err != nil {
+	if o.f.State == OfferOffered {
+		if err := queueOffer(ctx, tx, *o); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
+}
+
+// mayOffer: a paired contact, a sender shared with it, and a version of
+// it that carries offers.
+func mayOffer(ctx context.Context, tx *sql.Tx, f OfferedFile) error {
+	if err := requireContact(ctx, tx, contactKey(f.Contact)); err != nil {
+		return err
+	}
+	return errors.Join(senderShared(ctx, tx, f.Contact, f.From), offersCarriedTo(ctx, tx, f.Contact))
+}
+
+func insertOffer(ctx context.Context, tx *sql.Tx, o offerSend) error {
+	f := o.f
+	to, err := json.Marshal(nonNil(f.To))
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO file_offers_out (offer_id, contact, pairing_epoch, message_id, ref, from_agent, to_agents, label, size, sha256, exec, text, state, created_at, expires_at)
+VALUES (?1, ?2, `+currentEpochAt(2)+`, ?3, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
+		f.OfferID, f.Contact, f.MessageID, f.From, string(to), f.Label, f.Size, f.SHA256, f.Exec, o.text, f.State, msgStamp(o.now), msgStamp(f.Expires))
+	return err
 }
 
 // offerState is where a new offer starts: the operator's own goes at
@@ -282,57 +325,85 @@ func samePersonContact(ctx context.Context, q rowQuerier, contact string) (bool,
 }
 
 // queueOffer queues the message that carries an offer, as its sender's.
-func queueOffer(ctx context.Context, tx *sql.Tx, f OfferedFile, text string, now time.Time, sealer PeerSealer) error {
-	m := messaging.Message{ID: f.MessageID, Text: text, From: f.From, To: f.To,
+func queueOffer(ctx context.Context, tx *sql.Tx, o offerSend) error {
+	f := o.f
+	m := messaging.Message{ID: f.MessageID, Text: o.text, From: f.From, To: f.To,
 		Files:  []messaging.FileRef{{Path: f.Label, Size: f.Size, SHA256: f.SHA256}},
 		Offers: []messaging.Offer{{ID: f.OfferID, Ref: 0, Expires: f.Expires, Exec: f.Exec}}}
 	if !validOutgoing(m) {
 		return fmt.Errorf("%w: ID, text, routing or file offer", messaging.ErrInvalid)
 	}
-	_, err := queueIn(ctx, tx, outgoing{key: messageKey{f.Contact, messaging.DirOut, f.MessageID}, m: m, now: now, sealer: sealer})
+	_, err := queueIn(ctx, tx, outgoing{key: messageKey{f.Contact, messaging.DirOut, f.MessageID}, m: m, now: o.now, sealer: o.sealer})
 	return err
 }
 
 // ApproveOffer lets an agent's waiting file go: its message is queued now.
 func (p *PeerMessages) ApproveOffer(ctx context.Context, offerID string, now time.Time) error {
-	return p.decideOffer(ctx, offerID, true, now)
+	return p.ApproveOfferSealed(ctx, offerID, now, nil)
+}
+
+// ApproveOfferSealed is ApproveOffer with the sealer of the agent's
+// message.
+func (p *PeerMessages) ApproveOfferSealed(ctx context.Context, offerID string, now time.Time, sealer PeerSealer) error {
+	return p.decideOffer(ctx, offerDecision{offerID, true, now, sealer})
 }
 
 // DenyOffer keeps an agent's waiting file from going; its snapshot goes.
 func (p *PeerMessages) DenyOffer(ctx context.Context, offerID string, now time.Time) error {
-	return p.decideOffer(ctx, offerID, false, now)
+	return p.decideOffer(ctx, offerDecision{offerID: offerID, now: now})
 }
 
-func (p *PeerMessages) decideOffer(ctx context.Context, offerID string, allow bool, now time.Time) error {
+// offerDecision is the operator's word on a waiting offer.
+type offerDecision struct {
+	offerID string
+	allow   bool
+	now     time.Time
+	sealer  PeerSealer
+}
+
+func (p *PeerMessages) decideOffer(ctx context.Context, d offerDecision) error {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	f, text, err := pendingOffer(ctx, tx, offerID)
+	f, text, err := pendingOffer(ctx, tx, d.offerID)
 	if err != nil {
 		return err
 	}
-	if !allow || !now.Before(f.Expires) {
-		state := OfferDenied
-		if allow {
-			state = OfferExpired
-		}
-		if err := setOfferState(ctx, tx, offerID, state, now); err != nil {
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-		return p.dropSnapshot(offerID)
+	if ended := d.ending(f); ended != "" {
+		return p.endOffer(tx, d, ended)
 	}
-	if err := setOfferState(ctx, tx, offerID, OfferOffered, now); err != nil {
+	if err := setOfferState(ctx, tx, d, OfferOffered); err != nil {
 		return err
 	}
-	if err := queueOffer(ctx, tx, f, text, now, nil); err != nil {
+	if err := queueOffer(ctx, tx, offerSend{f: f, text: text, now: d.now, sealer: d.sealer}); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// ending is the state a decision ends f in, "" when it lets f go: denied,
+// or expired before it was approved.
+func (d offerDecision) ending(f OfferedFile) string {
+	if !d.allow {
+		return OfferDenied
+	}
+	if !d.now.Before(f.Expires) {
+		return OfferExpired
+	}
+	return ""
+}
+
+// endOffer commits an offer's end and drops its snapshot.
+func (p *PeerMessages) endOffer(tx *sql.Tx, d offerDecision, state string) error {
+	if err := setOfferState(context.Background(), tx, d, state); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return p.dropSnapshot(d.offerID)
 }
 
 // pendingOffer is an offer waiting for the operator, in its contact's
@@ -367,8 +438,8 @@ FROM file_offers_out WHERE offer_id = ?1 AND pairing_epoch = `+currentEpochFor("
 	return f, text, err
 }
 
-func setOfferState(ctx context.Context, tx *sql.Tx, offerID, state string, now time.Time) error {
-	_, err := tx.ExecContext(ctx, `UPDATE file_offers_out SET state = ?2, decided_at = ?3 WHERE offer_id = ?1`, offerID, state, msgStamp(now))
+func setOfferState(ctx context.Context, tx *sql.Tx, d offerDecision, state string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE file_offers_out SET state = ?2, decided_at = ?3 WHERE offer_id = ?1`, d.offerID, state, msgStamp(d.now))
 	return err
 }
 
@@ -404,12 +475,20 @@ func (p *PeerMessages) OfferedFiles(ctx context.Context, contact string, now tim
 		if err != nil {
 			return nil, err
 		}
-		if (f.State == OfferOffered || f.State == OfferPending) && !now.Before(f.Expires) {
+		if offerShownExpired(f, now) {
 			f.State = OfferExpired
 		}
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+// offerShownExpired: a standing or waiting offer past its expiry.
+func offerShownExpired(f OfferedFile, now time.Time) bool {
+	if now.Before(f.Expires) {
+		return false
+	}
+	return f.State == OfferOffered || f.State == OfferPending
 }
 
 // dropSnapshot removes an offer's snapshot, if still there.
