@@ -117,3 +117,21 @@ func TestFileGrantAcceptanceSending(t *testing.T) {
 		})
 	}
 }
+
+func TestFileGrantAcceptanceDowngrade(t *testing.T) {
+	f := namespaceFixture(t)
+	ctx := t.Context()
+	bound := wireBound(t, f)
+	pairOK(t, bound.SawVersion(ctx, m.OfferVersion))
+	o, err := f.db.PeerMessages().OfferFile(ctx, grantRequest(f.key, "", "downgrade"))
+	pairOK(t, err)
+	limit := m.SessionLimit
+	limit.Version = m.OfferVersion - 1
+	rows, err := bound.Offer(ctx, f.key, messageAt, limit)
+	pairOK(t, err)
+	pairEqual(t, len(rows), 0)
+	pull := m.Pull{Offer: o.OfferID, Length: 4}
+	if c, err := bound.ServePull(ctx, f.key, pull, messageAt); !errors.Is(err, m.ErrOfferGone) || len(c.Data) != 0 {
+		t.Fatalf("downgraded grant returned %d bytes, %v", len(c.Data), err)
+	}
+}
