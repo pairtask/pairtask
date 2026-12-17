@@ -119,14 +119,33 @@ func TestFileGrantAcceptanceSending(t *testing.T) {
 }
 
 func TestFileGrantAcceptanceDowngrade(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		version byte
+		signed  bool
+	}{
+		{"before-offers", m.OfferVersion - 1, true},
+		{"before-seals", m.SealVersion - 1, true},
+		{"unsigned-backlog", m.OfferVersion, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkGrantRefused(t, tc.version, tc.signed) })
+	}
+}
+
+func checkGrantRefused(t *testing.T, version byte, signed bool) {
+	t.Helper()
 	f := namespaceFixture(t)
 	ctx := t.Context()
 	bound := wireBound(t, f)
 	pairOK(t, bound.SawVersion(ctx, m.OfferVersion))
-	o, err := f.db.PeerMessages().OfferFile(ctx, grantRequest(f.key, "", "downgrade"))
+	req := grantRequest(f.key, "", "downgrade")
+	if signed {
+		req.Sealer = wireOperatorSealer(t)
+	}
+	o, err := f.db.PeerMessages().OfferFile(ctx, req)
 	pairOK(t, err)
 	limit := m.SessionLimit
-	limit.Version = m.OfferVersion - 1
+	limit.Version = version
 	rows, err := bound.Offer(ctx, f.key, messageAt, limit)
 	pairOK(t, err)
 	pairEqual(t, len(rows), 0)
