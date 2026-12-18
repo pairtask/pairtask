@@ -12,7 +12,8 @@ import (
 
 func namespaceFixture(t *testing.T) workspaceStoreFixture {
 	t.Helper()
-	f := workspaceStore(t)
+	// Legacy operation fingerprints and failure tokens include this exact contact.
+	f := workspaceStoreWithKey(t, joinKey(11))
 	routingRegister(t, f.db, "recipient")
 	namespaceShare(t, f, "recipient")
 	return f
@@ -45,6 +46,9 @@ func namespaceMessage(id, text string) messaging.Message {
 
 func namespaceAccept(t *testing.T, f workspaceStoreFixture, m messaging.Message) {
 	t.Helper()
+	if m.Review != nil {
+		m = signedAsk(m, 1, messageWorkspace(0))
+	}
 	a, err := f.db.PeerMessages().Accept(context.Background(), f.key, m, messageAt)
 	pairOK(t, err)
 	if !a.Stored {
