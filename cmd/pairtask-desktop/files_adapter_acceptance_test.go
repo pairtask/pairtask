@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -95,4 +97,86 @@ func serveDesktopFileList(t *testing.T, ln net.Listener, id string) {
 }
 func matchesDesktopOffer(in *protocol.IncomingFileView, id string) bool {
 	return in != nil && in.OfferID == id
+}
+
+func TestDesktopFilesSavedAs(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "saved file")
+	t.Chdir(dir)
+	ln, err := net.Listen("unix", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	node := fileNode{socket: "s"}
+	done := make(chan error, 1)
+	go func() {
+		answer, err := node.do(context.Background(), filesRequest{Op: "save", OfferID: id, Dest: dest})
+		if err == nil {
+			checkDesktopSavedAnswer(t, answer, dest)
+		}
+		done <- err
+	}()
+	serveDesktopFileList(t, ln, id)
+	serveDesktopSave(t, ln, protocol.FilesSave, id)
+	serveDesktopSave(t, ln, protocol.FilesSaved, id)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stalled save")
+	}
+}
+
+func checkDesktopSavedAnswer(t *testing.T, answer filesAnswer, dest string) {
+	t.Helper()
+	wire, err := json.Marshal(answer)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(wire, &fields); err != nil {
+		t.Error(err)
+		return
+	}
+	if fields["saved_as"] != dest {
+		t.Errorf("saved path missing: %s", wire)
+	}
+	if _, ok := fields["incoming"]; !ok {
+		t.Errorf("files not flat: %s", wire)
+	}
+	plain, err := json.Marshal(filesAnswer{FilesResult: answer.FilesResult})
+	if err != nil || strings.Contains(string(plain), "saved_as") {
+		t.Errorf("non-save: %s, %v", plain, err)
+	}
+}
+
+func serveDesktopSave(t *testing.T, ln net.Listener, op, id string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	ln.(*net.UnixListener).SetDeadline(deadline)
+	c, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(deadline)
+	var req protocol.Message
+	if err := protocol.ReadFrame(bufio.NewReader(c), &req); err != nil {
+		t.Fatal(err)
+	}
+	if req.FilesRequest == nil {
+		t.Fatal("no files request")
+	}
+	if req.FilesRequest.Op != op || req.FilesRequest.OfferID != id {
+		t.Fatalf("unexpected request: %+v", req.FilesRequest)
+	}
+	res := &protocol.FilesResult{Incoming: []protocol.IncomingFileView{{OfferID: id}}}
+	if err := protocol.WriteFrame(c, protocol.Message{Type: protocol.TypeOperatorFilesResult, RequestID: req.RequestID, FilesResult: res}); err != nil {
+		t.Fatal(err)
+	}
 }
