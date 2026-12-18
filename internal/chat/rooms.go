@@ -120,7 +120,7 @@ func (m *Model) roomResult(req pendingRequest, resp protocol.Message) tea.Cmd {
 // memberCount is everyone in a room, as its bar lists them (#673): its
 // agents here, paired machines' agents (#622) and people (#643), and you.
 func memberCount(r protocol.RoomInfo) string {
-	n := max(r.MembersTotal, len(r.Members)) + len(r.RemoteMembers) + max(r.PeopleTotal, len(r.People)) + 1
+	n := max(r.MembersTotal, len(r.Members)) + max(r.RemoteMembersTotal, len(r.RemoteMembers)) + max(r.PeopleTotal, len(r.People)) + 1
 	if n == 1 {
 		return "1 member"
 	}
@@ -154,7 +154,11 @@ func (m *Model) roomRows() []string {
 		if r.MembersTruncated {
 			members += fmt.Sprintf(" (+%d more)", r.MembersTotal-len(r.Members))
 		}
-		members += remoteMemberText(r.RemoteMembers) + m.peopleText(r)
+		members += remoteMemberText(r.RemoteMembers)
+		if r.RemoteMembersTruncated {
+			members += fmt.Sprintf(" (+%d more)", r.RemoteMembersTotal-len(r.RemoteMembers))
+		}
+		members += m.peopleText(r)
 		rows = append(rows, fmt.Sprintf("  #%s  %s", safe(r.ID), members))
 	}
 	if m.roomsCut {

@@ -306,17 +306,34 @@ func withoutOperator(recipients []string) []string {
 
 // leavePresence closes the person's presence in the contact's room and
 // answers the generation it leaves.
-func leavePresence(ctx context.Context, tx *sql.Tx, h hostedRoom, at time.Time) (uint64, error) {
+func leavePresence(ctx context.Context, tx *sql.Tx, l presenceLeave) (uint64, error) {
+	h, at := l.room, l.at
 	p, err := readPresence(ctx, tx, h)
 	if err != nil {
 		return 0, err
 	}
-	if !p.open() {
+	if !p.leaves(l.gen) {
 		return 0, ErrNotInHostedRoom
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE remote_room_presence SET left_gen = gen, left_at = ? WHERE contact = ? AND pairing_epoch = ? AND room = ?`,
 		stamp(at), h.contact, h.epoch, h.room)
 	return p.gen, err
+}
+
+// presenceLeave is this workspace's person leaving room at at, in the
+// membership gen, 0 for the open one (#664).
+type presenceLeave struct {
+	room hostedRoom
+	gen  uint64
+	at   time.Time
+}
+
+// leaves: the presence is open, in the membership gen names.
+func (p presence) leaves(gen uint64) bool {
+	if !p.open() {
+		return false
+	}
+	return gen == 0 || gen == p.gen
 }
 
 // RoomPost is this workspace's person posting to a room the contact

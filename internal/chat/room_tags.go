@@ -70,13 +70,25 @@ func remoteAgents(members []protocol.RoomRemoteMember) []remoteAgent {
 type roomGuests struct {
 	agents []remoteAgent
 	owners map[string]map[string]bool
+	// cut: the listing left some guests out (#659).
+	cut bool
 }
 
 // guests are the remote members of the room whose tab key is; none for
 // any other tab.
 func (m *Model) guests(key viewKey) roomGuests {
-	agents := remoteAgents(m.roomInfo(key.room).RemoteMembers)
-	return roomGuests{agents, labelOwners(agents)}
+	r := m.roomInfo(key.room)
+	agents := remoteAgents(r.RemoteMembers)
+	return roomGuests{agents, labelOwners(agents), listingCut(r)}
+}
+
+// listingCut: the room's listing left guests out. A broker before #659
+// gives no total; then a full listing may be cut.
+func listingCut(r protocol.RoomInfo) bool {
+	if r.RemoteMembersTotal == 0 {
+		return len(r.RemoteMembers) >= protocol.ListedRoomMembers
+	}
+	return r.RemoteMembersTruncated
 }
 
 // tags are the guests as the @ picker offers them, agent@machine, sorted.
@@ -113,14 +125,13 @@ func (g roomGuests) wire(t tagWord) string {
 	return a.agent + "@" + a.contact
 }
 
-// takes: the tag names a guest, or may name one the listing left out: a
-// room lists at most ListedRoomMembers guests and doesn't say when it has
-// more, so from there on the broker decides.
+// takes: the tag names a guest, or may name one the listing left out:
+// then the broker decides.
 func (g roomGuests) takes(t tagWord) bool {
 	if g.wire(t) != "" {
 		return true
 	}
-	return t.qualified() && len(g.agents) >= protocol.ListedRoomMembers
+	return t.qualified() && g.cut
 }
 
 // shown is a stored mention as it reads: a guest by the word the picker
