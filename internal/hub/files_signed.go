@@ -24,7 +24,7 @@ func (h *Hub) signedOffer(ctx context.Context, msg protocol.Message) (*store.Sig
 	if msg.Seal == "" {
 		return nil, errUnsigned()
 	}
-	if r.MessageID == "" || r.OfferID == "" || r.Expires == nil {
+	if !offerFixed(r) {
 		return nil, &routingError{protocol.ErrMalformedFrame, "a signed offer names its message_id, offer_id and expires"}
 	}
 	seal, rerr := h.ownOperatorSeal(ctx, msg.Seal)
@@ -40,11 +40,21 @@ func (h *Hub) signedOffer(ctx context.Context, msg protocol.Message) (*store.Sig
 func offerSealSigns(seal signing.Seal, contact string) func(messaging.Message) error {
 	return func(m messaging.Message) error {
 		want := protocol.PeerLink{Receiver: contact, To: m.To, Files: m.Files, Offers: m.Offers}.Recipients()
-		h := seal.Header
-		same := h.MessageID == m.ID && h.InReplyTo == "" && h.TextHash == signing.TextHash(m.Text)
-		if !same || h.SenderKind != signing.SenderOperator || !slices.Equal(h.Recipients, want) {
+		if !operatorSigns(seal.Header, m) || !slices.Equal(seal.Header.Recipients, want) {
 			return store.ErrOfferMismatch
 		}
 		return nil
 	}
+}
+
+// offerFixed: the client fixed the offer's message ID, offer ID and expiry.
+func offerFixed(r *protocol.FilesRequest) bool {
+	return r.MessageID != "" && r.OfferID != "" && r.Expires != nil
+}
+
+// operatorSigns: the header is the operator's, for exactly m's ID and text,
+// answering nothing.
+func operatorSigns(h signing.Header, m messaging.Message) bool {
+	same := h.MessageID == m.ID && h.TextHash == signing.TextHash(m.Text)
+	return same && h.InReplyTo == "" && h.SenderKind == signing.SenderOperator
 }

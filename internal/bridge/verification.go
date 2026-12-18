@@ -24,7 +24,7 @@ func (c *Client) verified(msg protocol.Message) protocol.Message {
 	if roomCopy(msg) {
 		// The relay verifies under its workspace's key, the author under
 		// the root the broker found for that author (#662).
-		msg.Verification = verifyCopy(msg, c.roots, append(slices.Clone(msg.SigningRoots), c.roots...), self, time.Now())
+		msg.Verification = verifyCopy(msg, copyRoots{c.roots, append(slices.Clone(msg.SigningRoots), c.roots...)}, self, time.Now())
 		c.recognize(&msg)
 		msg.SigningRoots = nil
 		return msg

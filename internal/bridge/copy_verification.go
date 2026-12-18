@@ -39,16 +39,20 @@ type copyCheck struct {
 // copy and its author's seal; then the author's, when the author's seal
 // verifies here, or the relay's, when it holds but its key isn't known
 // here.
-func verifyCopy(msg protocol.Message, hostRoots, originRoots []protocol.SigningRoot, self reader, now time.Time) *protocol.Verification {
+func verifyCopy(msg protocol.Message, roots copyRoots, self reader, now time.Time) *protocol.Verification {
 	c, bad := readCopy(msg, self, now)
 	if bad != nil {
 		return bad
 	}
-	if v := c.relayHolds(hostRoots); v != nil {
+	if v := c.relayHolds(roots.host); v != nil {
 		return v
 	}
-	return c.author(originRoots)
+	return c.author(roots.origin)
 }
+
+// copyRoots are what a copy's two seals verify against: the relay under
+// its workspace's key, the author under the root found for that author.
+type copyRoots struct{ host, origin []protocol.SigningRoot }
 
 // readCopy decodes a copy's two seals.
 func readCopy(msg protocol.Message, self reader, now time.Time) (copyCheck, *protocol.Verification) {
@@ -171,14 +175,21 @@ func (c copyCheck) authorWorkspace() string {
 // room, or as a guest's post to that workspace's room.
 func (c copyCheck) originSigned() bool {
 	h := c.origin.Header
-	kind, id := c.authorSender()
-	if h.SenderKind != kind || h.SenderID != id || h.Workspace != c.authorWorkspace() || h.TextHash != signing.TextHash(c.text) {
+	if !c.byAuthor(h) {
 		return false
 	}
 	if c.msg.Remote.Route.Author != nil {
 		return c.guestOriginal(h)
 	}
 	return h.MessageID == c.msg.Remote.MessageID && c.hostOriginal(h) && signedFiles(h, c.msg.Payload)
+}
+
+// byAuthor: the header names the copy's author, from the author's
+// workspace, with this text.
+func (c copyCheck) byAuthor(h signing.Header) bool {
+	kind, id := c.authorSender()
+	sender := h.SenderKind == kind && h.SenderID == id
+	return sender && h.Workspace == c.authorWorkspace() && h.TextHash == signing.TextHash(c.text)
 }
 
 // authorSender is who the author's seal must name: the operator, or the

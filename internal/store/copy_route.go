@@ -20,29 +20,46 @@ import (
 // withCopyRoute gives msg, a delivery of a remote room copy, its author's
 // seal and its route; any other message is left as it is.
 func withCopyRoute(ctx context.Context, q rowQuerier, msg *protocol.Message) error {
-	r := msg.Remote
-	if r == nil || r.Room == "" || r.MessageID == "" {
+	key, ok := copyKey(msg.Remote)
+	if !ok {
 		return nil
 	}
-	key := messageKey{r.Contact, messaging.DirIn, r.MessageID}
 	seal, origin, err := currentSeals(ctx, q, key)
 	if err != nil || !relaySealed(seal) {
 		return err
 	}
+	route, err := routeOf(ctx, q, key)
+	if err != nil || route == nil {
+		return err
+	}
+	if len(origin) > 0 {
+		msg.Remote.Origin = base64.StdEncoding.EncodeToString(origin)
+	}
+	msg.Remote.Route = route
+	return nil
+}
+
+// copyKey is the kept message a remote room copy is, if it is one.
+func copyKey(r *protocol.Remote) (messageKey, bool) {
+	if r == nil || r.Room == "" {
+		return messageKey{}, false
+	}
+	return messageKey{r.Contact, messaging.DirIn, r.MessageID}, r.MessageID != ""
+}
+
+// routeOf is the route a kept copy's relay signed: its recipients, room
+// author, assignees and person; nil when the copy isn't kept.
+func routeOf(ctx context.Context, q rowQuerier, key messageKey) (*protocol.RemoteRoute, error) {
 	row, ok, err := messageRow(ctx, q, key)
 	if err != nil || !ok {
-		return err
+		return nil, err
 	}
 	rows := []messaging.Row{row.Row}
 	if err := withRooms(ctx, q, rows); err != nil {
-		return err
+		return nil, err
 	}
 	m := rows[0].Message
-	if len(origin) > 0 {
-		r.Origin = base64.StdEncoding.EncodeToString(origin)
-	}
-	r.Route = &protocol.RemoteRoute{To: m.To, Assigned: m.Assigned, Operator: m.Operator, Author: m.Author, Person: m.Person}
-	return nil
+	return &protocol.RemoteRoute{To: m.To, Assigned: m.Assigned, Operator: m.Operator, Author: m.Author, Person: m.Person}, nil
 }
 
 // ErrPeerTooOld refuses a relay's copy for a workspace whose pairtask
@@ -53,12 +70,18 @@ var ErrPeerTooOld = errors.New("peer_too_old: that workspace's pairtask is too o
 // copiesCarriedTo: the contact's version, when known, carries original
 // seals.
 func copiesCarriedTo(ctx context.Context, tx *sql.Tx, contact string) error {
+	return versionCarries(ctx, tx, contact, messaging.CopySealVersion)
+}
+
+// versionCarries is ErrPeerTooOld when the contact's known version is
+// before want; an unknown version carries anything.
+func versionCarries(ctx context.Context, tx *sql.Tx, contact string, want byte) error {
 	var version int
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE(peer_version, 0) FROM peer_contacts WHERE identity_key = ?`, contact).Scan(&version)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if version > 0 && version < int(messaging.CopySealVersion) {
+	if version > 0 && version < int(want) {
 		return ErrPeerTooOld
 	}
 	return nil
@@ -77,14 +100,19 @@ func copiesCarried(ctx context.Context, tx *sql.Tx, o outgoing) error {
 // seals, the contact's queued relay copies: refused for good, never sent
 // without their author's seal.
 func endUncarriedCopies(ctx context.Context, tx *sql.Tx, s refsSession) error {
-	if s.version == 0 || s.version >= messaging.CopySealVersion {
+	return endTooOld(ctx, tx, s, messaging.CopySealVersion, `COALESCE(from_agent, '') = '' AND EXISTS (SELECT 1 FROM peer_message_rooms r
+    WHERE r.contact = peer_messages.contact AND r.pairing_epoch = peer_messages.pairing_epoch AND r.direction = 'out' AND r.message_id = peer_messages.message_id)`)
+}
+
+// endTooOld refuses for good, as peer_too_old, the contact's queued
+// messages that match, for a session at a version before want.
+func endTooOld(ctx context.Context, tx *sql.Tx, s refsSession, want byte, match string) error {
+	if s.version == 0 || s.version >= want {
 		return nil
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE peer_messages SET state = 'refused', class = ?2, reason = ?3
-WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out' AND state = 'queued'
-    AND COALESCE(from_agent, '') = '' AND EXISTS (SELECT 1 FROM peer_message_rooms r WHERE r.contact = peer_messages.contact
-        AND r.pairing_epoch = peer_messages.pairing_epoch AND r.direction = 'out' AND r.message_id = peer_messages.message_id)`,
-		s.contact, messaging.Terminal, messaging.ReasonPeerTooOld)
+WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out' AND state = 'queued' AND (`+match+`)`,
+		s.contact, messaging.Terminal, messaging.ReasonPeerTooOld, messaging.SystemSender)
 	return err
 }
 
@@ -100,35 +128,21 @@ func relaySealed(seal []byte) bool {
 
 // sealsCarried refuses, at queueing, a signed message for a contact whose
 // known version predates seals: it would arrive with its seal stripped,
-// and nothing goes out unsigned (#662).
+// and nothing goes out unsigned (#662). pairtask's own notices count as
+// signed: they always are where a key is.
 func sealsCarried(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) error {
-	if len(m.Seal) == 0 && m.From != messaging.SystemSender { // pairtask's own notices count as signed: they always are where a key is
+	if len(m.Seal) == 0 && m.From != messaging.SystemSender {
 		return nil
 	}
-	var version int
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(peer_version, 0) FROM peer_contacts WHERE identity_key = ?`, contact).Scan(&version)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if version > 0 && version < int(messaging.SealVersion) {
-		return ErrPeerTooOld
-	}
-	return nil
+	return versionCarries(ctx, tx, contact, messaging.SealVersion)
 }
 
 // endUnsealed ends, for a session at a version before seals, every queued
 // signed message to the contact, and pairtask's own notices: refused for
 // good, never sent with a seal stripped.
 func endUnsealed(ctx context.Context, tx *sql.Tx, s refsSession) error {
-	if s.version == 0 || s.version >= messaging.SealVersion {
-		return nil
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE peer_messages SET state = 'refused', class = ?2, reason = ?3
-WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out' AND state = 'queued'
-    AND (COALESCE(from_agent, '') = ?4 OR EXISTS (SELECT 1 FROM peer_message_seals x WHERE x.contact = peer_messages.contact
-        AND x.pairing_epoch = peer_messages.pairing_epoch AND x.direction = 'out' AND x.message_id = peer_messages.message_id))`,
-		s.contact, messaging.Terminal, messaging.ReasonPeerTooOld, messaging.SystemSender)
-	return err
+	return endTooOld(ctx, tx, s, messaging.SealVersion, `COALESCE(from_agent, '') = ?4 OR EXISTS (SELECT 1 FROM peer_message_seals x
+    WHERE x.contact = peer_messages.contact AND x.pairing_epoch = peer_messages.pairing_epoch AND x.direction = 'out' AND x.message_id = peer_messages.message_id)`)
 }
 
 // sealOrEnd, on a session's bound store, leaves no queued message unsigned
