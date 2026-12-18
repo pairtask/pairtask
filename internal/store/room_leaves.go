@@ -52,6 +52,11 @@ var ErrRoomLeavesUnsupported = errors.New("that workspace's pairtask predates le
 type RoomLeave struct {
 	Contact, Room, Agent string
 	Person               bool
+	// Epoch and Gen are the pairing and the membership a person's leave
+	// was asked in, 0 for the current one (#664): a leave asked before a
+	// removal never ends the membership that followed.
+	Epoch int64
+	Gen   uint64
 }
 
 // valid: a room a leave can carry, and an agent, or the person and no
@@ -95,7 +100,10 @@ func (s *Store) LeaveHostedRoom(ctx context.Context, l RoomLeave, at time.Time) 
 	}
 	var gen uint64
 	if l.Person {
-		if gen, err = leavePresence(ctx, tx, hostedRoom{k, l.Room}, at); err != nil {
+		if l.Epoch != 0 && l.Epoch != k.epoch {
+			return ErrNotInHostedRoom
+		}
+		if gen, err = leavePresence(ctx, tx, presenceLeave{hostedRoom{k, l.Room}, l.Gen, at}); err != nil {
 			return err
 		}
 	}

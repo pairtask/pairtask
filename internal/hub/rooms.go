@@ -276,6 +276,9 @@ func (h *Hub) changeRooms(ctx context.Context, msg protocol.Message) *routingErr
 	if !ok {
 		return &routingError{protocol.ErrMalformedFrame, "room_op must be list, create, add, remove, delete, leave_hosted, add_person, remove_person or hosted_rooms"}
 	}
+	if rerr := membershipPins(msg); rerr != nil {
+		return rerr
+	}
 	if rerr := op.check(msg); rerr != nil {
 		return rerr
 	}
@@ -289,6 +292,19 @@ func (h *Hub) changeRooms(ctx context.Context, msg protocol.Message) *routingErr
 	if msg.RoomOp != protocol.RoomOpList {
 		h.emit(protocol.SessionEvent{Kind: protocol.EventRoomsChanged, AgentID: msg.AgentID})
 		h.tellRoomMembers(ctx, msg.Room)
+	}
+	return nil
+}
+
+// membershipPins refuses a pairing or membership named anywhere but on
+// this workspace's person leaving a paired machine's room (#664): only
+// that leave is checked against the membership its client showed.
+func membershipPins(msg protocol.Message) *routingError {
+	if msg.ContactEpoch == 0 && msg.RoomGen == 0 {
+		return nil
+	}
+	if msg.RoomOp != protocol.RoomOpLeaveHosted || !msg.RoomPerson || msg.ContactEpoch < 0 {
+		return &routingError{protocol.ErrMalformedFrame, "contact_epoch and room_gen name a membership only on leave_hosted with person"}
 	}
 	return nil
 }

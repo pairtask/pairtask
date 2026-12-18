@@ -57,7 +57,7 @@ func operatorLeaveHosted(h *Hub, ctx context.Context, msg protocol.Message) erro
 			return &routingError{protocol.ErrRoomRemote, workspaceRefusal(msg.Workspace, err)}
 		}
 	}
-	leave := store.RoomLeave{Contact: contact, Room: msg.Room, Agent: msg.AgentID, Person: msg.RoomPerson}
+	leave := store.RoomLeave{Contact: contact, Room: msg.Room, Agent: msg.AgentID, Person: msg.RoomPerson, Epoch: msg.ContactEpoch, Gen: msg.RoomGen}
 	if err := h.store.LeaveHostedRoom(ctx, leave, h.authority.now()); err != nil {
 		return leaveRefusal(err)
 	}
