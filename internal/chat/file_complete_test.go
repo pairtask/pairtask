@@ -382,12 +382,18 @@ func TestFilePastedNameReadsNothing(t *testing.T) {
 }
 
 // sendFolder is a folder to send from: files, a folder, a link to a
-// folder, a dotfile and a name the terminal can't show plainly.
+// folder, a dotfile, a name the terminal can't show plainly, and names
+// the send command would read as something else: one ending in an @word,
+// one ending in a space, one starting with one, and a folder ending in an
+// @word.
 func sendFolder(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for _, name := range []string{"alpha.txt", "Beta notes.txt", "Beta plan.txt", ".hidden", "bad\x1bname", "My Docs/inner.txt"} {
-		sendFile(t, filepath.Join(dir, name))
+	for _, name := range []string{
+		"alpha.txt", "Beta notes.txt", "Beta plan.txt", ".hidden", "bad\x1bname", "My Docs/inner.txt",
+		"alpha.txt @worker", "alpha.txt ", " lead.txt", "team @home/inside.txt",
+	} {
+		sendFile(t, dir+"/"+name)
 	}
 	if err := os.Mkdir(filepath.Join(dir, "My Docs", "deep"), 0o700); err != nil {
 		t.Fatal(err)
@@ -412,7 +418,9 @@ func TestFileSendOffersAFoldersEntries(t *testing.T) {
 	dir := sendFolder(t)
 	c := newFileTyping(t)
 	c.line("file send " + dir + "/")
-	c.offered(dir+"/alpha.txt", dir+"/Beta notes.txt", dir+"/Beta plan.txt", dir+"/linked/", dir+"/My Docs/")
+	// A name starting with a space is kept inside a path; alone it would
+	// lose the space, so the chat's own folder never offers it.
+	c.offered(dir+"/ lead.txt", dir+"/alpha.txt", dir+"/Beta notes.txt", dir+"/Beta plan.txt", dir+"/linked/", dir+"/My Docs/")
 	if row := c.m.argumentLabel(dir + "/My Docs/"); row != "  My Docs/" {
 		t.Fatalf("row %q", row)
 	}
@@ -528,6 +536,44 @@ func TestFileSendAloneOffersTheChatsFolder(t *testing.T) {
 	c.line("file send")
 	c.held(c.enter())
 	c.says(fileTabNote)
+}
+
+// A name the send command would read as another path, or as a path and an
+// agent, is never offered: what is picked is what is sent, to nobody else.
+func TestFileSendPickIsSentAsPicked(t *testing.T) {
+	dir := sendFolder(t)
+	c := newFileTyping(t)
+	c.line("file send " + dir + "/al")
+	c.offered(dir + "/alpha.txt")
+	c.pick(dir + "/alpha.txt")
+	c.held(c.enter())
+	c.settle(c.enter())
+	c.sent(dir + "/alpha.txt")
+
+	c.line("file send " + dir + "/team @home/")
+	c.offered() // nothing under a folder the command would cut the path at
+	c.line("file send " + dir + "/team")
+	c.offered()
+}
+
+// Every path offered, at any depth, is read back by the command as the
+// same path with no agent tagged.
+func TestFileSendChoicesRoundTrip(t *testing.T) {
+	dir := sendFolder(t)
+	c := newFileTyping(t)
+	for _, typed := range []string{dir + "/", dir + "/My Docs/", dir + "/linked/"} {
+		c.line("file send " + typed)
+		if len(c.items()) == 0 {
+			t.Fatalf("nothing offered in %q", typed)
+		}
+		for _, item := range c.items() {
+			line := c.text()[:strings.LastIndex(c.text(), " ")+1] + item
+			path, to := splitTagged(afterWord(strings.TrimSpace(strings.TrimPrefix(line, "file "))))
+			if want := typed + c.m.compose.cmd.files.paths[item]; path != want || len(to) != 0 {
+				t.Errorf("%q is read as %q to %v, want %q", item, path, to, want)
+			}
+		}
+	}
 }
 
 func TestFileSendOutsideAMachinesTabOffersNoPath(t *testing.T) {
