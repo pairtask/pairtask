@@ -8,17 +8,20 @@ import (
 )
 
 // PickerArgument completes a command's argument: room names and the words
-// of /rooms, agent mentions in /rooms add|remove and /chat (#164), and the
-// words and listed review IDs of /review status|cancel (#208).
+// of /rooms, agent mentions in /rooms add|remove and /chat (#164), the
+// words and listed review IDs of /review status|cancel (#208), and /file's
+// words, files, agents and paths (#690).
 const PickerArgument = "argument"
 
 // argLine is a command line split for completion: the command name, the
 // complete words before the cursor, and the word being typed (possibly
-// empty after a space).
+// empty after a space). rest is everything after the name as typed, for a
+// command whose argument keeps its own spaces.
 type argLine struct {
 	name    string
 	words   []string
 	current string
+	rest    string
 }
 
 func splitArgLine(text string) (argLine, bool) {
@@ -27,7 +30,7 @@ func splitArgLine(text string) (argLine, bool) {
 		return argLine{}, false
 	}
 	cut := strings.LastIndex(rest, " ") + 1
-	return argLine{name: name, words: strings.Fields(rest[:cut]), current: rest[cut:]}, true
+	return argLine{name: name, words: strings.Fields(rest[:cut]), current: rest[cut:], rest: rest}, true
 }
 
 // typed are the agent IDs already on the line, so they aren't offered twice.
@@ -61,6 +64,7 @@ var argumentChoices = map[string]func(*Model, argLine) []string{
 	"review":  (*Model).reviewCompletions,
 	"reviews": (*Model).reviewsPanelCompletions,
 	"pair":    (*Model).pairCompletions,
+	"file":    (*Model).fileCompletions,
 }
 
 // reviewCompletions offers status and cancel, then the listed review IDs
@@ -369,7 +373,8 @@ func (m *Model) completingArgument() bool {
 }
 
 // completeArgument replaces the word being typed with the selected
-// candidate and a space; it never runs the command.
+// candidate and a space, or none after a folder whose path goes on; it
+// never runs the command.
 func (m *Model) completeArgument() {
 	c := &m.compose
 	p := c.openPicker(PickerArgument)
@@ -378,7 +383,11 @@ func (m *Model) completeArgument() {
 	}
 	value := c.cmd.input.Value()
 	cut := strings.LastIndex(value, " ") + 1
-	c.cmd.input.SetValue(value[:cut] + p.items[p.selected] + " ")
+	picked := p.items[p.selected]
+	if !m.folderPicked(picked) {
+		picked += " "
+	}
+	c.cmd.input.SetValue(value[:cut] + picked)
 	c.cmd.input.CursorEnd()
 	c.cmd.track(value, false)
 	c.picker = nil

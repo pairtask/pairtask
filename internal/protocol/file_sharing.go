@@ -22,6 +22,15 @@ const (
 	TypeOperatorFilesResult = "operator_files_result" // broker → operator: files_result
 )
 
+// File states a client acts on: a received file that can be saved or
+// shared, and the two that wait for the operator. The store's states are
+// these.
+const (
+	FileVerified = "verified"          // received and checked
+	FileAwaiting = "awaiting_approval" // received, waiting to be allowed
+	FilePending  = "pending_approval"  // an agent's file, waiting to go
+)
+
 // File operations.
 const (
 	FilesOffer       = "offer"        // contact, size, label, text?, to?; size raw bytes follow the frame
