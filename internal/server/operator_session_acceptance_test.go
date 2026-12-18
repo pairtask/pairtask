@@ -83,7 +83,7 @@ func (p *sessionProbe) request(kind string, fields map[string]any) (sessionWire,
 	p.next++
 	id := fmt.Sprintf("request-%d", p.next)
 	fields["type"], fields["request_id"] = kind, id
-	if kind == protocol.TypeOperatorContact && fields["contact_op"] == protocol.ContactOpSend && fields["seal"] == nil {
+	if op, _ := fields["contact_op"].(string); kind == protocol.TypeOperatorContact && protocol.SignedContactOp(op) && fields["seal"] == nil {
 		fields = p.fixture.signedFields(fields)
 	}
 	p.send(fields)

@@ -349,7 +349,7 @@ func TestInstantTransportAcceptancePrequeuedBacklogDrainsWithoutAnotherWake(t *t
 			key string
 		}{{p.inviter, p.joinerKey}, {p.joiner, p.inviterKey}} {
 			for n := 0; n < count; n++ {
-				_, err := side.f.st.PeerMessages().Queue(context.Background(), messaging.Outgoing{Contact: side.key, ID: fmt.Sprintf("backlog-%d", n), Text: "queued before connection", Now: time.Now()})
+				_, err := side.f.st.PeerMessages().Queue(context.Background(), signedQueuedContact(side.f, side.key, fmt.Sprintf("backlog-%d", n), "queued before connection"))
 				operatorNoError(t, err)
 			}
 		}

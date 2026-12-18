@@ -37,7 +37,7 @@ func remoteServerRequest(t *testing.T, sides []instantSide, allowed bool) {
 	}
 	pins := protocol.Revisions{Base: strings.Repeat("1", 40), Head: strings.Repeat("2", 40)}
 	ask := &protocol.ReviewAsk{ReviewTarget: protocol.ReviewTarget{Forge: "github", Repository: "pairtask/pairtask", Change: "295"}, Base: pins.Base, Head: pins.Head, Scope: "inspect retries", Publish: false, Formal: false}
-	queued := sender.f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpReviewAsk, ContactKey: sender.key, ContactTo: []string{"reviewer"}, MessageID: "operator-ui-review", ReviewAsk: ask})
+	queued := sender.f.signedSend(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpReviewAsk, ContactKey: sender.key, ContactTo: []string{"reviewer"}, MessageID: "operator-ui-review", ReviewAsk: ask})
 	operatorEqual(t, "operator command queued", queued.Type, protocol.TypeOperatorContactResult)
 	if !allowed {
 		refused := sender.awaitRemoteView(t, func(row protocol.ContactMessageView) bool {
@@ -62,4 +62,22 @@ func remoteServerRequest(t *testing.T, sides []instantSide, allowed bool) {
 	operatorEqual(t, "receiver grant never broadens formal", rec.View.Spec.Policy.Formal, false)
 	operatorEqual(t, "requester scope", rec.View.Spec.Scope, "inspect retries")
 	operatorEqual(t, "operator origin retained", notice.Origin, protocol.OriginRemote)
+}
+
+func TestReviewRemoteServerAcceptanceRequiresSignedRequest(t *testing.T) {
+	f := newReviewSignalFixture(t)
+	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpReviewAsk, ContactKey: f.key, ContactTo: []string{"reviewer"}, MessageID: "review-signature", ContactText: "review my changes",
+		ReviewAsk: &protocol.ReviewAsk{ReviewTarget: protocol.ReviewTarget{Forge: "github", Repository: "pairtask/pairtask", Change: "295"}, Base: strings.Repeat("1", 40), Head: strings.Repeat("2", 40)}}
+	operatorEqual(t, "unsigned request", f.send(msg).Code, protocol.ErrUnsignedRefused)
+	msg.Seal = f.seal(msg)
+	changed := msg
+	changed.ContactText = "another request"
+	operatorEqual(t, "changed note", f.send(changed).Code, protocol.ErrInvalidSeal)
+	changed = msg
+	changed.ContactTo = []string{"other"}
+	operatorEqual(t, "changed reviewer", f.send(changed).Code, protocol.ErrInvalidSeal)
+	_, found, err := f.st.PeerMessages().AskOutFor(t.Context(), f.key, msg.MessageID)
+	operatorNoError(t, err)
+	operatorEqual(t, "refusals never queue a request", found, false)
+	operatorEqual(t, "original signed request", f.send(msg).Type, protocol.TypeOperatorContactResult)
 }
