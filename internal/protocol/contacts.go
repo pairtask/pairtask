@@ -205,8 +205,9 @@ type ContactMessageView struct {
 	SealDowngraded bool   `json:"seal_downgraded,omitempty"`
 	// Files are the files the message names (#419, v31): data as its
 	// sender stated it, never opened or checked here.
-	Files        []FileRef     `json:"files,omitempty"`
-	Verification *Verification `json:"verification,omitempty"`
+	Files        []FileRef         `json:"files,omitempty"`
+	Offers       []messaging.Offer `json:"offers,omitempty"`
+	Verification *Verification     `json:"verification,omitempty"`
 	// Room is the room the message is a post or copy of (#622), and
 	// Author who wrote a post its sender relayed on; data, as stated.
 	Room   string                `json:"room,omitempty"`
