@@ -12,6 +12,7 @@ import (
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/firstcontact"
 	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 // This intentionally implements the v1 wire exchange without Session.Serve:
@@ -127,29 +128,18 @@ func (a legacyAcceptor) round(ctx context.Context) legacyRound {
 	return legacyRound{rows, err}
 }
 
-func (a legacyAcceptor) serve(ctx context.Context, rounds chan<- legacyRound) {
-	for range 2 {
-		result := a.round(ctx)
-		rounds <- result
-		if result.err != nil {
-			return
-		}
-	}
-}
-
-func awaitLegacyRound(t *testing.T, rounds <-chan legacyRound, id string) {
+func awaitLegacyRound(t *testing.T, rounds <-chan legacyRound) {
 	t.Helper()
 	select {
 	case result := <-rounds:
 		operatorNoError(t, result.err)
-		operatorEqual(t, "legacy round message count", len(result.messages), 1)
-		operatorEqual(t, "legacy round ID", result.messages[0].ID, id)
+		operatorEqual(t, "legacy round message count", len(result.messages), 0)
 	case <-time.After(3 * time.Second):
 		t.Fatal("new dialer did not complete a v1 exchange")
 	}
 }
 
-func TestInstantTransportAcceptanceNewDialerFallsBackToV1Peer(t *testing.T) {
+func TestInstantTransportAcceptanceNewDialerNegotiatesV1WithoutSendingUnsigned(t *testing.T) {
 	cfg := redeemConfig()
 	cfg.MessageTick = make(chan time.Time)
 	joiner := newRedeemOperator(t, cfg, "")
@@ -160,16 +150,19 @@ func TestInstantTransportAcceptanceNewDialerFallsBackToV1Peer(t *testing.T) {
 	operatorNoError(t, err)
 	t.Cleanup(func() { ln.Close() })
 	messageJoinedContact(joiner, remote.Fingerprint(), ln.Addr().String())
-	rounds := make(chan legacyRound, 2)
+	rounds := make(chan legacyRound, 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	acceptor := legacyAcceptor{ln, remote, own.Identity.Fingerprint()}
-	go acceptor.serve(ctx, rounds)
+	go func() { rounds <- acceptor.round(ctx) }()
 	side := instantSide{joiner, remote.Fingerprint()}
-	for n := 0; n < 2; n++ {
-		id := fmt.Sprintf("legacy-%d", n)
-		side.send(t, id, "still reaches an old peer")
-		awaitLegacyRound(t, rounds, id)
-		awaitMessageDelivery(t, joiner.st.PeerMessages(), remote.Fingerprint(), id)
-	}
+	side.send(t, "legacy-0", "must never arrive unsigned")
+	awaitLegacyRound(t, rounds)
+	row := side.awaitRemoteView(t, func(row protocol.ContactMessageView) bool {
+		return row.ID == "legacy-0" && row.State == messaging.StateRefused
+	})
+	operatorEqual(t, "terminal refusal", row.RefusalClass, messaging.Terminal)
+	operatorEqual(t, "legacy refusal", row.RefusalReason, messaging.ReasonPeerTooOld)
+	next := joiner.signedSend(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: side.key, MessageID: "legacy-1", ContactText: "known legacy peer"})
+	operatorEqual(t, "known old peer refused at queue", next.Code, protocol.ErrContactRefused)
 }
