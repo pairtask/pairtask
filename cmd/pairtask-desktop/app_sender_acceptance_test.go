@@ -33,34 +33,47 @@ func TestDesktopAppAndPersonHaveDistinctSigners(t *testing.T) {
 	sendPerson("introduce chat identity")
 	trustDesktopPerson(t, f)
 	person := sendPerson("personal task")
-	checkDesktopSigner(t, person, f.identity, signing.SenderOperator, signing.BasisPerson)
+	checkDesktopSigner(t, person, desktopSigner{f.identity, signing.SenderOperator, signing.BasisPerson})
 	if person.From != protocol.OperatorID || !person.Verification.OperatorDelegate {
 		t.Fatal("the trusted person's task lost its grant")
 	}
 	f.shareApp(t, f.bIdentity)
 	sent := f.sendToAgent(t, "b-worker", "message from the app")
 	app := awaitAgentMessage(t, worker, "message from the app")
-	checkDesktopSigner(t, app, f.identity, signing.SenderAgent, signing.BasisWorkspace)
+	checkDesktopApp(t, app, sent.From, f.identity)
+}
+
+func checkDesktopApp(t *testing.T, app protocol.Message, sentBy, workspace string) {
+	t.Helper()
+	checkDesktopSigner(t, app, desktopSigner{workspace, signing.SenderAgent, signing.BasisWorkspace})
 	if app.Verification.OperatorDelegate || app.Verification.Signer.SamePerson != nil {
 		t.Fatal("app inherited the person's authority")
 	}
 	if app.From != "claude-desktop" || app.From != app.Verification.Signer.ID {
 		t.Fatalf("app display and signer disagree: %q %+v", app.From, app.Verification.Signer)
 	}
-	if sent.From != app.From {
-		t.Fatalf("sender saw %q, receiver saw %q", sent.From, app.From)
+	if sentBy != app.From {
+		t.Fatalf("sender saw %q, receiver saw %q", sentBy, app.From)
 	}
 }
 
-func checkDesktopSigner(t *testing.T, msg protocol.Message, workspace, kind string, basis signing.Basis) {
+type desktopSigner struct {
+	workspace, kind string
+	basis           signing.Basis
+}
+
+func checkDesktopSigner(t *testing.T, msg protocol.Message, want desktopSigner) {
 	t.Helper()
 	v := msg.Verification
-	if msg.Seal == "" || v == nil || v.State != signing.Verified || v.Signer == nil {
-		t.Fatalf("unverified %s: %+v", kind, v)
+	if msg.Seal == "" || v == nil {
+		t.Fatalf("missing seal or verification for %s", want.kind)
+	}
+	if v.State != signing.Verified || v.Signer == nil {
+		t.Fatalf("unverified %s: %+v", want.kind, v)
 	}
 	s := v.Signer
-	if s.Workspace != workspace || s.Kind != kind || s.Basis != basis {
-		t.Fatalf("unexpected %s signer: %+v", kind, s)
+	if got := (desktopSigner{s.Workspace, s.Kind, s.Basis}); got != want {
+		t.Fatalf("signer %+v, want %+v", got, want)
 	}
 }
 
