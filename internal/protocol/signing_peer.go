@@ -58,7 +58,14 @@ type PeerLink struct {
 	// Origin is the author's own seal a relayed copy carries (#662): a
 	// relay's seal binds exactly these bytes, or none.
 	Origin []byte
+	// Review is the review request the message is (#682): a seal binds it
+	// by its digest, or there is none.
+	Review *messaging.ReviewAsk
 }
+
+// ReviewRecipientPrefix starts the entry that names a review request among
+// its seal's recipients: the prefix, then 128 hex digits.
+const ReviewRecipientPrefix = "review-sha512:"
 
 // OriginRecipientPrefix starts the entry that names a copy's original
 // seal among its relay seal's recipients: the prefix, then 128 hex digits
@@ -147,6 +154,9 @@ func (l PeerLink) Recipients() []string {
 	if digest := OriginDigest(l.Origin); digest != "" {
 		recipients = append(recipients, OriginRecipientPrefix+digest)
 	}
+	if digest := messaging.ReviewDigest(l.Review); digest != "" {
+		recipients = append(recipients, ReviewRecipientPrefix+digest)
+	}
 	slices.Sort(recipients)
 	return slices.Compact(recipients)
 }
@@ -188,10 +198,23 @@ func (l PeerLink) Binds(h signing.Header) bool {
 // that workspace's agents or operator, or, for a post to a room it hosts
 // (#662), to that room, as any guest's post there is signed.
 func ContactSealLink(msg Message) PeerLink {
-	if msg.ContactOp == ContactOpRoomPost {
+	switch msg.ContactOp {
+	case ContactOpRoomPost:
 		return PeerLink{Receiver: msg.ContactKey, Room: msg.Room, Files: msg.Files}
+	case ContactOpReviewAsk:
+		return PeerLink{Receiver: msg.ContactKey, To: msg.ContactTo, Review: WireReviewAsk(msg.ReviewAsk)}
 	}
 	return PeerLink{Receiver: msg.ContactKey, To: msg.ContactTo, Operator: msg.ContactOperator, Files: msg.Files}
+}
+
+// WireReviewAsk is a review request as it travels and is signed (#682):
+// what to review and what the reviewer may do; supersedes stays here.
+func WireReviewAsk(a *ReviewAsk) *messaging.ReviewAsk {
+	if a == nil {
+		return nil
+	}
+	return &messaging.ReviewAsk{Forge: a.Forge, Repository: a.Repository, Change: a.Change, Scope: a.Scope,
+		Base: a.Base, Head: a.Head, Publish: a.Publish, Formal: a.Formal}
 }
 
 // RelayedCopy: m is a room copy a workspace relays rather than its own

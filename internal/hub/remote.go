@@ -431,9 +431,5 @@ func remoteText(msg protocol.Message) (string, bool) {
 
 // wireAsk is a review request as it travels, or nil for a message.
 func wireAsk(a *protocol.ReviewAsk) *messaging.ReviewAsk {
-	if a == nil {
-		return nil
-	}
-	return &messaging.ReviewAsk{Forge: a.Forge, Repository: a.Repository, Change: a.Change, Scope: a.Scope,
-		Base: a.Base, Head: a.Head, Publish: a.Publish, Formal: a.Formal}
+	return protocol.WireReviewAsk(a)
 }

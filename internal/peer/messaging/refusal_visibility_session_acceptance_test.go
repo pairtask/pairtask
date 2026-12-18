@@ -1,7 +1,6 @@
 package messaging_test
 
 import (
-	"context"
 	"errors"
 	"io"
 	"testing"
@@ -11,12 +10,9 @@ import (
 
 func TestRefusalVisibilitySessionAcceptanceSignalsReceiverWithoutStored(t *testing.T) {
 	left, _ := sessionFixture(t)
-	right, _ := sessionFixture(t)
+	right := sealInboundFixture(t)
 	m := reviewWireFixture()
-	_, err := left.PeerMessages().Queue(context.Background(), messaging.Outgoing{
-		Contact: sessionContact, ID: "review-refused", Text: m.Text, Now: sessionAt, To: m.To, Review: m.Review,
-	})
-	sessionOK(t, err)
+	queueSignedReview(t, left, messaging.Outgoing{Contact: sessionContact, ID: "review-refused", Text: m.Text, Now: sessionAt, To: m.To, Review: m.Review})
 	outcomes := sessionExchange(t, left.PeerMessages(), right.PeerMessages(), 0)
 	sessionSuccess(t, outcomes)
 	refused, recorded := 0, 0
@@ -43,17 +39,12 @@ func TestRefusalVisibilitySessionAcceptanceSignalsReceiverWithoutStored(t *testi
 
 func TestRefusalVisibilitySessionAcceptanceLostReplyStillSignalsOnce(t *testing.T) {
 	db, path := sessionFixture(t)
+	sessionOK(t, db.InitIdentity(t.Context(), sealReceiver))
+	sender, _ := sessionFixture(t)
 	m := reviewWireFixture()
-	hello, err := messaging.EncodeHello(messaging.Hello{Min: messaging.ReviewVersion, Max: messaging.ReviewVersion})
-	sessionOK(t, err)
-	ask, err := messaging.EncodeReviewAsk(m)
-	sessionOK(t, err)
+	queueSignedReview(t, sender, messaging.Outgoing{Contact: sessionContact, ID: m.ID, Text: m.Text, Now: sessionAt, To: m.To, Review: m.Review})
 	for i := 0; i < 2; i++ {
-		frames := &scriptFrames{input: [][]byte{hello, ask}, failKind: messaging.FrameRefused}
-		result, err := sessionSide(frames, db.PeerMessages()).Serve(context.Background())
-		if !errors.Is(err, io.ErrUnexpectedEOF) {
-			t.Fatalf("refusal reply failure not injected: %v", err)
-		}
+		result := lostReviewRefusal(t, sessionExchange(t, sender.PeerMessages(), db.PeerMessages(), messaging.FrameRefused))
 		sessionEqual(t, result.Moved(), i == 0)
 		sessionEqual(t, result.RefusalsRecorded, 1-i)
 		sessionEqual(t, result.Refused, 0)
@@ -64,4 +55,15 @@ func TestRefusalVisibilitySessionAcceptanceLostReplyStillSignalsOnce(t *testing.
 			db = sessionDB(t, path)
 		}
 	}
+}
+
+func lostReviewRefusal(t *testing.T, outcomes []sessionOutcome) messaging.Result {
+	t.Helper()
+	for _, outcome := range outcomes {
+		if errors.Is(outcome.err, io.ErrUnexpectedEOF) {
+			return outcome.result
+		}
+	}
+	t.Fatalf("refusal reply failure not injected: %+v", outcomes)
+	return messaging.Result{}
 }

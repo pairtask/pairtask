@@ -53,6 +53,7 @@ func TestPairStatusSummaryAcceptanceCountsStayScopedToContact(t *testing.T) {
 		reviewGrant(t, db, contact, store.ReviewAsk)
 		for n := 1; n <= i+1; n++ {
 			m := remoteAsk(string(rune('a' + n)))
+			m = signedAsk(m, i+1, messageWorkspace(0))
 			m.N = uint64(n)
 			_, err := db.PeerMessages().Accept(ctx, contact, m, messageAt)
 			pairOK(t, err)

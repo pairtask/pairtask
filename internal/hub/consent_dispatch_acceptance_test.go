@@ -32,7 +32,7 @@ func consentDispatchAccept(t *testing.T, h *Hub, key string, m messaging.Message
 
 func consentDispatchFixture(t *testing.T, kind, ownerState string, isReview bool) (*Hub, *Client) {
 	t.Helper()
-	h, key := remoteHubFixture(t)
+	h, key, broker := reviewHubFixture(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
 	h.SetPairing(PairingConfig{Clock: func() time.Time { return now }})
@@ -44,6 +44,7 @@ func consentDispatchFixture(t *testing.T, kind, ownerState string, isReview bool
 	m := messaging.Message{ID: "queued-consent-dispatch", N: 1, From: "claimed-sender", To: []string{c.ID}, CreatedAt: now, Text: "immutable held body"}
 	if isReview {
 		m.Review = &messaging.ReviewAsk{Forge: "github", Repository: "pairtask/pairtask", Change: "293", Base: "base-293", Head: "head-293", Publish: true, Formal: true}
+		m.Seal = broker.seal(h.identity.Fingerprint(), m)
 	}
 	a := consentDispatchAccept(t, h, key, m)
 	if !a.Held {

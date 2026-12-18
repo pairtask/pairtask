@@ -1,6 +1,9 @@
 package messaging
 
 import (
+	"crypto/sha512"
+	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"unicode/utf8"
 )
@@ -108,4 +111,43 @@ func DecodeReviewAsk(frame []byte) (Message, error) {
 	m.Review = &ReviewAsk{Forge: string(f[8]), Repository: string(f[9]), Change: string(f[10]), Scope: string(f[11]),
 		Base: string(f[12]), Head: string(f[13]), Publish: f[14][0]&1 != 0, Formal: f[14][0]&2 != 0}
 	return m, nil
+}
+
+// Review binding (#682), version 22+1: a seal over a review request names
+// the request itself by its digest, so no relay can change what is to be
+// reviewed or what the reviewer may do while the seal still holds.
+const (
+	// ReviewBindVersion is the first version whose review requests bind
+	// their request in their seals.
+	ReviewBindVersion byte = 23
+	reviewDomain           = "pairtask-review-v1\x00"
+)
+
+// ReviewDigest names a review request by its fields, as a seal binds it:
+// lower-case hex SHA-512 over the domain, then forge, repository, change,
+// scope, base, head and the one flag byte, each as a big-endian uint32
+// length and its UTF-8 bytes. "" for no request.
+func ReviewDigest(r *ReviewAsk) string {
+	if r == nil {
+		return ""
+	}
+	b := []byte(reviewDomain)
+	for _, f := range [][]byte{[]byte(r.Forge), []byte(r.Repository), []byte(r.Change), []byte(r.Scope), []byte(r.Base), []byte(r.Head), {r.flagByte()}} {
+		b = binary.BigEndian.AppendUint32(b, uint32(len(f)))
+		b = append(b, f...)
+	}
+	sum := sha512.Sum512(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// ReviewBindStore keeps review requests bound by their seals; a store that
+// does speaks ReviewBindVersion.
+type ReviewBindStore interface {
+	BindsReviews() bool
+}
+
+// bindsReviews: the store binds review requests.
+func bindsReviews(st Store) bool {
+	r, ok := st.(ReviewBindStore)
+	return ok && r.BindsReviews()
 }

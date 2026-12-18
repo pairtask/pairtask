@@ -19,12 +19,17 @@ type workspaceStoreFixture struct {
 
 func workspaceStore(t *testing.T) workspaceStoreFixture {
 	t.Helper()
+	return workspaceStoreWithKey(t, messageWorkspace(1))
+}
+
+func workspaceStoreWithKey(t *testing.T, contact string) workspaceStoreFixture {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "workspaces.db")
 	db := pairSQLite(t, path)
 	raw, err := sql.Open("sqlite", path)
 	pairOK(t, err)
 	t.Cleanup(func() { _ = raw.Close() })
-	key := messageContact(t, db, 1)
+	key := messageContactWithKey(t, db, 1, contact)
 	routingRegister(t, db, "sender")
 	_, err = db.PeerMessages().Share(context.Background(), key, []string{"sender"}, messageAt)
 	pairOK(t, err)
