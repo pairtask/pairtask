@@ -169,6 +169,7 @@ var commands = []command{
 	{name: "to", usage: `["id", …]`, help: "address IDs literally; /to alone clears", check: toArg, run: (*Model).toCommand},
 	{name: "find", usage: "[text]", help: "find a message; /find again continues", check: anyArg, run: (*Model).findCommand},
 	{name: "copy", usage: "#n | ref AGENT", help: "ask the terminal to copy a message's text, or an agent's status ref", check: copyArg, run: (*Model).copyCommand},
+	{name: "file", usage: fileUsage, help: "files with paired machines: send one from a machine's tab, list them, save, allow, deny or share one", check: fileArg, run: (*Model).fileCommand, available: (*Model).hasFiles},
 	{name: "diagram", usage: "#n [K]", help: "save a message's mermaid or plantuml source to a file (nothing is rendered or run)", check: diagramArg, run: (*Model).diagramCommand},
 	{name: "clear", help: "hide everything above this point (nothing is deleted)", check: noArgs, run: (*Model).clearCommand},
 	{name: "dnd", usage: "@a [on|off]", help: "do-not-disturb for one agent", check: dndArg, run: (*Model).dndCommand},
