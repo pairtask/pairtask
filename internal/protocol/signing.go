@@ -72,11 +72,17 @@ func EncodeSeal(s signing.Seal) string { return base64.StdEncoding.EncodeToStrin
 
 // DecodeSeal reads a frame's seal; it checks shape, not trust.
 func DecodeSeal(text string) (signing.Seal, error) {
-	b, err := base64.StdEncoding.DecodeString(text)
+	b, err := DecodeSealBytes(text)
 	if err != nil {
 		return signing.Seal{}, err
 	}
 	return signing.ParseSeal(b)
+}
+
+// DecodeSealBytes is a seal's bytes as EncodeSeal wrote them, unparsed:
+// what a digest of the seal names (#662).
+func DecodeSealBytes(text string) ([]byte, error) {
+	return base64.StdEncoding.DecodeString(text)
 }
 
 // SealRecipients is who an operator message is to, as its seal names

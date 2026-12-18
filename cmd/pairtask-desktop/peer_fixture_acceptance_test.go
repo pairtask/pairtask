@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/pairtask/pairtask/internal/chatcmd"
 	"github.com/pairtask/pairtask/internal/hub"
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/pake"
+	"github.com/pairtask/pairtask/internal/personkey"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/server"
 	"github.com/pairtask/pairtask/internal/store"
@@ -29,6 +31,7 @@ import (
 // pairing or message transport by writing directly to the database.
 type fullPeerFixture struct {
 	operatorSocket string
+	signer         func() func(protocol.Message) string
 	agentSocket    string
 	destination    string
 	stop           func()
@@ -108,8 +111,24 @@ func startFullPeerFixture(t *testing.T) *fullPeerFixture {
 	}
 	t.Cleanup(stop)
 	f := &fullPeerFixture{operatorSocket: operatorSocket, agentSocket: agentSocket, destination: listener.Addr().String(), stop: stop}
+	f.signer = peerChatSigner(t, dir, operatorSocket)
 	f.call(t, protocol.Message{Type: protocol.TypeOperatorPairing, PairingOp: protocol.PairingOpStatus})
 	return f
+}
+
+func peerChatSigner(t *testing.T, dir, operatorSocket string) func() func(protocol.Message) string {
+	t.Helper()
+	return sync.OnceValue(func() func(protocol.Message) string {
+		keys := filepath.Join(dir, "person")
+		if _, err := personkey.Create(keys); err != nil {
+			t.Fatal(err)
+		}
+		seal, err := chatcmd.Sealer(t.Context(), operatorSocket, keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seal
+	})
 }
 
 // awaitSocket waits until path accepts a connection: a bound socket's path
@@ -129,10 +148,20 @@ func awaitSocket(t *testing.T, path string) {
 	}
 }
 
+func unsignedPeerChat(req protocol.Message) bool {
+	if req.Type != protocol.TypeOperatorContact || req.ContactOp != protocol.ContactOpSend {
+		return false
+	}
+	return req.Seal == "" && req.ContactApp == ""
+}
+
 func (f *fullPeerFixture) call(t *testing.T, req protocol.Message) protocol.Message {
 	t.Helper()
 	if req.MessageID == "" {
 		req.MessageID = uuid.NewString()
+	}
+	if unsignedPeerChat(req) {
+		req.Seal = f.signer()(req)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

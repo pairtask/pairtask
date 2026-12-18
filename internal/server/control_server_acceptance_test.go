@@ -72,7 +72,9 @@ func TestControlServerAcceptanceRemoteUnpairBlocksOrdinaryTLS(t *testing.T) {
 	if err == nil {
 		t.Fatal("remote-unpaired contact admitted ordinary message TLS")
 	}
-	reply := f.f.h.SubmitOperator(context.Background(), 0, protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: f.id.Fingerprint(), ContactText: "refused", MessageID: "remote-unpaired-send"})
+	req := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: f.id.Fingerprint(), ContactText: "refused", MessageID: "remote-unpaired-send"}
+	req.Seal = f.f.seal(req)
+	reply := f.f.h.SubmitOperator(context.Background(), 0, req)
 	operatorEqual(t, "operator sees remote unpair", reply.Code, "contact_unpaired_by_them")
 }
 

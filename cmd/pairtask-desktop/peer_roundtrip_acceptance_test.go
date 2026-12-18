@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/pairtask/pairtask/internal/chatcmd"
 	"github.com/pairtask/pairtask/internal/desktop"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -95,8 +97,10 @@ func confirmedContact(status protocol.PairingSnapshot) string {
 
 func (p *desktopPair) exchange(t *testing.T) {
 	t.Helper()
-	resp := p.a.Call(context.Background(), protocol.Message{Type: protocol.TypeOperatorContact,
-		ContactOp: protocol.ContactOpSend, ContactKey: p.bIdentity, ContactText: "hello from Desktop"})
+	req := protocol.Message{Type: protocol.TypeOperatorContact, MessageID: uuid.NewString(),
+		ContactOp: protocol.ContactOpSend, ContactKey: p.bIdentity, ContactText: "hello from Desktop"}
+	req.Seal = p.chatSigner(t)(req)
+	resp := p.a.Call(t.Context(), req)
 	if resp.Type != protocol.TypeOperatorContactResult || resp.ContactMessage == nil {
 		t.Fatalf("Desktop send response: type=%s code=%s detail=%s", resp.Type, resp.Code, resp.Detail)
 	}
@@ -240,4 +244,25 @@ func unsafeDesktopDataDir(t *testing.T, kind string) (string, string) {
 		t.Fatal(err)
 	}
 	return link, actual
+}
+
+func (p *desktopPair) chatSigner(t *testing.T) func(protocol.Message) string {
+	t.Helper()
+	launch := chatLaunch(chatFlags{}, p.dir)
+	if err := launch.MakeKeys(); err != nil {
+		t.Fatal(err)
+	}
+	seal, err := chatcmd.Sealer(t.Context(), launch.Socket, launch.KeysDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return seal
+}
+
+func (p *desktopPair) shareApp(t *testing.T, key string) {
+	t.Helper()
+	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpShare, ContactKey: key, ContactAgents: []string{"claude-desktop"}}
+	if out := p.a.Call(t.Context(), msg); out.Type != protocol.TypeOperatorContactResult {
+		t.Fatalf("share app: %s %s", out.Code, out.Detail)
+	}
 }

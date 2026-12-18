@@ -23,7 +23,7 @@ func TestRemoteRoomAgentMembershipDoesNotAddTheirPerson(t *testing.T) {
 	sides := newInstantPair(t).sides()
 	worker := mcpAgent(t, sides[1].f.agent, "worker")
 	host, guest, local := remoteRoomPairFrom(t, sides, room, "worker")
-	got := roomOperator(host.f.operatorFixture, roomOperatorMessage("host-question", room))
+	got := signedRoomOperator(host.f.operatorFixture, roomOperatorMessage("host-question", room))
 	operatorEqual(t, "host post", got.text("stage"), "accepted")
 	nextMessage(local)
 	copy := mcpMessage(t, worker)
@@ -75,7 +75,7 @@ func TestRemoteRoomPersonAndAgentLeaveSeparately(t *testing.T) {
 	roomChange(guest.f.operatorFixture, "create", "", room)
 	post := func(id string) {
 		t.Helper()
-		got := roomOperator(host.f.operatorFixture, roomOperatorMessage(id, room))
+		got := signedRoomOperator(host.f.operatorFixture, roomOperatorMessage(id, room))
 		operatorEqual(t, id, got.text("stage"), "accepted")
 		nextMessage(local)
 	}
@@ -113,7 +113,7 @@ func TestRemoteRoomPersonPostsOnlyToExplicitHost(t *testing.T) {
 	local, _ := roomPeer(host.f.operatorFixture, "local", protocol.Version, room)
 	roomPeer(guest.f.operatorFixture, "worker", protocol.Version, room)
 	host.personRoomChange("add_person", room)
-	got := roomOperator(host.f.operatorFixture, roomOperatorMessage("host-post", room))
+	got := signedRoomOperator(host.f.operatorFixture, roomOperatorMessage("host-post", room))
 	operatorEqual(t, "host post", got.text("stage"), "accepted")
 	nextMessage(local)
 	copy := guest.awaitPersonRoomCopy(room, "host-post")
@@ -122,8 +122,8 @@ func TestRemoteRoomPersonPostsOnlyToExplicitHost(t *testing.T) {
 	operatorNoError(t, guest.f.db.QueryRow("SELECT pairing_epoch FROM peer_contacts WHERE identity_key=?", guest.key).Scan(&epoch))
 	req := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: "room_post", ContactKey: guest.key,
 		ContactEpoch: epoch, Room: room, ContactText: "reply from person", InReplyTo: copy.MessageID,
-		MessageID: "9ca7a434-3b59-425e-ae31-601c2db31cee"}
-	reply := guest.f.send(req)
+		ContactParent: copy.Remote.MessageID, MessageID: "9ca7a434-3b59-425e-ae31-601c2db31cee"}
+	reply := guest.f.signedSend(req)
 	operatorEqual(t, "person post result", reply.Type, protocol.TypeOperatorContactResult)
 	answer := nextMessage(local)
 	operatorEqual(t, "remote guest", answer.Origin, protocol.OriginRemote)
@@ -136,8 +136,8 @@ func TestRemoteRoomPersonPostsOnlyToExplicitHost(t *testing.T) {
 	guest.personRoomChange("leave_hosted", room)
 	waitForGuestExit(t, host, room, "")
 	req.MessageID = "6357bc0d-378a-413f-ae95-ce63b19fa375"
-	req.InReplyTo = ""
-	out := guest.f.send(req)
+	req.InReplyTo, req.ContactParent = "", ""
+	out := guest.f.signedSend(req)
 	if out.Type == protocol.TypeError {
 		return
 	}

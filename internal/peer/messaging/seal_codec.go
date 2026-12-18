@@ -8,8 +8,8 @@ import (
 // Seals (#115), version 10: a message travels with its sender's seal, the
 // signed header internal/signing checks. The frame wraps the one the
 // message would otherwise go as, so plain, routed and review messages carry
-// a seal alike; a peer before version 10 gets the inner frame alone, and
-// the sender records that the seal didn't travel.
+// a seal alike. A signed message never goes to a peer before version 10
+// (#662): its seal would be stripped, and nothing goes out unsigned.
 
 const (
 	// SealVersion is the first version that carries seals.
@@ -77,16 +77,16 @@ type SealStore interface {
 }
 
 // sealFrame is how m's frame travels in this session: wrapped with its
-// seal from SealVersion on; before, the inner frame alone, and a seal
-// that couldn't travel is recorded.
+// seal from SealVersion on; before, a signed message never travels.
 func (s Session) sealFrame(ctx context.Context, m Message, inner []byte) ([]byte, error) {
+	if len(m.Origin) > 0 { // carriesRoom held it to CopySealVersion
+		return EncodeCopySealed(inner, m.Seal, m.Origin)
+	}
 	if s.Version >= SealVersion {
 		return EncodeSealed(inner, m.Seal)
 	}
-	if st, ok := s.Store.(SealStore); ok && len(m.Seal) > 0 {
-		if err := st.SealDowngraded(ctx, s.Contact, m.ID); err != nil {
-			return nil, err
-		}
+	if len(m.Seal) > 0 { // nothing goes out with its seal stripped (#662); the store never offers one
+		return nil, fmt.Errorf("%w: a signed message at version %d", ErrProtocol, s.Version)
 	}
 	return inner, nil
 }
@@ -112,8 +112,9 @@ func (s Session) decodeSealed(frame []byte) (Message, error) {
 // when it keeps leaves too, RoomPersonVersion when it keeps people in
 // rooms, RoomMemberVersion when it keeps membership states,
 // EveryoneVersion when it keeps messages to its operator and agents
-// together, OfferVersion when it keeps file offers, and IdentityVersion
-// when it also exchanges identity.
+// together, OfferVersion when it keeps file offers, CopySealVersion when
+// it keeps relayed copies' original seals, and IdentityVersion when it
+// also exchanges identity.
 func sealVersionFor(st Store) byte {
 	for _, step := range sealLadder {
 		if !step.has(st) {
@@ -123,7 +124,7 @@ func sealVersionFor(st Store) byte {
 	if is, ok := st.(IdentityStore); ok && is.ExchangesIdentity() {
 		return IdentityVersion
 	}
-	return OfferVersion
+	return CopySealVersion
 }
 
 // sealLadder is each capability a store needs for the next version, in
@@ -144,6 +145,7 @@ var sealLadder = []struct {
 	{keepsRoomMembers, RoomPersonVersion},
 	{keepsEveryone, RoomMemberVersion},
 	{keepsOffers, EveryoneVersion},
+	{keepsOrigins, OfferVersion},
 }
 
 // sealSessionStore is a session's view of a store that keeps seals: its

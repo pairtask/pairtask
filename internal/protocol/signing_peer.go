@@ -1,6 +1,8 @@
 package protocol
 
 import (
+	"crypto/sha512"
+	"encoding/hex"
 	"slices"
 	"strings"
 
@@ -50,6 +52,26 @@ type PeerLink struct {
 	// Offers are the files among Files offered to the receiver (#640): a
 	// seal binds exactly these, in this order, or none.
 	Offers []messaging.Offer
+	// Person is what of a room copy is a person's (#643); a relay's seal
+	// binds it with the room (#662). Agents' own seals leave it out.
+	Person *messaging.RoomPerson
+	// Origin is the author's own seal a relayed copy carries (#662): a
+	// relay's seal binds exactly these bytes, or none.
+	Origin []byte
+}
+
+// OriginRecipientPrefix starts the entry that names a copy's original
+// seal among its relay seal's recipients: the prefix, then 128 hex digits
+// of the SHA-512 of the original seal's bytes.
+const OriginRecipientPrefix = "origin-sha512:"
+
+// OriginDigest names an original seal by its bytes, "" for none.
+func OriginDigest(origin []byte) string {
+	if len(origin) == 0 {
+		return ""
+	}
+	sum := sha512.Sum512(origin)
+	return hex.EncodeToString(sum[:])
 }
 
 // RoomRecipientPrefix starts the entry that names a message's room and
@@ -119,8 +141,11 @@ func (l PeerLink) Recipients() []string {
 	if digest := messaging.OffersDigest(l.Offers); digest != "" {
 		recipients = append(recipients, OffersRecipientPrefix+digest)
 	}
-	if digest := messaging.RoomDigest(messaging.Message{To: l.To, Room: l.Room, Author: l.Author, Assigned: l.Assigned}); digest != "" {
+	if digest := messaging.RoomDigest(messaging.Message{To: l.To, Room: l.Room, Author: l.Author, Assigned: l.Assigned, Person: l.Person}); digest != "" {
 		recipients = append(recipients, RoomRecipientPrefix+digest)
+	}
+	if digest := OriginDigest(l.Origin); digest != "" {
+		recipients = append(recipients, OriginRecipientPrefix+digest)
 	}
 	slices.Sort(recipients)
 	return slices.Compact(recipients)
@@ -157,4 +182,53 @@ func (l PeerLink) Binds(h signing.Header) bool {
 		return false
 	}
 	return h.Workspace == l.Contact && slices.Equal(h.Recipients, l.Recipients()) && h.InReplyTo == l.ReplyRef()
+}
+
+// ContactSealLink is the link an operator's contact send is signed for: to
+// that workspace's agents or operator, or, for a post to a room it hosts
+// (#662), to that room, as any guest's post there is signed.
+func ContactSealLink(msg Message) PeerLink {
+	if msg.ContactOp == ContactOpRoomPost {
+		return PeerLink{Receiver: msg.ContactKey, Room: msg.Room, Files: msg.Files}
+	}
+	return PeerLink{Receiver: msg.ContactKey, To: msg.ContactTo, Operator: msg.ContactOperator, Files: msg.Files}
+}
+
+// RelayedCopy: m is a room copy a workspace relays rather than its own
+// agent's message (#662): of its operator's post or a guest's.
+func RelayedCopy(m messaging.Message) bool {
+	return m.Room != "" && (m.From == "" || m.Author != nil)
+}
+
+// CopyAuthorSender is who a relayed copy's author is, as the relay's seal
+// names them: the agent that wrote it, or the operator.
+func CopyAuthorSender(m messaging.Message) string {
+	agent := m.From
+	if m.Author != nil {
+		agent = m.Author.Agent
+	}
+	if agent == "" {
+		return OperatorID
+	}
+	return agent
+}
+
+// SignedContactOp: a contact operation that sends something to the
+// paired workspace, and so carries the operator's seal (#662).
+func SignedContactOp(op string) bool {
+	return op == ContactOpSend || op == ContactOpRoomPost || op == ContactOpReviewAsk
+}
+
+// ContactSealText is the text a contact operation's seal signs: a review
+// request without a note goes with its default text.
+func ContactSealText(msg Message) string {
+	if msg.ContactOp == ContactOpReviewAsk && msg.ContactText == "" && msg.ReviewAsk != nil {
+		return ReviewAskText(*msg.ReviewAsk)
+	}
+	return msg.ContactText
+}
+
+// ReviewAskText is a review request's default text.
+func ReviewAskText(ask ReviewAsk) string {
+	return "Review request: " + ask.Repository + "#" + ask.Change
 }

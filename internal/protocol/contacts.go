@@ -888,3 +888,8 @@ func validAckIDs(ids []string) error {
 	}
 	return nil
 }
+
+// DesktopApp is the one app that may write a contact send through the
+// operator's control plane (#662): Claude Desktop, as the agent of that
+// name. Its sends go as that agent's, signed by the broker.
+const DesktopApp = "claude-desktop"

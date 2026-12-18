@@ -34,7 +34,7 @@ func remoteReviewApproval(t *testing.T, sides []instantSide, operator bool) {
 	operatorEqual(t, "review grant", grant.Type, protocol.TypeOperatorContactResult)
 	ask := &protocol.ReviewAsk{ReviewTarget: protocol.ReviewTarget{Forge: "github", Repository: "pairtask/pairtask", Change: "235"}, Base: "base", Head: "head", Publish: true, Formal: true}
 	if operator {
-		result := sender.f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpReviewAsk, ContactKey: sender.key, ContactTo: []string{reviewer}, MessageID: "remote-review", ReviewAsk: ask})
+		result := sender.f.signedSend(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpReviewAsk, ContactKey: sender.key, ContactTo: []string{reviewer}, MessageID: "remote-review", ReviewAsk: ask})
 		operatorEqual(t, "operator ask queued", result.Type, protocol.TypeOperatorContactResult)
 	} else {
 		a.write(protocol.Message{Type: protocol.TypeMsg, Workspace: sender.key, To: reviewer, MessageID: "remote-review", ReviewAsk: ask, Durable: true, AckRequested: true})

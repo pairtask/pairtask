@@ -145,6 +145,9 @@ func (m *Model) hostedSubmit(k viewKey) tea.Cmd {
 	draft := m.compose.editor.Value()
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpRoomPost, ContactKey: k.contact,
 		ContactEpoch: k.hostEpoch, RoomGen: k.hostGen, MessageID: uuid.NewString(), Room: k.room, ContactText: draft}
+	if m.opts.Seal != nil {
+		msg.Seal = m.opts.Seal(msg) // signed once, so a retry repeats it exactly (#662)
+	}
 	m.contacts.send = &contactOp{msg: msg, draft: draft, view: k}
 	m.status = "posting to " + hostedLabel(k) + " as you…"
 	return m.request(kindContactSend, msg, k.contact, msg.MessageID)

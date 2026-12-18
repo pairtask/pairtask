@@ -358,6 +358,9 @@ func (m *Model) sendRemoteReview(ask remoteAsk, pins protocol.Revisions) tea.Cmd
 		m.cardFails(ask.card, "Not sent: "+problem)
 		return nil
 	}
+	if m.opts.Seal != nil {
+		msg.Seal = m.opts.Seal(msg) // signed once, so a retry repeats it exactly (#662)
+	}
 	if r := m.reviewCardOf(ask.card); r != nil {
 		r.looking, r.pins = false, &pins
 	}

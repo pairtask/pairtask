@@ -16,7 +16,7 @@ func TestSharedNegotiationBothDirections(t *testing.T) {
 		dialOld, serveOld bool
 		want              byte
 	}{
-		{"new-new", false, false, messaging.OfferVersion}, {"old-new", true, false, 19}, {"new-old", false, true, 19},
+		{"new-new", false, false, messaging.CopySealVersion}, {"old-new", true, false, 19}, {"new-old", false, true, 19},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			own := messaging.Presence{Kind: messaging.KindBroker, Readers: []string{}}

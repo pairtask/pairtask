@@ -184,10 +184,10 @@ func TestPresenceCrossesARoundEitherWay(t *testing.T) {
 		dialerID, serverID bool
 		want               byte
 	}{
-		{"21-21 without identity", false, false, messaging.OfferVersion},
-		{"22-21", true, false, messaging.OfferVersion},
-		{"21-22", false, true, messaging.OfferVersion},
-		{"22-22", true, true, messaging.IdentityVersion},
+		{"22-22 without identity", false, false, messaging.CopySealVersion},
+		{"23-22", true, false, messaging.CopySealVersion},
+		{"22-23", false, true, messaging.CopySealVersion},
+		{"23-23", true, true, messaging.IdentityVersion},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dialer := newPresenceSide(t, sessionContact, c.dialerID, desk)

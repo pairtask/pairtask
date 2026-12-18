@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 // Offering a file (#640). The node keeps its own snapshot of the bytes in
@@ -82,7 +83,27 @@ type OfferFile struct {
 	At time.Time
 	// Sealer seals the message when it goes out at once.
 	Sealer PeerSealer
+	// Signed is the operator's own offer, signed by their client (#662):
+	// the client chose the offer's ID and expiry and judged whether it is
+	// an executable, and its seal must sign the message exactly as it is
+	// queued, file and offer as this side read them. Nil for an agent's.
+	Signed *SignedOffer
 }
+
+// SignedOffer is what the operator's client fixed and signed of an offer.
+type SignedOffer struct {
+	OfferID string
+	Expires time.Time
+	Exec    bool
+	// Seal is the client's seal, kept and sent as the message's own.
+	Seal []byte
+	// Signs checks the seal signs exactly this message.
+	Signs func(messaging.Message) error
+}
+
+// ErrOfferMismatch: the client's offer doesn't match the file as this
+// side read it, or its expiry is out of bounds (#662).
+var ErrOfferMismatch = fmt.Errorf("%w: the offer doesn't match the file sent", messaging.ErrInvalid)
 
 // OfferedFile is one file this side offered.
 type OfferedFile struct {
@@ -106,7 +127,7 @@ func (p *PeerMessages) OfferFile(ctx context.Context, req OfferFile) (OfferedFil
 	if err := p.localOnly(); err != nil {
 		return OfferedFile{}, err
 	}
-	id, err := newOfferID()
+	id, err := req.offerID()
 	if err != nil {
 		return OfferedFile{}, err
 	}
@@ -115,7 +136,7 @@ func (p *PeerMessages) OfferFile(ctx context.Context, req OfferFile) (OfferedFil
 		return OfferedFile{}, err
 	}
 	send := req.offerSend(id, snap)
-	if err := validOffered(send.f); err != nil {
+	if err := errors.Join(validOffered(send.f), req.Signed.matches(send.f, send.now)); err != nil {
 		os.Remove(snap.path)
 		return OfferedFile{}, err
 	}
@@ -124,6 +145,30 @@ func (p *PeerMessages) OfferFile(ctx context.Context, req OfferFile) (OfferedFil
 		return OfferedFile{}, err
 	}
 	return send.f, nil
+}
+
+// offerID is the ID the client chose for a signed offer, else a new one.
+func (req OfferFile) offerID() (string, error) {
+	if req.Signed == nil {
+		return newOfferID()
+	}
+	if !messaging.ValidOfferID(req.Signed.OfferID) {
+		return "", fmt.Errorf("%w: offer ID", messaging.ErrInvalid)
+	}
+	return req.Signed.OfferID, nil
+}
+
+// matches: a signed offer is of the file as this side read it, expiring
+// within the retention from now; an unsigned one always matches.
+func (s *SignedOffer) matches(f OfferedFile, now time.Time) error {
+	if s == nil {
+		return nil
+	}
+	latest := now.Add(messaging.FileRetention + time.Minute)
+	if s.Exec != f.Exec || !s.Expires.After(now) || s.Expires.After(latest) {
+		return ErrOfferMismatch
+	}
+	return nil
 }
 
 // offerSend is an offer of snap, with its message's text and time.
@@ -137,11 +182,12 @@ func (req OfferFile) offerSend(id string, snap snapshotFile) offerSend {
 	if f.MessageID == "" {
 		f.MessageID = "file-" + id
 	}
-	text := req.Text
-	if text == "" {
-		text = "Sent a file: " + f.Label
+	o := offerSend{f: f, text: protocol.OfferText(f.Label, req.Text), now: now, sealer: req.Sealer}
+	if s := req.Signed; s != nil {
+		o.f.Expires = s.Expires.UTC().Truncate(time.Millisecond)
+		o.signed = s
 	}
-	return offerSend{f: f, text: text, now: now, sealer: req.Sealer}
+	return o
 }
 
 // validOffered: a label and message ID a message can carry.
@@ -163,6 +209,7 @@ type offerSend struct {
 	text   string
 	now    time.Time
 	sealer PeerSealer
+	signed *SignedOffer
 }
 
 func newOfferID() (string, error) {
@@ -192,13 +239,16 @@ func (p *PeerMessages) snapshot(id string, content io.Reader, label string) (sna
 		return snapshotFile{}, err
 	}
 	final := filepath.Join(dir, id)
-	tmp := final + ".tmp"
-	snap, err := writeSnapshot(tmp, content)
+	out, err := os.CreateTemp(dir, id+".*.tmp") // a new name of this writer's own, 0600
+	if err != nil {
+		return snapshotFile{}, err
+	}
+	defer os.Remove(out.Name()) // created here, so removing it takes nothing of another's
+	snap, err := writeSnapshot(out, content)
 	if err == nil {
-		err = os.Rename(tmp, final)
+		err = publishNew(out.Name(), final)
 	}
 	if err != nil {
-		os.Remove(tmp)
 		return snapshotFile{}, err
 	}
 	snap.path = final
@@ -206,13 +256,21 @@ func (p *PeerMessages) snapshot(id string, content io.Reader, label string) (sna
 	return snap, nil
 }
 
-// writeSnapshot writes content to a new file at path, synced, refusing
-// one past MaxFileBytes.
-func writeSnapshot(path string, content io.Reader) (snapshotFile, error) {
-	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return snapshotFile{}, err
+// publishNew gives the written file its final name without replacing one
+// there (#662): a client chooses its offer's ID, and an ID already taken
+// keeps the file it names. The temporary name stays for the caller to
+// remove.
+func publishNew(tmp, final string) error {
+	err := os.Link(tmp, final)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%w: offer ID already used", ErrOfferMismatch)
 	}
+	return err
+}
+
+// writeSnapshot writes content to out, a file just created, synced and closed, refusing
+// one past MaxFileBytes.
+func writeSnapshot(out *os.File, content io.Reader) (snapshotFile, error) {
 	snap, err := copySnapshot(out, content)
 	if err == nil && snap.size > messaging.MaxFileBytes {
 		err = ErrFileTooLarge
@@ -333,8 +391,25 @@ func queueOffer(ctx context.Context, tx *sql.Tx, o offerSend) error {
 	if !validOutgoing(m) {
 		return fmt.Errorf("%w: ID, text, routing or file offer", messaging.ErrInvalid)
 	}
-	_, err := queueIn(ctx, tx, outgoing{key: messageKey{f.Contact, messaging.DirOut, f.MessageID}, m: m, now: o.now, sealer: o.sealer})
+	sealer, err := o.sealerFor(m)
+	if err != nil {
+		return err
+	}
+	_, err = queueIn(ctx, tx, outgoing{key: messageKey{f.Contact, messaging.DirOut, f.MessageID}, m: m, now: o.now, sealer: sealer})
 	return err
+}
+
+// sealerFor is what seals the offer's message: the operator's own seal,
+// once it signs exactly m (#662), else the broker's for an agent's.
+func (o offerSend) sealerFor(m messaging.Message) (PeerSealer, error) {
+	if o.signed == nil {
+		return o.sealer, nil
+	}
+	if err := o.signed.Signs(m); err != nil {
+		return nil, err
+	}
+	seal := o.signed.Seal
+	return func(string, messaging.Message) []byte { return seal }, nil
 }
 
 // ApproveOffer lets an agent's waiting file go: its message is queued now.

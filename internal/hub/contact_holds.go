@@ -58,11 +58,9 @@ func (h *Hub) checkHolds() {
 // holdsDue checks the holds on a worker, after an operator's read or
 // acknowledgment may have ended one.
 func (h *Hub) holdsDue() {
-	h.pair.workers.Add(1)
-	go func() {
-		defer h.pair.workers.Done()
+	h.pair.workers.Go(func() { // refused once shutdown began: nothing to release
 		h.checkHolds()
-	}()
+	})
 }
 
 // holdsMark names every hold by its contact, way and start.

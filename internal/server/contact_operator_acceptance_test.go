@@ -56,9 +56,11 @@ func TestContactOperatorAcceptanceAuditFailureNoQueue(t *testing.T) {
 			f := newRedeemOperator(t, redeemConfig(), "")
 			id := messageIdentity(t)
 			messageConfirm(f, id, 1)
+			req := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: id.Fingerprint(), MessageID: "audit-failed", ContactText: "private"}
+			req.Seal = f.seal(req)
 			_, err := f.db.Exec("CREATE TRIGGER deny_contact_audit BEFORE " + event + " ON operator_audit BEGIN SELECT RAISE(ABORT,'audit unavailable'); END")
 			operatorNoError(t, err)
-			r := f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: id.Fingerprint(), MessageID: "audit-failed", ContactText: "private"})
+			r := f.send(req)
 			operatorEqual(t, "failure", r.Code, protocol.ErrInternal)
 			operatorEqual(t, "no queue", f.count("peer_messages"), 0)
 			operatorEqual(t, "no operation", f.count("operator_contact_requests"), 0)
