@@ -118,13 +118,21 @@ RETURNING message_id`, s.contact, messaging.Terminal, messaging.ReasonPeerTooOld
 	if err != nil {
 		return err
 	}
-	return settleRefusedAsks(ctx, tx, s.contact, ids, messaging.ReasonPeerTooOld, s.now)
+	return settleRefusedAsks(ctx, tx, askRefusal{s.contact, ids, messaging.ReasonPeerTooOld, s.now})
+}
+
+// askRefusal is a contact's messages refused for good, why and when.
+type askRefusal struct {
+	contact string
+	ids     []string
+	reason  string
+	at      time.Time
 }
 
 // settleRefusedAsks settles the review requests among refused messages.
-func settleRefusedAsks(ctx context.Context, tx *sql.Tx, contact string, ids []string, reason string, now time.Time) error {
-	for _, id := range ids {
-		if err := settleAsks(ctx, tx, askEnd{"refused", reason, now}, currentAsk(contact, id)); err != nil {
+func settleRefusedAsks(ctx context.Context, tx *sql.Tx, r askRefusal) error {
+	for _, id := range r.ids {
+		if err := settleAsks(ctx, tx, askEnd{"refused", r.reason, r.at}, currentAsk(r.contact, id)); err != nil {
 			return err
 		}
 	}
@@ -222,28 +230,53 @@ func (p *PeerMessages) sealNow(ctx context.Context, tx *sql.Tx, r storedRow) err
 		return err
 	}
 	m := rows[0].Message
-	reason := messaging.ReasonUnsigned
-	switch {
-	case len(m.Seal) > 0 && !unboundReview(m):
-		return nil // signed, and bound where it is a review request
-	case len(m.Seal) > 0:
-		reason = messaging.ReasonInvalidSeal // a review request queued before binding: never re-signed
-	case r.From == messaging.SystemSender && p.sealer != nil:
-		if seal := p.sealer(r.Contact, m); len(seal) > 0 {
-			return keepSeal(ctx, tx, key, seal)
-		}
+	reason, done, err := p.sealDecision(ctx, tx, key, m)
+	if err != nil || done {
+		return err
 	}
+	return endUnsignedRow(ctx, tx, refusedRow{key, reason, time.Now()})
+}
+
+// sealDecision is what becomes of a queued row: nothing, when it is signed
+// and bound; signed now, for pairtask's own notice; else the reason it is
+// refused for.
+func (p *PeerMessages) sealDecision(ctx context.Context, tx *sql.Tx, key messageKey, m messaging.Message) (reason string, done bool, err error) {
+	if len(m.Seal) > 0 {
+		if !unboundReview(m) {
+			return "", true, nil // signed, and bound where it is a review request
+		}
+		return messaging.ReasonInvalidSeal, false, nil // a review request queued before binding: never re-signed
+	}
+	if m.From != messaging.SystemSender || p.sealer == nil {
+		return messaging.ReasonUnsigned, false, nil
+	}
+	if seal := p.sealer(key.contact, m); len(seal) > 0 {
+		return "", true, keepSeal(ctx, tx, key, seal)
+	}
+	return messaging.ReasonUnsigned, false, nil
+}
+
+// refusedRow is one queued row refused for good, why and when.
+type refusedRow struct {
+	key    messageKey
+	reason string
+	at     time.Time
+}
+
+// endUnsignedRow refuses the row for good; a review request it is settles,
+// and its file offers stop standing with it: nothing serves a file whose
+// offer never went (#640).
+func endUnsignedRow(ctx context.Context, tx *sql.Tx, r refusedRow) error {
+	key := r.key
 	if _, err := tx.ExecContext(ctx, `UPDATE peer_messages SET state = 'refused', class = ?4, reason = ?5
 WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = ?2 AND message_id = ?3 AND state = 'queued'`,
-		key.contact, key.direction, key.id, messaging.Terminal, reason); err != nil {
+		key.contact, key.direction, key.id, messaging.Terminal, r.reason); err != nil {
 		return err
 	}
-	if err := settleRefusedAsks(ctx, tx, key.contact, []string{key.id}, reason, time.Now()); err != nil {
+	if err := settleRefusedAsks(ctx, tx, askRefusal{key.contact, []string{key.id}, r.reason, r.at}); err != nil {
 		return err
 	}
-	// Its file offers stop standing with it: nothing serves a file whose
-	// offer never went (#640).
 	_, err := tx.ExecContext(ctx, `UPDATE file_offers_out SET state = 'revoked', decided_at = ?3 WHERE contact = ?1 AND message_id = ?2 AND state = 'offered'`,
-		key.contact, key.id, msgStamp(time.Now()))
+		key.contact, key.id, msgStamp(r.at))
 	return err
 }
