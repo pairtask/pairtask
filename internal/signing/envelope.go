@@ -11,6 +11,11 @@ import (
 const (
 	SenderAgent    = "agent"
 	SenderOperator = "operator"
+	// SenderRelay: a workspace's broker carrying a copy of a room post or
+	// a notice to a paired workspace (#662). It proves where the copy came
+	// from and where it was sent, never who wrote it: the author's own
+	// seal travels beside it.
+	SenderRelay = "relay"
 )
 
 const messageDomain = "pairtask-msg-v1"

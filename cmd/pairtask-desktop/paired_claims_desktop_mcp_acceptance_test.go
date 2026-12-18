@@ -14,6 +14,7 @@ import (
 func TestPairedClaimsDesktopMCPAcceptanceRemoteClaimSurvivesToolSchema(t *testing.T) {
 	f := newDesktopMCPFixture(t)
 	f.redeem(t)
+	f.shareApp(t, f.bIdentity)
 	worker := f.b.connectAgent(t, "b-worker")
 	f.b.shareAgents(t, f.identity, "b-worker")
 	sent := f.sendToAgent(t, "b-worker", "claim through Desktop MCP")

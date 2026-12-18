@@ -72,6 +72,7 @@ func newConfiguredRedeemOperator(t *testing.T, cfg hub.PairingConfig, database s
 	operatorNoError(t, err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	f := &redeemOperatorFixture{operatorFixture: &operatorFixture{t: t, agent: socketPath(t), operator: socketPath(t)}, st: st, h: h, pairSocket: filepath.Join(dir, "pair.sock"), logs: logs}
+	f.seal = fixtureSigner(f.operatorFixture)
 	f.db = openFixtureInspection(t, database)
 	a, o, p := New(f.agent, h, log), NewOperator(f.operator, h, os.Getuid(), log), NewPairing(f.pairSocket, h, log)
 	f.endpoint = o

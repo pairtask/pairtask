@@ -405,7 +405,7 @@ WHERE pm.contact = ? AND pm.pairing_epoch = ? AND pm.direction = 'out' AND pm.me
 // keepBeside stores what a new message carries beside its row: its seal,
 // its file references and offers, and its room.
 func keepBeside(ctx context.Context, tx *sql.Tx, key messageKey, m messaging.Message) error {
-	if err := keepSeal(ctx, tx, key, m.Seal); err != nil {
+	if err := keepSeals(ctx, tx, key, m.Seal, m.Origin); err != nil {
 		return err
 	}
 	if err := keepFiles(ctx, tx, key, m.Files); err != nil {
@@ -429,7 +429,10 @@ func finishImported(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg *prot
 	}
 	seal, err := sealText(ctx, tx, imp)
 	msg.Seal = seal
-	return err
+	if err != nil {
+		return err
+	}
+	return withCopyRoute(ctx, tx, msg)
 }
 
 // answerableBy: the reply's sender is among the import's recipients, and

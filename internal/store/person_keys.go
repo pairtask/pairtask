@@ -244,3 +244,33 @@ func keyPairing(ctx context.Context, tx *sql.Tx, m protocol.Message) (protocol.P
 	}
 	return view, err
 }
+
+// CopyRoot is the root a room copy's author's person key has here (#662):
+// for the relay's own operator, as for any of its messages; for a guest it
+// relays, that guest's workspace's pin and the operator's marks for it,
+// judged by when the copy arrived here. A roster never vouches for a
+// relayed author.
+func (s *Store) CopyRoot(ctx context.Context, msg protocol.Message, author, key string) (protocol.SigningRoot, error) {
+	if author == msg.Remote.Contact {
+		return s.DeliveryRoot(ctx, msg, key)
+	}
+	r := protocol.SigningRoot{KeyID: key, Person: true, Workspace: author}
+	var since, tasks string
+	err := s.db.QueryRowContext(ctx, copyAuthorDecision, author, msg.Remote.Contact, msg.MessageID, msg.Remote.MessageID, key).Scan(&r.Approved, &since, &tasks)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, nil
+	}
+	if r.Approved {
+		r.SelfSince, r.TasksSince = since, tasks
+	}
+	return r, err
+}
+
+// copyAuthorDecision is a relayed author's pin and marks, in the author's
+// current pairing here, for the copy the relay delivered.
+const copyAuthorDecision = `SELECT COALESCE(r.approved,0),COALESCE(m.marked_at,''),
+ CASE WHEN c.paused_at='' AND c.space_held_since='' AND i.staged_at>m.tasks_since THEN m.tasks_since ELSE '' END
+ FROM remote_imports i JOIN peer_contacts c ON c.identity_key=?1 AND c.unpaired_at=''
+ LEFT JOIN ` + contactPins + ` r ON r.workspace=?1 AND r.person=1 AND r.key_id=?5
+ LEFT JOIN local_person_marks m ON m.contact=?1 AND m.pairing_epoch=c.pairing_epoch AND m.key_id=r.key_id
+ WHERE i.contact=?2 AND i.local_id=?3 AND i.remote_id=?4`

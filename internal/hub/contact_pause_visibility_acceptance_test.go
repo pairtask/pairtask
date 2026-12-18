@@ -53,6 +53,7 @@ func TestContactPauseHubAcceptancePauseStopsEitherLiveDirectionAndRefusesNewSend
 		t.Run(map[bool]string{true: "inbound", false: "outbound"}[inbound], func(t *testing.T) {
 			f := newAddressFixture(t)
 			f.joined(t)
+			signer := registerContactSigner(t, f.h, f.key)
 			f.run(t, func(context.Context, string) (net.Conn, error) { return nil, context.Canceled })
 			link, ok := f.h.claimLive(f.key, inbound)
 			messageSyncEqual(t, ok, true)
@@ -64,7 +65,7 @@ func TestContactPauseHubAcceptancePauseStopsEitherLiveDirectionAndRefusesNewSend
 			default:
 				t.Fatal("pause did not stop live link")
 			}
-			out = addressAwait(t, f.submit(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: f.key, ContactText: "blocked", MessageID: "blocked-send"}))
+			out = addressAwait(t, f.submit(signer.message("blocked-send", "blocked")))
 			messageSyncEqual(t, out.Code, "contact_paused")
 			rows, _, err := f.h.store.PeerMessages().Page(context.Background(), f.key, 0, 10)
 			messageWorkerOK(t, err)

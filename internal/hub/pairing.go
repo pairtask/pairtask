@@ -163,6 +163,7 @@ func (h *Hub) loadIdentity(ctx context.Context) string {
 		return identityProblem(err)
 	}
 	h.identity = id
+	h.sealIdentity.Store(id) // for session workers, which never read h.identity (#662)
 	h.publishIdentity(id)
 	return ""
 }

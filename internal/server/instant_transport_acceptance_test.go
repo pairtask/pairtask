@@ -86,7 +86,7 @@ func (p *instantPair) assertOneConnection(t *testing.T) {
 
 func (side instantSide) send(t *testing.T, id, text string) {
 	t.Helper()
-	response := side.f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend,
+	response := side.f.signedSend(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend,
 		ContactKey: side.key, MessageID: id, ContactText: text})
 	operatorEqual(t, "send accepted", response.Type, protocol.TypeOperatorContactResult)
 }
@@ -349,7 +349,7 @@ func TestInstantTransportAcceptancePrequeuedBacklogDrainsWithoutAnotherWake(t *t
 			key string
 		}{{p.inviter, p.joinerKey}, {p.joiner, p.inviterKey}} {
 			for n := 0; n < count; n++ {
-				_, err := side.f.st.PeerMessages().Queue(context.Background(), messaging.Outgoing{Contact: side.key, ID: fmt.Sprintf("backlog-%d", n), Text: "queued before connection", Now: time.Now()})
+				_, err := side.f.st.PeerMessages().Queue(context.Background(), signedQueuedContact(side.f, side.key, fmt.Sprintf("backlog-%d", n), "queued before connection"))
 				operatorNoError(t, err)
 			}
 		}

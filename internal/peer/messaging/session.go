@@ -488,6 +488,9 @@ func (s Session) decodeMessage(kind byte, frame []byte) (Message, error) {
 	if kind == FrameSealed && s.Version >= SealVersion {
 		return s.decodeSealed(frame)
 	}
+	if kind == FrameCopySealed && s.Version >= CopySealVersion {
+		return s.decodeCopySealed(frame)
+	}
 	if decode := frameDecoders[kind]; decode.version != 0 && s.Version >= decode.version {
 		m, err := decode.decode(frame)
 		if err != nil {

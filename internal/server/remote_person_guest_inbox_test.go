@@ -20,7 +20,7 @@ func TestRoomPersonCopyPastFullGuestInboxes(t *testing.T) {
 	host.personRoomChange("add_person", room)
 	post := roomOperatorMessage("for-guests", room)
 	post["mentions"] = []string{"worker@" + host.key, "stalled-one@" + host.key}
-	got := roomOperator(host.f.operatorFixture, post)
+	got := signedRoomOperator(host.f.operatorFixture, post)
 	operatorEqual(t, "host post", got.text("stage"), "accepted")
 	nextMessage(local)
 	person := guest.awaitPersonRoomCopy(room, "for-guests")

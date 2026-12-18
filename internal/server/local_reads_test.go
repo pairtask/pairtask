@@ -55,7 +55,7 @@ func TestLocalReadsLeaveOutTheOperator(t *testing.T) {
 	p := newInstantPair(t)
 	sides := p.sides()
 	sender, receiver := sides[0], sides[1]
-	r := sender.f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: sender.key, ContactText: "to their operator", MessageID: "to-operator"})
+	r := sender.f.signedSend(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: sender.key, ContactText: "to their operator", MessageID: "to-operator"})
 	operatorEqual(t, "operator send accepted", r.Type, protocol.TypeOperatorContactResult)
 	view := receiver.awaitRemoteView(t, func(m protocol.ContactMessageView) bool {
 		return m.ID == "to-operator" && m.Direction == messaging.DirIn

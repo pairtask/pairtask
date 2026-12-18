@@ -17,6 +17,7 @@ import (
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/internal/signing"
 	"github.com/pairtask/pairtask/internal/store"
 )
 
@@ -318,6 +319,11 @@ func TestPairedMentionsAcceptanceLiveReplyAppearsInBothPairedTabs(t *testing.T) 
 			reply := remote.read()
 			operatorEqual(t, "frozen peer agent also receives home answer", reply.Origin, protocol.OriginRemote)
 			operatorEqual(t, "peer delivery names replying home agent", reply.From, "home-a")
+			seal, err := protocol.DecodeSeal(reply.Seal)
+			operatorNoError(t, err)
+			operatorEqual(t, "reply signed as agent", seal.Header.SenderKind, signing.SenderAgent)
+			operatorEqual(t, "reply signer", seal.Header.SenderID, "home-a")
+			operatorEqual(t, "reply workspace", seal.Header.Workspace, peerSide.key)
 			pair.assertOneConnection(t)
 		})
 	}

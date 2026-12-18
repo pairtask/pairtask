@@ -13,6 +13,7 @@ import (
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/firstcontact"
 	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/store"
 )
 
@@ -34,6 +35,7 @@ func newPauseRemoteServer(t *testing.T, h *Hub, ctx context.Context, hold bool) 
 	db, err := store.Open(filepath.Join(t.TempDir(), "pause-remote.db"))
 	messageWorkerOK(t, err)
 	t.Cleanup(func() { db.Close() })
+	messageWorkerOK(t, db.InitIdentity(ctx, id.Fingerprint()))
 	key, at := h.identity.Fingerprint(), time.Now()
 	_, err = db.Commit(ctx, peer.PairingOutcome{OperationID: "remote-pair", InvitationID: "remote-invitation", IdentityKey: key, Name: "Peer", TranscriptID: make([]byte, 64), At: at})
 	messageWorkerOK(t, err)
@@ -138,6 +140,14 @@ func TestContactPauseHubSessionAcceptanceOutboundFenceSurvivesLiveHandoff(t *tes
 	messageSyncEqual(t, len(rows), 0)
 }
 
+func signedSessionOutgoing(t *testing.T, h *Hub, contact, id, body string) messaging.Outgoing {
+	t.Helper()
+	msg := registerContactSigner(t, h, contact).message(id, body)
+	seal, err := protocol.DecodeSeal(msg.Seal)
+	messageWorkerOK(t, err)
+	return messaging.Outgoing{Contact: contact, ID: id, Text: body, Now: seal.Header.CreatedAt, Seal: seal.Marshal()}
+}
+
 func TestContactPauseHubSessionAcceptanceDelayedStoredIsFencedAndFreshSessionReplays(t *testing.T) {
 	f := newAddressFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -148,6 +158,7 @@ func TestContactPauseHubSessionAcceptanceDelayedStoredIsFencedAndFreshSessionRep
 	f.h.SetPairing(PairingConfig{Clock: time.Now, Dial: func(ctx context.Context, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", remote.listener.Addr().String())
 	}})
+	out := signedSessionOutgoing(t, f.h, f.key, "in-flight", "stored remotely before pause")
 	_, live, err := f.h.dialSession(ctx, f.contact(t))
 	messageWorkerOK(t, err)
 	if live == nil {
@@ -156,7 +167,7 @@ func TestContactPauseHubSessionAcceptanceDelayedStoredIsFencedAndFreshSessionRep
 	addressAwait(t, remote.ready)
 	f.h.goLive(ctx, live)
 	t.Cleanup(func() { addressRelease(remote.release); cancel(); f.h.pair.workers.Wait() })
-	_, err = f.h.store.PeerMessages().Queue(ctx, messaging.Outgoing{Contact: f.key, ID: "in-flight", Text: "stored remotely before pause", Now: time.Now()})
+	_, err = f.h.store.PeerMessages().Queue(ctx, out)
 	messageWorkerOK(t, err)
 	f.h.SyncMessages(f.key)
 	addressAwait(t, remote.stored)

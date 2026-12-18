@@ -30,7 +30,7 @@ func TestHostedRoomsFollowOnlyThePerson(t *testing.T) {
 	}
 	post := func(id string) {
 		t.Helper()
-		r := roomOperator(host.f.operatorFixture, roomOperatorMessage(id, room))
+		r := signedRoomOperator(host.f.operatorFixture, roomOperatorMessage(id, room))
 		operatorEqual(t, "accepted", r.text("stage"), "accepted")
 		nextMessage(local)
 		mcpMessage(t, worker)

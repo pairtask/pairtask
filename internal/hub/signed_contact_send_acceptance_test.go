@@ -20,6 +20,12 @@ func signedContactSendFixture(t *testing.T) (*Hub, string, ed25519.PrivateKey, e
 	if problem := h.loadIdentity(context.Background()); problem != "" {
 		t.Fatal(problem)
 	}
+	signer := registerContactSigner(t, h, contact)
+	return h, contact, signer.person, signer.device
+}
+
+func registerContactSigner(t *testing.T, h *Hub, contact string) contactSendSigner {
+	t.Helper()
 	_, person, err := ed25519.GenerateKey(nil)
 	messageWorkerOK(t, err)
 	_, device, err := ed25519.GenerateKey(nil)
@@ -29,7 +35,7 @@ func signedContactSendFixture(t *testing.T) (*Hub, string, ed25519.PrivateKey, e
 	if out := h.operatorIdentity(context.Background(), nil, operatorRequest{uid: 0, msg: register}); out.Type != protocol.TypeOperatorIdentityResult {
 		t.Fatalf("operator's person key was not registered: %+v", out)
 	}
-	return h, contact, person, device
+	return contactSendSigner{h, contact, person, device}
 }
 
 type contactSendSigner struct {

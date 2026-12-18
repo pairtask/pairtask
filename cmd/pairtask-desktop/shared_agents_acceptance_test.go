@@ -22,13 +22,14 @@ func TestDesktopMCPAcceptanceSharedAgents(t *testing.T) {
 	private := f.b.connectAgent(t, "b-private")
 	f.b.shareAgents(t, f.identity, "b-worker")
 	t.Run("fresh_directory_and_message", func(t *testing.T) { f.expectFreshInbox(t) })
+	f.shareApp(t, f.bIdentity)
 	t.Run("send_and_reply", func(t *testing.T) {
 		question := f.sendToAgent(t, "b-worker", "question for B's worker")
 		got := awaitAgentMessage(t, worker, "question for B's worker")
 		if got.Origin != protocol.OriginRemote {
 			t.Fatalf("B's worker received origin %q", got.Origin)
 		}
-		if got.From != protocol.OperatorID {
+		if got.From != "claude-desktop" {
 			t.Fatalf("B's worker received sender %q", got.From)
 		}
 		if got.Remote == nil {
@@ -177,7 +178,7 @@ func (f *desktopMCPFixture) replyFromAgent(t *testing.T, agent *bridge.Client, i
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	reply, err := agent.SendMessage(ctx, bridge.SendRequest{To: protocol.OperatorID,
+	reply, err := agent.SendMessage(ctx, bridge.SendRequest{To: "claude-desktop",
 		InReplyTo: importedID, Text: "answer from B's worker"})
 	if err != nil {
 		t.Fatal(err)

@@ -93,7 +93,7 @@ func TestRemoteRoomPostAndAnswerThroughSendTool(t *testing.T) {
 		t.Fatalf("post sender: %+v", post.Remote)
 	}
 	question := roomOperatorMessage("tool-question", room)
-	operatorEqual(t, "question accepted", roomOperator(host.f.operatorFixture, question).text("stage"), "accepted")
+	operatorEqual(t, "question accepted", signedRoomOperator(host.f.operatorFixture, question).text("stage"), "accepted")
 	nextMessage(local)
 	copy := mcpMessage(t, worker)
 	if copy.Remote == nil || copy.Remote.Room != room {
@@ -128,7 +128,7 @@ func TestRemoteRoomRepliesKeepThreadForSecondGuest(t *testing.T) {
 	second := &sessionProbe{operatorPeer: sides[1].f.peer("second", protocol.Version)}
 	host, guest, local := remoteRoomPairFrom(t, sides, room, "first", "second")
 	host.shareRemoteAgents(t, "local") // a local agent's post goes only where it is shared
-	operatorEqual(t, "root accepted", roomOperator(host.f.operatorFixture, roomOperatorMessage("root", room)).text("stage"), "accepted")
+	operatorEqual(t, "root accepted", signedRoomOperator(host.f.operatorFixture, roomOperatorMessage("root", room)).text("stage"), "accepted")
 	nextMessage(local)
 	firstRoot, secondRoot := nextMessage(first), nextMessage(second)
 	operatorEqual(t, "local answer", roomSend(local, func() map[string]any {
@@ -163,7 +163,7 @@ func TestRemoteRoomCopiesQueueAfterNewEpoch(t *testing.T) {
 		_, err := host.f.db.Exec(q, host.key)
 		operatorNoError(t, err)
 	}
-	operatorEqual(t, "post accepted", roomOperator(host.f.operatorFixture, roomOperatorMessage("after-epoch", room)).text("stage"), "accepted")
+	operatorEqual(t, "post accepted", signedRoomOperator(host.f.operatorFixture, roomOperatorMessage("after-epoch", room)).text("stage"), "accepted")
 	nextMessage(local)
 	var epoch int64
 	operatorNoError(t, host.f.db.QueryRow(`SELECT pairing_epoch FROM peer_messages WHERE direction = 'out' AND message_id = 'after-epoch'`).Scan(&epoch))
@@ -181,7 +181,7 @@ func TestRemoteRoomCopiesSurviveFullOutbox(t *testing.T) {
 	const posts = 66
 	for i := range posts {
 		id := fmt.Sprintf("full-%02d", i)
-		r := roomOperator(host.f.operatorFixture, roomOperatorMessage(id, room))
+		r := signedRoomOperator(host.f.operatorFixture, roomOperatorMessage(id, room))
 		operatorEqual(t, id+": "+sessionJSON(r), r.text("stage"), "accepted")
 		got := nextMessage(local)
 		local.write(protocol.Message{Type: protocol.TypeAck, MessageID: got.MessageID, Stage: protocol.StageAdapterReceived})
