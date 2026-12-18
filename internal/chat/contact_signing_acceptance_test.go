@@ -12,6 +12,11 @@ import (
 
 func contactSigningFixture(t *testing.T) (protocol.ContactMessageView, signingView) {
 	t.Helper()
+	return contactSigningReviewFixture(t, nil)
+}
+
+func contactSigningReviewFixture(t *testing.T, ask *protocol.ReviewAsk) (protocol.ContactMessageView, signingView) {
+	t.Helper()
 	_, person, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -29,9 +34,9 @@ func contactSigningFixture(t *testing.T) (protocol.ContactMessageView, signingVi
 		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour)})
 	row := protocol.ContactMessageView{ID: "signed-contact-row", Contact: contact, Direction: "in",
 		CreatedAt: now, Text: "signed content", To: []string{"our-agent"},
-		ReplyID: "parent", ReplySide: protocol.ReplyByReceiver}
+		ReviewAsk: ask, ReplyID: "parent", ReplySide: protocol.ReplyByReceiver}
 	header := signing.Header{MessageID: row.ID, SenderKind: signing.SenderOperator, SenderID: protocol.OperatorID,
-		Workspace: contact, Recipients: (protocol.PeerLink{Receiver: own, To: row.To}).Recipients(),
+		Workspace: contact, Recipients: (protocol.PeerLink{Receiver: own, To: row.To, Review: protocol.WireReviewAsk(ask)}).Recipients(),
 		InReplyTo: "receiver:parent", CreatedAt: now, TextHash: signing.TextHash(row.Text)}
 	row.Seal = protocol.EncodeSeal(signing.Sign(device, []signing.Cert{cert}, personPublic, header))
 	view := signingView{own: own, roots: []protocol.SigningRoot{{KeyID: signing.KeyID(personPublic), Person: true,
@@ -99,5 +104,21 @@ func TestContactSigningAcceptanceChatBindsContactRecipientsAndReply(t *testing.T
 				t.Fatalf("changed signed contact field accepted: %+v", got)
 			}
 		})
+	}
+}
+
+func TestContactSigningAcceptanceChatBindsReview(t *testing.T) {
+	ask := &protocol.ReviewAsk{ReviewTarget: protocol.ReviewTarget{Forge: "github", Repository: "pairtask/pairtask", Change: "682"}, Base: "base", Head: "head", Scope: "security", Publish: true}
+	row, roots := contactSigningReviewFixture(t, ask)
+	if got := verifyContactRow(row, roots); got.State != signing.Verified {
+		t.Fatalf("intact signed review: %+v", got)
+	}
+	ask.Head = "replacement"
+	if got := verifyContactRow(row, roots); got.State != signing.Invalid {
+		t.Fatalf("changed head: %+v", got)
+	}
+	row.ReviewAsk = nil
+	if got := verifyContactRow(row, roots); got.State != signing.Invalid {
+		t.Fatalf("removed review: %+v", got)
 	}
 }

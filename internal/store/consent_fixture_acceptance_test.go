@@ -18,6 +18,9 @@ type consentLegacyAcceptor interface {
 
 func (f workspaceStoreFixture) consentAccept(t *testing.T, version int, m messaging.Message, now time.Time) (messaging.Answer, error) {
 	t.Helper()
+	if m.Review != nil {
+		m = signedAsk(m, 1, messageWorkspace(0))
+	}
 	a := any(f.db.PeerMessages())
 	if s, ok := a.(consentVersionAcceptor); ok {
 		return s.AcceptVersion(context.Background(), f.key, messaging.Arrival{Version: version, Message: m, At: now})

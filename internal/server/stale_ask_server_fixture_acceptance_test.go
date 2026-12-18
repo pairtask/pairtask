@@ -34,8 +34,10 @@ func staleReviewServer(t *testing.T, version int) *noticeGuidanceServer {
 	pins := stalePins()
 	m := messaging.Message{ID: "guidance-ask", N: 1, Text: "review pinned change", From: "requester", To: []string{"reviewer"}, CreatedAt: time.Now(),
 		Review: &messaging.ReviewAsk{Forge: "github", Repository: "pairtask/pairtask", Change: "259", Base: pins.Base, Head: pins.Head}}
-	_, err := f.st.PeerMessages().Accept(context.Background(), key, m, time.Now())
+	m = signedServerReview(t, f.st, id, m)
+	answer, err := f.st.PeerMessages().Accept(context.Background(), key, m, time.Now())
 	operatorNoError(t, err)
+	operatorEqual(t, "review staged", answer.Stored, true)
 	shared := f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpShare, ContactKey: key,
 		ContactAgents: []string{"reviewer"}, MessageID: "stale-share"})
 	operatorEqual(t, "reviewer shared", shared.Type, protocol.TypeOperatorContactResult)

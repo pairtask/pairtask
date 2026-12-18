@@ -18,7 +18,7 @@ func remoteAsk(id string) messaging.Message {
 	m := messageWire(id, 1)
 	m.From, m.To = "sender/@\nverbatim", []string{"reviewer"}
 	m.Review = &messaging.ReviewAsk{Forge: "github", Repository: "pairtask/pairtask", Change: "235", Base: "base-sha", Head: "head-sha", Scope: "security", Publish: true, Formal: true}
-	return m
+	return signedAsk(m, 1, messageWorkspace(0))
 }
 
 func reviewGrant(t *testing.T, db *store.Store, contact, mode string) {
@@ -161,23 +161,31 @@ func TestRemoteReviewAcceptanceDeclineCannotBeRevived(t *testing.T) {
 	pairEqual(t, got.State, store.ImportWithheld)
 }
 
-func TestRemoteReviewAcceptanceOldPeerWaitsWithoutDowngrade(t *testing.T) {
-	db, contact := messageFixture(t)
-	ctx := context.Background()
-	m := remoteAsk("outbound")
-	_, err := db.PeerMessages().Queue(ctx, messaging.Outgoing{Contact: contact, ID: m.ID, Text: m.Text, Now: messageAt, To: m.To, Review: m.Review})
-	pairOK(t, err)
-	for _, version := range []byte{1, 2, 3} {
-		rows, err := db.PeerMessages().Offer(ctx, contact, messageAt, routingLimit(version))
-		pairOK(t, err)
-		pairEqual(t, len(rows), 0)
-		pairEqual(t, messagePage(t, db.PeerMessages(), contact)[0].Refusal.Reason, messaging.ReasonPeerUpgrade)
-	}
-	rows, err := db.PeerMessages().Offer(ctx, contact, messageAt, routingLimit(4))
-	pairOK(t, err)
-	pairEqual(t, len(rows), 1)
-	if rows[0].Review == nil || *rows[0].Review != *m.Review {
-		t.Fatal("upgrade lost pinned request")
+func TestRemoteReviewAcceptanceOldPeerRefusesWithoutDowngrade(t *testing.T) {
+	for _, version := range []byte{1, 2, 3, 4, messaging.CopySealVersion, messaging.ReviewBindVersion} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
+			db, contact := messageFixture(t)
+			ctx := context.Background()
+			m := remoteAsk("outbound")
+			m.From = ""
+			m = signedAsk(m, 0, contact)
+			_, err := db.PeerMessages().Queue(ctx, messaging.Outgoing{Contact: contact, ID: m.ID, Text: m.Text, Now: messageAt, To: m.To, Review: m.Review, Seal: m.Seal})
+			pairOK(t, err)
+			rows, err := db.PeerMessages().Offer(ctx, contact, messageAt, routingLimit(version))
+			pairOK(t, err)
+			if version < messaging.ReviewBindVersion {
+				pairEqual(t, len(rows), 0)
+				pairEqual(t, messagePage(t, db.PeerMessages(), contact)[0].Refusal, messaging.Refuse(messaging.ReasonPeerTooOld))
+				rows, err = db.PeerMessages().Offer(ctx, contact, messageAt, routingLimit(messaging.ReviewBindVersion))
+				pairOK(t, err)
+				pairEqual(t, len(rows), 0)
+				return
+			}
+			pairEqual(t, len(rows), 1)
+			if rows[0].Review == nil || *rows[0].Review != *m.Review {
+				t.Fatal("offer lost pinned request")
+			}
+		})
 	}
 }
 

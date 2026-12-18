@@ -13,14 +13,18 @@ import (
 )
 
 func TestPairStatusSummaryAcceptanceSnapshotUsesStoredReviewsAndSync(t *testing.T) {
-	h, key := remoteHubFixture(t)
+	h, key, broker := reviewHubFixture(t)
 	ctx := context.Background()
 	remoteHubClient(t, h, "reviewer", 14)
 	remoteHubShare(t, h, key, "reviewer")
 	now := time.Now()
 	_, err := h.store.PeerMessages().SetReviewGrant(ctx, key, store.ReviewGrantChange{Agents: []string{"reviewer"}, Mode: store.ReviewAsk, Now: now})
 	messageWorkerOK(t, err)
-	remoteHubStage(t, h, key, messaging.Message{ID: "pending-review", N: 1, From: "remote-agent", To: []string{"reviewer"}, Review: &messaging.ReviewAsk{Forge: "github", Repository: "pairtask/pairtask", Change: "256", Base: "base", Head: "head"}})
+	m := messaging.Message{CreatedAt: now, Text: "from the paired workspace", ID: "pending-review", N: 1, From: "remote-agent", To: []string{"reviewer"}, Review: &messaging.ReviewAsk{Forge: "github", Repository: "pairtask/pairtask", Change: "256", Base: "base", Head: "head"}}
+	m.Seal = broker.seal(h.identity.Fingerprint(), m)
+	answer, err := h.store.PeerMessages().Accept(ctx, key, m, now)
+	messageWorkerOK(t, err)
+	messageSyncEqual(t, answer.Stored, true)
 	h.recordSync(key, "dial timeout", false)
 	snapshot := &protocol.PairingSnapshot{}
 	messageWorkerOK(t, h.contactsSnapshot(ctx, snapshot))
