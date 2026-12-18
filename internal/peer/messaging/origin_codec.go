@@ -26,7 +26,7 @@ var copySealedShape = shape{FrameCopySealed, 3}
 // EncodeCopySealed wraps a message frame with its relay's seal and its
 // author's.
 func EncodeCopySealed(inner, seal, origin []byte) ([]byte, error) {
-	if len(seal) == 0 || len(seal) > MaxSealBytes || len(origin) == 0 || len(origin) > MaxSealBytes {
+	if !sealSized(seal) || !sealSized(origin) {
 		return nil, fmt.Errorf("%w: copy seals", ErrProtocol)
 	}
 	return encode(FrameCopySealed, inner, seal, origin)
@@ -40,7 +40,7 @@ func DecodeCopySealed(frame []byte) (inner, seal, origin []byte, err error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if len(f[1]) == 0 || len(f[1]) > MaxSealBytes || len(f[2]) == 0 || len(f[2]) > MaxSealBytes {
+	if !sealSized(f[1]) || !sealSized(f[2]) {
 		return nil, nil, nil, fmt.Errorf("%w: copy seals", ErrProtocol)
 	}
 	if !wellFormedMessage(f[0]) {
@@ -86,3 +86,6 @@ func CopyFits(m Message) bool {
 	const fieldPrefix = 2
 	return 2+3*fieldPrefix+len(inner)+len(m.Seal)+len(m.Origin) <= MaxFrameBytes
 }
+
+// sealSized: a seal is there and within MaxSealBytes.
+func sealSized(seal []byte) bool { return len(seal) > 0 && len(seal) <= MaxSealBytes }

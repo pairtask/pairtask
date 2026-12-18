@@ -115,17 +115,11 @@ func (h *Hub) contactSealRefused(ctx context.Context, msg protocol.Message) *rou
 	if msg.Verification != nil {
 		return &routingError{protocol.ErrMalformedFrame, "verification is each recipient's own and cannot be sent"}
 	}
-	signed := protocol.SignedContactOp(msg.ContactOp)
 	if msg.ContactApp != "" {
 		return appSendRefused(msg)
 	}
-	switch {
-	case msg.Seal == "" && signed:
-		return errUnsigned()
-	case msg.Seal == "":
-		return nil
-	case !signed:
-		return &routingError{protocol.ErrMalformedFrame, "only a contact send, room post or review request carries a seal"}
+	if rerr := sealPresence(msg); rerr != nil || msg.Seal == "" {
+		return rerr
 	}
 	seal, rerr := h.ownOperatorSeal(ctx, msg.Seal)
 	if rerr != nil {
@@ -133,6 +127,18 @@ func (h *Hub) contactSealRefused(ctx context.Context, msg protocol.Message) *rou
 	}
 	if !contactSealSigns(seal, msg) {
 		return invalidSeal("the seal signs another message")
+	}
+	return nil
+}
+
+// sealPresence: what goes out carries a seal, and nothing else does.
+func sealPresence(msg protocol.Message) *routingError {
+	signed := protocol.SignedContactOp(msg.ContactOp)
+	switch {
+	case msg.Seal == "" && signed:
+		return errUnsigned()
+	case msg.Seal != "" && !signed:
+		return &routingError{protocol.ErrMalformedFrame, "only a contact send, room post or review request carries a seal"}
 	}
 	return nil
 }
@@ -298,8 +304,8 @@ func (h *Hub) stampPersonRoot(c *Client, m protocol.Message) protocol.Message {
 // here, when a person signed it: the relay that carried it never stands
 // in for that author's grant.
 func (h *Hub) stampCopyRoot(m protocol.Message) protocol.Message {
-	origin, err := protocol.DecodeSeal(m.Remote.Origin)
-	if err != nil || len(origin.Chain) != 1 || origin.Chain[0].Kind != signing.KindDevice {
+	origin, ok := personSigned(m.Remote.Origin)
+	if !ok {
 		return m
 	}
 	author := m.Remote.Contact
@@ -333,4 +339,13 @@ func appSendRefused(msg protocol.Message) *routingError {
 		return &routingError{protocol.ErrMalformedFrame, "contact_app names no app that may write here"}
 	}
 	return nil
+}
+
+// personSigned is the seal in text when a person's device signed it.
+func personSigned(text string) (signing.Seal, bool) {
+	seal, err := protocol.DecodeSeal(text)
+	if err != nil || len(seal.Chain) != 1 {
+		return signing.Seal{}, false
+	}
+	return seal, seal.Chain[0].Kind == signing.KindDevice
 }
