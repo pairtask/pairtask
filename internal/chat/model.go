@@ -70,6 +70,9 @@ type Options struct {
 	Seal func(protocol.Message) string
 	// SpaceAction runs a team space tab's commands (#500); nil offers none.
 	SpaceAction SpaceAction
+	// Files moves files shared with paired machines (#640); nil offers no
+	// /file.
+	Files FileTransfer
 	// Sidebar starts the chat with the conversations in a sidebar instead
 	// of the tab bar, on a terminal wide enough for it; SidebarChanged
 	// hears Ctrl+B turning it off or on, to keep the choice.
@@ -136,7 +139,8 @@ type Model struct {
 	exitCode  int
 	quitArmed bool
 	fatal     string
-	ctx       context.Context // cancelled on quit, ending any connection attempt
+	ctx       context.Context       // cancelled on quit, ending any connection attempt
+	files     *protocol.FilesResult // the files /file list last read
 	cancel    context.CancelFunc
 
 	nextReq int
@@ -416,6 +420,8 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 		return m.key(msg)
 	case diagramSavedMsg:
 		m.diagramSaved(msg)
+	case fileDoneMsg:
+		m.fileDone(msg)
 	}
 	return nil
 }

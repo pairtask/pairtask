@@ -247,6 +247,7 @@ var panelBuilders = map[string]func(*Model) []string{
 	panelReviews:     (*Model).reviewRows,
 	panelConsent:     (*Model).consentRows,
 	panelHeld:        func(m *Model) []string { return m.held.rows },
+	panelFiles:       (*Model).fileRows,
 }
 
 func (m *Model) panelRows(height int) []string {
