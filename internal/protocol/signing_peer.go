@@ -212,3 +212,23 @@ func CopyAuthorSender(m messaging.Message) string {
 	}
 	return agent
 }
+
+// SignedContactOp: a contact operation that sends something to the
+// paired workspace, and so carries the operator's seal (#662).
+func SignedContactOp(op string) bool {
+	return op == ContactOpSend || op == ContactOpRoomPost || op == ContactOpReviewAsk
+}
+
+// ContactSealText is the text a contact operation's seal signs: a review
+// request without a note goes with its default text.
+func ContactSealText(msg Message) string {
+	if msg.ContactOp == ContactOpReviewAsk && msg.ContactText == "" && msg.ReviewAsk != nil {
+		return ReviewAskText(*msg.ReviewAsk)
+	}
+	return msg.ContactText
+}
+
+// ReviewAskText is a review request's default text.
+func ReviewAskText(ask ReviewAsk) string {
+	return "Review request: " + ask.Repository + "#" + ask.Change
+}
