@@ -34,13 +34,14 @@ func pairedFiles(t *testing.T) filePair {
 	t.Helper()
 	a, _ := sessionFixtureFor(t, sealReceiver)
 	b, path := sessionFixtureFor(t, sessionContact)
+	sessionOK(t, b.InitIdentity(t.Context(), sealReceiver))
 	_, err := b.ClaimPendingFor(t.Context(), protocol.Recipient{AgentID: "worker", SessionID: "worker-session"}, 12)
 	sessionOK(t, err)
 	_, err = b.PeerMessages().Share(t.Context(), sessionContact, []string{"worker"}, sessionAt)
 	sessionOK(t, err)
 	f := filePair{fileSide(t, a, sealReceiver), fileSide(t, b, sessionContact), path}
-	if v := exchange(t, f.sender, f.receiver); v != m.OfferVersion {
-		t.Fatalf("negotiated %d, want %d", v, m.OfferVersion)
+	if v := exchange(t, f.sender, f.receiver); v != m.CopySealVersion {
+		t.Fatalf("negotiated %d, want %d", v, m.CopySealVersion)
 	}
 	return f
 }
@@ -50,7 +51,11 @@ func (f filePair) in() *store.PeerMessages  { return f.receiver.db.PeerMessages(
 func (f filePair) round(t *testing.T)       { t.Helper(); exchange(t, f.sender, f.receiver) }
 func (f filePair) offer(t *testing.T, data []byte) string {
 	t.Helper()
-	o, err := f.out().OfferFile(t.Context(), store.OfferFile{Contact: f.sender.about, From: "", To: []string{"worker"}, Content: bytes.NewReader(data), Label: oddFileLabel, MessageID: "binary", Text: "test", At: sessionAt})
+	o, err := f.out().OfferFile(t.Context(), store.OfferFile{Contact: f.sender.about, From: "", To: []string{"worker"}, Content: bytes.NewReader(data), Label: oddFileLabel, MessageID: "binary", Text: "test", At: sessionAt,
+		Sealer: func(_ string, msg m.Message) []byte {
+			signed, _ := sealOperatorMessage(t, msg, sealSigner{"file-person", "file-device", sessionContact})
+			return signed.Seal
+		}})
 	sessionOK(t, err)
 	if o.OfferID == "" {
 		t.Fatal("missing offer ID")

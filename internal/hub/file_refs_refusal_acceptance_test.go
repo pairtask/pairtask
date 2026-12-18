@@ -8,9 +8,9 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
-func refsOlderContact(t *testing.T) (*Hub, string) {
+func refsOlderContact(t *testing.T) contactSendSigner {
 	t.Helper()
-	h, contact := remoteHubFixture(t)
+	h, contact, person, device := signedContactSendFixture(t)
 	bound, err := h.store.PeerMessages().Admit(context.Background(), contact)
 	messageWorkerOK(t, err)
 	versioned, ok := any(bound).(interface {
@@ -20,7 +20,7 @@ func refsOlderContact(t *testing.T) (*Hub, string) {
 		t.Fatal("pairing cannot record negotiated version")
 	}
 	messageWorkerOK(t, versioned.SawVersion(context.Background(), 11))
-	return h, contact
+	return contactSendSigner{h, contact, person, device}
 }
 
 func refsRefusalFiles() []map[string]any {
@@ -44,7 +44,8 @@ func refsNoQueued(t *testing.T, h *Hub, contact string) {
 }
 
 func TestFileRefsRefusalAcceptanceAgentGetsExplicitOlderPeerReason(t *testing.T) {
-	h, contact := refsOlderContact(t)
+	signer := refsOlderContact(t)
+	h, contact := signer.h, signer.contact
 	agent := remoteHubClient(t, h, "sender", 31)
 	remoteHubShare(t, h, contact, agent.ID)
 	msg := workspaceMessage(contact, "refs-older-agent")
@@ -60,18 +61,18 @@ func TestFileRefsRefusalAcceptanceAgentGetsExplicitOlderPeerReason(t *testing.T)
 }
 
 func TestFileRefsRefusalAcceptanceOperatorGetsExplicitOlderPeerReason(t *testing.T) {
-	h, contact := refsOlderContact(t)
-	msg := protocol.Message{Type: protocol.TypeOperatorContact, ProtocolVersion: 31,
-		ContactOp: protocol.ContactOpSend, ContactKey: contact, ContactText: "metadata only", MessageID: "refs-older-operator"}
-	refsHubWithFiles(t, &msg, refsRefusalFiles())
+	signer := refsOlderContact(t)
+	h, contact := signer.h, signer.contact
+	msg := refsHubSignedMessage(t, signer, refsRefusalFiles())
 	refsUnsupported(t, h.operatorContact(context.Background(), nil, operatorRequest{uid: 0, msg: msg}))
 	refsNoQueued(t, h, contact)
 }
 
 func TestFileRefsRefusalAcceptancePlainOperatorSendStillWorks(t *testing.T) {
-	h, contact := refsOlderContact(t)
-	msg := protocol.Message{Type: protocol.TypeOperatorContact, ProtocolVersion: 31,
-		ContactOp: protocol.ContactOpSend, ContactKey: contact, ContactText: "plain message", MessageID: "plain-older-operator"}
+	signer := refsOlderContact(t)
+	h := signer.h
+	msg := signer.message("plain-older-operator", "plain message")
+	msg.ProtocolVersion = 31
 	out := h.operatorContact(context.Background(), nil, operatorRequest{uid: 0, msg: msg})
 	if out.Type != protocol.TypeOperatorContactResult {
 		t.Fatalf("plain operator send failed: type=%s code=%s", out.Type, out.Code)

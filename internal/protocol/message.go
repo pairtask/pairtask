@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/pairtask/pairtask/internal/peer/messaging"
 )
 
 // Frame types.
@@ -95,6 +97,22 @@ type Remote struct {
 	// AuthorPerson: the Author is a third workspace's person (#643), by
 	// the name that workspace gave itself, not an agent.
 	AuthorPerson bool `json:"author_person,omitempty"`
+	// Origin is the author's own seal a room copy carries (#662), as
+	// EncodeSeal writes it: its Seal is then the relay's, which binds it.
+	Origin string `json:"origin,omitempty"`
+	// Route is what the relay's seal binds of a room copy besides its
+	// room and reply: who it went to and who wrote it. Author and
+	// AuthorPerson above are only what to show.
+	Route *RemoteRoute `json:"route,omitempty"`
+}
+
+// RemoteRoute is a room copy as the relay that sent it signed it (#662).
+type RemoteRoute struct {
+	To       []string              `json:"to,omitempty"`
+	Assigned []string              `json:"assigned,omitempty"`
+	Operator bool                  `json:"operator,omitempty"`
+	Author   *messaging.RoomAuthor `json:"author,omitempty"`
+	Person   *messaging.RoomPerson `json:"person,omitempty"`
 }
 
 // Broadcast is the reserved recipient for messages to all connected agents.
@@ -166,9 +184,12 @@ const (
 	ErrForbidden             = "forbidden"
 	ErrInvalidReply          = "invalid_reply"
 	ErrUnsupportedOperation  = "unsupported_operation"
-	ErrOwnerBusy             = "owner_busy"
-	ErrInvalidState          = "invalid_state"
-	ErrInvalidMessage        = "invalid_message"
+	// ErrUnsignedRefused: what would leave this workspace carries no seal
+	// that verifies here (#662); nothing goes out unsigned.
+	ErrUnsignedRefused = "unsigned_refused"
+	ErrOwnerBusy       = "owner_busy"
+	ErrInvalidState    = "invalid_state"
+	ErrInvalidMessage  = "invalid_message"
 )
 
 // Recipient freezes broadcast membership at acceptance, including inbox ownership.
@@ -332,6 +353,16 @@ type Message struct {
 	ContactRead         []string            `json:"contact_read,omitempty"`          // operator_contact read: the received IDs shown
 	ContactTo           []string            `json:"contact_to,omitempty"`            // operator_contact send: the contact's agents it is to (#222)
 	ContactOperator     bool                `json:"contact_operator,omitempty"`      // operator_contact send: the contact's operator too, beside contact_to (#663)
+	// ContactParent is, for a room post to a paired workspace's room, the
+	// parent's ID there (#662): the post answers it, and the operator's
+	// seal names it as that workspace wrote it.
+	ContactParent string `json:"contact_parent,omitempty"`
+	// ContactApp is the app writing a contact send through this
+	// workspace's control plane, by its agent ID here, such as
+	// claude-desktop (#662). Its send goes as that agent's, signed by
+	// this workspace's broker: never as the operator, and never with the
+	// operator's own seal.
+	ContactApp string `json:"contact_app,omitempty"`
 	// operator_contact send also takes contact_epoch (#663): the pairing it was written under, 0 for any current one
 	ContactAgents      []string                 `json:"contact_agents,omitempty"`       // operator_contact share and unshare: this workspace's agents
 	ContactReviewGrant *ContactReviewGrant      `json:"contact_review_grant,omitempty"` // operator_contact review_grant (#235)

@@ -54,6 +54,25 @@ type roomPost struct {
 	author *RemoteRoomMember
 	// assigned are the remote members its tags assign.
 	assigned []RemoteRoomMember
+	// origin is the author's own seal for a guest's post this side relays
+	// (#662); a post of this side's own carries its seal in msg.
+	origin []byte
+}
+
+// postOrigin is the seal the post's copies carry as their author's: none
+// for this side's agent's own post, which the broker signs as it is.
+func (p roomPost) postOrigin() []byte {
+	if copySender(p) != "" {
+		return nil
+	}
+	if p.author != nil {
+		return p.origin
+	}
+	b, err := protocol.DecodeSealBytes(p.msg.Seal)
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 // Staged copies are bounded per workspace and in all, so a paused or
@@ -103,7 +122,8 @@ func stageRoomCopiesCounted(ctx context.Context, tx *sql.Tx, p roomPost) (staged
 	var out stagedPost
 	for contact, t := range a.targets(p.author) {
 		c := stagedCopy{contact: contact, id: p.msg.MessageID, room: p.msg.Room, from: copySender(p), text: text,
-			to: t.agents, person: t.person, assigned: assignedAt(p.assigned, contact), author: author, authorPerson: p.author.isPerson()}
+			to: t.agents, person: t.person, assigned: assignedAt(p.assigned, contact), author: author, authorPerson: p.author.isPerson(),
+			origin: p.postOrigin()}
 		staged, err := c.stageChecked(ctx, tx, p.msg)
 		if err != nil {
 			return stagedPost{}, err
@@ -140,6 +160,21 @@ func roomCopyAudience(ctx context.Context, tx *sql.Tx, p roomPost) (copyAudience
 }
 
 func (a copyAudience) empty() bool { return len(a.members) == 0 && len(a.persons) == 0 }
+
+// RoomReachesPeers reports whether a post to room now would be copied to
+// a paired workspace: an agent or person of one is in it (#662). "" is
+// no room.
+func (s *Store) RoomReachesPeers(ctx context.Context, room string) (bool, error) {
+	if room == "" {
+		return false, nil
+	}
+	members, err := roomAudience(ctx, s.db, room)
+	if err != nil {
+		return false, err
+	}
+	persons, err := roomPersons(ctx, s.db, room)
+	return !(copyAudience{members, persons}).empty(), err
+}
 
 // copyTarget is one workspace's part of a post: its agents, sorted, and
 // its person's generation, 0 for none.
@@ -224,6 +259,14 @@ func (c stagedCopy) stageChecked(ctx context.Context, tx *sql.Tx, post protocol.
 	}
 	if full, err := stagedFull(ctx, tx, c.contact, len(c.text)); full || err != nil {
 		return false, err
+	}
+	if c.from == "" { // a relay's copy needs a version that carries its author's seal (#662): its members miss it
+		switch err := copiesCarriedTo(ctx, tx, c.contact); {
+		case errors.Is(err, ErrPeerTooOld):
+			return false, nil
+		case err != nil:
+			return false, err
+		}
 	}
 	if c.reply, err = copyReply(ctx, tx, c.contact, post.InReplyTo); err != nil {
 		return false, err
@@ -361,28 +404,23 @@ type stagedCopy struct {
 	reply                         messaging.ReplyRef
 	person                        uint64
 	authorPerson                  bool
+	origin                        []byte
 }
 
 // stage keeps the copy under the contact's current pairing; a copy staged
 // already stays as it was.
 func (c stagedCopy) stage(ctx context.Context, tx *sql.Tx, at time.Time) error {
 	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO room_copies_pending (contact, pairing_epoch, message_id, room, from_agent, text,
-    to_agents, assigned, author_contact, author_label, author_agent, reply_id, reply_author, staged_at, to_person, author_person)
-VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
+    to_agents, assigned, author_contact, author_label, author_agent, reply_id, reply_author, staged_at, to_person, author_person, origin)
+VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
 		c.contact, c.id, c.room, c.from, c.text, strings.Join(c.to, "\n"), strings.Join(c.assigned, "\n"),
-		c.author.Contact, c.author.Label, c.author.Agent, c.reply.ID, int(c.reply.Author), msgStamp(at), int64(c.person), c.authorPerson)
+		c.author.Contact, c.author.Label, c.author.Agent, c.reply.ID, int(c.reply.Author), msgStamp(at), int64(c.person), c.authorPerson, nilIfEmpty(c.origin))
 	return err
-}
-
-// signed: the copy goes as this side's agent's own, which the broker key
-// signs; operator, relayed and pairtask notices go unsigned.
-func (c stagedCopy) signed() bool {
-	return c.from != "" && c.from != messaging.SystemSender && c.author.Agent == ""
 }
 
 // message is the copy as it is queued.
 func (c stagedCopy) message() messaging.Message {
-	m := messaging.Message{ID: c.id, Text: c.text, From: c.from, To: c.to, Room: c.room, Assigned: c.assigned, ReplyTo: c.reply}
+	m := messaging.Message{ID: c.id, Text: c.text, From: c.from, To: c.to, Room: c.room, Assigned: c.assigned, ReplyTo: c.reply, Origin: c.origin}
 	if c.author.Contact != "" {
 		author := c.author
 		m.Author = &author
@@ -412,8 +450,9 @@ const drainBatch = 32
 
 // DrainRoomCopies moves staged copies into their outboxes, each
 // workspace's oldest first, at most drainBatch per workspace a call.
-// sealer signs a copy of this side's agent's own post; nil leaves copies
-// unsigned, as operator and relayed posts always are.
+// sealer signs each copy: this side's agent's own post as the agent's,
+// any other as this side's relay of it (#662); nil, without a workspace
+// identity, leaves them unsigned.
 func (s *Store) DrainRoomCopies(ctx context.Context, sealer PeerSealer, now time.Time) (RoomCopyDrain, error) {
 	contacts, err := queryStrings(ctx, s.db, `SELECT DISTINCT contact FROM room_copies_pending ORDER BY contact`)
 	if err != nil {
@@ -469,7 +508,7 @@ func appendOnce(list []string, s string) []string {
 }
 
 // definiteRefusals end a copy: it can never be queued.
-var definiteRefusals = []error{ErrUnpaired, ErrUnpairedByThem, ErrRoomsUnsupported, ErrRoomPeopleUnsupported, messaging.ErrNotShared,
+var definiteRefusals = []error{ErrUnpaired, ErrUnpairedByThem, ErrRoomsUnsupported, ErrRoomPeopleUnsupported, ErrPeerTooOld, messaging.ErrNotShared,
 	messaging.ErrUnknownContact, messaging.ErrInvalid, messaging.ErrConflict, errCopyStale}
 
 // errCopyStale is a copy staged under a pairing that has since ended.
@@ -483,7 +522,7 @@ func definiteRefusal(err error) bool {
 // first.
 func (s *Store) stagedCopies(ctx context.Context, contact string) ([]stagedCopy, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT contact, pairing_epoch, message_id, room, from_agent, text, to_agents, assigned,
-    author_contact, author_label, author_agent, reply_id, reply_author, to_person, author_person FROM room_copies_pending WHERE contact = ?
+    author_contact, author_label, author_agent, reply_id, reply_author, to_person, author_person, origin FROM room_copies_pending WHERE contact = ?
 ORDER BY staged_at, rowid LIMIT ?`, contact, drainBatch)
 	if err != nil {
 		return nil, err
@@ -495,7 +534,7 @@ ORDER BY staged_at, rowid LIMIT ?`, contact, drainBatch)
 		var to, assigned string
 		var author int
 		if err := rows.Scan(&c.contact, &c.epoch, &c.id, &c.room, &c.from, &c.text, &to, &assigned,
-			&c.author.Contact, &c.author.Label, &c.author.Agent, &c.reply.ID, &author, &c.person, &c.authorPerson); err != nil {
+			&c.author.Contact, &c.author.Label, &c.author.Agent, &c.reply.ID, &author, &c.person, &c.authorPerson, &c.origin); err != nil {
 			return nil, err
 		}
 		c.to, c.assigned, c.reply.Author = splitList(to), splitList(assigned), byte(author)
@@ -552,9 +591,7 @@ func (d *drainer) queueCopy(ctx context.Context, tx *sql.Tx, c stagedCopy) error
 	}
 	o := outgoing{key: messageKey{c.contact, messaging.DirOut, m.ID}, m: m, now: d.now, localID: m.ID, waits: true,
 		system: m.From == messaging.SystemSender}
-	if c.signed() {
-		o.sealer = d.sealer // the broker key signs only for this side's agents
-	}
+	o.sealer = d.sealer // every copy is signed (#662): its agent's, or a relay's beside its author's own
 	_, err = queueIn(ctx, tx, o)
 	return err
 }
@@ -611,7 +648,11 @@ func stageGuestPost(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg proto
 		return nil, nil
 	}
 	author := &RemoteRoomMember{Room: msg.Room, Contact: imp.Contact, Agent: imp.Sender}
-	return stageRoomCopies(ctx, tx, roomPost{msg: msg, author: author})
+	origin, _, err := currentSeals(ctx, tx, messageKey{imp.Contact, messaging.DirIn, imp.RemoteID})
+	if err != nil {
+		return nil, err
+	}
+	return stageRoomCopies(ctx, tx, roomPost{msg: msg, author: author, origin: origin})
 }
 
 // A room copy addressed to both this person and their agents has one

@@ -19,6 +19,7 @@ func TestDesktopUnreadNoticeAcceptanceAcrossTools(t *testing.T) {
 	bKey, joined := pairDesktopNoticePeer(t, f, f.b)
 	assertDesktopNotice(t, joined, 0, "")
 	nameDesktopContact(t, f, bKey, "Zulu")
+	f.shareApp(t, bKey)
 	f.b.call(t, protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend,
 		ContactKey: f.identity, ContactText: "B private body"})
 	awaitDesktopInbound(t, f, bKey, "B private body")

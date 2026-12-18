@@ -58,7 +58,7 @@ func (h *Hub) admit(ctx context.Context, contact string) (messaging.Store, error
 	if err != nil {
 		return nil, err
 	}
-	return s, nil
+	return s.WithSealer(h.workerSealer()), nil // admit runs on session workers, never the hub goroutine
 }
 
 // errSpaceHeld is errSpacePaused when paused, else nil.

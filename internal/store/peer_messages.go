@@ -71,9 +71,19 @@ type PeerMessages struct {
 	own    *ownPresence // this node's kind and readers, shared (#497)
 	roster *joinRoster  // the verified maps' answer for join requests, shared (#628)
 	files  string       // where offered and received files are kept (#640); "" for none
+	// sealer signs, at offer, pairtask's own notices queued before they
+	// were signed (#662); set on a bound store by the hub, which holds the
+	// broker key.
+	sealer PeerSealer
 }
 
 var _ messaging.Store = (*PeerMessages)(nil)
+
+// WithSealer gives a bound store the broker's sealer for its notices.
+func (p *PeerMessages) WithSealer(sealer PeerSealer) *PeerMessages {
+	p.sealer = sealer
+	return p
+}
 
 // PeerMessages is the messaging store over this database.
 func (s *Store) PeerMessages() *PeerMessages {
@@ -262,6 +272,7 @@ var newChecks = []func(context.Context, *sql.Tx, outgoing) error{
 	func(ctx context.Context, tx *sql.Tx, o outgoing) error { return o.senderMaySpeak(ctx, tx) },
 	refsCarried,
 	offersCarried,
+	copiesCarried,
 	roomsCarried,
 	everyoneCarried,
 	outboxRoom,
@@ -277,6 +288,10 @@ func (o outgoing) admitted(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// ErrNotSigned: a message that must be signed couldn't be (#662), such as
+// an app's send on a broker without a workspace key; it never goes.
+var ErrNotSigned = errors.New("this message can't be signed here, so it isn't sent")
+
 // queueNew queues a new message with the next sequence, and records the
 // review request it is, if it is one.
 func queueNew(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error) {
@@ -287,7 +302,15 @@ func queueNew(ctx context.Context, tx *sql.Tx, o outgoing) (messaging.Row, error
 	m := o.m
 	m.N, m.CreatedAt = n, o.now.UTC()
 	if len(m.Seal) == 0 && o.sealer != nil {
-		m.Seal = o.sealer(o.key.contact, m)
+		if m.Seal = o.sealer(o.key.contact, m); len(m.Seal) == 0 {
+			return messaging.Row{}, ErrNotSigned
+		}
+	}
+	if err := sealsCarried(ctx, tx, o.key.contact, m); err != nil {
+		return messaging.Row{}, err
+	}
+	if len(m.Origin) > 0 && !messaging.CopyFits(m) {
+		return messaging.Row{}, fmt.Errorf("%w: too large to carry with both its seals", messaging.ErrInvalid)
 	}
 	if err := insertMessage(ctx, tx, newRow{key: o.key, m: m, now: o.now, localID: o.localID}); err != nil {
 		return messaging.Row{}, err
@@ -512,10 +535,21 @@ func (p *PeerMessages) Offer(ctx context.Context, contact string, now time.Time,
 		if err := holdForUpgrade(ctx, tx, contact, carried); err != nil {
 			return err
 		}
+		// Offers end first, so a message refused below for any reason never
+		// leaves a grant standing (#662).
+		if err := endUncarriedOffers(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
+			return err
+		}
 		if err := endUncarriedRefs(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
 			return err
 		}
-		if err := endUncarriedOffers(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
+		if err := endUnsealed(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
+			return err
+		}
+		if err := p.sealOrEnd(ctx, tx, contact); err != nil {
+			return err
+		}
+		if err := endUncarriedCopies(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
 			return err
 		}
 		rows, err := queryRows(ctx, tx, `WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+`

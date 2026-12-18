@@ -171,3 +171,18 @@ func cacheAcceptanceTextChecks(t *testing.T, text string, checks map[string]bool
 		}
 	}
 }
+
+func TestChatCompactSentStatus(t *testing.T) {
+	m, e := cacheAcceptanceEntry(t)
+	e.direction = "sent"
+	claim := protocol.Claim{AgentID: "codex-1", Task: "reply", Role: protocol.RoleOwner, State: protocol.ClaimDone}
+	set := protocol.ClaimSet{OperatorMessageID: e.msg.MessageID, ClaimPage: protocol.ClaimPage{Claims: []protocol.Claim{claim}}}
+	m.claims.set(&protocol.OperatorSnapshot{Claims: []protocol.ClaimSet{set}})
+	wm := protocol.Watermark{Epoch: "e", Revision: 1}
+	e.applyStage(protocol.RecipientStage{AgentID: "codex-1", Stage: protocol.StageAgentAcknowledged}, wm)
+	e.applyStage(protocol.RecipientStage{AgentID: "claude-1", Stage: protocol.StageAdapterReceived}, wm)
+	const want = "✓ codex-1 took it · done · seen by codex-1 · claude-1 received"
+	if got := ansi.Strip(m.sentStatus(e)); got != want {
+		t.Fatalf("receipt line %q, want %q", got, want)
+	}
+}

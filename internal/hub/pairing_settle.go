@@ -44,9 +44,7 @@ func (h *Hub) settleSoon(ctx context.Context, id string) {
 	if after == nil {
 		after = time.After
 	}
-	h.pair.workers.Add(1)
-	go func() {
-		defer h.pair.workers.Done()
+	h.pair.workers.Go(func() { // refused once shutdown began: nothing to release
 		var elapsed time.Duration
 		for _, at := range SettleSoon {
 			select {
@@ -59,7 +57,7 @@ func (h *Hub) settleSoon(ctx context.Context, id string) {
 				return
 			}
 		}
-	}()
+	})
 }
 
 // settleSoonPass queues one early pass; false once the join is settled,
@@ -239,9 +237,7 @@ func (h *Hub) startSettleWorker(ctx context.Context) {
 		ticker = time.NewTicker(SettleInterval)
 		tick = ticker.C
 	}
-	h.pair.workers.Add(1)
-	go func() {
-		defer h.pair.workers.Done()
+	if !h.pair.workers.Go(func() {
 		if ticker != nil {
 			defer ticker.Stop()
 		}
@@ -255,7 +251,9 @@ func (h *Hub) startSettleWorker(ctx context.Context) {
 			}
 			h.drainSettle(ctx)
 		}
-	}()
+	}) {
+		stopTicker(ticker) // shutdown began: no worker
+	}
 }
 
 // queueAutomatic queues candidates within the window and their backoff.
@@ -582,8 +580,8 @@ func (h *Hub) contactView(c peer.Contact, confirmed bool, counts contactCounts, 
 		Destination: c.Destination, EstablishedAt: c.EstablishedAt, Joined: c.Joined, Invited: c.Invited,
 		Confirmed: confirmed, LocalName: c.LocalName, Dials: own != "" && dials(c, own), PausedAt: pausedAt(c),
 		SpaceManaged: counts.managed[c.IdentityKey], MadeBySpace: counts.madeBy[c.IdentityKey], MachineName: counts.names[c.IdentityKey], GivenName: counts.givenName(c),
-		Summary:      contactSummary(h.contactSyncView(c.IdentityKey), counts, c.IdentityKey),
-		Acks:         ackView(counts.acks, c.IdentityKey)}
+		Summary: contactSummary(h.contactSyncView(c.IdentityKey), counts, c.IdentityKey),
+		Acks:    ackView(counts.acks, c.IdentityKey)}
 	if !c.DestinationAt.IsZero() {
 		at := c.DestinationAt
 		view.DestinationAt = &at

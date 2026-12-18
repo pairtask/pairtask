@@ -87,13 +87,27 @@ func (h *Hub) checkSeal(ctx context.Context, msg protocol.Message, scope store.O
 		return &routingError{protocol.ErrMalformedFrame, "verification is each recipient's own and cannot be sent"}
 	}
 	if msg.Seal == "" {
-		return nil
+		return h.unsignedStaysHere(ctx, msg)
 	}
 	seal, rerr := h.ownOperatorSeal(ctx, msg.Seal)
 	if rerr != nil {
 		return rerr
 	}
 	return sealSigns(seal, msg, scope)
+}
+
+// unsignedStaysHere refuses an unsigned operator post that a paired
+// workspace would get a copy of (#662): nothing goes out unsigned. One
+// that stays among this workspace's own agents passes, as before.
+func (h *Hub) unsignedStaysHere(ctx context.Context, msg protocol.Message) *routingError {
+	out, err := h.store.RoomReachesPeers(ctx, msg.Room)
+	switch {
+	case err != nil:
+		return h.persistenceError(msg.MessageID, err)
+	case out:
+		return errUnsigned()
+	}
+	return nil
 }
 
 // ownOperatorSeal reads a seal from this workspace's own operator client:

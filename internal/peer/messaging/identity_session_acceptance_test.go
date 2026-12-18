@@ -13,9 +13,9 @@ type identityEnabled struct{ *store.PeerMessages }
 
 func (identityEnabled) ExchangesIdentity() bool { return true }
 
-// A default store supports file offers, but never negotiates the
+// A default store keeps original seals, but never negotiates the
 // experimental identity phase. Room-only peers must still agree on v15.
-func TestIdentityExchangeDefaultsToOfferVersion(t *testing.T) {
+func TestIdentityExchangeDefaultsToCopySealVersion(t *testing.T) {
 	for _, tc := range []struct{ offer, want byte }{
 		{15, messaging.RoomVersion},
 		{16, messaging.RoomJoinVersion},
@@ -24,7 +24,8 @@ func TestIdentityExchangeDefaultsToOfferVersion(t *testing.T) {
 		{19, messaging.RoomMemberVersion},
 		{20, messaging.EveryoneVersion},
 		{21, messaging.OfferVersion},
-		{22, messaging.OfferVersion},
+		{22, messaging.CopySealVersion},
+		{23, messaging.CopySealVersion},
 	} {
 		db, _ := sessionFixture(t)
 		bound, err := db.PeerMessages().Admit(context.Background(), sessionContact)

@@ -34,12 +34,9 @@ func (h *Hub) contactReviewAsk(ctx context.Context, req operatorRequest, auditID
 	if rerr := supersedesID(ask.Supersedes); rerr != nil {
 		return protocol.Message{}, rerr
 	}
-	text := msg.ContactText
-	if text == "" {
-		text = "Review request: " + ask.Repository + "#" + ask.Change
-	}
+	text := protocol.ContactSealText(msg)
 	row, advice, err := h.store.OperatorReviewAsk(ctx, store.ContactSend{OperationID: msg.MessageID, Contact: msg.ContactKey, Text: text,
-		To: msg.ContactTo, Review: wireAsk(ask), Supersedes: ask.Supersedes, AuditID: auditID, Now: h.contactNow()})
+		To: msg.ContactTo, Review: wireAsk(ask), Supersedes: ask.Supersedes, AuditID: auditID, Now: h.contactNow(), Seal: sealBytes(msg.Seal)})
 	if err != nil {
 		return protocol.Message{}, err
 	}

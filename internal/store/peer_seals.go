@@ -72,21 +72,46 @@ const currentSealWhere = `contact = ?1 AND pairing_epoch = ` + currentEpochOf1 +
 // pairing; the same message again with another seal is a conflict, and
 // none keeps whatever is stored.
 func keepSeal(ctx context.Context, tx *sql.Tx, key messageKey, seal []byte) error {
+	return keepSeals(ctx, tx, key, seal, nil)
+}
+
+// keepSeals keeps a message's seal and, for a relayed copy, its author's
+// original seal beside it (#662); the same message again must bring the
+// same two.
+func keepSeals(ctx context.Context, tx *sql.Tx, key messageKey, seal, origin []byte) error {
 	if len(seal) == 0 {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO peer_message_seals (contact, pairing_epoch, direction, message_id, seal)
-		VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4) ON CONFLICT DO NOTHING`, key.contact, key.direction, key.id, seal); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO peer_message_seals (contact, pairing_epoch, direction, message_id, seal, origin)
+		VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING`, key.contact, key.direction, key.id, seal, nilIfEmpty(origin)); err != nil {
 		return err
 	}
-	held, err := currentSeal(ctx, tx, key)
+	held, heldOrigin, err := currentSeals(ctx, tx, key)
 	if err != nil {
 		return err
 	}
-	if !slices.Equal(held, seal) {
+	if !slices.Equal(held, seal) || !slices.Equal(heldOrigin, origin) {
 		return fmt.Errorf("%w: the same message with another seal", messaging.ErrConflict)
 	}
 	return nil
+}
+
+// nilIfEmpty stores no bytes as NULL.
+func nilIfEmpty(b []byte) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return b
+}
+
+// currentSeals are the seal and original seal kept for key in the
+// contact's current pairing, nil for none.
+func currentSeals(ctx context.Context, q rowQuerier, key messageKey) (seal, origin []byte, err error) {
+	err = q.QueryRowContext(ctx, `SELECT seal, origin FROM peer_message_seals WHERE `+currentSealWhere, key.contact, key.direction, key.id).Scan(&seal, &origin)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil
+	}
+	return seal, origin, err
 }
 
 // currentSeal is the seal kept for key in the contact's current pairing,
@@ -108,8 +133,8 @@ func epochOf(epoch int64) int64 { return max(epoch, 1) }
 func withSeals(ctx context.Context, q rowQuerier, rows []messaging.Row) error {
 	for i := range rows {
 		r := &rows[i]
-		err := q.QueryRowContext(ctx, `SELECT seal, downgraded FROM peer_message_seals WHERE contact = ? AND pairing_epoch = ? AND direction = ? AND message_id = ?`,
-			r.Contact, epochOf(r.PairingEpoch), r.Direction, r.ID).Scan(&r.Seal, &r.SealDowngraded)
+		err := q.QueryRowContext(ctx, `SELECT seal, downgraded, origin FROM peer_message_seals WHERE contact = ? AND pairing_epoch = ? AND direction = ? AND message_id = ?`,
+			r.Contact, epochOf(r.PairingEpoch), r.Direction, r.ID).Scan(&r.Seal, &r.SealDowngraded, &r.Origin)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -194,7 +219,7 @@ func sealCheckFor(ctx context.Context, tx *sql.Tx, contact string) (sealCheck, e
 // sealBinds: the seal signs this message from this contact, to exactly the
 // recipients and reply the frame names.
 func sealBinds(seal signing.Seal, contact, own string, m messaging.Message) bool {
-	link, frame := sealFrame(contact, own, m)
+	link, frame := sealFrameFor(contact, own, m, seal)
 	return link.Binds(seal.Header) && seal.Matches(frame) == nil
 }
 

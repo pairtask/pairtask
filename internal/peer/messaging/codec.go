@@ -25,7 +25,7 @@ const (
 	// MaxVersion is the newest version a default store speaks.
 	// IdentityVersion is newer, offered only by a store that exchanges
 	// identity (off until the chat can show identity verdicts itself).
-	MaxVersion byte = 21 // OfferVersion
+	MaxVersion byte = 22 // CopySealVersion
 )
 
 // LiveVersion is the first version whose sessions can stay open;
@@ -114,6 +114,10 @@ type Message struct {
 	// Offers, version 21: the files among Files offered to the contact
 	// (#640); only with Files. Covered by Hash whenever there are any.
 	Offers []Offer `json:"offers,omitempty"`
+	// Origin, version 22: the author's own seal a relayed copy carries
+	// beside the relay's Seal, which binds it (#662). Like Seal, not part
+	// of Hash.
+	Origin []byte `json:"origin,omitempty"`
 }
 
 // ReplyRef names the message a reply answers: its ID in the namespace of
@@ -202,7 +206,7 @@ type wireFrame []byte
 func (f wireFrame) sized() bool { return len(f) >= 2 && len(f) <= MaxFrameBytes }
 
 func (f wireFrame) known() bool {
-	return f[0] == frameVersion && f[1] >= FrameHello && f[1] <= FramePullRefused
+	return f[0] == frameVersion && f[1] >= FrameHello && f[1] <= FrameCopySealed
 }
 
 // shape is a frame type and its exact number of fields.

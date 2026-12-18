@@ -24,7 +24,7 @@ func TestRoomPostReachesRemoteWithLocalMemberOffline(t *testing.T) {
 	host.remoteRoomMember("add", room, agent)
 	msg := roomOperatorMessage(id, room)
 	msg["payload"] = map[string]string{"text": "from the host"}
-	reply := roomOperator(host.f.operatorFixture, msg)
+	reply := signedRoomOperator(host.f.operatorFixture, msg)
 	operatorEqual(t, "host post: "+sessionJSON(reply), reply.text("stage"), "accepted")
 
 	got := remote.read()

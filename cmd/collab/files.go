@@ -3,6 +3,9 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -15,8 +18,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/personkey"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/safefile"
+	"github.com/pairtask/pairtask/internal/store"
 )
 
 const filesUsage = `usage: pairtask files offer CONTACT PATH [--to AGENT,AGENT] [--text TEXT] [--label NAME]
@@ -183,6 +189,9 @@ func (c filesCommand) offer(ctx context.Context, stdout, stderr io.Writer) error
 	if c.to != "" {
 		r.To = strings.Split(c.to, ",")
 	}
+	if req, err = c.signOffer(ctx, req, src); err != nil {
+		return err
+	}
 	conn, br, err := c.call.stream(ctx, req, src)
 	if err != nil {
 		return err
@@ -193,6 +202,54 @@ func (c filesCommand) offer(ctx context.Context, stdout, stderr io.Writer) error
 		return err
 	}
 	return c.write(stdout, resp)
+}
+
+// signOffer fixes the offer's IDs, expiry and executable judgment from
+// the file as read here and signs it (#662): nothing goes out unsigned,
+// so an operator without keys is told how to make them. src is read
+// through and left at its start.
+func (c filesCommand) signOffer(ctx context.Context, req protocol.Message, src io.ReadSeeker) (protocol.Message, error) {
+	seal, err := operatorSealer(ctx, c.call.socket)
+	if errors.Is(err, personkey.ErrNoKeys) {
+		return req, errors.New("nothing goes out unsigned: make your operator key first (pairtask operator identity init)")
+	}
+	if err != nil {
+		return req, fmt.Errorf("can't sign the offer: %w", err)
+	}
+	r := req.FilesRequest
+	if r.SHA256, r.Exec, err = readOffered(src, r.Label); err != nil {
+		return req, err
+	}
+	expires := time.Now().Add(messaging.FileRetention).UTC().Truncate(time.Millisecond)
+	r.MessageID, r.OfferID, r.Expires = uuid.NewString(), newOfferID(), &expires
+	req.Seal = seal(req)
+	return req, nil
+}
+
+// readOffered is the file's SHA-256 and whether it is an executable, as
+// the broker will judge it, with src back at its start.
+func readOffered(src io.ReadSeeker, label string) (string, bool, error) {
+	head := make([]byte, store.ExecSniffBytes)
+	n, err := io.ReadFull(src, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return "", false, err
+	}
+	h := sha256.New()
+	h.Write(head[:n])
+	if _, err := io.Copy(h, src); err != nil {
+		return "", false, err
+	}
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return "", false, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), store.IsExecutable(head[:n], label), nil
+}
+
+// newOfferID is a random offer ID, as the broker makes its own.
+func newOfferID() string {
+	b := make([]byte, messaging.OfferIDBytes)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // openOffered opens a regular file of at most 25 MiB.

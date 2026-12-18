@@ -110,6 +110,7 @@ func TestPairedTabAckAcceptanceHistoryReadsStoredHomeRouting(t *testing.T) {
 func TestPairedTabAckAcceptanceCallerCannotSupplyRecipientSession(t *testing.T) {
 	f := newPairedTabAckFixture(t)
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, MessageID: "forged-recipient-session", ContactKey: f.key, ContactText: "shared body", ContactHere: []string{f.agent.ID}, Recipients: []protocol.Recipient{{AgentID: f.agent.ID, SessionID: "caller-forged-session"}}}
+	msg.Seal = f.signer.message(msg.MessageID, msg.ContactText).Seal
 	response := f.h.operatorContact(context.Background(), f.clients, operatorRequest{uid: 0, msg: msg})
 	if response.Type == protocol.TypeError {
 		messageSyncEqual(t, response.Code, protocol.ErrMalformedFrame)
@@ -162,6 +163,7 @@ func TestPairedTabAckAcceptanceStoredHomeOperatorAndAgentNamesAreCanonical(t *te
 	f.h.connect(f.clients, extra)
 	messageSyncEqual(t, recv(t, extra).Type, protocol.TypeWelcome)
 	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, MessageID: "canonical-home-routing", ContactKey: f.key, ContactText: "ordinary text without tags", ContactHere: []string{f.agent.ID, extra.ID}, ContactOperatorHere: true}
+	msg.Seal = f.signer.message(msg.MessageID, msg.ContactText).Seal
 	response := f.h.operatorContact(context.Background(), f.clients, operatorRequest{uid: 0, msg: msg})
 	messageSyncEqual(t, response.Type, protocol.TypeOperatorContactResult)
 	f.delivery(t, msg.MessageID)

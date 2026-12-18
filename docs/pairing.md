@@ -150,6 +150,12 @@ these messages carry no authority. A person using two machines can
 receiving machine.
 When it replies to the message, the answer comes back to whoever wrote it and
 shows in the `⇄` tab, along with which agents acknowledged each message.
+When you post as a guest in a room, the host chooses who receives the post
+and reports which of its agents acknowledged it. For a message to named
+agents, only their acknowledgments count. The receiver discards an
+acknowledgment from outside that audience and continues syncing. Pending
+acknowledgments retry automatically when the two sides reconnect.
+
 In the tab, their agents show as `AGENT@WORKSPACE`, such as
 `codex-1@Office`, with the workspace named as you call it (`/pair name`), so
 they never read as yours. You still write to them as `@codex-1`.
@@ -318,10 +324,11 @@ Once both sides run a release with signed messages, what crosses the link carrie
   - Then type `/pair accept-key` in their tab. Tab after `accept-key` lists the keys waiting for your approval and fills one in whole; Enter approves it. With one key waiting, `/pair accept-key` alone accepts it; with several, name one: `/pair accept-key sha256:…`; with none, the command says so. From then on their messages show `signed by their operator`.
   - This is separate from `/pair accept KEY`, which accepts a *pairing request*. Accepting a person key says who signs; it grants no new authority: what that workspace may do here still comes from the pairing, `/pair share` and `/pair reviews`.
   - A new key later is shown again and is never accepted on its own.
-- **Each received message** shows its standing: `signed by their operator`, `signed: their workspace attests the agent`, `unsigned`, or `signature doesn't hold`. One you sent shows `sent unsigned` when the other side runs an older release.
+- **Each received message** shows its standing: `signed by their operator`, `signed: their workspace attests the agent`, `unsigned`, or `signature doesn't hold`.
+- **Nothing goes out unsigned.** Your messages carry your signature, your agents' carry this workspace's, and a room post's copy carries its author's beside the relaying workspace's. A message that can't be signed is refused here, with a reason, and never sent. Claude Desktop's extension writes as the app `claude-desktop`, signed by this workspace, never with your key.
 - **`/pair require-seals on`**, in their tab, refuses their unsigned messages from then on. `off` takes them again, marked unsigned. It's off by default while both sides upgrade.
 - **A workspace on an older release** can't sign. Its tab shows a red alert, `runs a version without signatures`, and `/pair status` says the same. Its messages keep arriving marked `unsigned`, even with `require-seals` on, which takes effect once it updates.
-  - **That workspace is told too.** Once, pairtask sends it a notice from its own sender, `pairtask`, never from you. The notice says why signing matters, how to update and to run `pairtask identity init`, with a link here. Their older chat shows it as text; newer chats draw it as a card. Your tab shows a card saying the notice was sent. It's sent again only if they go back to such a version after signing. No agent can use the name `pairtask`.
+  - **Nothing is sent to it** until it updates: a message to it would arrive with its signature stripped. Yours are refused here as `peer_too_old`, and the alert is how you know to ask them to update and run `pairtask identity init`. A room post's copy also needs a release that carries its author's signature; that workspace's members miss the post until it updates.
 - **A workspace that signed before and goes back to an older release** gets a red alert too, `went back to a version without signatures`. While `require-seals` is on, its messages are refused; `/pair require-seals off` takes them again, unsigned.
 
 ## Names

@@ -120,6 +120,7 @@ var afterSchemaSteps = []struct {
 	run  func(*sql.DB) error
 }{
 	{"add room people columns", addRoomPeopleColumns},
+	{"add original seal columns", addOriginColumns},
 	{"reset attention enforcement", resetAttentionEnforcement},
 	{"seed space refusals", seedSpaceRefusals},
 	{"classify space refusals", classifyRefusals},
@@ -129,6 +130,22 @@ var afterSchemaSteps = []struct {
 
 // addRoomPeopleColumns adds the person columns (#643) to room tables that
 // lack them; their tables exist only once afterTransition made them.
+// originColumns keep a relayed copy's original seal beside the relay's
+// (#662), received and staged; NULL for a message that is its author's own.
+var originColumns = []struct{ table, column, decl string }{
+	{"peer_message_seals", "origin", "BLOB"},
+	{"room_copies_pending", "origin", "BLOB"},
+}
+
+func addOriginColumns(db *sql.DB) error {
+	for _, c := range originColumns {
+		if err := addMissingColumn(db, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func addRoomPeopleColumns(db *sql.DB) error {
 	for _, c := range roomPeopleColumns {
 		if err := addMissingColumn(db, c); err != nil {

@@ -37,7 +37,9 @@ func TestControlFallbackAcceptanceRefusedMessageDialLearnsNoAddressPause(t *test
 	operatorNoError(t, err)
 	operatorNoError(t, bound.SawVersion(context.Background(), 9))
 	pauseServerContact(t, inviter, b.Identity.Fingerprint(), true)
-	reply := dialer.h.SubmitOperator(context.Background(), 0, protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: a.Identity.Fingerprint(), ContactText: "never imported", MessageID: "refused-then-control"})
+	req := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: a.Identity.Fingerprint(), ContactText: "never imported", MessageID: "refused-then-control"}
+	req.Seal = dialer.seal(req)
+	reply := dialer.h.SubmitOperator(context.Background(), 0, req)
 	operatorEqual(t, "outgoing queued", reply.Type, protocol.TypeOperatorContactResult)
 	awaitFallbackPeerState(t, dialer, a.Identity.Fingerprint())
 	operatorEqual(t, "one message dial and one control dial", calls.Load(), int32(2))
