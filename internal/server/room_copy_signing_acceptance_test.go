@@ -26,6 +26,12 @@ func copyPersonGrant(t *testing.T, receiver instantSide, ops ...string) {
 		if got := receiver.f.send(req); got.Type != protocol.TypeOperatorContactResult {
 			t.Fatalf("%s: %s %s", op, got.Type, got.Code)
 		}
+		if op == protocol.ContactOpAllowTasks {
+			// A seal carries whole milliseconds. Sign the next post strictly
+			// after the grant, even when both brokers run on this clock.
+			next := time.Now().Truncate(time.Millisecond).Add(time.Millisecond)
+			time.Sleep(time.Until(next))
+		}
 	}
 }
 
@@ -77,8 +83,6 @@ func TestRoomCopyHostOperatorDelegation(t *testing.T) {
 	}
 	post("before-grant", false)
 	copyPersonGrant(t, guest, protocol.ContactOpAllowTasks)
-	// Signed timestamps have millisecond precision and must follow the grant.
-	time.Sleep(2 * time.Millisecond)
 	post("with-grant", true)
 	copyPersonGrant(t, guest, protocol.ContactOpDenyTasks)
 	post("after-revoke", false)
