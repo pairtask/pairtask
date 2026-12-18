@@ -182,7 +182,12 @@ func (m *Model) leaveHostedCommand(fields []string) tea.Cmd {
 	room := fields[1]
 	req := protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpLeaveHosted, Room: room, ContactKey: key.contact}
 	if len(fields) == 2 {
-		req.RoomPerson = true
+		shown, ok := m.shownMembership(key, room)
+		if !ok {
+			m.status = "you aren't in #" + safe(room) + " on this machine, as its rooms were last listed"
+			return nil
+		}
+		req.RoomPerson, req.ContactEpoch, req.RoomGen = true, shown.hostEpoch, shown.hostGen
 		m.status = "leaving #" + safe(room) + "…"
 		return m.request(kindRoom, req)
 	}
@@ -194,6 +199,26 @@ func (m *Model) leaveHostedCommand(fields []string) tea.Cmd {
 	}
 	m.status = "taking " + safe(strings.Join(fields[2:], ", ")) + " out of #" + safe(room) + "…"
 	return tea.Batch(cmds...)
+}
+
+// shownMembership is the membership of room the person sees from tab k
+// (#664): the room tab's own, else the one the machine's rooms list. A
+// listing that leaves rooms out names only the pairing for one it lacks;
+// a broker that lists none names nothing, as before. ok is false when a
+// whole listing lacks the room: a leave sent then could end a membership
+// the person never saw.
+func (m *Model) shownMembership(k viewKey, room string) (viewKey, bool) {
+	if k.isHosted() && k.room == room {
+		return k, true
+	}
+	if !m.knowsHosted(contactKey(k.contact)) {
+		return viewKey{}, true
+	}
+	if tab := m.hostedTab(k.contact, room); tab != (viewKey{}) {
+		return tab, true
+	}
+	list := m.hosted[k.contact]
+	return viewKey{hostEpoch: list.Pairing}, list.Truncated
 }
 
 // hostedRooms are the rooms of the contact's that copies for you came

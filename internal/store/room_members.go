@@ -404,7 +404,7 @@ func applyPersonState(ctx context.Context, tx *sql.Tx, c personCopy) error {
 	if err != nil || !p.open() {
 		return err
 	}
-	_, err = leavePresence(ctx, tx, c.hostedRoom, c.at)
+	_, err = leavePresence(ctx, tx, presenceLeave{c.hostedRoom, 0, c.at})
 	return err
 }
 

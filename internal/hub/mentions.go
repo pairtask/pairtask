@@ -2,7 +2,9 @@ package hub
 
 import (
 	"slices"
+	"strings"
 
+	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/store"
 )
@@ -49,11 +51,22 @@ func mentionScope(_ protocol.Message, scope store.OperatorScope) bool {
 }
 
 func mentionInScope(id string, scope store.OperatorScope) *routingError {
-	if err := protocol.ValidateAgentID(id); err != nil {
+	if err := protocol.ValidateAgentID(taggedAgent(id)); err != nil {
 		return &routingError{protocol.ErrMalformedFrame, err.Error()}
 	}
 	if scope.Kind == store.ScopeGroup && !slices.Contains(scope.Members, id) {
 		return &routingError{protocol.ErrInvalidMention, id + " is not in the group"}
 	}
 	return nil
+}
+
+// taggedAgent is the agent ID a tag names: a paired machine's agent as
+// AGENT@KEY is checked apart from the machine's whole key, so an ID of
+// full length can be tagged there too (#659); any other tag is itself.
+func taggedAgent(tag string) string {
+	i := strings.LastIndex(tag, "@")
+	if i <= 0 || peer.ValidIdentityKey(tag[i+1:]) != nil {
+		return tag
+	}
+	return tag[:i]
 }
