@@ -38,7 +38,7 @@ const (
 // Signer is who a signature speaks for, and on what basis.
 type Signer struct {
 	SamePerson *SamePerson `json:"same_person,omitempty"`
-	Kind       string      `json:"kind"` // SenderAgent or SenderOperator
+	Kind       string      `json:"kind"` // SenderAgent, SenderOperator or SenderRelay
 	ID         string      `json:"id"`
 	Workspace  string      `json:"workspace_key_id"`
 	Basis      Basis       `json:"basis"`
@@ -168,11 +168,14 @@ const OperatorID = "operator"
 
 // claimBasis is the basis on which leaf may sign h, if any: a device
 // speaks only for its operator (under a person key), a workspace's broker
-// only for that workspace's agents and an agent key only for itself (both
-// under the workspace key itself).
+// only for that workspace's agents or as that workspace's relay, and an
+// agent key only for itself (both under the workspace key itself).
 func claimBasis(h Header, leaf Cert, rootKey ed25519.PublicKey) (Basis, bool) {
 	if leaf.Kind == KindDevice {
 		return BasisPerson, h.SenderKind == SenderOperator && h.SenderID == OperatorID
+	}
+	if h.SenderKind == SenderRelay {
+		return BasisWorkspace, leaf.Kind == KindBroker && KeyID(rootKey) == h.Workspace
 	}
 	if !workspaceAgent(h, rootKey) {
 		return "", false

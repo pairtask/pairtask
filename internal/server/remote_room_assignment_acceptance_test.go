@@ -21,7 +21,7 @@ func TestRemoteRoomMembershipAcceptanceQualifiedMentionAndGuestAnswer(t *testing
 
 	question := roomOperatorMessage(root, room)
 	question["mentions"] = []string{agent + "@" + host.key}
-	receipt := roomOperator(host.f.operatorFixture, question)
+	receipt := signedRoomOperator(host.f.operatorFixture, question)
 	operatorEqual(t, "question accepted", receipt.text("stage"), "accepted")
 	sameName := local.read()
 	operatorEqual(t, "local member sees question", sameName.MessageID, root)

@@ -16,7 +16,7 @@ func TestRemoteRoomPersonRetryPreservesMembershipGaps(t *testing.T) {
 	host, guest, local := remoteRoomPairFrom(t, sides, room, "worker")
 	send := func(id string) sessionWire {
 		t.Helper()
-		result := roomOperator(host.f.operatorFixture, roomOperatorMessage(id, room))
+		result := signedRoomOperator(host.f.operatorFixture, roomOperatorMessage(id, room))
 		operatorEqual(t, id, result.text("stage"), "accepted")
 		return result
 	}

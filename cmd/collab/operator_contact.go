@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/pairtask/pairtask/internal/personkey"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -49,6 +51,13 @@ func runOperatorContact(ctx context.Context, args []string, stdout, stderr io.Wr
 	call, req, code := parse(args, stderr)
 	if code != -1 {
 		return code
+	}
+	if protocol.SignedContactOp(req.ContactOp) {
+		var err error
+		if req, err = signContactOp(ctx, call.socket, req); err != nil {
+			fmt.Fprintln(stderr, "pairtask operator contact:", err)
+			return 1
+		}
 	}
 	resp, err := call.expect(ctx, req, expectation{protocol.TypeOperatorContactResult, "operator contact " + req.ContactOp}, stderr)
 	if err != nil {
@@ -202,4 +211,18 @@ func stateNote(m protocol.ContactMessageView) string {
 		return m.State
 	}
 	return fmt.Sprintf("%s(%s)", m.State, m.RefusalReason)
+}
+
+// signContactOp signs what goes to a paired workspace (#662): nothing goes
+// out unsigned, so an operator without keys is told to make them.
+func signContactOp(ctx context.Context, socket string, req protocol.Message) (protocol.Message, error) {
+	seal, err := operatorSealer(ctx, socket)
+	if errors.Is(err, personkey.ErrNoKeys) {
+		return req, errors.New("nothing goes out unsigned: make your operator key first (pairtask operator identity init)")
+	}
+	if err != nil {
+		return req, fmt.Errorf("can't sign: %w", err)
+	}
+	req.Seal = seal(req)
+	return req, nil
 }

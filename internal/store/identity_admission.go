@@ -59,11 +59,32 @@ ON CONFLICT (id) DO UPDATE SET mark = MAX(mark, excluded.mark)`, msgStamp(at))
 // sealFrame is what the seal must have signed for m to be what it says,
 // from contact to this side.
 func sealFrame(contact, own string, m messaging.Message) (protocol.PeerLink, signing.Frame) {
+	return sealFrameAs(contact, own, m, false)
+}
+
+// sealFrameFor is the link and frame seal must sign for m: a relay's,
+// only for a copy a relay may carry.
+func sealFrameFor(contact, own string, m messaging.Message, seal signing.Seal) (protocol.PeerLink, signing.Frame) {
+	relay := seal.Header.SenderKind == signing.SenderRelay
+	return sealFrameAs(contact, own, m, relay && protocol.RelayedCopy(m))
+}
+
+// sealFrameAs is the link and frame a seal must sign for m: as its
+// sender's own, or, for a relay's seal, as the contact relaying a room
+// post its operator or a guest wrote (#662), binding the person and the
+// author's seal it carries.
+func sealFrameAs(contact, own string, m messaging.Message, relay bool) (protocol.PeerLink, signing.Frame) {
 	kind, id := signing.SenderAgent, m.From
 	if m.From == "" {
 		kind, id = signing.SenderOperator, protocol.OperatorID
 	}
-	link := protocol.PeerLink{Contact: contact, Receiver: own, To: m.To, Operator: m.Operator, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Room: m.Room, Author: m.Author, Assigned: m.Assigned}
+	if relay {
+		link, frame := sealFrameAs(contact, own, m, false)
+		link.Person, link.Origin = m.Person, m.Origin
+		frame.SenderKind, frame.SenderID = signing.SenderRelay, protocol.CopyAuthorSender(m)
+		return link, frame
+	}
+	link := protocol.PeerLink{Contact: contact, Receiver: own, To: m.To, Operator: m.Operator, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Offers: m.Offers, Room: m.Room, Author: m.Author, Assigned: m.Assigned}
 	return link, signing.Frame{MessageID: m.ID, SenderKind: kind, SenderID: id, Text: m.Text, Addresses: []string{link.Address()}}
 }
 
@@ -87,7 +108,7 @@ type sealedMessage struct {
 // evidence and raises the mark, all in tx. refused is true for an invalid
 // seal; an unapproved or frozen lineage is stored as unverified.
 func admitByIdentity(ctx context.Context, tx *sql.Tx, s sealedMessage, h identity.Held) (bool, error) {
-	link, frame := sealFrame(s.contact, s.own, s.m)
+	link, frame := sealFrameFor(s.contact, s.own, s.m, s.seal)
 	if !link.Binds(s.seal.Header) {
 		return true, nil
 	}
@@ -213,7 +234,7 @@ func (p *PeerMessages) currentAdmission(ctx context.Context, contact, id string,
 	if err != nil {
 		return signing.Result{}, err
 	}
-	_, frame := sealFrame(contact, own, rows[0].Message)
+	_, frame := sealFrameFor(contact, own, rows[0].Message, seal)
 	result, _, err := judgeSeal(ctx, p.db, sealCase{seal, frame, h, identity.Clock{Now: identityNow, Mark: mark}})
 	return result, err
 }

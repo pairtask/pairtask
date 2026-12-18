@@ -73,7 +73,7 @@ const (
 var reasonClass = map[string]string{
 	ReasonInvalid: Terminal, ReasonTooLarge: Terminal, ReasonConflict: Terminal, ReasonTooOld: Terminal,
 	ReasonInboxFull: Transient, ReasonBusy: Transient, ReasonNotShared: Terminal, ReasonInvalidSeal: Terminal,
-	ReasonUnsigned: Terminal, ReasonRefsUnsupported: Terminal, ReasonOffersUnsupported: Terminal,
+	ReasonUnsigned: Terminal, ReasonRefsUnsupported: Terminal, ReasonOffersUnsupported: Terminal, ReasonPeerTooOld: Terminal,
 }
 
 // Refusal is why a message wasn't stored.

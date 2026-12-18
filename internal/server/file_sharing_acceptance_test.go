@@ -19,9 +19,14 @@ import (
 // lose the part of the body already buffered with the header.
 func sendFileBody(t *testing.T, f *redeemOperatorFixture, contact string, size int, body []byte) sessionWire {
 	t.Helper()
+	req := map[string]any{"type": "operator_files", "request_id": "upload", "files_request": map[string]any{"op": "offer", "contact": contact, "label": "résumé [1].dat", "size": size}}
+	return sendOfferFrame(t, f, req, body)
+}
+
+func sendOfferFrame(t *testing.T, f *redeemOperatorFixture, req any, body []byte) sessionWire {
+	t.Helper()
 	p := operatorDial(t, f.operator)
 	defer p.Close()
-	req := map[string]any{"type": "operator_files", "request_id": "upload", "files_request": map[string]any{"op": "offer", "contact": contact, "label": "résumé [1].dat", "size": size}}
 	wire, err := json.Marshal(req)
 	operatorNoError(t, err)
 	operatorNoError(t, p.SetDeadline(time.Now().Add(4*time.Second)))
@@ -42,11 +47,16 @@ func TestFilesSurfaceOperatorBody(t *testing.T) {
 		if size != len(body)+1 {
 			data = nil
 		}
-		reply := sendFileBody(t, f, contact, size, data)
+		req := fileRequest(contact, body)
+		req.FilesRequest.Size = int64(size)
+		req.Seal = f.seal(req)
+		reply := sendOfferFrame(t, f, req, data)
 		operatorEqual(t, "invalid length", reply.text("type"), "error")
 		operatorEqual(t, "failed upload left a grant", f.count("file_offers_out"), 0)
 	}
-	reply := sendFileBody(t, f, contact, len(body), body)
+	req := fileRequest(contact, body)
+	req.Seal = f.seal(req)
+	reply := sendOfferFrame(t, f, req, body)
 	if reply.text("type") != "operator_files_result" {
 		t.Fatalf("offer failed: %s", sessionJSON(reply))
 	}
@@ -63,6 +73,13 @@ func TestFilesSurfaceOperatorBody(t *testing.T) {
 	operatorEqual(t, "binary digest", o.SHA256, fmt.Sprintf("%x", sha256.Sum256(body)))
 	operatorEqual(t, "display label", o.Label, "résumé [1].dat")
 	operatorEqual(t, "operator needs no agent approval", o.State, "offered")
+	rows, _, err := f.st.PeerMessages().Page(t.Context(), contact, 0, 2)
+	operatorNoError(t, err)
+	operatorEqual(t, "one queued offer", len(rows), 1)
+	operatorEqual(t, "message ID", rows[0].ID, req.FilesRequest.MessageID)
+	seal, err := protocol.DecodeSealBytes(req.Seal)
+	operatorNoError(t, err)
+	operatorEqual(t, "original client seal", bytes.Equal(rows[0].Seal, seal), true)
 }
 
 func TestFilesSurfaceOperatorSessionRefusesStreams(t *testing.T) {

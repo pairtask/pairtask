@@ -12,6 +12,7 @@ import (
 
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 func messageJoinedContact(f *redeemOperatorFixture, remote, destination string) {
@@ -52,6 +53,15 @@ func awaitMessageDelivery(t *testing.T, s messaging.Store, contact, id string) {
 	}
 }
 
+// Seed the signed outbox directly so that setup does not wake the worker.
+func signedQueuedContact(f *redeemOperatorFixture, contact, id, text string) messaging.Outgoing {
+	f.t.Helper()
+	msg := protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSend, ContactKey: contact, MessageID: id, ContactText: text}
+	seal, err := protocol.DecodeSeal(f.seal(msg))
+	operatorNoError(f.t, err)
+	return messaging.Outgoing{Contact: contact, ID: id, Text: text, Now: seal.Header.CreatedAt, Seal: seal.Marshal()}
+}
+
 func TestMessageWorkerAcceptanceInviterWithoutAddressSendsOnJoinerSync(t *testing.T) {
 	var reverseDials atomic.Int32
 	cfg := redeemConfig()
@@ -68,9 +78,9 @@ func TestMessageWorkerAcceptanceInviterWithoutAddressSendsOnJoinerSync(t *testin
 	messageConfirm(inviter, joinerEP.Identity, 1)
 	messageJoinedContact(joiner, inviterEP.Identity.Fingerprint(), relayToPairing(t, inviter))
 	ctx := context.Background()
-	_, err = inviter.st.PeerMessages().Queue(ctx, messaging.Outgoing{Contact: joinerEP.Identity.Fingerprint(), ID: "from-inviter", Text: "reply without reverse address", Now: time.Now()})
+	_, err = inviter.st.PeerMessages().Queue(ctx, signedQueuedContact(inviter, joinerEP.Identity.Fingerprint(), "from-inviter", "reply without reverse address"))
 	operatorNoError(t, err)
-	_, err = joiner.st.PeerMessages().Queue(ctx, messaging.Outgoing{Contact: inviterEP.Identity.Fingerprint(), ID: "from-joiner", Text: "hello", Now: time.Now()})
+	_, err = joiner.st.PeerMessages().Queue(ctx, signedQueuedContact(joiner, inviterEP.Identity.Fingerprint(), "from-joiner", "hello"))
 	operatorNoError(t, err)
 	joiner.h.SyncMessages(inviterEP.Identity.Fingerprint())
 	awaitMessageDelivery(t, joiner.st.PeerMessages(), inviterEP.Identity.Fingerprint(), "from-joiner")

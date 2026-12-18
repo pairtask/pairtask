@@ -27,7 +27,7 @@ func TestRemoteRoomMembershipAcceptanceOnlyNewMessagesWhileMember(t *testing.T) 
 		t.Helper()
 		msg := roomOperatorMessage(id, room)
 		msg["payload"] = map[string]string{"text": id}
-		response := roomOperator(host.f.operatorFixture, msg)
+		response := signedRoomOperator(host.f.operatorFixture, msg)
 		operatorEqual(t, "operator room send "+id, response.text("stage"), "accepted")
 		operatorEqual(t, "local member receives "+id, local.frame().text("message_id"), id)
 	}

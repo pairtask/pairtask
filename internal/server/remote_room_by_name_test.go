@@ -55,7 +55,7 @@ func TestRemoteRoomCopyWaitsWhilePaused(t *testing.T) {
 	host.remoteRoomMember("add", room, "worker")
 	pauseServerContact(t, host.f, host.key, true)
 	msg := roomOperatorMessage("while-paused", room)
-	posted := roomOperator(host.f.operatorFixture, msg)
+	posted := signedRoomOperator(host.f.operatorFixture, msg)
 	operatorEqual(t, "post accepted: "+sessionJSON(posted), posted.text("stage"), "accepted")
 	copyState := func() string {
 		var state string

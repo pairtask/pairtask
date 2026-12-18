@@ -41,9 +41,9 @@ func TestPairingSessionAcceptanceMatchingIDBeforeMessage(t *testing.T) {
 			st, frames := epochSessionMessageFixture(t, dial)
 			result, version, err := epochSessionOpen(sessionSide(frames, st), dial)
 			epochSessionError(t, err, io.EOF)
-			sessionEqual(t, version, byte(9))
+			sessionEqual(t, version, messaging.SealVersion)
 			epochSessionCheckPrefix(t, frames, st.id)
-			if !reflect.DeepEqual(st.seen, []byte{9}) {
+			if !reflect.DeepEqual(st.seen, []byte{messaging.SealVersion}) {
 				t.Fatalf("SawVersion calls: %v", st.seen)
 			}
 			if dial {

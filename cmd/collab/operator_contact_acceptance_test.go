@@ -9,18 +9,27 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/personkey"
 	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/internal/signing"
 )
 
 func TestOperatorContactAcceptanceSendPreservesStableIDAndText(t *testing.T) {
 	key := "sha256:" + strings.Repeat("a", 64)
-	requests := make(chan protocol.Message, 1)
-	path := statusSocket(t, func(c net.Conn) {
+	t.Setenv(personkey.DirEnv, "")
+	keys := cliSigningKeys(t)
+	workspace := "sha256:" + strings.Repeat("b", 64)
+	requests := make(chan protocol.Message, 2)
+	path := multiOperatorSocket(t, func(c net.Conn) {
 		var req protocol.Message
 		if json.NewDecoder(c).Decode(&req) != nil {
 			return
 		}
 		requests <- req
+		if req.Type == protocol.TypeOperatorIdentity {
+			answerIdentityRequest(c, workspace, false)
+			return
+		}
 		json.NewEncoder(c).Encode(protocol.Message{Type: protocol.TypeOperatorContactResult, MessageID: req.MessageID,
 			ContactMessage: &protocol.ContactMessageView{ID: req.MessageID, Contact: key, State: "queued", Direction: "out"}})
 	})
@@ -32,8 +41,21 @@ func TestOperatorContactAcceptanceSendPreservesStableIDAndText(t *testing.T) {
 	if !json.Valid(out.Bytes()) {
 		t.Fatalf("invalid JSON result: %s", out.String())
 	}
+	requireCLIRegistration(t, <-requests, keys)
 	select {
 	case req := <-requests:
+		seal, err := protocol.DecodeSeal(req.Seal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roots := protocol.RootsOf([]protocol.SigningRoot{{KeyID: signing.KeyID(keys.PersonPublic()), Person: true, Workspace: workspace, Approved: true}})
+		if result := signing.Verify(&seal, roots, time.Now()); result.State != signing.Verified {
+			t.Fatalf("contact signature: %+v", result)
+		}
+		frame := signing.Frame{MessageID: req.MessageID, SenderKind: signing.SenderOperator, SenderID: protocol.OperatorID, Text: req.ContactText, Addresses: protocol.ContactSealLink(req).Recipients()}
+		if err := seal.Matches(frame); err != nil {
+			t.Fatal(err)
+		}
 		assertStatusEqual(t, "operator-only frame", req.Type, protocol.TypeOperatorContact)
 		assertStatusEqual(t, "contact operation", req.ContactOp, protocol.ContactOpSend)
 		assertStatusEqual(t, "full identity", req.ContactKey, key)
@@ -76,5 +98,14 @@ func TestOperatorContactListHistoryScope(t *testing.T) {
 		if !strings.Contains(out.String(), epoch) {
 			t.Fatalf("missing %s in %q", epoch, out.String())
 		}
+	}
+}
+
+func TestOperatorContactAcceptanceMissingKeysRefusesSend(t *testing.T) {
+	t.Setenv(personkey.DirEnv, t.TempDir()+"/missing")
+	var out, stderr bytes.Buffer
+	code := run(t.Context(), []string{"operator", "contact", "send", "sha256:" + strings.Repeat("a", 64), "must not send", "--socket", t.TempDir() + "/absent.sock"}, &out, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "identity init") {
+		t.Fatalf("missing key guidance: exit %d, %s", code, stderr.String())
 	}
 }
