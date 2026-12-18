@@ -154,7 +154,7 @@ func (p *PeerMessages) SealDowngraded(ctx context.Context, contact, id string) e
 // side; a person key not accepted for the contact is recorded as pending.
 func sealRefuses(ctx context.Context, tx *sql.Tx, contact string, m messaging.Message) (bool, error) {
 	if len(m.Seal) == 0 {
-		return false, nil
+		return m.Review != nil, nil // a review request is bound by its seal, whatever require_seals says (#682)
 	}
 	seal, err := signing.ParseSeal(m.Seal)
 	if err != nil {

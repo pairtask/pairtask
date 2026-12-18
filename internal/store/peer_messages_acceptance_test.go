@@ -17,8 +17,14 @@ var messageAt = time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
 
 func messageContact(t *testing.T, db *store.Store, n int) string {
 	t.Helper()
+	return messageContactWithKey(t, db, n, messageWorkspace(n))
+}
+
+func messageContactWithKey(t *testing.T, db *store.Store, n int, key string) string {
+	t.Helper()
 	o := pairOutcome(n)
-	o.IdentityKey = joinKey(n + 10)
+	o.IdentityKey = key
+	pairOK(t, db.InitIdentity(t.Context(), messageWorkspace(0)))
 	pairSaved(t, db, o)
 	_, err := db.Accept(context.Background(), o.IdentityKey)
 	pairOK(t, err)

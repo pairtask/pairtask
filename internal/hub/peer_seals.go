@@ -96,7 +96,7 @@ func (b *brokerKey) stale(workspace string, now time.Time) bool {
 // as this workspace relaying it (#662): the relay's seal names where the
 // copy goes and binds the author's own seal it carries.
 func (b *brokerKey) seal(contact string, m messaging.Message) []byte {
-	link := protocol.PeerLink{Receiver: contact, To: m.To, Operator: m.Operator, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Offers: m.Offers, Room: m.Room, Author: m.Author, Assigned: m.Assigned}
+	link := protocol.PeerLink{Receiver: contact, To: m.To, Operator: m.Operator, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Offers: m.Offers, Room: m.Room, Author: m.Author, Assigned: m.Assigned, Review: m.Review}
 	kind, id := signing.SenderAgent, m.From
 	if protocol.RelayedCopy(m) {
 		kind, id = signing.SenderRelay, protocol.CopyAuthorSender(m)
