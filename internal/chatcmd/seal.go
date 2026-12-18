@@ -73,7 +73,7 @@ func SealHeader(msg protocol.Message, workspace string, at time.Time) signing.He
 		return h
 	}
 	if msg.Type == protocol.TypeOperatorContact {
-		h.Recipients, h.TextHash = protocol.ContactSealLink(msg).Recipients(), signing.TextHash(msg.ContactText)
+		h.Recipients, h.TextHash = protocol.ContactSealLink(msg).Recipients(), signing.TextHash(protocol.ContactSealText(msg))
 		if msg.ContactOp == protocol.ContactOpRoomPost && msg.ContactParent != "" {
 			h.InReplyTo = protocol.PeerLink{ReplyID: msg.ContactParent, ReplyAuthor: messaging.ReplyByReceiver}.ReplyRef()
 		}

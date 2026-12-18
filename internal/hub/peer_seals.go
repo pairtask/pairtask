@@ -115,7 +115,7 @@ func (h *Hub) contactSealRefused(ctx context.Context, msg protocol.Message) *rou
 	if msg.Verification != nil {
 		return &routingError{protocol.ErrMalformedFrame, "verification is each recipient's own and cannot be sent"}
 	}
-	signed := msg.ContactOp == protocol.ContactOpSend || msg.ContactOp == protocol.ContactOpRoomPost
+	signed := protocol.SignedContactOp(msg.ContactOp)
 	if msg.ContactApp != "" {
 		return appSendRefused(msg)
 	}
@@ -125,7 +125,7 @@ func (h *Hub) contactSealRefused(ctx context.Context, msg protocol.Message) *rou
 	case msg.Seal == "":
 		return nil
 	case !signed:
-		return &routingError{protocol.ErrMalformedFrame, "only a contact send or room post carries a seal"}
+		return &routingError{protocol.ErrMalformedFrame, "only a contact send, room post or review request carries a seal"}
 	}
 	seal, rerr := h.ownOperatorSeal(ctx, msg.Seal)
 	if rerr != nil {
@@ -147,14 +147,15 @@ func errUnsigned() *routingError {
 func contactSealSigns(seal signing.Seal, msg protocol.Message) bool {
 	link := protocol.ContactSealLink(msg)
 	parentFree := seal.Header.InReplyTo == ""
-	if msg.ContactOp == protocol.ContactOpSend {
+	switch msg.ContactOp {
+	case protocol.ContactOpSend:
 		link.To = peerRecipients(msg)
-	} else {
-		parentFree = true
+	case protocol.ContactOpRoomPost:
+		parentFree = true // checked once the store resolved the parent
 	}
 	want := link.Recipients()
 	frame := signing.Frame{MessageID: msg.MessageID, SenderKind: signing.SenderOperator, SenderID: protocol.OperatorID,
-		Text: msg.ContactText, Addresses: want}
+		Text: protocol.ContactSealText(msg), Addresses: want}
 	return slices.Equal(seal.Header.Recipients, want) && parentFree && seal.Matches(frame) == nil
 }
 
