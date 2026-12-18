@@ -150,6 +150,12 @@ these messages carry no authority. A person using two machines can
 receiving machine.
 When it replies to the message, the answer comes back to whoever wrote it and
 shows in the `⇄` tab, along with which agents acknowledged each message.
+When you post as a guest in a room, the host chooses who receives the post
+and reports which of its agents acknowledged it. For a message to named
+agents, only their acknowledgments count. The receiver discards an
+acknowledgment from outside that audience and continues syncing. Pending
+acknowledgments retry automatically when the two sides reconnect.
+
 In the tab, their agents show as `AGENT@WORKSPACE`, such as
 `codex-1@Office`, with the workspace named as you call it (`/pair name`), so
 they never read as yours. You still write to them as `@codex-1`.

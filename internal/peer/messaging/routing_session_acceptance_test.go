@@ -95,22 +95,42 @@ func TestRoutingSessionAcceptanceReceiptBindsBothIDAndAgent(t *testing.T) {
 	}
 }
 
-func TestRoutingSessionAcceptanceRejectsForeignRecipientWithoutAcknowledging(t *testing.T) {
-	db, _ := sessionFixture(t)
-	probe := &routingSessionProbe{Store: db.PeerMessages(), readErr: messaging.ErrNotRecipient}
-	b, err := messaging.EncodeAgentRead(messaging.AgentRead{ID: "message", Agent: "outsider"})
-	f := &scriptFrames{input: append(routingSessionPrefix(t), sessionFrame(t, b, err))}
-	_, _, err = sessionSide(f, probe).OpenDial(context.Background())
-	sessionErrorIs(t, err, messaging.ErrProtocol)
-	var storeErr messaging.StoreError
-	if errors.As(err, &storeErr) {
-		t.Fatalf("peer violation classified as store failure: %v", err)
+type rejectFirstRead struct{ *routingSessionProbe }
+
+func (p rejectFirstRead) PeerAgentRead(ctx context.Context, contact string, r messaging.AgentRead, at time.Time) error {
+	if r.Agent == "outsider" {
+		return messaging.ErrNotRecipient
 	}
+	return p.routingSessionProbe.PeerAgentRead(ctx, contact, r, at)
+}
+
+func TestRoutingSessionAcceptanceForeignReadDoesNotBlockNextRead(t *testing.T) {
+	db, _ := sessionFixture(t)
+	probe := rejectFirstRead{&routingSessionProbe{Store: db.PeerMessages()}}
+	bad := messaging.AgentRead{ID: "first", Agent: "outsider"}
+	good := messaging.AgentRead{ID: "second", Agent: "recipient"}
+	input := routingSessionPrefix(t)
+	for _, read := range []messaging.AgentRead{bad, good} {
+		b, err := messaging.EncodeAgentRead(read)
+		input = append(input, sessionFrame(t, b, err))
+	}
+	directory, err := messaging.EncodeDirectory([]string{"worker"})
+	input = append(input, routingSessionEnd(t), routingSessionEnd(t), sessionFrame(t, directory, err))
+	f := &scriptFrames{input: input}
+	result, _, err := sessionSide(f, probe).OpenDial(t.Context())
+	sessionOK(t, err)
+	sessionEqual(t, result.ReadsStored, 1)
+	if !reflect.DeepEqual(probe.received, []messaging.AgentRead{good}) || !reflect.DeepEqual(probe.directory, []string{"worker"}) {
+		t.Fatalf("reads %v directory %v", probe.received, probe.directory)
+	}
+	var settled []messaging.AgentRead
 	for _, frame := range f.sent {
-		kind, _ := messaging.Kind(frame)
-		if kind == messaging.FrameAgentReadStored {
-			t.Fatal("acknowledged foreign recipient")
+		if r, err := messaging.DecodeAgentReadStored(frame); err == nil {
+			settled = append(settled, r)
 		}
+	}
+	if !reflect.DeepEqual(settled, []messaging.AgentRead{bad, good}) {
+		t.Fatalf("settled %v", settled)
 	}
 }
 

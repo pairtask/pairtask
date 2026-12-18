@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 )
 
@@ -47,8 +48,8 @@ func (s Session) sendAgentRead(ctx context.Context, rs RoutingStore, read AgentR
 }
 
 // receiveAgentReads records the peer's agent acknowledgments, answering
-// each with both its ID and its agent, until its End. One from an agent the
-// message wasn't sent to is a protocol error.
+// each with both its ID and its agent, until its End. A well-formed read
+// outside the audience is terminal, like a read for a collected message.
 func (s Session) receiveAgentReads(ctx context.Context, r *Result) error {
 	rs, _ := s.routing()
 	for count := 0; ; count++ {
@@ -66,14 +67,27 @@ func (s Session) receiveAgentReads(ctx context.Context, r *Result) error {
 		if err != nil {
 			return err
 		}
-		if err := rs.PeerAgentRead(ctx, s.Contact, read, s.Now()); err != nil {
+		if err := s.recordAgentRead(ctx, rs, read, r); err != nil {
 			return err
 		}
-		r.ReadsStored++
 		if err := s.send(EncodeAgentReadStored(read)); err != nil {
 			return err
 		}
 	}
+}
+
+// A terminal response lets older senders clear an already queued read.
+// Never store a false acknowledgment or log a peer-supplied ID.
+func (s Session) recordAgentRead(ctx context.Context, rs RoutingStore, read AgentRead, r *Result) error {
+	err := rs.PeerAgentRead(ctx, s.Contact, read, s.Now())
+	switch {
+	case errors.Is(err, ErrNotRecipient):
+		slog.Warn("agent read dropped", "reason", "not_recipient")
+		return nil
+	case err == nil:
+		r.ReadsStored++
+	}
+	return err
 }
 
 // sendDirectory sends the agents this side shares with the contact; its
@@ -210,10 +224,13 @@ func (s routingSessionStore) AgentReadConfirmed(ctx context.Context, contact str
 	return storeErr(s.rs.AgentReadConfirmed(ctx, contact, r))
 }
 
-// PeerAgentRead keeps ErrNotRecipient unmarked: it is the peer's protocol
-// error, not this side's store failing.
+// PeerAgentRead preserves a terminal refusal separately from store failures.
 func (s routingSessionStore) PeerAgentRead(ctx context.Context, contact string, r AgentRead, at time.Time) error {
-	return peerErr(s.rs.PeerAgentRead(ctx, contact, r, at), ErrNotRecipient)
+	err := s.rs.PeerAgentRead(ctx, contact, r, at)
+	if errors.Is(err, ErrNotRecipient) {
+		return ErrNotRecipient
+	}
+	return storeErr(err)
 }
 
 func (s routingSessionStore) SharedAgents(ctx context.Context, contact string) ([]string, error) {

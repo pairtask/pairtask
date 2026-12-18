@@ -344,7 +344,7 @@ func validDirectory(agents []string) bool {
 // PeerAgentRead records that one of contact's agents acknowledged a routed
 // message this side sent it, in the contact's current pairing. An ID this
 // side doesn't hold there is answered and dropped; an agent the message
-// wasn't to is ErrNotRecipient.
+// wasn't to is ErrNotRecipient. The host chooses readers of a guest post.
 func (p *PeerMessages) PeerAgentRead(ctx context.Context, contact string, r messaging.AgentRead, at time.Time) error {
 	return p.inTx(ctx, contact, func(tx *sql.Tx) error {
 		return peerAgentReadIn(ctx, tx, agentReadAt{contact, r, at})
@@ -363,7 +363,12 @@ type agentReadAt struct {
 func peerAgentReadIn(ctx context.Context, tx *sql.Tx, a agentReadAt) error {
 	contact, r, at := a.contact, a.r, a.at
 	var to sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT to_agents FROM peer_messages WHERE `+currentOutbound, contact, r.ID).Scan(&to)
+	var roomPost bool
+	err := tx.QueryRowContext(ctx, `SELECT m.to_agents, EXISTS (
+ SELECT 1 FROM peer_message_rooms r WHERE r.contact=m.contact
+ AND r.pairing_epoch=m.pairing_epoch AND r.message_id=m.message_id
+ AND r.direction=m.direction AND r.person_to=0 AND r.author_contact=''
+ ) FROM peer_messages m WHERE `+currentOutbound, contact, r.ID).Scan(&to, &roomPost)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -374,7 +379,10 @@ func peerAgentReadIn(ctx context.Context, tx *sql.Tx, a agentReadAt) error {
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(agents, r.Agent) {
+	// An empty list delegates the audience only for a post into the
+	// contact's room. A named copy or an operator-only copy never does.
+	hostChooses := roomPost && len(agents) == 0
+	if !hostChooses && !slices.Contains(agents, r.Agent) {
 		return messaging.ErrNotRecipient
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO peer_agent_acks (contact, pairing_epoch, message_id, agent, read_at)
