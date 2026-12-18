@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 // File offers on messages (#640). A message that offers files keeps its
@@ -74,22 +75,22 @@ CREATE INDEX IF NOT EXISTS file_offers_in_state ON file_offers_in (contact, pair
 
 // Outbound offer states.
 const (
-	OfferPending = "pending_approval" // an agent's file waiting for the operator
-	OfferOffered = "offered"          // standing: the contact may pull it
-	OfferDenied  = "denied"           // the operator said no; never sent
-	OfferRevoked = "revoked"          // withdrawn after it was offered
+	OfferPending = protocol.FilePending // an agent's file waiting for the operator
+	OfferOffered = "offered"            // standing: the contact may pull it
+	OfferDenied  = "denied"             // the operator said no; never sent
+	OfferRevoked = "revoked"            // withdrawn after it was offered
 	OfferExpired = "expired"
 )
 
 // Inbound offer states.
 const (
-	IncomingOffered  = "offered"           // received, not yet asked to fetch (never left in it)
-	IncomingAwaiting = "awaiting_approval" // the operator decides before it is fetched
+	IncomingOffered  = "offered"             // received, not yet asked to fetch (never left in it)
+	IncomingAwaiting = protocol.FileAwaiting // the operator decides before it is fetched
 	IncomingFetching = "fetching"
-	IncomingVerified = "verified" // fetched and checked: kept in quarantine
-	IncomingRejected = "rejected" // the operator said no
-	IncomingRefused  = "refused"  // the sender won't serve it
-	IncomingFailed   = "failed"   // its bytes didn't match its reference
+	IncomingVerified = protocol.FileVerified // fetched and checked: kept in quarantine
+	IncomingRejected = "rejected"            // the operator said no
+	IncomingRefused  = "refused"             // the sender won't serve it
+	IncomingFailed   = "failed"              // its bytes didn't match its reference
 	IncomingExpired  = "expired"
 )
 

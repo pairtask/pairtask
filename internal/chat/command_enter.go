@@ -12,7 +12,7 @@ import (
 
 // bareMenus are commands that run nothing bare: Enter offers their first
 // word instead.
-var bareMenus = map[string]bool{"ack": true, "rooms": true, "review": true, "chat": true, "reply": true}
+var bareMenus = map[string]bool{"ack": true, "rooms": true, "review": true, "chat": true, "reply": true, "file": true}
 
 // nothingToChoose says, for a command with a reason of its own, why there
 // is nothing to pick.
@@ -33,7 +33,7 @@ func (m *Model) runIfComplete() tea.Cmd {
 	}
 	if m.incomplete(c, arg) {
 		if m.compose.openPicker(PickerArgument) == nil {
-			m.status = missingWord(c, arg)
+			m.status = m.missing(c, arg)
 		}
 		return nil
 	}
@@ -46,8 +46,12 @@ func (m *Model) runIfComplete() tea.Cmd {
 
 // secondEnter: a line a pick just completed that must not run on the same
 // Enter, because running it trusts what was picked (#636); the note says
-// what the next Enter does. "" for any other line.
+// what the next Enter does; nor does a pick send a file (#690). "" for
+// any other line.
 func secondEnter(c command, arg argument) string {
+	if c.name == "file" {
+		return fileSecondEnter(arg)
+	}
 	if c.name != "pair" {
 		return ""
 	}
@@ -82,6 +86,7 @@ func (m *Model) choiceRequired(c command) bool {
 // requiredChoices are the commands with such a word.
 var requiredChoices = map[string]func(*Model, argLine) bool{
 	"diagram": func(m *Model, l argLine) bool { return len(l.words) == 1 && len(m.diagramCompletions(l)) > 0 },
+	"file":    func(_ *Model, l argLine) bool { return folderArg(strings.Fields(l.rest)) },
 }
 
 // offersWord handles Enter on a line lacking its word; false lets the line
@@ -94,7 +99,7 @@ func (m *Model) offersWord(c command, arg argument) bool {
 	value := line.input.Value()
 	l, _ := splitArgLine(strings.TrimRight(value, " ") + " ")
 	if len(m.argumentCandidates(l)) == 0 {
-		m.status = missingWord(c, arg)
+		m.status = m.missing(c, arg)
 		return true
 	}
 	if !strings.HasSuffix(value, " ") {
@@ -124,6 +129,16 @@ func lacksWord(c command, arg argument) bool {
 func secretTyped(arg argument) bool {
 	fields := strings.Fields(string(arg))
 	return len(fields) >= 3 && fields[0] == "redeem"
+}
+
+// missing says what the line lacks: /file's own reason when it has one.
+func (m *Model) missing(c command, arg argument) string {
+	if c.name == "file" {
+		if note := m.fileMissing(arg); note != "" {
+			return note
+		}
+	}
+	return missingWord(c, arg)
 }
 
 // missingWord says what the line lacks.

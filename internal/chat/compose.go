@@ -51,8 +51,9 @@ type replyTarget struct {
 // commandLine is the separate input for commands; it never touches the draft.
 type commandLine struct {
 	input     textinput.Model
-	pasted    []bool  // per rune: pasted, never typed; a pasted command name never runs
-	dismissed *string // the text an argument picker was closed on with Esc
+	pasted    []bool   // per rune: pasted, never typed; a pasted command name never runs
+	dismissed *string  // the text an argument picker was closed on with Esc
+	files     fileLine // what a /file line read for its choices
 }
 
 // Picker kinds.
@@ -390,8 +391,13 @@ func (m *Model) closeCommandLine() {
 	m.compose.picker = nil
 }
 
-// commandKey handles a key on the command line.
+// commandKey handles a key on the command line, then asks for what a
+// /file line's choices still need read.
 func (m *Model) commandKey(msg tea.KeyPressMsg) tea.Cmd {
+	return tea.Batch(m.commandLineKey(msg), m.fileChoiceReads())
+}
+
+func (m *Model) commandLineKey(msg tea.KeyPressMsg) tea.Cmd {
 	if cmd, handled := m.commandControl(msg); handled {
 		return cmd
 	}
