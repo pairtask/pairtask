@@ -142,3 +142,21 @@ func TestRoomCopyBindsExactOriginBytes(t *testing.T) {
 	second.Seal = first.Seal
 	requireBridgeState(t, p.c.verified(second).Verification, signing.Invalid)
 }
+
+func TestRoomCopyGrantRequiresStrictlyLaterSeal(t *testing.T) {
+	for _, guest := range []bool{false, true} {
+		p := roomCopyProof(t, guest)
+		// The wire seal has millisecond precision. A tie cannot prove the
+		// operator signed after opting in, even on a later delivery.
+		signed := p.origin.Header.CreatedAt
+		for _, offset := range []time.Duration{-time.Nanosecond, 0, time.Nanosecond} {
+			m := p.frame(t)
+			m.SigningRoots[0].TasksSince = signed.Add(offset).Format(time.RFC3339Nano)
+			v := p.c.verified(m).Verification
+			requireBridgeState(t, v, signing.Verified)
+			if v.OperatorDelegate != (offset < 0) {
+				t.Fatalf("guest=%t grant offset=%s: delegated=%t", guest, offset, v.OperatorDelegate)
+			}
+		}
+	}
+}
