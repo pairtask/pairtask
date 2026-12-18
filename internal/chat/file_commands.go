@@ -101,7 +101,7 @@ func (m *Model) fileCommand(a argument) tea.Cmd {
 func (m *Model) fileSend(rest string) tea.Cmd {
 	key := m.conv.selected
 	if !key.isContact() || key.isHosted() {
-		m.status = "/file send: open a paired machine's tab first"
+		m.status = fileTabNote
 		return nil
 	}
 	if m.opts.Seal == nil {
@@ -109,6 +109,10 @@ func (m *Model) fileSend(rest string) tea.Cmd {
 		return nil
 	}
 	path, to := splitTagged(rest)
+	if strings.HasSuffix(path, "/") {
+		m.status = fileFolderNote
+		return nil
+	}
 	o := filexfer.Offer{Contact: key.contact, Path: expandHome(path), To: to}
 	seal := m.opts.Seal
 	m.status = "sending " + safe(filepath.Base(path)) + "…"
@@ -283,19 +287,25 @@ func (m *Model) incomingRows(files []protocol.IncomingFileView) []string {
 	}
 	rows := []string{"  Received"}
 	for _, f := range files {
-		row := fmt.Sprintf("    %s  %s · %s · from %s · %s", offerPrefix(f.OfferID), safe(f.Label), sizeWords(f.Size), safe(m.contactLabelOf(contactKey(f.Contact))), safe(f.State))
-		if f.Exec {
-			row += " · executable"
-		}
-		if f.Saved {
-			row += " · saved"
-		}
-		if len(f.Released) > 0 {
-			row += " · shared with " + safe(strings.Join(slices.Sorted(slices.Values(f.Released)), ", "))
-		}
-		rows = append(rows, row+reasonText(f.Reason))
+		rows = append(rows, "    "+offerPrefix(f.OfferID)+"  "+m.incomingWords(f))
 	}
 	return rows
+}
+
+// incomingWords describe a received file: its name, size, machine and
+// state, and what was done with it.
+func (m *Model) incomingWords(f protocol.IncomingFileView) string {
+	row := fmt.Sprintf("%s · %s · from %s · %s", safe(f.Label), sizeWords(f.Size), safe(m.contactLabelOf(contactKey(f.Contact))), safe(f.State))
+	if f.Exec {
+		row += " · executable"
+	}
+	if f.Saved {
+		row += " · saved"
+	}
+	if len(f.Released) > 0 {
+		row += " · shared with " + safe(strings.Join(slices.Sorted(slices.Values(f.Released)), ", "))
+	}
+	return row + reasonText(f.Reason)
 }
 
 func (m *Model) offeredRows(files []protocol.OfferedFileView) []string {
@@ -304,13 +314,19 @@ func (m *Model) offeredRows(files []protocol.OfferedFileView) []string {
 	}
 	rows := []string{"  Sent"}
 	for _, f := range files {
-		from := ""
-		if f.From != "" {
-			from = " · by @" + safe(f.From)
-		}
-		rows = append(rows, fmt.Sprintf("    %s  %s · %s · to %s%s · %s", offerPrefix(f.OfferID), safe(f.Label), sizeWords(f.Size), safe(m.contactLabelOf(contactKey(f.Contact))), from, safe(f.State)))
+		rows = append(rows, "    "+offerPrefix(f.OfferID)+"  "+m.offeredWords(f))
 	}
 	return rows
+}
+
+// offeredWords describe a file sent: its name, size, machine, the agent
+// that offered it and its state.
+func (m *Model) offeredWords(f protocol.OfferedFileView) string {
+	from := ""
+	if f.From != "" {
+		from = " · by @" + safe(f.From)
+	}
+	return fmt.Sprintf("%s · %s · to %s%s · %s", safe(f.Label), sizeWords(f.Size), safe(m.contactLabelOf(contactKey(f.Contact))), from, safe(f.State))
 }
 
 func reasonText(reason string) string {
