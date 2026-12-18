@@ -188,7 +188,7 @@ func (h *Hub) routePaired(ctx context.Context, clients map[string]*Client, in In
 		return false // not a tagged agent's: refused as any other reply
 	}
 	msg.From = in.From.ID
-	result, err := h.store.PairedReply(ctx, store.PairedReply{Msg: msg, Session: in.From.SessionID, Now: time.Now().UTC(), Seq: h.seq + 1})
+	result, err := h.store.PairedReply(ctx, store.PairedReply{Msg: msg, Session: in.From.SessionID, Now: time.Now().UTC(), Seq: h.seq + 1, Sealer: h.peerSealer(ctx)})
 	if err != nil {
 		h.enqueue(clients, in.From, pairedRefusal(err).frame(msg.MessageID))
 		return true
