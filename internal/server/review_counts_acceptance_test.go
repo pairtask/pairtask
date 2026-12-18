@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/store"
 )
@@ -29,8 +30,9 @@ func reviewCountsSnapshot(t *testing.T, owner *sessionProbe) map[string]json.Raw
 
 type reviewSignalFixture struct {
 	*redeemOperatorFixture
-	owner *sessionProbe
-	key   string
+	owner  *sessionProbe
+	key    string
+	sender *peer.WorkspaceIdentity
 }
 
 func newReviewSignalFixture(t *testing.T) *reviewSignalFixture {
@@ -42,11 +44,12 @@ func newReviewSignalFixture(t *testing.T) *reviewSignalFixture {
 	operatorNoError(t, err)
 	owner := sessionOpen(f.operatorFixture)
 	owner.snapshot()
-	return &reviewSignalFixture{f, owner, id.Fingerprint()}
+	return &reviewSignalFixture{f, owner, id.Fingerprint(), id}
 }
 
 func (f *reviewSignalFixture) receive(m messaging.Message) {
 	f.t.Helper()
+	m = signedServerReview(f.t, f.st, f.sender, m)
 	a, err := f.st.PeerMessages().Accept(context.Background(), f.key, m, m.CreatedAt)
 	operatorNoError(f.t, err)
 	operatorEqual(f.t, "incoming review staged", a.Stored, true)

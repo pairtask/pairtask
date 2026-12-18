@@ -273,6 +273,7 @@ var newChecks = []func(context.Context, *sql.Tx, outgoing) error{
 	refsCarried,
 	offersCarried,
 	copiesCarried,
+	reviewsCarried,
 	roomsCarried,
 	everyoneCarried,
 	outboxRoom,
@@ -544,6 +545,9 @@ func (p *PeerMessages) Offer(ctx context.Context, contact string, now time.Time,
 			return err
 		}
 		if err := endUnsealed(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
+			return err
+		}
+		if err := endUnbound(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
 			return err
 		}
 		if err := p.sealOrEnd(ctx, tx, contact); err != nil {

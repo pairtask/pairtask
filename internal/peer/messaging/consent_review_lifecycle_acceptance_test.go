@@ -3,7 +3,6 @@ package messaging_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/store"
 	"testing"
@@ -11,7 +10,7 @@ import (
 
 func TestConsentReviewLifecycleAcceptanceSessionEndSettlesBothWithoutDuplicateRequest(t *testing.T) {
 	left, _ := sessionFixture(t)
-	right, _ := sessionFixture(t)
+	right := sealInboundFixture(t)
 	ctx := context.Background()
 	_, err := right.ClaimPendingFor(ctx, protocol.Recipient{AgentID: "reviewer", SessionID: "offline"}, 24)
 	sessionOK(t, err)
@@ -20,8 +19,9 @@ func TestConsentReviewLifecycleAcceptanceSessionEndSettlesBothWithoutDuplicateRe
 		sessionOK(t, right.ResetConsentScope(ctx, store.ConsentReset{Contact: sessionContact, Agent: "reviewer", Operation: op, AuditID: 0, Now: sessionAt}))
 	}
 	id := "one-correlated-review"
-	_, err = left.PeerMessages().Queue(ctx, messaging.Outgoing{Contact: sessionContact, ID: id, Text: "held exact review", To: []string{"reviewer"}, Review: &messaging.ReviewAsk{Forge: "github", Repository: "pairtask/pairtask", Change: "293", Base: "base", Head: "head", Publish: true}, Now: sessionAt})
-	sessionOK(t, err)
+	out := consentReviewOutgoing(sessionContact, id, sessionAt)
+	out.Text = "held exact review"
+	queueSignedReview(t, left, out)
 	sessionSuccess(t, sessionExchange(t, left.PeerMessages(), right.PeerMessages(), 0))
 	page, err := right.ConsentPage(ctx, sessionContact, 0, 20)
 	sessionOK(t, err)

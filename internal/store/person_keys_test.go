@@ -71,7 +71,7 @@ func TestPersonKeysLifecycle(t *testing.T) {
 func TestPersonKeysSyncedKeyNeedsLocalAcceptance(t *testing.T) {
 	f := newOperatorContactFixture(t)
 	ctx := context.Background()
-	own := "sha256:" + strings.Repeat("b", 64)
+	own := messageWorkspace(0)
 	key := "sha256:" + strings.Repeat("a", 64)
 	pairOK(t, f.db.InitIdentity(ctx, own))
 	local := protocol.SigningRoot{KeyID: key, Person: true, Workspace: own, Approved: true}

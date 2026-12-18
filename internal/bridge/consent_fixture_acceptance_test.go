@@ -2,12 +2,14 @@ package bridge
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"github.com/pairtask/pairtask/internal/forge"
 	"github.com/pairtask/pairtask/internal/hub"
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/internal/signing"
 	"github.com/pairtask/pairtask/internal/store"
 	"io"
 	"log/slog"
@@ -91,7 +93,10 @@ func newConsentPublicationFixture(t *testing.T, kind string) *consentPublication
 	h := hub.New(db, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	f := &consentPublicationFixture{h: h, db: db, ctx: ctx, owner: hub.NewOperatorSession(1), fake: forge.NewFake()}
 	now := time.Now().UTC()
-	key := "sha256:" + fmt.Sprintf("%064x", 293)
+	workspace := bridgeIdentityKey("consent-remote")
+	key := signing.KeyID(workspace.Public().(ed25519.PublicKey))
+	own := signing.KeyID(bridgeIdentityKey("consent-local").Public().(ed25519.PublicKey))
+	requireNoError(t, db.InitIdentity(ctx, own))
 	_, err = db.Commit(ctx, peer.PairingOutcome{OperationID: "consent-pair", InvitationID: "consent-inv", IdentityKey: key, Name: "Remote", TranscriptID: make([]byte, 64), At: now})
 	requireNoError(t, err)
 	_, err = db.Accept(ctx, key)
@@ -106,6 +111,7 @@ func newConsentPublicationFixture(t *testing.T, kind string) *consentPublication
 	}
 	target, pins := reviewBridgeTarget(), reviewBridgePins()
 	m := messaging.Message{ID: "publication-consent", N: 1, CreatedAt: now, From: "remote-sender", To: []string{"reviewer"}, Text: "review exact pins", Review: &messaging.ReviewAsk{Forge: target.Forge, Repository: target.Repository, Change: target.Change, Base: pins.Base, Head: pins.Head, Publish: true, Formal: true}}
+	m.Seal = consentReviewSeal(workspace, own, m)
 	answer := consentBridgeAccept(t, db, key, m)
 	if !answer.Held {
 		t.Fatalf("review wasn't held: %+v", answer)
@@ -163,4 +169,14 @@ func (f *consentPublicationFixture) view(t *testing.T) protocol.ReviewView {
 		t.Fatal("review vanished")
 	}
 	return r.View
+}
+
+func consentReviewSeal(workspace ed25519.PrivateKey, receiver string, m messaging.Message) []byte {
+	root := workspace.Public().(ed25519.PublicKey)
+	contact := signing.KeyID(root)
+	broker := bridgeIdentityKey("consent-broker")
+	cert := signing.Issue(workspace, signing.Cert{Kind: signing.KindBroker, Subject: "broker", Workspace: contact, Key: broker.Public().(ed25519.PublicKey), NotBefore: m.CreatedAt.Add(-time.Hour), NotAfter: m.CreatedAt.Add(time.Hour)})
+	link := protocol.PeerLink{Receiver: receiver, To: m.To, Review: m.Review}
+	header := signing.Header{MessageID: m.ID, SenderKind: signing.SenderAgent, SenderID: m.From, Workspace: contact, Recipients: link.Recipients(), CreatedAt: m.CreatedAt, TextHash: signing.TextHash(m.Text)}
+	return signing.Sign(broker, []signing.Cert{cert}, root, header).Marshal()
 }

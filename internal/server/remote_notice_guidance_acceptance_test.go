@@ -32,6 +32,7 @@ func newNoticeGuidanceServer(t *testing.T) *noticeGuidanceServer {
 	grant := f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpReviewGrant, ContactKey: key, ContactAgents: []string{"reviewer"}, ContactReviewGrant: &protocol.ContactReviewGrant{Mode: "auto"}, MessageID: "grant"})
 	operatorEqual(t, "review grant accepted", grant.Type, protocol.TypeOperatorContactResult)
 	m := messaging.Message{ID: "guidance-ask", N: 1, Text: "review this change", From: "requester", To: []string{"reviewer"}, CreatedAt: time.Now(), Review: &messaging.ReviewAsk{Forge: "github", Repository: "pairtask/pairtask", Change: "259", Base: strings.Repeat("1", 40), Head: strings.Repeat("2", 40)}}
+	m = signedServerReview(t, f.st, id, m)
 	a, err := f.st.PeerMessages().Accept(context.Background(), key, m, time.Now())
 	operatorNoError(t, err)
 	operatorEqual(t, "incoming review stored", a.Stored, true)

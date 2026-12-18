@@ -24,6 +24,9 @@ type refusalNoticeInput struct {
 func refusedNotice(t *testing.T, s messaging.Store, contact string, input refusalNoticeInput) messaging.Message {
 	t.Helper()
 	m := remoteAsk(input.id)
+	if contact == messageWorkspace(2) {
+		m = signedAsk(m, 2, messageWorkspace(0))
+	}
 	m.N = input.n
 	a, err := s.Accept(context.Background(), contact, m, input.at)
 	pairOK(t, err)
@@ -188,6 +191,7 @@ func TestRefusalVisibilityBoundsAcceptanceInvalidAsksLeaveNoNotice(t *testing.T)
 			db, contact := messageFixture(t)
 			m := remoteAsk("invalid-notice")
 			tc.change(&m)
+			m = signedAsk(m, 1, messageWorkspace(0))
 			a, err := db.PeerMessages().Accept(context.Background(), contact, m, messageAt)
 			pairOK(t, err)
 			pairEqual(t, a.Stored, false)

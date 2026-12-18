@@ -20,6 +20,7 @@ func reviewCountsAwaiting(t *testing.T, db *store.Store, key string, n int) {
 		m := remoteAsk(fmt.Sprintf("pending-%02d", i))
 		m.N = uint64(i)
 		m.To = []string{fmt.Sprint("reviewer-", i%3)}
+		m = signedAsk(m, 1, messageWorkspace(0))
 		a, err := db.PeerMessages().Accept(context.Background(), key, m, messageAt)
 		pairOK(t, err)
 		pairEqual(t, a.Stored, true)

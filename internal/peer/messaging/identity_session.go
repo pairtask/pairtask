@@ -20,7 +20,7 @@ import (
 
 const (
 	// IdentityVersion is the first version that carries identity statements.
-	IdentityVersion byte = 23
+	IdentityVersion byte = 24
 	// FrameIdentity is one signed identity statement, as marshalled.
 	FrameIdentity byte = 34
 	// FrameIdentityStored answers it: the statement's digest and what the
