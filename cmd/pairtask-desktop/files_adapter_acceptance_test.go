@@ -41,16 +41,38 @@ func TestDesktopFilesRequestFields(t *testing.T) {
 	}
 }
 
-func TestDesktopFilesRequireWholeOfferID(t *testing.T) {
-	id := strings.Repeat("b", 32)
-	t.Chdir(t.TempDir())
-	sock := "s"
-	ln, err := net.Listen("unix", sock)
+func desktopFileOK(t *testing.T, err error) {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
-	node := fileNode{socket: filexfer.Socket(sock)}
+}
+
+func fileTestNode(t *testing.T) (fileNode, net.Listener) {
+	t.Helper()
+	const sock = "s"
+	ln, err := net.Listen("unix", sock)
+	desktopFileOK(t, err)
+	t.Cleanup(func() { ln.Close() })
+	return fileNode{socket: filexfer.Socket(sock)}, ln
+}
+
+func fileTestResult[T any](t *testing.T, done <-chan T) T {
+	t.Helper()
+	select {
+	case result := <-done:
+		return result
+	case <-time.After(5 * time.Second):
+		t.Fatal("file request stalled")
+	}
+	var zero T
+	return zero
+}
+
+func TestDesktopFilesRequireWholeOfferID(t *testing.T) {
+	id := strings.Repeat("b", 32)
+	t.Chdir(t.TempDir())
+	node, ln := fileTestNode(t)
 	for _, prefix := range []string{id[:8], id} {
 		done := make(chan error, 1)
 		go func() {
@@ -60,41 +82,14 @@ func TestDesktopFilesRequireWholeOfferID(t *testing.T) {
 			}
 			done <- err
 		}()
-		serveDesktopFileList(t, ln, id)
-		select {
-		case err := <-done:
-			if (err == nil) != (prefix == id) {
-				t.Errorf("prefix %q: %v", prefix, err)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("stalled lookup")
+		serveDesktopFile(t, ln, protocol.FilesList, id)
+		err := fileTestResult(t, done)
+		if (err == nil) != (prefix == id) {
+			t.Errorf("prefix %q: %v", prefix, err)
 		}
 	}
 }
 
-func serveDesktopFileList(t *testing.T, ln net.Listener, id string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	ln.(*net.UnixListener).SetDeadline(deadline)
-	c, err := ln.Accept()
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.SetDeadline(deadline)
-	var req protocol.Message
-	if err := protocol.ReadFrame(bufio.NewReader(c), &req); err != nil {
-		t.Fatal(err)
-	}
-	if req.FilesRequest == nil || req.FilesRequest.Op != protocol.FilesList {
-		t.Fatalf("unexpected operation: %+v", req.FilesRequest)
-	}
-	res := &protocol.FilesResult{Incoming: []protocol.IncomingFileView{{OfferID: id}}}
-	err = protocol.WriteFrame(c, protocol.Message{Type: protocol.TypeOperatorFilesResult, RequestID: req.RequestID, FilesResult: res})
-	c.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
 func matchesDesktopOffer(in *protocol.IncomingFileView, id string) bool {
 	return in != nil && in.OfferID == id
 }
@@ -104,45 +99,30 @@ func TestDesktopFilesSavedAs(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "saved file")
 	t.Chdir(dir)
-	ln, err := net.Listen("unix", "s")
-	if err != nil {
-		t.Fatal(err)
+	node, ln := fileTestNode(t)
+	type result struct {
+		answer filesAnswer
+		err    error
 	}
-	defer ln.Close()
-	node := fileNode{socket: "s"}
-	done := make(chan error, 1)
+	done := make(chan result, 1)
 	go func() {
 		answer, err := node.do(context.Background(), filesRequest{Op: "save", OfferID: id, Dest: dest})
-		if err == nil {
-			checkDesktopSavedAnswer(t, answer, dest)
-		}
-		done <- err
+		done <- result{answer, err}
 	}()
-	serveDesktopFileList(t, ln, id)
-	serveDesktopSave(t, ln, protocol.FilesSave, id)
-	serveDesktopSave(t, ln, protocol.FilesSaved, id)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("stalled save")
+	for _, op := range []string{protocol.FilesList, protocol.FilesSave, protocol.FilesSaved} {
+		serveDesktopFile(t, ln, op, id)
 	}
+	got := fileTestResult(t, done)
+	desktopFileOK(t, got.err)
+	checkDesktopSavedAnswer(t, got.answer, dest)
 }
 
 func checkDesktopSavedAnswer(t *testing.T, answer filesAnswer, dest string) {
 	t.Helper()
 	wire, err := json.Marshal(answer)
-	if err != nil {
-		t.Error(err)
-		return
-	}
+	desktopFileOK(t, err)
 	var fields map[string]any
-	if err := json.Unmarshal(wire, &fields); err != nil {
-		t.Error(err)
-		return
-	}
+	desktopFileOK(t, json.Unmarshal(wire, &fields))
 	if fields["saved_as"] != dest {
 		t.Errorf("saved path missing: %s", wire)
 	}
@@ -150,33 +130,36 @@ func checkDesktopSavedAnswer(t *testing.T, answer filesAnswer, dest string) {
 		t.Errorf("files not flat: %s", wire)
 	}
 	plain, err := json.Marshal(filesAnswer{FilesResult: answer.FilesResult})
-	if err != nil || strings.Contains(string(plain), "saved_as") {
-		t.Errorf("non-save: %s, %v", plain, err)
+	desktopFileOK(t, err)
+	if strings.Contains(string(plain), "saved_as") {
+		t.Errorf("non-save: %s", plain)
 	}
 }
 
-func serveDesktopSave(t *testing.T, ln net.Listener, op, id string) {
+func serveDesktopFile(t *testing.T, ln net.Listener, op, id string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	ln.(*net.UnixListener).SetDeadline(deadline)
+	desktopFileOK(t, ln.(*net.UnixListener).SetDeadline(deadline))
 	c, err := ln.Accept()
-	if err != nil {
-		t.Fatal(err)
-	}
+	desktopFileOK(t, err)
 	defer c.Close()
-	c.SetDeadline(deadline)
+	desktopFileOK(t, c.SetDeadline(deadline))
 	var req protocol.Message
-	if err := protocol.ReadFrame(bufio.NewReader(c), &req); err != nil {
-		t.Fatal(err)
-	}
-	if req.FilesRequest == nil {
+	desktopFileOK(t, protocol.ReadFrame(bufio.NewReader(c), &req))
+	checkDesktopFileOp(t, req.FilesRequest, op, id)
+	res := &protocol.FilesResult{Incoming: []protocol.IncomingFileView{{OfferID: id}}}
+	desktopFileOK(t, protocol.WriteFrame(c, protocol.Message{Type: protocol.TypeOperatorFilesResult, RequestID: req.RequestID, FilesResult: res}))
+}
+
+func checkDesktopFileOp(t *testing.T, request *protocol.FilesRequest, op, id string) {
+	t.Helper()
+	if request == nil {
 		t.Fatal("no files request")
 	}
-	if req.FilesRequest.Op != op || req.FilesRequest.OfferID != id {
-		t.Fatalf("unexpected request: %+v", req.FilesRequest)
+	if op == protocol.FilesList {
+		id = ""
 	}
-	res := &protocol.FilesResult{Incoming: []protocol.IncomingFileView{{OfferID: id}}}
-	if err := protocol.WriteFrame(c, protocol.Message{Type: protocol.TypeOperatorFilesResult, RequestID: req.RequestID, FilesResult: res}); err != nil {
-		t.Fatal(err)
+	if request.Op != op || request.OfferID != id {
+		t.Fatalf("unexpected request: %+v", request)
 	}
 }
