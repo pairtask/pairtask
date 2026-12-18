@@ -498,6 +498,8 @@ def prove_live(deployment, host):
             deployment.await_active("connector", unit)
 
     sides = ((deployment.operator_cli, host_key), (host.operator_cli, secured_key))
+    for run, _ in sides:
+        make_operator_key(run)
     pairing_live_checks.prove_live(sides, restart_relays)
     agents = pairing_agent_checks.prove_agents(sides, deployment)
     reviews = pairing_review_checks.prove_reviews(sides, deployment)
@@ -507,6 +509,13 @@ def prove_live(deployment, host):
         reviews(agent)
 
     pairing_routing_checks.prove_routing(sides, host.agent_socket, across)
+
+
+def make_operator_key(run):
+    """Each side's operator signs what it sends (#662): nothing goes out
+    unsigned, so the proof makes the operator's keys first."""
+    result = run("identity", "init", "--no-recovery", "--json")
+    require(result.returncode == 0, f"operator identity init failed: {result.stdout} {result.stderr}")
 
 
 def exercise(args, deployment, local, publication):
