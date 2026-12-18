@@ -20,8 +20,12 @@ func remoteHubFixture(t *testing.T) (*Hub, string) {
 
 func remoteHubContact(t *testing.T, h *Hub, n int) string {
 	t.Helper()
+	return remoteHubContactWithKey(t, h, n, fmt.Sprintf("sha256:%064x", n))
+}
+
+func remoteHubContactWithKey(t *testing.T, h *Hub, n int, key string) string {
+	t.Helper()
 	ctx := context.Background()
-	key := fmt.Sprintf("sha256:%064x", n)
 	at := time.Now()
 	_, err := h.store.Commit(ctx, peer.PairingOutcome{OperationID: fmt.Sprintf("remote-op-%d", n), InvitationID: fmt.Sprintf("remote-inv-%d", n), IdentityKey: key, Name: "Remote workspace", TranscriptID: make([]byte, 64), At: at})
 	messageWorkerOK(t, err)

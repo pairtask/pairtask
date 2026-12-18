@@ -42,9 +42,10 @@ func TestRefusalVisibilityViewAcceptanceRefusedRowNeedsNoImport(t *testing.T) {
 }
 
 func TestRefusalVisibilityViewAcceptanceContactPageAndRead(t *testing.T) {
-	h, key := remoteHubFixture(t)
+	h, key, broker := reviewHubFixture(t)
 	ctx, at := context.Background(), time.Now().UTC()
 	m := messaging.Message{ID: "refused-page", N: 1, CreatedAt: at, Text: "must not be retained", From: "sender", To: []string{"reviewer"}, Review: refusalViewAsk()}
+	m.Seal = broker.seal(h.identity.Fingerprint(), m)
 	a, err := h.store.PeerMessages().Accept(ctx, key, m, at)
 	messageWorkerOK(t, err)
 	messageSyncEqual(t, a.Refusal, messaging.Refuse(messaging.ReasonNotShared))

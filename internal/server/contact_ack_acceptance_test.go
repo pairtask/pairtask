@@ -9,14 +9,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 type contactAckFixture struct {
 	*redeemOperatorFixture
-	owner *sessionProbe
-	key   string
+	owner  *sessionProbe
+	key    string
+	sender *peer.WorkspaceIdentity
 }
 
 func newContactAckFixture(t *testing.T) *contactAckFixture {
@@ -26,7 +28,7 @@ func newContactAckFixture(t *testing.T) *contactAckFixture {
 	messageConfirm(f, identity, 1)
 	owner := sessionOpen(f.operatorFixture)
 	owner.snapshot()
-	return &contactAckFixture{f, owner, identity.Fingerprint()}
+	return &contactAckFixture{f, owner, identity.Fingerprint(), identity}
 }
 
 func (f *contactAckFixture) call(fields map[string]any) sessionWire {
@@ -149,6 +151,7 @@ func TestContactAckAcceptanceCannotAcceptAwaitingReview(t *testing.T) {
 	grant := f.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpReviewGrant, ContactKey: f.key, ContactAgents: []string{"reviewer"}, ContactReviewGrant: &protocol.ContactReviewGrant{Mode: "ask"}, MessageID: "grant-ask"})
 	operatorEqual(t, "grant accepted", grant.Type, protocol.TypeOperatorContactResult)
 	m := messaging.Message{ID: "review-ask", N: 1, Text: "please review", CreatedAt: time.Now(), To: []string{"reviewer"}, From: "requester", Review: &messaging.ReviewAsk{Forge: "github", Repository: "pairtask/pairtask", Change: "12", Base: strings.Repeat("1", 40), Head: strings.Repeat("2", 40)}}
+	m = signedServerReview(t, f.st, f.sender, m)
 	a, err := f.st.PeerMessages().Accept(context.Background(), f.key, m, time.Now())
 	operatorNoError(t, err)
 	operatorEqual(t, "review staged", a.Stored, true)
