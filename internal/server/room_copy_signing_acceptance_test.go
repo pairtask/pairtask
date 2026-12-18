@@ -29,6 +29,32 @@ func copyPersonGrant(t *testing.T, receiver instantSide, ops ...string) {
 	}
 }
 
+func verifiedRoomCopy(t *testing.T, m protocol.Message) *protocol.Verification {
+	t.Helper()
+	if m.Remote == nil || m.Remote.Route == nil {
+		t.Fatalf("missing copy route: %+v", m.Remote)
+	}
+	v := m.Verification
+	if v == nil || v.State != signing.Verified {
+		t.Fatalf("copy verification: %+v", v)
+	}
+	if v.Signer == nil {
+		t.Fatal("verified copy has no signer")
+	}
+	return v
+}
+
+func checkHostGrant(t *testing.T, m protocol.Message, host string, want bool) {
+	t.Helper()
+	v := verifiedRoomCopy(t, m)
+	operatorEqual(t, "author", v.Signer.Kind, signing.SenderOperator)
+	operatorEqual(t, "host identity", v.Signer.Workspace, host)
+	if v.Signer.SamePerson == nil || v.Signer.SamePerson.By != "accepted" {
+		t.Fatalf("unrecognized person: %+v", v.Signer)
+	}
+	operatorEqual(t, "operator delegation", v.OperatorDelegate, want)
+}
+
 func TestRoomCopyHostOperatorDelegation(t *testing.T) {
 	const room = "engineering"
 	sides := newInstantPair(t).sides()
@@ -44,19 +70,10 @@ func TestRoomCopyHostOperatorDelegation(t *testing.T) {
 		operatorEqual(t, "host accepted", got.text("stage"), "accepted")
 		nextMessage(local)
 		m := mcpMessage(t, reader)
-		if m.Remote == nil || m.Remote.Route == nil || m.Remote.Origin != fields["seal"] {
-			t.Fatalf("lost original or route on %s: %+v", id, m.Remote)
+		checkHostGrant(t, m, guest.key, want)
+		if m.Remote.Origin != fields["seal"] {
+			t.Fatalf("%s: host seal changed in transit", id)
 		}
-		v := m.Verification
-		if v == nil || v.State != signing.Verified || v.Signer == nil {
-			t.Fatalf("%s verification: %+v", id, v)
-		}
-		operatorEqual(t, "author", v.Signer.Kind, signing.SenderOperator)
-		operatorEqual(t, "host identity", v.Signer.Workspace, guest.key)
-		if v.Signer.SamePerson == nil || v.Signer.SamePerson.By != "accepted" {
-			t.Fatalf("unrecognized person: %+v", v.Signer)
-		}
-		operatorEqual(t, id, v.OperatorDelegate, want)
 	}
 	post("before-grant", false)
 	copyPersonGrant(t, guest, protocol.ContactOpAllowTasks)
@@ -110,17 +127,14 @@ func TestRoomCopyGuestThroughHostToSecondWorkspace(t *testing.T) {
 	operatorEqual(t, "guest accepted", roomSend(first, post).text("stage"), "accepted")
 	original := nextMessage(local)
 	m := mcpMessage(t, reader)
-	if m.Remote == nil || m.Remote.Route == nil || m.Remote.Route.Author == nil {
-		t.Fatalf("missing route: %+v", m.Remote)
+	v := verifiedRoomCopy(t, m)
+	if m.Remote.Route.Author == nil {
+		t.Fatal("missing guest author")
 	}
 	operatorEqual(t, "host", m.Remote.Contact, second.key)
 	operatorEqual(t, "author workspace", m.Remote.Route.Author.Contact, host.key)
 	if original.Seal == "" || original.Seal != m.Remote.Origin {
 		t.Fatal("relay did not preserve the guest seal")
-	}
-	v := m.Verification
-	if v == nil || v.State != signing.Verified || v.Signer == nil {
-		t.Fatalf("relay verification: %+v", v)
 	}
 	operatorEqual(t, "unknown guest attested by host", v.Signer.Kind, signing.SenderRelay)
 	operatorEqual(t, "no guest authority", v.OperatorDelegate, false)
@@ -164,13 +178,8 @@ func TestRoomCopyTrustedGuestOperator(t *testing.T) {
 	original := nextMessage(local)
 	operatorEqual(t, "first hop seal", original.Seal, req.Seal)
 	m := mcpMessage(t, reader)
-	if m.Remote == nil || m.Remote.Origin != req.Seal {
-		t.Fatal("relay did not preserve the guest operator seal")
-	}
-	v := m.Verification
-	if v == nil || v.State != signing.Verified || v.Signer == nil {
-		t.Fatalf("guest verification: %+v", v)
-	}
+	v := verifiedRoomCopy(t, m)
+	operatorEqual(t, "guest operator seal", m.Remote.Origin, req.Seal)
 	operatorEqual(t, "operator", v.Signer.Kind, signing.SenderOperator)
 	operatorEqual(t, "writer workspace", v.Signer.Workspace, host.key)
 	operatorEqual(t, "task grant", v.OperatorDelegate, true)

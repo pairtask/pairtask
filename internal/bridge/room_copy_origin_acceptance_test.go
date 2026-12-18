@@ -83,7 +83,10 @@ func TestRoomCopyOriginalOperatorGrant(t *testing.T) {
 		m := p.frame(t)
 		v := p.c.verified(m).Verification
 		requireBridgeState(t, v, signing.Verified)
-		if !v.OperatorDelegate || v.Signer.Workspace != p.origin.Header.Workspace || v.Signer.Kind != signing.SenderOperator {
+		if !v.OperatorDelegate || v.Signer == nil {
+			t.Fatalf("guest=%t: missing operator grant: %+v", guest, v)
+		}
+		if v.Signer.Workspace != p.origin.Header.Workspace || v.Signer.Kind != signing.SenderOperator {
 			t.Fatalf("guest=%t: wrong authority %+v signer=%+v", guest, v, v.Signer)
 		}
 		m.Replayed = true
@@ -100,7 +103,10 @@ func TestRoomCopyUnknownGuestOnlyProvesRelay(t *testing.T) {
 	m.SigningRoots = nil
 	v := p.c.verified(m).Verification
 	requireBridgeState(t, v, signing.Verified)
-	if v.OperatorDelegate || v.Signer.Kind != "relay" || v.Signer.Workspace != m.Remote.Contact {
+	if v.OperatorDelegate || v.Signer == nil {
+		t.Fatalf("expected relay without delegation: %+v", v)
+	}
+	if v.Signer.Kind != "relay" || v.Signer.Workspace != m.Remote.Contact {
 		t.Fatalf("unexpected relay authority %+v signer=%+v", v, v.Signer)
 	}
 }

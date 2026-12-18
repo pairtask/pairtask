@@ -32,10 +32,7 @@ func TestSealBacklogAcceptanceRestartRefusesUnsigned(t *testing.T) {
 			_, err = after.PeerMessages().Queue(ctx, messaging.Outgoing{Contact: sessionContact, ID: post.ID, Text: post.Text, Now: sessionAt, Seal: post.Seal})
 			sessionOK(t, err)
 			sessionSuccess(t, sessionExchange(t, sender, target, 0))
-			row := legacyRow(t, after, 2, id)
-			if row.State != messaging.StateRefused || row.Refusal.Class != messaging.Terminal || row.Refusal.Reason == "" || len(row.Seal) != 0 {
-				t.Errorf("pre-upgrade row: state %s refusal %+v seal bytes %d", row.State, row.Refusal, len(row.Seal))
-			}
+			requireUnsignedRefusal(t, legacyRow(t, after, 2, id))
 			if old {
 				legacyUserRows(t, peer, 0)
 				return
@@ -45,5 +42,18 @@ func TestSealBacklogAcceptanceRestartRefusesUnsigned(t *testing.T) {
 				t.Fatal("the signed message behind the unsigned row did not arrive intact")
 			}
 		})
+	}
+}
+
+func requireUnsignedRefusal(t *testing.T, row messaging.Row) {
+	t.Helper()
+	if row.State != messaging.StateRefused || row.Refusal.Class != messaging.Terminal {
+		t.Fatalf("pre-upgrade row: state %s refusal %+v", row.State, row.Refusal)
+	}
+	if row.Refusal.Reason != messaging.ReasonUnsigned {
+		t.Errorf("pre-upgrade refusal reason %q, want unsigned", row.Refusal.Reason)
+	}
+	if len(row.Seal) != 0 {
+		t.Fatal("broker signed an old operator message")
 	}
 }
