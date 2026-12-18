@@ -225,8 +225,11 @@ class HostBroker:
         return self.operator_cli("pair", *args, stdin=stdin)
 
     def operator_cli(self, *args, stdin=None):
+        # The host operator's keys live in the disposable workdir, never the
+        # caller's own identity folder (#662).
+        env = dict(os.environ, PAIRTASK_IDENTITY_DIR=str(self.workdir / "operator-identity"))
         return subprocess.run([str(self.binaries["pairtask"]), "operator", *args, "--socket", self.operator_socket],
-                              input=stdin, capture_output=True, text=True, timeout=120)
+                              input=stdin, capture_output=True, text=True, timeout=120, env=env)
 
     def stop(self):
         for process in self.processes:
