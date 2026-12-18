@@ -196,6 +196,8 @@ type PairedReply struct {
 	Session string
 	Now     time.Time
 	Seq     uint64
+	// Sealer signs the copy that goes there as the agent's own (#662).
+	Sealer PeerSealer
 }
 
 // PairedReplyResult is what became of it: where it is here, whether it was
@@ -371,7 +373,7 @@ func (p pairedReply) keepThere(ctx context.Context, tx *sql.Tx, delivery protoco
 		return messaging.ErrInvalid
 	}
 	if delivery.State == protocol.PeerQueued {
-		_, err := queueIn(ctx, tx, outgoing{key: messageKey{p.binding.Contact, messaging.DirOut, m.ID}, m: m, now: p.Now, localID: m.ID, assigned: true})
+		_, err := queueIn(ctx, tx, outgoing{key: messageKey{p.binding.Contact, messaging.DirOut, m.ID}, m: m, now: p.Now, localID: m.ID, assigned: true, sealer: p.Sealer})
 		return err
 	}
 	return keepNotSent(ctx, tx, keptRow{contact: p.binding.Contact, m: m, now: p.Now, reason: delivery.Reason})
