@@ -16,13 +16,12 @@ func awaitHostedGeneration(t *testing.T, guest instantSide, room string, gen uin
 	for {
 		response := guest.f.send(protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpHostedRooms, ContactKey: guest.key})
 		list := response.HostedRooms
-		if list == nil || list.Contact != guest.key || list.Pairing < 1 {
-			t.Fatalf("hosted rooms: %+v", list)
+		if list == nil {
+			t.Fatal("missing hosted room list")
 		}
-		if gen == 0 && len(list.Rooms) == 0 {
-			return list.Pairing
-		}
-		if len(list.Rooms) == 1 && list.Rooms[0].Room == room && list.Rooms[0].Gen == gen {
+		operatorEqual(t, "host", list.Contact, guest.key)
+		operatorEqual(t, "positive pairing", list.Pairing > 0, true)
+		if matchesHostedGeneration(list.Rooms, room, gen) {
 			return list.Pairing
 		}
 		if time.Now().After(deadline) {
@@ -30,6 +29,16 @@ func awaitHostedGeneration(t *testing.T, guest instantSide, room string, gen uin
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
+}
+
+func matchesHostedGeneration(rooms []protocol.HostedRoom, room string, gen uint64) bool {
+	if gen == 0 {
+		return len(rooms) == 0
+	}
+	if len(rooms) != 1 {
+		return false
+	}
+	return rooms[0].Room == room && rooms[0].Gen == gen
 }
 
 func TestHostedLeaveRejectsReplacedMembership(t *testing.T) {

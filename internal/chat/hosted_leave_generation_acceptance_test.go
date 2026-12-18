@@ -33,12 +33,19 @@ func TestHostedLeaveNamesDisplayedMembership(t *testing.T) {
 			}
 			cmd()
 			got := capture.sent
-			if got.RoomOp != protocol.RoomOpLeaveHosted || !got.RoomPerson || got.ContactKey != homeKey || got.Room != "studio" {
-				t.Fatalf("wrong leave: op=%q contact=%q room=%q person=%t", got.RoomOp, got.ContactKey, got.Room, got.RoomPerson)
-			}
-			if got.ContactEpoch != 3 || got.RoomGen != 9 {
-				t.Fatalf("leave names %d/%d, want the listed membership 3/9", got.ContactEpoch, got.RoomGen)
-			}
+			leaveEqual(t, "operation", got.RoomOp, protocol.RoomOpLeaveHosted)
+			leaveEqual(t, "person", got.RoomPerson, true)
+			leaveEqual(t, "contact", got.ContactKey, homeKey)
+			leaveEqual(t, "room", got.Room, "studio")
+			leaveEqual(t, "pairing", got.ContactEpoch, 3)
+			leaveEqual(t, "generation", got.RoomGen, 9)
 		})
+	}
+}
+
+func leaveEqual[T comparable](t *testing.T, field string, got, want T) {
+	t.Helper()
+	if got != want {
+		t.Errorf("%s = %v, want %v", field, got, want)
 	}
 }
