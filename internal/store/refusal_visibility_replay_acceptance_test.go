@@ -116,6 +116,7 @@ func TestRefusalVisibilityReplayAcceptanceOrdinaryRefusalStaysUnrecorded(t *test
 	db, contact := messageFixture(t)
 	m := remoteAsk("ordinary-message")
 	m.Review = nil
+	m.Seal = nil
 	refusedReviewAnswer(t, db, contact, m)
 	pairEqual(t, len(messagePage(t, db.PeerMessages(), contact)), 0)
 }

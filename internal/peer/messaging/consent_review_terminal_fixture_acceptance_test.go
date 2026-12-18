@@ -46,6 +46,7 @@ func newConsentReviewTerminalPair(t *testing.T) consentReviewTerminalPair {
 	t.Helper()
 	left, lp := sessionFixture(t)
 	right, rp := sessionFixture(t)
+	sessionOK(t, right.InitIdentity(t.Context(), sealReceiver))
 	ctx := context.Background()
 	_, err := right.ClaimPendingFor(ctx, protocol.Recipient{AgentID: "reviewer", SessionID: "offline"}, 24)
 	sessionOK(t, err)
@@ -54,7 +55,7 @@ func newConsentReviewTerminalPair(t *testing.T) consentReviewTerminalPair {
 		sessionOK(t, right.ResetConsentScope(ctx, store.ConsentReset{Contact: sessionContact, Agent: "reviewer", Operation: op, AuditID: 0, Now: sessionAt}))
 	}
 	p := consentReviewTerminalPair{left: left, right: right, leftPath: lp, rightPath: rp, id: "correlated-terminal-review"}
-	consentQueueReview(t, left, consentReviewOutgoing(sessionContact, p.id, sessionAt))
+	queueSignedReview(t, left, consentReviewOutgoing(sessionContact, p.id, sessionAt))
 	consentReviewExchangeAt(t, left.PeerMessages(), right.PeerMessages(), sessionAt)
 	page, err := right.ConsentPage(ctx, sessionContact, 0, 20)
 	sessionOK(t, err)
@@ -62,6 +63,13 @@ func newConsentReviewTerminalPair(t *testing.T) consentReviewTerminalPair {
 	p.view = page.Items[0]
 	return p
 }
+func queueSignedReview(t *testing.T, db *store.Store, out messaging.Outgoing) {
+	t.Helper()
+	post, _ := sealOperatorMessage(t, messaging.Message{ID: out.ID, Text: out.Text, To: out.To, Review: out.Review}, sealSigner{"review-person", "review-device", sessionContact})
+	out.Seal = post.Seal
+	consentQueueReview(t, db, out)
+}
+
 func consentQueueReview(t *testing.T, db *store.Store, out messaging.Outgoing) {
 	t.Helper()
 	_, err := db.PeerMessages().Queue(context.Background(), out)

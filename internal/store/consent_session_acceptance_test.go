@@ -29,11 +29,11 @@ func TestConsentSessionAcceptancePublicationCeilingIsBounded(t *testing.T) {
 			c.approve(t, first)
 			lower := consentPublishAsk("publish-comment", false)
 			lower.N, lower.To = 2, []string{"X"}
-			c.admitted(t, lower)
+			c.admitted(t, signedAsk(lower, 1, messageWorkspace(0)))
 			higher := consentPublishAsk("publish-formal", true)
 			higher.N, higher.To = 3, []string{"X"}
 			if formal {
-				c.admitted(t, higher)
+				c.admitted(t, signedAsk(higher, 1, messageWorkspace(0)))
 			} else {
 				consentHeld(t, c.f, higher, messageAt)
 			}
