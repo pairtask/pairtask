@@ -156,10 +156,19 @@ WHERE r.room_id = ? AND r.contact = ? AND r.agent_id = ?`, m.Room, m.Contact, m.
 	return n != 0, err
 }
 
-// remoteMemberInfo is the room's current remote members as RoomInfo lists
-// them; at most protocol.ListedRoomMembers.
-func (s *Store) remoteMemberInfo(ctx context.Context, room string) ([]protocol.RoomRemoteMember, error) {
-	return s.currentRemoteMembers(ctx, room, protocol.ListedRoomMembers)
+// remoteMemberInfo fills the room's current remote members as RoomInfo
+// lists them, at most protocol.ListedRoomMembers, with their total (#659).
+func (s *Store) remoteMemberInfo(ctx context.Context, room *protocol.RoomInfo) error {
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_remote_members r `+currentMemberJoin+`
+WHERE r.room_id = ? AND r.agent_id != ''`, room.ID).Scan(&room.RemoteMembersTotal)
+	if err != nil {
+		return err
+	}
+	if room.RemoteMembers, err = s.currentRemoteMembers(ctx, room.ID, protocol.ListedRoomMembers); err != nil {
+		return err
+	}
+	room.RemoteMembersTruncated = room.RemoteMembersTotal > len(room.RemoteMembers)
+	return nil
 }
 
 // currentRemoteMembers are the room's current remote members, with what

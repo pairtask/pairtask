@@ -33,6 +33,10 @@ type roomsRequest struct {
 	Room    string `json:"room,omitempty"`
 	Contact string `json:"contact,omitempty"`
 	Agent   string `json:"agent,omitempty"`
+	// Pairing and Gen are the membership a leave was clicked in, as
+	// hosted listed it (#664); 0 for the current one.
+	Pairing int64  `json:"pairing,omitempty"`
+	Gen     uint64 `json:"gen,omitempty"`
 }
 
 // Whether an op takes a field: never, always, or either way.
@@ -93,16 +97,25 @@ func (r roomsRequest) roomMessage() (protocol.Message, error) {
 		return protocol.Message{}, err
 	}
 	return protocol.Message{Type: protocol.TypeOperatorRoom, MessageID: uuid.NewString(), RoomOp: op.roomOp,
-		Room: r.Room, ContactKey: r.Contact, AgentID: r.Agent, RoomPerson: op.leave}, nil
+		Room: r.Room, ContactKey: r.Contact, AgentID: r.Agent, RoomPerson: op.leave, ContactEpoch: r.Pairing, RoomGen: r.Gen}, nil
 }
 
 // check: the room, the machine and the agent exactly as the op takes
 // them, each valid; a machine only by its whole key.
 func (op roomsOp) check(r roomsRequest) error {
-	if !op.takes(r) {
+	if !op.takes(r) || !op.takesPins(r) {
 		return errors.New("the request names a room, machine or agent its op doesn't take, or lacks one it needs")
 	}
 	return errors.Join(validIf(r.Room, protocol.ValidateRoomID), validIf(r.Contact, validMachine), validIf(r.Agent, protocol.ValidateAgentID))
+}
+
+// takesPins: a membership is named only on a leave, and never below 0
+// (#664).
+func (op roomsOp) takesPins(r roomsRequest) bool {
+	if r.Pairing < 0 {
+		return false
+	}
+	return op.leave || r.Pairing == 0 && r.Gen == 0
 }
 
 // takes: r has exactly the fields the op takes.

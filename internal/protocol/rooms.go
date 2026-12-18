@@ -70,6 +70,11 @@ type RoomInfo struct {
 	// RemoteMembers are paired workspaces' agents the operator added
 	// (#622), apart from Members: never matched to a local agent by name.
 	RemoteMembers []RoomRemoteMember `json:"remote_members,omitempty"`
+	// RemoteMembersTotal counts them all, of which at most
+	// ListedRoomMembers are listed; RemoteMembersTruncated says some
+	// aren't (#659).
+	RemoteMembersTotal     int  `json:"remote_members_total,omitempty"`
+	RemoteMembersTruncated bool `json:"remote_members_truncated,omitempty"`
 	// People are paired workspaces' people the operator added (#643),
 	// apart from their agents, by contact key, at most ListedRoomMembers;
 	// PeopleTotal counts them all.
