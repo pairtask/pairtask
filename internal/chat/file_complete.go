@@ -279,11 +279,29 @@ func (p sendPath) wholeFragment() bool { return p.word <= len(p.dir) }
 // choice is what an entry puts on the line in place of the word being
 // typed, and its own name as the picker shows it. A folder ends in "/".
 func (p sendPath) choice(e dirEntry) (item, name string) {
-	name = e.name
-	if e.dir {
-		name += "/"
-	}
+	name = e.shown()
 	return (p.dir + name)[p.word:], name
+}
+
+// shown is the entry's name as the picker shows it: a folder ends in "/".
+func (e dirEntry) shown() string {
+	if e.dir {
+		return e.name + "/"
+	}
+	return e.name
+}
+
+// offers: the entry can be shown, and sent as it is.
+func (p sendPath) offers(e dirEntry) bool { return p.shows(e) && p.sendable(e) }
+
+// sendable: the command reads the path the entry makes exactly as it is.
+// A name whose last words are @words would be sent as a shorter path to
+// those agents, and a space at either end would be dropped, so neither is
+// ever offered; nor is anything under a folder typed that way.
+func (p sendPath) sendable(e dirEntry) bool {
+	full := p.dir + e.shown()
+	path, to := splitTagged(full)
+	return len(to) == 0 && path == full && strings.TrimLeft(full, " \t") == full
 }
 
 // starts: the entry starts as the fragment does.
@@ -338,7 +356,7 @@ func (p sendPath) entries(entries []dirEntry, starts func(dirEntry) bool) []dirE
 		if len(out) == pathChoicesMax {
 			break
 		}
-		if starts(e) && p.shows(e) {
+		if starts(e) && p.offers(e) {
 			out = append(out, e)
 		}
 	}
