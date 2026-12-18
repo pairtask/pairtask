@@ -1,28 +1,18 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net"
-	"os"
-	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
-	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/filexfer"
 	"github.com/pairtask/pairtask/internal/personkey"
 	"github.com/pairtask/pairtask/internal/protocol"
-	"github.com/pairtask/pairtask/internal/safefile"
-	"github.com/pairtask/pairtask/internal/store"
 )
 
 const filesUsage = `usage: pairtask files offer CONTACT PATH [--to AGENT,AGENT] [--text TEXT] [--label NAME]
@@ -170,216 +160,53 @@ func (c filesCommand) keepSettings(ctx context.Context, s *protocol.FileSettings
 	return nil
 }
 
-// offer reads the file here and sends its bytes after the frame.
+// offer reads the file here, signs the offer and sends its bytes after
+// the frame (#662): an operator without keys is told how to make them.
 func (c filesCommand) offer(ctx context.Context, stdout, stderr io.Writer) error {
-	src, info, err := openOffered(c.args[1])
-	if err != nil {
-		return err
-	}
-	defer src.Close()
 	req, err := c.request(ctx, stderr)
 	if err != nil {
 		return err
 	}
-	r := req.FilesRequest
-	r.Size, r.Text, r.Label = info.Size(), c.text, c.label
-	if r.Label == "" {
-		r.Label = info.Name()
-	}
-	if c.to != "" {
-		r.To = strings.Split(c.to, ",")
-	}
-	if req, err = c.signOffer(ctx, req, src); err != nil {
-		return err
-	}
-	conn, br, err := c.call.stream(ctx, req, src)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	resp, err := readAnswer(br, c.verb, stderr)
-	if err != nil {
-		return err
-	}
-	return c.write(stdout, resp)
-}
-
-// signOffer fixes the offer's IDs, expiry and executable judgment from
-// the file as read here and signs it (#662): nothing goes out unsigned,
-// so an operator without keys is told how to make them. src is read
-// through and left at its start.
-func (c filesCommand) signOffer(ctx context.Context, req protocol.Message, src io.ReadSeeker) (protocol.Message, error) {
 	seal, err := operatorSealer(ctx, c.call.socket)
 	if errors.Is(err, personkey.ErrNoKeys) {
-		return req, errors.New("nothing goes out unsigned: make your operator key first (pairtask operator identity init)")
+		return filexfer.ErrUnsigned
 	}
 	if err != nil {
-		return req, fmt.Errorf("can't sign the offer: %w", err)
+		return fmt.Errorf("can't sign the offer: %w", err)
 	}
-	r := req.FilesRequest
-	if r.SHA256, r.Exec, err = readOffered(src, r.Label); err != nil {
-		return req, err
+	o := filexfer.Offer{Contact: req.FilesRequest.Contact, Path: c.args[1], Label: c.label, Text: c.text}
+	if c.to != "" {
+		o.To = strings.Split(c.to, ",")
 	}
-	expires := time.Now().Add(messaging.FileRetention).UTC().Truncate(time.Millisecond)
-	r.MessageID, r.OfferID, r.Expires = uuid.NewString(), newOfferID(), &expires
-	req.Seal = seal(req)
-	return req, nil
-}
-
-// readOffered is the file's SHA-256 and whether it is an executable, as
-// the broker will judge it, with src back at its start.
-func readOffered(src io.ReadSeeker, label string) (string, bool, error) {
-	head := make([]byte, store.ExecSniffBytes)
-	n, err := io.ReadFull(src, head)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return "", false, err
-	}
-	h := sha256.New()
-	h.Write(head[:n])
-	if _, err := io.Copy(h, src); err != nil {
-		return "", false, err
-	}
-	if _, err := src.Seek(0, io.SeekStart); err != nil {
-		return "", false, err
-	}
-	return hex.EncodeToString(h.Sum(nil)), store.IsExecutable(head[:n], label), nil
-}
-
-// newOfferID is a random offer ID, as the broker makes its own.
-func newOfferID() string {
-	b := make([]byte, messaging.OfferIDBytes)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
-// openOffered opens a regular file of at most 25 MiB.
-func openOffered(path string) (*os.File, os.FileInfo, error) {
-	f, err := os.Open(path)
+	res, err := filexfer.Socket(c.call.socket).Offer(ctx, o, seal)
 	if err != nil {
-		return nil, nil, err
+		return c.brokerRefusal(err, stderr)
 	}
-	info, err := f.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = errors.New("not a regular file")
-	}
-	if err == nil && info.Size() > protocol.MaxOfferBytes {
-		err = errors.New("larger than 25 MiB")
-	}
-	if err != nil {
-		f.Close()
-		return nil, nil, err
-	}
-	return f, info, nil
+	return c.write(stdout, protocol.Message{FilesResult: res})
 }
 
 // save writes a verified file as a new file here, and only once it is
 // written in full tells the broker it was saved.
 func (c filesCommand) save(ctx context.Context, stdout, stderr io.Writer) error {
-	dest, err := filepath.Abs(c.args[1])
+	_, res, err := filexfer.Socket(c.call.socket).Save(ctx, c.args[0], c.args[1], "")
 	if err != nil {
-		return err
-	}
-	out, err := safefile.CreateNew(dest)
-	if err != nil {
-		return err
-	}
-	if err := c.receive(ctx, out, stderr); err != nil {
-		return err
+		return c.brokerRefusal(err, stderr)
 	}
 	saved := c
 	saved.verb = protocol.FilesSaved
-	resp, err := c.call.expect(ctx, protocol.Message{Type: protocol.TypeOperatorFiles, MessageID: uuid.NewString(), RequestID: uuid.NewString(),
-		FilesRequest: &protocol.FilesRequest{Op: protocol.FilesSaved, OfferID: c.args[0]}}, expectation{protocol.TypeOperatorFilesResult, "files saved"}, stderr)
-	if err != nil {
-		return fmt.Errorf("%w; the file is written to %s", err, dest)
-	}
-	return saved.write(stdout, resp)
+	return saved.write(stdout, protocol.Message{FilesResult: res})
 }
 
-// receive asks for the file's bytes and writes them into out, which it
-// commits or removes.
-func (c filesCommand) receive(ctx context.Context, out *safefile.New, stderr io.Writer) error {
-	req, err := c.request(ctx, stderr)
-	if err != nil {
-		out.Abort()
+// brokerRefusal reports a broker's refusal as every operator command
+// does; any other error is returned as it is.
+func (c filesCommand) brokerRefusal(err error, stderr io.Writer) error {
+	var written *filexfer.WrittenError
+	var refused *filexfer.BrokerError
+	if errors.As(err, &written) || !errors.As(err, &refused) {
 		return err
 	}
-	conn, br, err := c.call.stream(ctx, req, nil)
-	if err != nil {
-		out.Abort()
-		return err
-	}
-	defer conn.Close()
-	resp, err := readAnswer(br, c.verb, stderr)
-	if err != nil {
-		out.Abort()
-		return err
-	}
-	if body := resp.FilesResult.Body; body < 0 || body > protocol.MaxOfferBytes {
-		out.Abort()
-		return fmt.Errorf("the broker announced %d bytes: not a file this side takes", body)
-	}
-	return out.CopyFrom(exactBody(br, resp.FilesResult.Body))
-}
-
-// exactBody is n bytes of r; ending early is an error.
-func exactBody(r io.Reader, n int64) io.Reader { return &exactReader{r: r, left: n} }
-
-type exactReader struct {
-	r    io.Reader
-	left int64
-}
-
-func (e *exactReader) Read(p []byte) (int, error) {
-	if e.left <= 0 {
-		return 0, io.EOF
-	}
-	if int64(len(p)) > e.left {
-		p = p[:e.left]
-	}
-	n, err := e.r.Read(p)
-	e.left -= int64(n)
-	if errors.Is(err, io.EOF) && e.left > 0 {
-		err = io.ErrUnexpectedEOF
-	}
-	return n, err
-}
-
-// stream sends req and then body's bytes on a connection of their own,
-// and returns it for the answer.
-func (c operatorCall) stream(ctx context.Context, req protocol.Message, body io.Reader) (net.Conn, *bufio.Reader, error) {
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", c.socket)
-	if err != nil {
-		return nil, nil, err
-	}
-	conn.SetDeadline(time.Now().Add(2 * time.Minute))
-	w := bufio.NewWriter(conn)
-	err = protocol.WriteFrame(w, req)
-	if err == nil && body != nil {
-		_, err = io.Copy(w, body)
-	}
-	if err == nil {
-		err = w.Flush()
-	}
-	if err != nil {
-		conn.Close()
-		return nil, nil, err
-	}
-	return conn, bufio.NewReader(conn), nil
-}
-
-func readAnswer(r *bufio.Reader, verb string, stderr io.Writer) (protocol.Message, error) {
-	var resp protocol.Message
-	err := protocol.ReadFrame(r, &resp)
-	exp := expectation{protocol.TypeOperatorFilesResult, "files " + verb}
-	if reportFailure(stderr, exp, resp, err) {
-		return resp, errReported
-	}
-	if resp.FilesResult == nil {
-		return resp, errors.New("the answer carries no files result")
-	}
-	return resp, nil
+	reportBrokerError(stderr, "files "+c.verb+" rejected", protocol.Message{Code: refused.Code, Detail: refused.Detail})
+	return errReported
 }
 
 // write prints the answer: JSON, or one line per file with every label

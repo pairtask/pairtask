@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/term"
 
 	"github.com/pairtask/pairtask/internal/chat"
+	"github.com/pairtask/pairtask/internal/filexfer"
 	"github.com/pairtask/pairtask/internal/forge"
 	"github.com/pairtask/pairtask/internal/forge/github"
 	"github.com/pairtask/pairtask/internal/personkey"
@@ -60,7 +61,7 @@ func Run(ctx context.Context, l Launch, stdout, stderr io.Writer) int {
 	}
 	forges := forge.Registry{"github": github.New(github.Production())}
 	opts := chat.Options{Dial: chat.SocketDialer(l.Socket, l.Timeout), Bounds: chat.Bounds{ResolveChange: ChangeLookup(forges), CheckPins: PinCheck(forges)},
-		Seal: seal, SpaceAction: l.SpaceAction}
+		Seal: seal, SpaceAction: l.SpaceAction, Files: filexfer.Socket(l.Socket)}
 	prefs := chatPrefsPath()
 	opts.Sidebar = sidebarWanted(prefs)
 	opts.SidebarChanged = func(on bool) { keepSidebar(prefs, on) }
