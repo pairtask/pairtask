@@ -420,12 +420,8 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 		return m.key(msg)
 	case diagramSavedMsg:
 		m.diagramSaved(msg)
-	case fileDoneMsg:
-		m.fileDone(msg)
-	case fileChoicesMsg:
-		m.fileChoicesRead(msg)
-	case fileDirMsg:
-		m.fileDirRead(msg)
+	case fileDoneMsg, fileChoicesMsg, fileDirMsg:
+		m.fileUpdate(msg)
 	}
 	return nil
 }

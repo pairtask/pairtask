@@ -443,6 +443,18 @@ func (dir folder) holdsFolder(e os.DirEntry) bool {
 	return err == nil && info.IsDir()
 }
 
+// fileUpdate takes what a file operation or a /file line's read answered.
+func (m *Model) fileUpdate(msg tea.Msg) {
+	switch msg := msg.(type) {
+	case fileDoneMsg:
+		m.fileDone(msg)
+	case fileChoicesMsg:
+		m.fileChoicesRead(msg)
+	case fileDirMsg:
+		m.fileDirRead(msg)
+	}
+}
+
 // fileChoicesRead takes the list a /file line asked for. The line still
 // open gets its choices; an Enter that was waiting for them is answered.
 func (m *Model) fileChoicesRead(msg fileChoicesMsg) {
