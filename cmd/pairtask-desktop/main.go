@@ -23,6 +23,7 @@ import (
 
 	"github.com/pairtask/pairtask/internal/codexlaunch"
 	"github.com/pairtask/pairtask/internal/desktop"
+	"github.com/pairtask/pairtask/internal/desktop/view"
 )
 
 func main() {
@@ -58,6 +59,11 @@ var subcommands = map[string]func(args []string, log *slog.Logger) error{
 	"start":       func(args []string, _ *slog.Logger) error { return runStart(args, hostStartRuntime()) },
 	"chat":        func(args []string, _ *slog.Logger) error { return runChat(args, os.Stdout, os.Stderr) },
 	"person-keys": func(args []string, _ *slog.Logger) error { return runPersonKeys(args, os.Stdin, os.Stdout, os.Stderr) },
+	// view is the window's own view process (designs/desktop-view-api):
+	// what a screen shows, worked out from the reads the window hands it,
+	// one JSON line each way. Only the window launches it; it serves no
+	// agent session.
+	"view": func([]string, *slog.Logger) error { return view.Serve(os.Stdin, os.Stdout) },
 	"groups":      func(args []string, _ *slog.Logger) error { return groupsCommand(args) },
 	"rooms":       func(args []string, _ *slog.Logger) error { return runRooms(args, os.Stdin, os.Stdout, os.Stderr) },
 	"files":       func(args []string, _ *slog.Logger) error { return runFiles(args, os.Stdin, os.Stdout, os.Stderr) },
