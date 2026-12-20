@@ -18,7 +18,14 @@ type Session struct {
 	identity string
 	book     *Book
 	contacts []protocol.PairingContactView
-	inbox    map[string]Conversation
+	inbox    map[string]keptInbox
+}
+
+// keptInbox is a machine's last good conversation, bound to the pairing it
+// was read under.
+type keptInbox struct {
+	epoch int64
+	conv  Conversation
 }
 
 // fill keeps in's good reads and lends a failed one the last good read.
@@ -46,9 +53,17 @@ func (s *Session) fillBook(in PeerInputs) PeerInputs {
 	return in
 }
 
+// fillContacts keeps a good pair_status, dropping every kept conversation
+// whose pairing it no longer has, whichever machine is shown; a failed one
+// is lent the last good read.
 func (s *Session) fillContacts(in PeerInputs) PeerInputs {
 	if !in.failedRead("pair_status") {
 		s.contacts = slices.Clone(in.Contacts)
+		for key, kept := range s.inbox {
+			if epoch, ok := pairedEpoch(in.Contacts, key); !ok || epoch != kept.epoch {
+				delete(s.inbox, key)
+			}
+		}
 		return in
 	}
 	in.Contacts = slices.Clone(s.contacts)
@@ -60,18 +75,33 @@ func (s *Session) fillContacts(in PeerInputs) PeerInputs {
 	return in
 }
 
+// fillInbox keeps a good check_inbox, all of it: a machine it no longer
+// lists has nothing kept. A failed one is lent the machine's last good
+// conversation only under the same pairing.
 func (s *Session) fillInbox(in PeerInputs) PeerInputs {
-	if s.inbox == nil {
-		s.inbox = map[string]Conversation{}
-	}
 	if !in.failedRead("check_inbox") {
-		if in.Inbox != nil {
-			s.inbox[in.Key] = *in.Inbox
+		s.inbox = map[string]keptInbox{}
+		for _, c := range in.Inboxes {
+			if epoch, ok := pairedEpoch(in.Contacts, c.Contact); ok {
+				s.inbox[c.Contact] = keptInbox{epoch: epoch, conv: c}
+			}
 		}
 		return in
 	}
-	if kept, ok := s.inbox[in.Key]; ok {
-		in.Inbox, in.Lent = &kept, true
+	kept, ok := s.inbox[in.Key]
+	if epoch, paired := pairedEpoch(in.Contacts, in.Key); ok && paired && epoch == kept.epoch {
+		conv := kept.conv
+		in.Inbox, in.Lent = &conv, true
 	}
 	return in
+}
+
+// pairedEpoch is the pairing epoch of key's contact, while it is paired.
+func pairedEpoch(contacts []protocol.PairingContactView, key string) (int64, bool) {
+	for _, c := range contacts {
+		if c.IdentityKey == key && c.UnpairedAt == nil {
+			return c.PairingEpoch, true
+		}
+	}
+	return 0, false
 }

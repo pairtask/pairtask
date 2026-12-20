@@ -53,6 +53,7 @@ type PeerInputs struct {
 	Contacts []protocol.PairingContactView
 	Book     Book
 	Inbox    *Conversation
+	Inboxes  []Conversation // every conversation check_inbox answered, for the session
 	Rooms    json.RawMessage
 	Keys     json.RawMessage
 	Files    json.RawMessage
@@ -101,6 +102,7 @@ func DecodePeerInputs(key string, tools json.RawMessage, failed []string) (PeerI
 	}
 	in.Book = decodeBook(t, failed)
 	if t.CheckInbox != nil {
+		in.Inboxes = t.CheckInbox.Conversations
 		if i := slices.IndexFunc(t.CheckInbox.Conversations, func(c Conversation) bool { return c.Contact == key }); i >= 0 {
 			in.Inbox = &t.CheckInbox.Conversations[i]
 		}
