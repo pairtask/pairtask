@@ -17,14 +17,16 @@ type Machine struct {
 }
 
 type rosterPerson struct {
-	Name       string `json:"name"`
-	Workspaces []struct {
-		Workspace string        `json:"workspace"`
-		Name      string        `json:"name"`
-		GivenName string        `json:"given_name"`
-		Online    bool          `json:"online"`
-		Agents    []rosterAgent `json:"agents"`
-	} `json:"workspaces"`
+	Name       string            `json:"name"`
+	Workspaces []rosterWorkspace `json:"workspaces"`
+}
+
+type rosterWorkspace struct {
+	Workspace string        `json:"workspace"`
+	Name      string        `json:"name"`
+	GivenName string        `json:"given_name"`
+	Online    bool          `json:"online"`
+	Agents    []rosterAgent `json:"agents"`
 }
 
 // machines are the machines the spaces' rosters list, by key, as
@@ -33,26 +35,44 @@ type rosterPerson struct {
 func machines(b Book) map[string]Machine {
 	out := map[string]Machine{}
 	for _, pin := range b.Spaces {
-		var roster struct {
-			People []rosterPerson `json:"people"`
-		}
-		if json.Unmarshal(b.Members[pin.Space], &roster) != nil {
-			continue
-		}
-		for _, p := range roster.People {
+		for _, p := range rosterOf(b, pin.Space) {
 			for _, w := range p.Workspaces {
-				m, seen := out[w.Workspace]
-				if !seen {
-					m = Machine{Name: w.Name, Owner: p.Name, Space: pin.Space, Online: w.Online, Fresh: !b.Failed, Agents: w.Agents}
-				}
-				if m.Given == "" {
-					m.Given = w.GivenName
-				}
-				out[w.Workspace] = m
+				out[w.Workspace] = listMachine(out[w.Workspace], w, listing{owner: p.Name, space: pin.Space, fresh: !b.Failed})
 			}
 		}
 	}
 	return out
+}
+
+// rosterOf is the people a space's pairbook_members answered, none when
+// that couldn't be read.
+func rosterOf(b Book, space string) []rosterPerson {
+	var roster struct {
+		People []rosterPerson `json:"people"`
+	}
+	if json.Unmarshal(b.Members[space], &roster) != nil {
+		return nil
+	}
+	return roster.People
+}
+
+// listing is where a roster lists a machine: under whom, in which space,
+// and whether that roster was read now.
+type listing struct {
+	owner, space string
+	fresh        bool
+}
+
+// listMachine adds one space's listing to what was seen: the first space
+// that lists the machine names it, and a Pairbook name is kept from any.
+func listMachine(m Machine, w rosterWorkspace, at listing) Machine {
+	if m.Space == "" {
+		m = Machine{Name: w.Name, Owner: at.owner, Space: at.space, Online: w.Online, Fresh: at.fresh, Agents: w.Agents}
+	}
+	if m.Given == "" {
+		m.Given = w.GivenName
+	}
+	return m
 }
 
 // names is what a machine is called by each source, as app.js's
@@ -89,11 +109,20 @@ func namesFor(key string, in PeerInputs, local Local, listed map[string]Machine)
 // roster's, the pairing's, the conversation's and the last known one.
 func (n names) original() string {
 	for _, name := range []string{n.machine, n.roster, n.paired, n.conversation, n.lastKnown} {
-		if name != "" && name != n.key && name != "workspace" {
+		if n.real(name) {
 			return name
 		}
 	}
 	return ""
+}
+
+// real: a name the machine goes by, not its key or the placeholder.
+func (n names) real(name string) bool {
+	switch name {
+	case "", n.key, "workspace":
+		return false
+	}
+	return true
 }
 
 // shared is its name without one given on this Mac: its Pairbook's, else
@@ -153,20 +182,17 @@ func machineLabel(name, key string, clashing map[string]bool) string {
 func clashes(named map[string]string) map[string]bool {
 	keys := map[string]map[string]bool{}
 	for key, name := range named {
-		if key == "" || name == "" {
-			continue
+		if key != "" && name != "" {
+			n := strings.ToLower(name)
+			if keys[n] == nil {
+				keys[n] = map[string]bool{}
+			}
+			keys[n][key] = true
 		}
-		n := strings.ToLower(name)
-		if keys[n] == nil {
-			keys[n] = map[string]bool{}
-		}
-		keys[n][key] = true
 	}
 	out := map[string]bool{}
 	for n, ks := range keys {
-		if len(ks) > 1 {
-			out[n] = true
-		}
+		out[n] = len(ks) > 1
 	}
 	return out
 }
