@@ -52,6 +52,9 @@ func Peer(in PeerInputs, local Local, session *Session) PeerView {
 	}
 	v.Status = Line{Text: statusLine(in, s, text, contactsStale, activityError, cl), Tone: statusTone(s)}
 	v.Paired = in.Contact != nil && in.Contact.UnpairedAt == nil
+	if in.Contact != nil {
+		v.epoch = in.Contact.PairingEpoch
+	}
 	card := linkCardFor(in.Contact, v.Title, in.Book)
 	if card != nil {
 		v.LinkCard = &card.card

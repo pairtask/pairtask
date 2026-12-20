@@ -91,8 +91,12 @@ type PeerView struct {
 	Rooms      RoomsSection   `json:"rooms"`
 	Files      FilesSection   `json:"files"`
 
-	trustState trustState // for the tabs and the summary, never sent
+	epoch int64 // the pairing the view describes, after the session's fill; never sent
 }
+
+// Epoch is the pairing epoch the view describes, read from the same input
+// the view was made from (the session's retained contact included).
+func (v PeerView) Epoch() int64 { return v.epoch }
 
 // LinkCard is the card that says how the link stands, when there is one.
 type LinkCard struct {

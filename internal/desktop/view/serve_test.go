@@ -58,3 +58,49 @@ func TestServeAnswersAndKnowsWhenNothingChanged(t *testing.T) {
 		t.Fatalf("unchanged answer %+v", again)
 	}
 }
+
+// A view made from the session's retained contact says that contact's
+// epoch in its envelope, as its detail does.
+func TestServeEnvelopeEpochFromTheRetainedContact(t *testing.T) {
+	data, err := os.ReadFile("../../../testdata/view/peer/stale-status.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Key    string          `json:"key"`
+		Local  Local           `json:"local"`
+		Tools  json.RawMessage `json:"tools"`
+		Errors []string        `json:"errors"`
+		Before struct {
+			Tools json.RawMessage `json:"tools"`
+		} `json:"before"`
+	}
+	if err := json.Unmarshal(data, &c); err != nil {
+		t.Fatal(err)
+	}
+	var in strings.Builder
+	for i, a := range []Ask{
+		{Request: Request{ID: 1, View: "peer", Key: c.Key, Local: c.Local}, Tools: c.Before.Tools},
+		{Request: Request{ID: 2, View: "peer", Key: c.Key, Local: c.Local}, Tools: c.Tools, Errors: c.Errors},
+	} {
+		line, _ := json.Marshal(a)
+		in.Write(line)
+		in.WriteString("\n")
+		_ = i
+	}
+	var out bytes.Buffer
+	if err := Serve(strings.NewReader(in.String()), &out); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&out)
+	var first, stale Answer
+	if err := dec.Decode(&first); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.Decode(&stale); err != nil {
+		t.Fatal(err)
+	}
+	if stale.Peer == nil || stale.Peer.State != ReadLastKnown || stale.Epoch != first.Epoch || stale.Epoch == 0 {
+		t.Fatalf("stale envelope epoch %d (first %d), state %v", stale.Epoch, first.Epoch, stale.Peer)
+	}
+}
