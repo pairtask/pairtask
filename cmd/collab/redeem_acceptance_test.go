@@ -122,12 +122,16 @@ func TestRedeemCLIAcceptanceWaitBoundsBlockedPoll(t *testing.T) {
 		}
 		return redeemCLIReply("", "", true)
 	})
+	// Leave time after the first poll timer for a busy runner to issue
+	// the request. The blocked call must still end on --wait, well before
+	// either the parent context or the per-call timeout.
+	const wait = redeemPoll + time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	var out, stderr bytes.Buffer
 	start := time.Now()
-	exit := run(ctx, []string{"operator", "pair", "redeem", "host:443", "--socket", path, "--wait", "600ms", "--timeout", "5s"}, &out, &stderr)
-	if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
+	exit := run(ctx, []string{"operator", "pair", "redeem", "host:443", "--socket", path, "--wait", wait.String(), "--timeout", "5s"}, &out, &stderr)
+	if elapsed := time.Since(start); elapsed > wait+900*time.Millisecond {
 		t.Fatalf("--wait did not bound the blocked poll: %s", elapsed)
 	}
 	assertStatusEqual(t, "unfinished redemption exit", exit, 1)
