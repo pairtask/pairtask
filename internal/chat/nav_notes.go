@@ -13,10 +13,23 @@ import (
 // owners only for other people, machines without a name, and dim notes
 // under a row for what it folds away.
 
+func (m *Model) localRoomItem(e conversationEntry) navItem {
+	it := m.convItem(navRooms, e, "#", e.key.room)
+	if r := m.roomInfo(e.key.room); len(r.Members) > 0 {
+		it.notes = append(it.notes, navNote{depth: 2, text: localRoomMembers(r)})
+	}
+	return it
+}
+
 // hostedItem is a room on a paired machine, "# room @machine".
 func (m *Model) hostedItem(e conversationEntry) navItem {
 	it := m.convItem(navRooms, e, "#", e.key.room)
 	it.aside, it.asideCut = m.roomHost(e.key)
+	if !m.current(e.key) {
+		it.aside += " (ended)"
+	} else if len(m.roomAgentsHere(e.key)) != 0 {
+		it.notes = append(it.notes, navNote{depth: 2, text: m.hostedMembers(e.key)})
+	}
 	it.unread = e.view.Unread
 	return it
 }

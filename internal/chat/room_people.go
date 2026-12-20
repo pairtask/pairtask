@@ -179,6 +179,10 @@ func (m *Model) leaveHostedCommand(fields []string) tea.Cmd {
 		m.status = endedTabRefusal
 		return nil
 	}
+	if key.agentsOnly {
+		m.status = "this tab only lists members · open the machine's ⇄ tab to change agent memberships"
+		return nil
+	}
 	room := fields[1]
 	req := protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpLeaveHosted, Room: room, ContactKey: key.contact}
 	if len(fields) == 2 {
@@ -209,13 +213,16 @@ func (m *Model) leaveHostedCommand(fields []string) tea.Cmd {
 // the person never saw.
 func (m *Model) shownMembership(k viewKey, room string) (viewKey, bool) {
 	if k.isHosted() && k.room == room {
-		return k, true
+		return k, !k.agentsOnly
 	}
 	if !m.knowsHosted(contactKey(k.contact)) {
 		return viewKey{}, true
 	}
 	if tab := m.hostedTab(k.contact, room); tab != (viewKey{}) {
 		return tab, true
+	}
+	if m.listedTab(k.contact, room).agentsOnly {
+		return viewKey{}, false
 	}
 	list := m.hosted[k.contact]
 	return viewKey{hostEpoch: list.Pairing}, list.Truncated
@@ -274,6 +281,9 @@ func (m *Model) roomPostCommand(p roomPostLine) tea.Cmd {
 		return nil
 	case m.endedTab(key):
 		m.status = endedTabRefusal
+		return nil
+	case key.agentsOnly:
+		m.status = agentRoomNote
 		return nil
 	case !slices.Contains(m.hostedRooms(key), room):
 		m.status = "no copies from #" + safe(room) + " came here for you from this machine; its host adds you first"

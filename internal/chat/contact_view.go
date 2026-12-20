@@ -65,6 +65,9 @@ func (m *Model) contactLines(fingerprint string) contactLayout {
 // tabLines is contactLines for a machine's tab, or for the tab of one of
 // its rooms (#663): that room's rows alone.
 func (m *Model) tabLines(key viewKey) contactLayout {
+	if key.agentsOnly {
+		return m.agentRoomCard(key)
+	}
 	fingerprint := key.contact
 	c, _ := m.pendingContact(contactKey(fingerprint))
 	l := contactLayout{header: m.contactHeader(c)}
