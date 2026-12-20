@@ -43,9 +43,13 @@ and `limit_events` separately for each scope. An explicit `unlimited`
 applies only to that scope. A parent can still impose a limit.
 
 These are local [Linux cgroup counters](https://docs.kernel.org/admin-guide/cgroup-v2.html#pid).
-Threads count as tasks. The event counter comes from the `max` entry in
-`pids.events`. It can include events from child groups, so avoid adding
-the values together. Missing fields mean the observation was unavailable.
+Threads count as tasks. When the kernel counts limit hits across a group
+and its children, `limit_events` shows the `max` entry in `pids.events`.
+Avoid adding those counts together. Older kernels and mounts using
+`pids_localevents` count failures only where the process tried to start.
+The parent can show zero even when its limit blocked a child. The CLI
+omits `limit_events` in that case, or when it cannot verify the mount
+options and read both event files. A missing count means unknown.
 Compare samples in the same login session before a restart. No process
 names or session paths are included.
 

@@ -8,7 +8,10 @@ import (
 )
 
 func pressureFixture() fstest.MapFS {
-	root := fstest.MapFS{"proc/self/cgroup": {Data: []byte("0::/" + agentSlice + "/session-188.scope/subgroup\n")}}
+	root := fstest.MapFS{
+		"proc/self/cgroup": {Data: []byte("0::/" + agentSlice + "/session-188.scope/subgroup\n")},
+		"proc/self/mounts": {Data: []byte("proc /proc proc rw 0 0\nnone /sys/fs/cgroup cgroup2 ro,nsdelegate 0 0\n")},
+	}
 	for path, values := range map[string][]string{
 		"":                                 {"491", "2048", "902", "max 2"},
 		"user.slice/":                      {"432", "max", "729", "max 1"},
@@ -18,8 +21,64 @@ func pressureFixture() fstest.MapFS {
 		for i, key := range []string{"current", "max", "peak", "events"} {
 			root["sys/fs/cgroup/"+path+"pids."+key] = &fstest.MapFile{Data: []byte(values[i] + "\n")}
 		}
+		root["sys/fs/cgroup/"+path+"pids.events.local"] = &fstest.MapFile{Data: []byte("max 0\n")}
 	}
 	return root
+}
+
+func TestLocalAgentTaskUsageOmitsForkFailuresCountedOnlyAtTheChild(t *testing.T) {
+	const child = "sys/fs/cgroup/" + agentSlice + "/session-188.scope/pids.events"
+	root := pressureFixture()
+	root[child].Data = []byte("max 5\n")
+	for key := range root {
+		if strings.HasSuffix(key, "pids.events.local") {
+			delete(root, key) // an older kernel records failures only at the fork site
+		}
+	}
+	checkUnavailableTaskEvents(t, root)
+}
+
+func TestLocalAgentTaskUsageRejectsLocalOnlyOrUnknownMounts(t *testing.T) {
+	for _, line := range []string{
+		"none /sys/fs/cgroup cgroup2 ro,pids_localevents,nsdelegate 0 0",
+		"none /sys/fs/cgroup cgroup ro 0 0",
+		"none /other cgroup2 rw 0 0",
+		"none /sys/fs/cgroup cgroup2",
+		"",
+	} {
+		root := pressureFixture()
+		if line == "" {
+			delete(root, "proc/self/mounts")
+		} else {
+			root["proc/self/mounts"].Data = []byte(line + "\n")
+		}
+		checkUnavailableTaskEvents(t, root)
+	}
+}
+
+func checkUnavailableTaskEvents(t *testing.T, root fstest.MapFS) {
+	t.Helper()
+	line, body := readAgentTasks(root).String(), pressureJSON(t, root)
+	if strings.Contains(line, "limit events") || strings.Contains(body, "limit_events") {
+		t.Fatalf("local fork failures shown as subtree counts: %q, %s", line, body)
+	}
+	if !strings.Contains(line, "385 / 675 (peak 676). Warning:") || !strings.Contains(body, `"session"`) {
+		t.Fatalf("lost other counters: %q, %s", line, body)
+	}
+}
+
+func TestLocalAgentTaskUsageRequiresLocalCountersForEachScope(t *testing.T) {
+	root := pressureFixture()
+	root["sys/fs/cgroup/"+agentSlice+"/pids.events.local"].Data = []byte("max bad\n")
+	delete(root, "sys/fs/cgroup/user.slice/pids.events.local")
+	got := readAgentTasks(root)
+	if got.LimitEvents != nil || got.Scopes["users"].LimitEvents != nil {
+		t.Fatalf("unverified counter reported: %s", pressureJSON(t, root))
+	}
+	container := got.Scopes["container"].LimitEvents
+	if got.Scopes["session"].LimitEvents == nil || container == nil || *container != 2 {
+		t.Fatalf("lost a verified counter: %s", pressureJSON(t, root))
+	}
 }
 
 func pressureJSON(t *testing.T, root fstest.MapFS) string {

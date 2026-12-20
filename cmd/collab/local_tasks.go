@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -50,7 +51,8 @@ func readAgentTasks(root fs.FS) *agentTasks {
 	if !ok {
 		return nil
 	}
-	counts := readTaskCounts(root, agentSlice)
+	subtree := subtreeEventsEnabled(root)
+	counts := readTaskCounts(root, agentSlice, subtree)
 	if counts == nil {
 		return nil
 	}
@@ -61,7 +63,23 @@ func readAgentTasks(root fs.FS) *agentTasks {
 	if loginScope.MatchString(session) {
 		scopes["session"] = agentSlice + "/" + session
 	}
-	return &agentTasks{taskCounts: *counts, Scopes: relatedCounts(root, scopes)}
+	return &agentTasks{taskCounts: *counts, Scopes: relatedCounts(root, scopes, subtree)}
+}
+
+// With pids_localevents both event files count failures at the caller,
+// even when an ancestor enforced the limit. Don't infer subtree counts.
+func subtreeEventsEnabled(root fs.FS) bool {
+	mounts, err := fs.ReadFile(root, "proc/self/mounts")
+	if err != nil {
+		return false
+	}
+	for line := range strings.SplitSeq(string(mounts), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 6 && fields[1] == "/"+cgroups && fields[2] == "cgroup2" {
+			return !slices.Contains(strings.Split(fields[3], ","), "pids_localevents")
+		}
+	}
+	return false
 }
 
 // A process may belong directly to the slice or to a service rather than
@@ -77,17 +95,17 @@ func agentSession(groups string) (string, bool) {
 	return "", false
 }
 
-func relatedCounts(root fs.FS, scopes map[string]string) map[string]*taskCounts {
+func relatedCounts(root fs.FS, scopes map[string]string, subtree bool) map[string]*taskCounts {
 	out := make(map[string]*taskCounts)
 	for label, scope := range scopes {
-		if counts := readTaskCounts(root, scope); counts != nil {
+		if counts := readTaskCounts(root, scope, subtree); counts != nil {
 			out[label] = counts
 		}
 	}
 	return out
 }
 
-func readTaskCounts(root fs.FS, scope string) *taskCounts {
+func readTaskCounts(root fs.FS, scope string, subtree bool) *taskCounts {
 	read := func(name string) string {
 		data, err := fs.ReadFile(root, path.Join(cgroups, scope, "pids."+name))
 		if err != nil {
@@ -100,12 +118,17 @@ func readTaskCounts(root fs.FS, scope string) *taskCounts {
 		return nil
 	}
 	limit := read("max")
+	// Older kernels expose only pids.events, with local-only semantics.
+	var events *int
+	if subtree && limitEvents(read("events.local")) != nil {
+		events = limitEvents(read("events"))
+	}
 	return &taskCounts{
 		Current:     *current,
 		Limit:       taskCount(limit),
 		Unlimited:   limit == "max",
 		Peak:        taskCount(read("peak")),
-		LimitEvents: limitEvents(read("events")),
+		LimitEvents: events,
 	}
 }
 
