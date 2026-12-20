@@ -3,6 +3,7 @@ package view
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -35,6 +36,13 @@ type roomsRead struct {
 		Rooms     []struct {
 			Room string `json:"room"`
 		} `json:"rooms"`
+		// AgentRooms are its rooms that only this machine's agents are in
+		// (#713); AgentRoomsTruncated, that the list was cut.
+		AgentRooms []struct {
+			Room   string   `json:"room"`
+			Agents []string `json:"agents"`
+		} `json:"agent_rooms"`
+		AgentRoomsTruncated bool `json:"agent_rooms_truncated"`
 	} `json:"hosted"`
 }
 
@@ -64,6 +72,10 @@ func (r roomHere) remoteCut() bool {
 // say there are none.
 func rooms(in PeerInputs) (RoomsSection, *int, SummaryRow) {
 	r, state := readRooms(in)
+	if state == ReadIncomplete {
+		// What was read still shows; the count and summary say it's partial.
+		return RoomsSection{State: state, Rows: roomRows(r, in)}, nil, roomsSummary(state, 0)
+	}
 	if state != ReadOK {
 		return RoomsSection{State: state, Rows: []RoomRow{}}, nil, roomsSummary(state, 0)
 	}
@@ -103,8 +115,24 @@ func roomRows(r roomsRead, in PeerInputs) []RoomRow {
 			out = append(out, RoomRow{Room: room.ID, Title: "#" + room.Name, Host: in.Self.Identity})
 		}
 	}
+	return append(out, hostedRows(r, in.Key)...)
+}
+
+// hostedRows are the machine's rooms you or this machine's agents are in,
+// each once, by name.
+func hostedRows(r roomsRead, key string) []RoomRow {
+	names := []string{}
 	for _, room := range r.Hosted.Rooms {
-		out = append(out, RoomRow{Room: room.Room, Title: "#" + room.Room, Host: in.Key})
+		names = append(names, room.Room)
+	}
+	for _, room := range r.Hosted.AgentRooms {
+		names = append(names, room.Room)
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	out := make([]RoomRow, 0, len(names))
+	for _, name := range names {
+		out = append(out, RoomRow{Room: name, Title: "#" + name, Host: key})
 	}
 	return out
 }
@@ -129,7 +157,7 @@ func roomsSummary(state ReadState, n int) SummaryRow {
 }
 
 func roomsIncomplete(r roomsRead, key string) bool {
-	if r.List.Truncated || r.Hosted.Truncated {
+	if r.List.Truncated || r.hostedCut() {
 		return true
 	}
 	for _, room := range r.List.Rooms {
@@ -138,6 +166,11 @@ func roomsIncomplete(r roomsRead, key string) bool {
 		}
 	}
 	return false
+}
+
+// hostedCut: the machine's list of rooms, yours or your agents', was cut.
+func (r roomsRead) hostedCut() bool {
+	return r.Hosted.Truncated || r.Hosted.AgentRoomsTruncated
 }
 
 // cutWithout: the room's listing was cut, and doesn't show key in it.
