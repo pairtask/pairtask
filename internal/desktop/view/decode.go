@@ -53,7 +53,8 @@ type PeerInputs struct {
 	Contacts []protocol.PairingContactView
 	Book     Book
 	Inbox    *Conversation
-	Inboxes  []Conversation // every conversation check_inbox answered, for the session
+	Inboxes  []Conversation  // every conversation check_inbox answered, for the session
+	Agents   json.RawMessage // agents_status; nil when it couldn't be read
 	Rooms    json.RawMessage
 	Keys     json.RawMessage
 	Files    json.RawMessage
@@ -77,9 +78,10 @@ type toolAnswers struct {
 	CheckInbox      *struct {
 		Conversations []Conversation `json:"conversations"`
 	} `json:"check_inbox"`
-	Rooms      map[string]json.RawMessage `json:"rooms"`
-	PersonKeys map[string]json.RawMessage `json:"person_keys"`
-	Files      map[string]json.RawMessage `json:"files"`
+	AgentsStatus json.RawMessage            `json:"agents_status"`
+	Rooms        map[string]json.RawMessage `json:"rooms"`
+	PersonKeys   map[string]json.RawMessage `json:"person_keys"`
+	Files        map[string]json.RawMessage `json:"files"`
 }
 
 // DecodePeerInputs reads the tools' answers for key, as the view process
@@ -101,6 +103,9 @@ func DecodePeerInputs(key string, tools json.RawMessage, failed []string) (PeerI
 		}
 	}
 	in.Book = decodeBook(t, failed)
+	if !slices.Contains(failed, "agents_status") {
+		in.Agents = t.AgentsStatus
+	}
 	if t.CheckInbox != nil {
 		in.Inboxes = t.CheckInbox.Conversations
 		if i := slices.IndexFunc(t.CheckInbox.Conversations, func(c Conversation) bool { return c.Contact == key }); i >= 0 {

@@ -54,6 +54,9 @@ func Peer(in PeerInputs, local Local, kept *Session) PeerView {
 		v.LinkCard = &card.card
 	}
 	v.Actions = actions(in, n, unreadOf(in.Inbox), card)
+	if v.Paired {
+		v.Sharing = sharing(in, local)
+	}
 	return v
 }
 
