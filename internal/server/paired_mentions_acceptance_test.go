@@ -47,11 +47,25 @@ func pairedMentionsRequest(key, id string, here ...string) map[string]any {
 		"contact_text": "shared question", "contact_here": here}
 }
 
-func pairedMentionsSend(t *testing.T, f *pairedMentionsFixture, request map[string]any) sessionWire {
+func pairedMentionsSend(t *testing.T, f *pairedMentionsFixture, request map[string]any) []sessionWire {
 	t.Helper()
-	r, _ := f.owner.request(protocol.TypeOperatorContact, request)
+	r, events := f.owner.request(protocol.TypeOperatorContact, request)
 	operatorEqual(t, "paired operator send admitted", r.text("type"), protocol.TypeOperatorContactResult)
-	return r
+	return events
+}
+
+// The hub announces a contact change asynchronously. Taking a snapshot
+// before that event can charge the first send's notification to its replay.
+func (f *pairedMentionsFixture) sendBeforeReplay(t *testing.T, request map[string]any) {
+	t.Helper()
+	changed := func(frame sessionWire) bool {
+		event := sessionDecode[protocol.SessionEvent](t, frame, "event")
+		return event.Kind == protocol.EventContactMessagesChanged && event.ContactKey == f.key
+	}
+	events := pairedMentionsSend(t, f, request)
+	if !slices.ContainsFunc(events, changed) {
+		operatorEqual(t, "first send announces its contact", changed(f.owner.frame()), true)
+	}
 }
 
 type pairedMentionsAudience struct {
@@ -371,11 +385,13 @@ func TestPairedMentionsAcceptanceFullAgentInboxRollsBackHomeAndPeerCopies(t *tes
 	request := pairedMentionsRequest(f.key, "agent-capacity", "home-a")
 	f.requireInboxRefusal(t, request, "recipient messages", store.MaxPendingMessages)
 	acknowledgeRemoteAgent(t, agent, "fill-000")
-	pairedMentionsSend(t, f, request)
+	f.sendBeforeReplay(t, request)
 	pairedMentionsNotice(t, agent, f.key, pairedMentionsAudience{Operator: true})
+	mark := f.owner.snapshot().Mark
 	pairedMentionsSend(t, f, request)
 	operatorEqual(t, "one peer copy after retry", len(pairedMentionsRows(t, f)), 1)
 	pairedMentionsNoLiveNotice(t, agent)
+	operatorEqual(t, "retry replay sends no second update", f.owner.snapshot().Mark, mark)
 }
 
 func (f *pairedMentionsFixture) requireInboxRefusal(t *testing.T, request map[string]any, bound string, limit int) {
@@ -409,7 +425,7 @@ func TestPairedMentionsAcceptanceOperatorReplayDoesNotRedeliverLiveNotice(t *tes
 	f := pairedMentionsServer(t)
 	home := f.peer("home-a", protocol.Version)
 	request := pairedMentionsRequest(f.key, "live-replayed-operation", "home-a")
-	pairedMentionsSend(t, f, request)
+	f.sendBeforeReplay(t, request)
 	pairedMentionsNotice(t, home, f.key, pairedMentionsAudience{Operator: true})
 	before := f.owner.snapshot().Mark
 	counts := pairedMentionsCounts(t, f)
@@ -434,7 +450,7 @@ func TestPairedMentionsAcceptanceAudienceBoundaryFingerprintCannotCollide(t *tes
 			if firstHome {
 				first, changed = local, peer
 			}
-			pairedMentionsSend(t, f, first)
+			f.sendBeforeReplay(t, first)
 			if firstHome {
 				pairedMentionsNotice(t, home, f.key, pairedMentionsAudience{Operator: true})
 			}
