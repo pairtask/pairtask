@@ -7,6 +7,8 @@ from sandbox_vm_size import rewrite_profile
 
 
 def add_args(parser):
+    parser.add_argument("--service-stdin", action="store_true",
+                        help="dns-check only. Read one service hostname on stdin for a second lookup")
     dns = parser.add_mutually_exclusive_group()
     dns.add_argument("--dns", action="append", type=resolver_ip,
                      help="Resolver IP for dns-plan or dns-apply; repeat for multiple resolvers")
@@ -15,7 +17,9 @@ def add_args(parser):
 
 def validate_args(parser, args):
     has_choice = bool(args.dns or args.default_dns)
-    if args.action.startswith("dns-"):
+    if args.service_stdin and args.action != "dns-check":
+        parser.error("--service-stdin applies only to dns-check")
+    if args.action in ("dns-plan", "dns-apply"):
         if not has_choice:
             parser.error("dns-plan and dns-apply require --dns IP or --default-dns")
     elif has_choice:

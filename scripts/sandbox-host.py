@@ -177,6 +177,13 @@ def configure_profile_mounts(mounts):
 
 
 def configure_dns(args):
+    if args.action == "dns-check":
+        from sandbox_dns_check import diagnose
+        directory = sandbox_vm_dns.managed_directory(host_directory)
+        expected = configured_dns(profile_config(directory))
+        require_dedicated_remote()
+        diagnose(args.project, expected, args.service_stdin)
+        return
     sandbox_vm_dns.configure(args, host_directory, profile_config, require_stopped)
 
 
@@ -208,7 +215,7 @@ def mount_output(args):
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["plan", "apply", "mounts-plan", "mounts-apply", "incus-plan", "incus-apply",
-                                           "incus-upgrade", "dns-plan", "dns-apply"])
+                                           "incus-upgrade", "dns-check", "dns-plan", "dns-apply"])
     parser.add_argument("--mounts-file", type=Path, help="JSON list of project_name/host_path/container_mount_path/container_readonly mount objects")
     parser.add_argument("--output", type=Path, help="Override the discovered deployment mount-variable file")
     parser.add_argument("--project", default="pairtask", help="Deployment project for automatic state discovery")

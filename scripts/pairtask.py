@@ -50,8 +50,9 @@ HOST_SUBCOMMANDS = {
 }
 ACTIONS = {
     "vm": ("sandbox-host.py", {"plan": "plan", "apply": "apply", "incus-plan": "incus-plan", "incus-apply": "incus-apply",
-                             "incus-upgrade": "incus-upgrade", "dns-plan": "dns-plan", "dns-apply": "dns-apply"},
-           "the macOS Colima VM: plan | apply | incus-upgrade [--yes] | dns-plan/dns-apply --dns IP or --default-dns | incus-plan --manifest FILE | incus-apply --manifest FILE --yes"),
+                             "incus-upgrade": "incus-upgrade", "dns-check": "dns-check",
+                             "dns-plan": "dns-plan", "dns-apply": "dns-apply"},
+           "the macOS Colima VM: plan | apply | incus-upgrade [--yes] | dns-check [--service-stdin] | dns-plan/dns-apply --dns IP or --default-dns | incus-plan --manifest FILE | incus-apply --manifest FILE --yes"),
     "mounts": ("sandbox-host.py", {"plan": "mounts-plan", "apply": "mounts-apply"}, "host directories in the workspace: plan | apply --mounts-file FILE"),
     "share": ("sandbox-share.py", {"plan": "plan", "setup": "setup", "run": "run"}, "macOS writable sharing: plan | setup | run --mounts-file FILE"),
     "pairing": ("sandbox-provision.py", {"on": "pairing-on", "off": "pairing-off", "status": "pairing-status"},
