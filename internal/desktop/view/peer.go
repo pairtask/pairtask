@@ -10,9 +10,9 @@ import (
 
 // Peer is one machine's detail from what was read, the window's local
 // settings and what this window session retained. It reads nothing itself.
-func Peer(in PeerInputs, local Local, kept *Session) PeerView {
-	if kept != nil {
-		in = kept.fill(in)
+func Peer(in PeerInputs, local Local, session *Session) PeerView {
+	if session != nil {
+		in = session.fill(in)
 	}
 	listed := machines(in.Book)
 	clashing := clashes(namedInView(in, local, listed))
@@ -57,6 +57,13 @@ func Peer(in PeerInputs, local Local, kept *Session) PeerView {
 	v.Banners = banners(in, machineLabel(n.plain(), in.Key, clashing), cl)
 	if v.Paired {
 		v.Sharing = sharing(in, local)
+		var kept *keysRead
+		if session != nil {
+			kept = session.keptKeysFor(in)
+		}
+		keys := trustOf(in, kept)
+		v.Trust = trust(keys)
+		v.trustState = keys
 	}
 	return v
 }

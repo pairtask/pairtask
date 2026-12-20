@@ -90,6 +90,8 @@ type PeerView struct {
 	Trust      TrustSection   `json:"trust"`
 	Rooms      RoomsSection   `json:"rooms"`
 	Files      FilesSection   `json:"files"`
+
+	trustState trustState // for the tabs and the summary, never sent
 }
 
 // LinkCard is the card that says how the link stands, when there is one.
@@ -195,7 +197,7 @@ type TrustSection struct {
 type TrustRow struct {
 	KeyID   string   `json:"key_id"`
 	Text    string   `json:"text"`
-	Actions []Action `json:"actions"`
+	Actions []Action `json:"actions,omitempty"`
 }
 
 type RoomsSection struct {
