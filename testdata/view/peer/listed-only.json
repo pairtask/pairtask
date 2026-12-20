@@ -1,0 +1,139 @@
+{
+  "case": "listed-only",
+  "key": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "local": {
+    "labels": {},
+    "clock": {
+      "h24": true,
+      "locale": "en_GB"
+    },
+    "now": "2026-12-20T19:00:00Z"
+  },
+  "tools": {
+    "whoami": {
+      "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "Home"
+    },
+    "pair_status": {
+      "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "Home",
+      "contacts": [],
+      "joins": []
+    },
+    "check_inbox": {
+      "conversations": []
+    },
+    "agents_status": {
+      "agents": [
+        {
+          "agent_id": "codex",
+          "connected": true
+        },
+        {
+          "agent_id": "reviewer",
+          "connected": false
+        }
+      ]
+    },
+    "pairbook_spaces": {
+      "spaces": [
+        {
+          "space": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "Team",
+          "directory": "https://book.example"
+        }
+      ]
+    },
+    "pairbook_members": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+        "status_known": true,
+        "people": [
+          {
+            "name": "Sam",
+            "person": "p",
+            "workspaces": [
+              {
+                "workspace": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                "name": "Studio",
+                "online": true,
+                "agents": [
+                  {
+                    "name": "helper",
+                    "reach": "no",
+                    "why": "not_connected"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "rooms": {
+      "list": {
+        "rooms": []
+      },
+      "hosted:sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "pairing": 2,
+        "rooms": []
+      }
+    },
+    "person_keys": {
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "pairing": 2,
+        "keys": []
+      }
+    },
+    "files": {
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "incoming": [],
+        "offered": []
+      }
+    }
+  },
+  "want": {
+    "title": "Studio",
+    "other_names": [],
+    "status": {
+      "text": "Sam · in Team · not connected",
+      "tone": "normal"
+    },
+    "actions": [
+      {
+        "id": "rename",
+        "label": "Rename…",
+        "enabled": true
+      }
+    ],
+    "banners": [],
+    "dot": "on",
+    "state": "ok",
+    "paired": false,
+    "tabs": [],
+    "overview": {
+      "agents": [],
+      "agents_head": "Agents @ Studio",
+      "notes": [
+        "Its agents appear here once it has connected to this Mac."
+      ],
+      "recent": [],
+      "summary": []
+    },
+    "sharing": {
+      "state": "hidden",
+      "rows": []
+    },
+    "trust": {
+      "state": "hidden",
+      "rows": []
+    },
+    "rooms": {
+      "state": "hidden",
+      "rows": []
+    },
+    "files": {
+      "state": "hidden",
+      "rows": []
+    }
+  }
+}
