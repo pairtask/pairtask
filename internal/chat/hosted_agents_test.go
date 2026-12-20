@@ -28,25 +28,13 @@ func TestHostedAgentsSelectedRoomTracksChangesWithoutDuplicates(t *testing.T) {
 	m := hostedModel()
 	hostedWithAgents(t, m, "[]", teamMembers)
 	m.openNamed("studio@home")
-	check := func(want int) {
-		t.Helper()
-		n := 0
-		for _, it := range m.navItems() {
-			if it.key.isHosted() && it.key.room == "studio" && it.key.contact == homeKey {
-				n++
-			}
-		}
-		if n != want {
-			t.Fatalf("want %d hosted rows, got %d: %+v", want, n, m.conv.order)
-		}
-	}
-	check(1)
+	hostedEqual(t, "agent room", len(studioJumps(t, m)), 1)
 	hostedWithAgents(t, m, `[{"room":"studio","gen":7}]`, teamMembers)
-	check(1)
+	hostedEqual(t, "person joins", len(studioJumps(t, m)), 1)
 	hostedWithAgents(t, m, "[]", teamMembers)
-	check(1)
+	hostedEqual(t, "person leaves", len(studioJumps(t, m)), 1)
 	hostedWithAgents(t, m, "[]", "[]")
-	check(0)
+	hostedEqual(t, "last agent leaves", len(studioJumps(t, m)), 0)
 }
 
 func TestHostedAgentsCannotReadOrAcknowledgeThePersonsThread(t *testing.T) {
@@ -82,7 +70,11 @@ func TestHostedAgentsInPanelAndSidebar(t *testing.T) {
 	if !slices.Contains(m.conv.order, roomKey("studio")) {
 		t.Fatal("lost the local namesake")
 	}
-	m.jumpNav(studioJump(t, m))
+	jumps := studioJumps(t, m)
+	if len(jumps) != 1 {
+		t.Fatalf("want exactly one hosted studio entry, got %v", jumps)
+	}
+	m.jumpNav(jumps[0])
 	tab := m.conv.selected
 	hostedEqual(t, "agent room", tab.agentsOnly, true)
 	hostedEqual(t, "current tab", m.current(tab), true)
@@ -93,7 +85,7 @@ func TestHostedAgentsInPanelAndSidebar(t *testing.T) {
 	hostedEqual(t, "same tab by name", m.conv.selected, tab)
 }
 
-func studioJump(t *testing.T, m *Model) int {
+func studioJumps(t *testing.T, m *Model) []int {
 	t.Helper()
 	var jumps []int
 	for _, it := range m.navItems() {
@@ -103,10 +95,7 @@ func studioJump(t *testing.T, m *Model) int {
 		hostedEqual(t, "host label", strings.Contains(it.aside, "@home"), true)
 		jumps = append(jumps, it.num)
 	}
-	if len(jumps) != 1 {
-		t.Fatalf("want exactly one hosted studio entry, got %v", jumps)
-	}
-	return jumps[0]
+	return jumps
 }
 
 func TestHostedAgentsNeverGrantPersonalMembership(t *testing.T) {
