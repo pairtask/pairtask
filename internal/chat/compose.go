@@ -240,16 +240,18 @@ func (m *Model) paste(msg tea.PasteMsg) tea.Cmd {
 }
 
 // refreshAgentPicker opens the @ picker while the cursor is in an unfinished
-// leading mention, and closes it otherwise.
+// mention, and closes it otherwise.
 func (m *Model) refreshAgentPicker() {
 	c := &m.compose
-	fragment, ok := m.mentionFragment()
+	edit, ok := c.mentionAtCursor()
 	if !ok {
 		c.closePicker(PickerAgent)
 		return
 	}
-	items := m.mentionCandidates(fragment)
-	if len(items) == 0 {
+	items := m.mentionCandidates(edit.fragment)
+	// A fully typed name at the end of a sentence is already literal
+	// text. Keep Enter available to send it, as before.
+	if len(items) == 0 || edit.completeBodyName(items) {
 		c.picker = nil
 		return
 	}
@@ -306,37 +308,41 @@ func (m *Model) complete(id string) {
 		return
 	}
 	c := &m.compose
-	// An agent named "all" must never become the everyone keyword.
-	if id == "all" || !writableMention(id) {
-		m.pickLiteral(id)
+	edit, ok := c.mentionAtCursor()
+	if !ok {
+		c.picker = nil
 		return
 	}
-	value := c.editor.Value()
-	fields := strings.Fields(value)
-	cut := len(value) - len(fields[len(fields)-1]) // the typed token, a scoped one's @ included
-	c.editor.SetValue(value[:cut] + "@" + id + " ")
-	c.editor.CursorEnd()
-	c.picker = nil
-	m.pinPick(parseTag(id))
+	// An agent named "all" must never become the everyone keyword.
+	if id == "all" || !writableMention(id) {
+		m.pickLiteral(id, edit)
+		return
+	}
+	text := "@" + id
+	if edit.after == "" {
+		text += " "
+	}
+	c.replaceMention(edit, text)
+	if edit.leading() {
+		m.pinPick(parseTag(id))
+	}
 	m.afterEdit()
+	c.closePicker(PickerAgent)
 }
 
 // pickLiteral sets a /to audience for an ID that isn't a valid mention.
-func (m *Model) pickLiteral(id string) {
+func (m *Model) pickLiteral(id string, edit mentionEdit) {
 	c := &m.compose
-	value := c.editor.Value()
-	before := value[:strings.LastIndex(value, "@")]
 	c.picker = nil
-	if strings.TrimSpace(before) != "" {
-		m.status = "remove the other mentions to address " + safe(id)
+	if strings.TrimSpace(edit.before+edit.after) != "" {
+		m.status = "remove the other text to address " + safe(id)
 		return
 	}
 	if c.reply != nil {
 		m.status = "use /reply cancel first"
 		return
 	}
-	c.editor.SetValue(before)
-	c.editor.CursorEnd()
+	c.replaceMention(edit, "")
 	c.to = []string{id}
 	m.afterEdit()
 }

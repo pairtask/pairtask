@@ -104,13 +104,9 @@ func (m *Model) completeMode(id string) bool {
 		return false
 	}
 	c := &m.compose
-	value := c.editor.Value()
-	fields := strings.Fields(value)
-	if len(fields) > 0 {
-		value = value[:len(value)-len(fields[len(fields)-1])]
+	if edit, ok := c.mentionAtCursor(); ok {
+		c.replaceMention(edit, "")
 	}
-	c.editor.SetValue(value)
-	c.picker = nil
 	if id == pickEveryone && !c.private.on {
 		c.slot.legacy = false // picked: it goes to everyone
 		m.status = "this draft goes to everyone there"
