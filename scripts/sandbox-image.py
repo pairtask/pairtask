@@ -33,7 +33,7 @@ def build(args, output):
     command = ["incus", "--project", project]
     with tempfile.TemporaryDirectory(prefix="collab-image-") as directory:
         source = Path(directory) / "source.tar"
-        provenance = source_archive(source, lock, getattr(args, "collab_ref", "working-tree"))
+        provenance = source_archive(source, lock, getattr(args, "collab_ref", "working-tree"), release=getattr(args, "release", None))
         # Only clean up a project after this invocation successfully created it.
         run(["incus", "project", "create", f"{args.remote}:{project}",
              "-c", "features.images=true", "-c", "features.profiles=true",
