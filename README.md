@@ -207,6 +207,7 @@ Run inside the workspace, from your project:
 pairtask flags go before `--`; everything after goes to the agent.
 More: [host commands](docs/host-commands.md) ·
 [sign-in help](docs/sandbox.md#sign-in-and-network-access) ·
+[MCP login inside the workspace](docs/workspace-mcp-login.md) ·
 [mount host folders](docs/sandbox-mounts.md) ·
 [back up](docs/sandbox-storage.md#back-up-and-restore) ·
 [stop or remove](docs/sandbox.md#stop-or-remove).
