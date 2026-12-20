@@ -50,10 +50,14 @@ type Answer struct {
 // Local is what lives in the window today and shapes the words: names
 // given on this Mac, names last known for machines, and how times read.
 type Local struct {
-	Labels    map[string]string `json:"labels,omitempty"`
-	LastNames map[string]string `json:"last_names,omitempty"`
-	Clock     Clock             `json:"clock"`
-	Now       string            `json:"now,omitempty"` // RFC 3339; empty for the process's clock
+	Labels map[string]string `json:"labels,omitempty"`
+	// AgentLabels name this Mac's agents by their apps; OwnInbox are the
+	// apps with an inbox of their own (agent_clients, the window's).
+	AgentLabels map[string]string `json:"agent_labels,omitempty"`
+	OwnInbox    []string          `json:"own_inbox,omitempty"`
+	LastNames   map[string]string `json:"last_names,omitempty"`
+	Clock       Clock             `json:"clock"`
+	Now         string            `json:"now,omitempty"` // RFC 3339; empty for the process's clock
 }
 
 // Clock is this Mac's time style.
