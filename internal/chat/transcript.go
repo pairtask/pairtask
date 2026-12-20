@@ -75,7 +75,7 @@ func (m *Model) entryLines(e *entry) []renderLine {
 	if e.omitted {
 		b.add([]string{mutedStyle.Render("[text not available: this message exceeds the history page size]")}, body)
 	} else {
-		b.addLaidOut(e.bodyAt(width))
+		b.addLaidOut(e.bodyAt(width, m.links))
 	}
 	b.addRows(m.claimLines(e, width))
 	if status := m.statusText(e); status != "" {
@@ -130,30 +130,30 @@ type lineBuilder struct {
 	seq     uint64          // the message number diagram labels refer to; 0 for none
 	renders *diagramRenders // nil draws without a cache
 	inert   bool            // diagrams stay plain code: no label, no drawing
+	links   bool
 	src     int
 	lines   []renderLine
 }
 
 // bodyLayout is an entry's body laid out at one width, with logical line
 // numbers starting at 0. Formatting the body is the costly part of a redraw
-// and depends only on the body (its hash), the width and the entry's number,
-// so it is reused until either changes.
+// and depends on the body (its hash), width, link mode and entry number.
 type bodyLayout struct {
 	hash  string
 	width int
+	links bool
 	lines []renderLine
 	srcs  int // logical lines used
 }
 
-// bodyAt is e's body laid out at width, formatted at most once per hash and
-// width.
-func (e *entry) bodyAt(width int) *bodyLayout {
-	if e.body.fits(e.hash, width) {
+// bodyAt reuses the body until its hash, width or hyperlink mode changes.
+func (e *entry) bodyAt(width int, links bool) *bodyLayout {
+	if e.body.fits(e.hash, width) && e.body.links == links {
 		return e.body
 	}
-	b := lineBuilder{id: e.msg.MessageID, seq: e.msg.Seq, renders: e.drawingsFor()}
+	b := lineBuilder{id: e.msg.MessageID, seq: e.msg.Seq, renders: e.drawingsFor(), links: links}
 	b.formatBody(payloadText(e.msg.Payload), width)
-	e.body = &bodyLayout{hash: e.hash, width: width, lines: b.lines, srcs: b.src}
+	e.body = &bodyLayout{hash: e.hash, width: width, links: links, lines: b.lines, srcs: b.src}
 	return e.body
 }
 

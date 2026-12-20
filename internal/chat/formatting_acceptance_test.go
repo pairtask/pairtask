@@ -104,7 +104,7 @@ func TestChatFormattingHeadingAndInlineStylesHaveBoundaries(t *testing.T) {
 }
 
 func TestChatFormattingUnbalancedAndUnsupportedSyntaxStaysLiteral(t *testing.T) {
-	for _, text := range []string{"**unfinished", "`unfinished", "<u>unfinished", "agent_id and file_name.go", "#123 issue", "[label](https://example.test)", "<script>literal</script>"} {
+	for _, text := range []string{"**unfinished", "`unfinished", "<u>unfinished", "agent_id and file_name.go", "#123 issue", "[label](file:///tmp/unsupported)", "<script>literal</script>"} {
 		t.Run(text, func(t *testing.T) {
 			h := formattingHarness(t, text, 100, 20)
 			chatEqual(t, "literal text preserved", strings.TrimSpace(ansi.Strip(formattingRow(t, h, text))), text)

@@ -156,6 +156,7 @@ type Model struct {
 	reviewSig reviewSignal  // pending reviews in the footer (#286)
 	cards     actionCards   // what the operator just did, where it was done (#305)
 	mono      bool          // the terminal shows no colour, as its profile says (#298)
+	links     bool          // render OSC 8 destinations on a supported terminal
 	lookup    remoteLookup  // a change looked up for a paired workspace's review (#297)
 	sections  reviewPending // /reviews' paged sections (#286)
 	claims    claimView
@@ -415,6 +416,7 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 		m.keyboard = msg.SupportsKeyDisambiguation()
 	case tea.ColorProfileMsg:
 		m.mono = msg.Profile <= colorprofile.ASCII
+		m.links = !m.mono && terminalLinks()
 	case tea.PasteMsg:
 		return m.paste(msg)
 	case tea.MouseMsg:

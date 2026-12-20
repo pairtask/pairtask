@@ -4,6 +4,7 @@ restore this terminal after. Operator commands run as root in the secured
 runtime, where the operator's keys and socket are."""
 
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -29,16 +30,33 @@ def shell_command(args):
     return ["ssh"] + tty + ["-F", str(args.ssh_config), "workspace"] + args.command
 
 
-def secured_exec(args, command, tty=True):
+def secured_exec(args, command, tty=True, *, terminal_hint=None):
     """incus exec of command in the secured runtime, with a terminal or
     never one: a one-shot command's output stays plain bytes on a pipe,
     drained in full before incus exits (#502)."""
     target = "%s:%s" % (args.remote, args.secured)
-    return ["incus", "--project", args.project, "exec", "-t" if tty else "-T", target, "--"] + command
+    options = ["--env", terminal_hint] if terminal_hint else []
+    return ["incus", "--project", args.project, "exec", "-t" if tty else "-T", target, *options, "--"] + command
+
+
+def chat_terminal_hint():
+    """Incus forwards TERM. Pass only a fixed hint for capabilities it
+    cannot identify, never the host's session ID or environment values."""
+    if os.environ.get("NO_COLOR"):
+        return "NO_COLOR=1"
+    if os.environ.get("TERM") == "dumb":
+        return None
+    program = os.environ.get("TERM_PROGRAM", "").lower()
+    if program in ("iterm.app", "wezterm", "vscode", "ghostty") or os.environ.get("WT_SESSION"):
+        return "PAIRTASK_CHAT_OSC8=1"
+    version = os.environ.get("VTE_VERSION", "")
+    if re.fullmatch(r"[0-9]{4,8}", version) and int(version) >= 5000:
+        return "PAIRTASK_CHAT_OSC8=1"
+    return None
 
 
 def chat_command(args):
-    return secured_exec(args, ["pairtask", "operator", "chat"])
+    return secured_exec(args, ["pairtask", "operator", "chat"], terminal_hint=chat_terminal_hint())
 
 
 def identity_command(action):
