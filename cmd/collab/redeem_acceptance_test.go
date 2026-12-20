@@ -107,6 +107,7 @@ func TestRedeemCLIAcceptanceInvalidCodeNeverSent(t *testing.T) {
 
 func TestRedeemCLIAcceptanceWaitBoundsBlockedPoll(t *testing.T) {
 	redeemCLIInput(t, "739-281\n")
+	pollRecorded := make(chan struct{})
 	release := make(chan struct{})
 	defer close(release)
 	path, requests := pairingCLISocket(t, func(req map[string]any) map[string]any {
@@ -114,6 +115,8 @@ func TestRedeemCLIAcceptanceWaitBoundsBlockedPoll(t *testing.T) {
 			return redeemCLIReply(req["message_id"].(string), "intent", true)
 		}
 		if target, ok := req["pairing_target"].(string); ok && target != "" {
+			// pairingCLISocket records the request before calling us.
+			close(pollRecorded)
 			<-release
 			return redeemCLIReply(target, "awaiting_acceptance", true)
 		}
@@ -128,6 +131,13 @@ func TestRedeemCLIAcceptanceWaitBoundsBlockedPoll(t *testing.T) {
 		t.Fatalf("--wait did not bound the blocked poll: %s", elapsed)
 	}
 	assertStatusEqual(t, "unfinished redemption exit", exit, 1)
+	// The CLI can time out before the socket goroutine reads the poll.
+	// Only the CLI is timed above. Bound the fixture wait separately.
+	select {
+	case <-pollRecorded:
+	case <-ctx.Done():
+		t.Fatalf("socket never recorded the blocked poll (%d requests): %v", len(requests), ctx.Err())
+	}
 	assertStatusEqual(t, "probe, redeem and blocked poll", len(requests), 3)
 	assertStatusEqual(t, "honest unfinished state", strings.Contains(out.String(), "intent"), true)
 	assertStatusEqual(t, "does not claim acceptance", strings.Contains(out.String(), "awaiting_acceptance"), false)
