@@ -30,7 +30,7 @@ class ReleaseNotesTests(unittest.TestCase):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
-        self.commit("baseline")
+        self.before = self.commit("baseline")
         self.source = self.root / notes.SOURCE
         self.source.parent.mkdir(parents=True, exist_ok=True)
         self.source.write_text(CHANGES)
@@ -57,14 +57,28 @@ class ReleaseNotesTests(unittest.TestCase):
         for tag in ("dev", "", "v2.0", "v2.3.4", "../v2", "v2\n"):
             self.assertFalse(notes.for_build(self.root, self.revision, tag))
 
-    def archive(self, tag, ref):
+    def test_a_multi_commit_push_stamps_its_notes_once(self):
+        (self.root / "cmd/main.go").write_text("package main\n")
+        tip = self.commit("last commit after the notes")
+        self.assertIn(notes.DOCUMENT, self.archive("v2021", tip, self.before)["files_sha256"])
+        later = self.commit("unrelated later push")
+        self.assertNotIn(notes.DOCUMENT, self.archive("v2022", later, tip)["files_sha256"])
+
+    def test_unrelated_or_missing_push_base_cannot_stamp_notes(self):
+        other = self.git("commit-tree", self.before + "^{tree}", "-m", "unrelated history")
+        for base in (other, "0" * 40, "HEAD^", "unavailable"):
+            with self.subTest(base=base):
+                self.assertNotIn(notes.DOCUMENT, self.archive("v2021", self.revision, base)["files_sha256"])
+
+    def archive(self, tag, ref, base=None):
         source = self.root / "source.tar"
         with patch.object(sandbox_source, "RECIPE_PATHS", []):
-            manifest = sandbox_source.source_archive(source, lock={}, root=self.root, ref=sandbox_source.AppBuild(ref, tag))
+            build = sandbox_source.AppBuild(ref, tag, base)
+            manifest = sandbox_source.source_archive(source, lock={}, root=self.root, ref=build)
         with tarfile.open(source) as files:
             if notes.DOCUMENT in files.getnames():
                 body = files.extractfile(notes.DOCUMENT).read()
-                self.assertEqual(body.decode(), EXPECTED)
+                self.assertEqual(body.decode(), EXPECTED.replace(TAG, tag))
                 self.assertEqual(manifest["files_sha256"][notes.DOCUMENT], hashlib.sha256(body).hexdigest())
         return manifest
 

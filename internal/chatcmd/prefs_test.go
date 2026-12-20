@@ -49,3 +49,26 @@ func TestTheSidebarChoiceIsKeptBetweenRuns(t *testing.T) {
 		t.Fatal("an unreadable file isn't the default")
 	}
 }
+
+func TestWhatsNewUnwritablePreferencesDoNotInterruptEveryLaunch(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "chat.json")
+	openedRelease(path, "v999")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if probe, err := os.CreateTemp(dir, "probe"); err == nil {
+		_ = probe.Close()
+		t.Skip("user can still write to a read-only directory")
+	}
+	if openedRelease(path, "v1000") || openedRelease(path, "v1000") {
+		t.Fatal("auto-opened a release without saving the marker")
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if !openedRelease(path, "v1000") || openedRelease(path, "v1000") {
+		t.Fatal("the first writable launch should show the notes once")
+	}
+}

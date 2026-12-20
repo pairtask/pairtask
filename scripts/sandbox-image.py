@@ -33,7 +33,8 @@ def build(args, output):
     command = ["incus", "--project", project]
     with tempfile.TemporaryDirectory(prefix="collab-image-") as directory:
         source = Path(directory) / "source.tar"
-        app = AppBuild(getattr(args, "collab_ref", "working-tree"), getattr(args, "release", None))
+        app = AppBuild(getattr(args, "collab_ref", "working-tree"), getattr(args, "release", None),
+                       getattr(args, "release_base", None))
         provenance = source_archive(source, lock, app)
         # Only clean up a project after this invocation successfully created it.
         run(["incus", "project", "create", f"{args.remote}:{project}",
@@ -94,6 +95,7 @@ def main():
     parser.add_argument("--codex-version", type=version)
     parser.add_argument("--claude-version", type=version)
     parser.add_argument("--release", type=release_tag, help="The release the image's programs report (vN): main and tag builds only")
+    parser.add_argument("--release-base", help="Commit on main before the push, for selecting this release's notes")
     parser.add_argument("--repo", type=repository, default=DEFAULT_REPO, help="Repository holding the base-<fingerprint> mirror releases")
     parser.add_argument("--base-image", type=fingerprint, help="Ubuntu 24.04 container fingerprint for the server architecture")
     args = parser.parse_args()

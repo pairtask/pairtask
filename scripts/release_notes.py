@@ -8,8 +8,10 @@ import subprocess
 import sys
 
 
-SOURCE = "docs/whats-new.md"
+# Top-level docs/*.md are ignored by both the push filter and CI classifier.
+SOURCE = "docs/releases/whats-new.md"
 DOCUMENT = "internal/buildinfo/whatsnew/current.md"
+COMMIT = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
 TAG = re.compile(r"v[1-9][0-9]{0,8}(?:\.[1-9][0-9]{0,3})?")
 
 
@@ -23,7 +25,7 @@ def plain(line):
 
 
 def document(root, revision, tag):
-    if not TAG.fullmatch(tag) or not re.fullmatch(r"[a-f0-9]{40,64}", revision):
+    if not TAG.fullmatch(tag) or not COMMIT.fullmatch(revision):
         return ""
     try:
         lines = git(root, "show", f"{revision}:{SOURCE}").strip().split("\n")
@@ -34,14 +36,16 @@ def document(root, revision, tag):
     return f"## What’s new in Pairtask {tag}\n\n" + "\n".join(lines) + "\n"
 
 
-def for_build(root, revision, tag):
-    """Only the main push or hotfix that changed the bullets can stamp them."""
+def for_build(root, revision, tag, base=None):
+    """Compare the whole main push, or a hotfix with its first parent."""
     body = document(root, revision, tag)
-    if not body:
+    if not body or (base is not None and not COMMIT.fullmatch(base)):
         return ""
     try:
-        changed = git(root, "diff", "--name-only", revision + "^1", revision, "--", SOURCE)
-    except subprocess.CalledProcessError:  # no first parent in a shallow checkout
+        if base:
+            git(root, "merge-base", "--is-ancestor", base, revision)
+        changed = git(root, "diff", "--name-only", base or revision + "^1", revision, "--", SOURCE)
+    except subprocess.CalledProcessError:  # history unavailable or unrelated
         return ""
     return body if changed.strip() == SOURCE else ""
 

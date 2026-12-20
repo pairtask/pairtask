@@ -1,7 +1,7 @@
 package chat
 
-// ReleaseNotes comes from this chat's own build. Opened records its first
-// successful connection and reports whether a previous version was used.
+// ReleaseNotes comes from this chat's own build. Opened records the launch
+// and reports whether to show the installed summary automatically.
 type ReleaseNotes struct {
 	Version string
 	Lines   []string
@@ -12,11 +12,16 @@ const panelRelease = "release"
 
 func (m *Model) openedRelease() {
 	opened := m.opts.Release.Opened
-	m.opts.Release.Opened = nil // a reconnect or a snapshot refresh is not a new launch
-	if opened == nil || !opened() {
+	if opened == nil || !m.baseline || m.tooSmall() {
 		return
 	}
-	if m.panel == nil {
+	// A panel opened during connection keeps its place. Only record the
+	// launch once the summary can be shown, or /version already opened it.
+	if m.panel != nil && m.panel.kind != panelRelease {
+		return
+	}
+	m.opts.Release.Opened = nil
+	if opened() && m.panel == nil {
 		m.showRelease()
 	}
 }
