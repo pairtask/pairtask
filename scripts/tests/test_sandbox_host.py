@@ -125,6 +125,51 @@ class HostTests(unittest.TestCase):
         run.assert_not_called()
         host.check_profile(self.profile, config)
 
+    def test_dns_check_uses_only_the_managed_vm_and_never_changes_it(self):
+        config = host.with_dns(host.desired_config(), ["192.0.2.53"])
+        host.apply_profile(self.profile, config)
+        original = {p.name: p.read_bytes() for p in self.profile.iterdir()}
+        with patch.object(host, "require_dedicated_remote") as remote, \
+                patch.object(host.subprocess, "run", side_effect=self.dns_reply) as run, \
+                patch.object(host.sys, "stdin", io.StringIO("service.example\n")):
+            self.run_action("dns-check", "--service-stdin")
+        remote.assert_called_once_with()
+        self.assertEqual(original, {p.name: p.read_bytes() for p in self.profile.iterdir()})
+        probes = [c for c in run.call_args_list if c.kwargs.get("input") == "service.example\n"]
+        self.assertEqual(len(probes), 3)
+        for call in run.call_args_list:
+            self.assertNotIn("service.example", str(call.args))
+            self.assertGreater(call.kwargs["timeout"], 0)
+            self.assertLessEqual(call.kwargs["timeout"], 15)
+
+    @staticmethod
+    def dns_reply(command, **_):
+        if "list" in command:
+            instances = [{"name": "connector", "status": "Running",
+                          "config": {"user.pairtask.role": "pairing-connector",
+                                     "user.pairtask.managed": "infra/incus"}}]
+            return subprocess.CompletedProcess(command, 0, json.dumps(instances))
+        if "/etc/resolv.conf" in command:
+            return subprocess.CompletedProcess(command, 0, "nameserver 192.0.2.53\n")
+        return subprocess.CompletedProcess(command, 0, "192.0.2.44 STREAM service.example\n")
+
+    def test_dns_check_does_not_run_on_a_foreign_remote_or_profile(self):
+        with patch.object(host.subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "No managed"):
+                self.run_action("dns-check")
+            host.apply_profile(self.profile, host.desired_config())
+            with patch.object(host, "require_dedicated_remote", side_effect=ValueError("foreign")), \
+                    self.assertRaisesRegex(ValueError, "foreign"):
+                self.run_action("dns-check")
+        run.assert_not_called()
+
+    def test_dns_check_and_mutation_flags_cannot_mix(self):
+        for flags in (["dns-check", "--dns", "192.0.2.1"], ["dns-check", "--default-dns"],
+                      ["dns-apply", "--dns", "192.0.2.1", "--service-stdin"], ["apply", "--service-stdin"]):
+            with self.subTest(flags=flags), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.run_action(*flags)
+        self.assertFalse(self.profile.exists())
+
     def test_dns_apply_persists_the_resolvers_and_can_restore_the_default(self):
         config = host.desired_config()
         host.apply_profile(self.profile, config)

@@ -154,6 +154,7 @@ class HostRoutingTests(unittest.TestCase):
             ("vm", "plan"): ("sandbox-host.py", "plan"),
             ("vm", "apply"): ("sandbox-host.py", "apply"),
             ("vm", "dns-plan"): ("sandbox-host.py", "dns-plan"),
+            ("vm", "dns-check"): ("sandbox-host.py", "dns-check"),
             ("vm", "dns-apply"): ("sandbox-host.py", "dns-apply"),
             ("mounts", "plan"): ("sandbox-host.py", "mounts-plan"),
             ("mounts", "apply"): ("sandbox-host.py", "mounts-apply"),

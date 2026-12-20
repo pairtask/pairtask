@@ -141,6 +141,16 @@ class PreparedLifecycleTests(unittest.TestCase):
                 self.assertEqual(len(self.init_calls()), 1)
                 self.assertFalse(any("apt-get" in command for command in self.calls))
 
+    def test_provisioning_dns_failure_suggests_the_check_only_for_the_managed_mac(self):
+        def resolver_times_out(command, **kwargs):
+            raise subprocess.CalledProcessError(124, command)
+
+        for remote, wanted in (("local", False), ("other", False), ("colima-pairtask", True)):
+            operator = runtime.Operator(remote, {}, "pool", "network").using(incus=resolver_times_out)
+            with self.assertRaises(ValueError) as error:
+                operator.check_registry_dns()
+            self.assertEqual("pairtask vm dns-check" in str(error.exception), wanted)
+
     def test_incus_timeout_during_dns_check_names_the_remote(self):
         def incus_times_out(command, **kwargs):
             raise subprocess.TimeoutExpired(command, kwargs["timeout"])

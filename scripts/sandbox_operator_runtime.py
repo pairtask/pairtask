@@ -12,6 +12,7 @@ import zipfile
 from sandbox_base_image import DEFAULT_REPO, Store, ensure_base
 from sandbox_operator_config import ROOT
 from sandbox_operator_download import download_archive
+from sandbox_remote import REMOTE
 import sandbox_operator_prepared as prepared
 
 # Fixed by the operator recipe; the prepared image path must launch with exactly these.
@@ -110,9 +111,10 @@ class Operator:
             if error.returncode not in (124, 137):
                 raise
             remote = self.remote.rstrip(":")
+            hint = " On the Mac, run pairtask vm dns-check." if remote == REMOTE else ""
             raise ValueError(f"Provisioning operator on {remote} cannot resolve {registry} within 10 seconds. "
                              f"Check DNS forwarding for the Incus network {self.network!r} and its host or VM, "
-                             "then retry the operation.") from error
+                             f"then retry the operation.{hint}") from error
         except subprocess.TimeoutExpired as error:
             raise ValueError(f"Incus did not finish the provisioning DNS check for {registry} within 15 seconds. "
                              f"Check that {self.remote} responds to Incus commands and retry.") from error

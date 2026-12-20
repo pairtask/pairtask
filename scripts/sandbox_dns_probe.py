@@ -1,0 +1,121 @@
+"""Read the managed VM's resolver and compare bounded system lookups."""
+
+import ipaddress
+import json
+import re
+import subprocess
+import sys
+
+from sandbox_remote import PROFILE, REMOTE
+
+
+VM = ["colima", "ssh", "-p", PROFILE, "--"]
+# The service is data on stdin. No host command, shell or diagnostic includes it.
+# A child bounds the Mac's system resolver even if getaddrinfo itself blocks.
+MAC_LOOKUP = [sys.executable, "-I", "-c", """
+import socket, sys
+try:
+    records = socket.getaddrinfo(sys.stdin.readline().strip(), None, type=socket.SOCK_STREAM)
+except socket.gaierror:
+    sys.exit(2)
+for record in records:
+    print(record[4][0])
+"""]
+GUEST_LOOKUP = ["timeout", "-k", "1s", "5s", "xargs", "-r", "-n1", "getent", "ahosts"]
+OK = "resolved"
+FAILED = "lookup failed"
+TIMEOUT = "lookup timed out"
+UNAVAILABLE = "check unavailable"
+
+
+def run(argv, data=""):
+    return subprocess.run(argv, input=data, capture_output=True, text=True, timeout=9, check=False)
+
+
+def read(argv):
+    """Treat unavailable metadata as unknown. Do not copy raw output to reports."""
+    try:
+        result = run(argv)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def connector(project):
+    """Check the live role and ownership before entering a connector."""
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", project):
+        raise ValueError("Invalid project name")
+    incus = ["incus", "--project", project]
+    data = read(incus + ["list", REMOTE + ":", "--format=json"])
+    try:
+        rows = json.loads(data or "")
+    except ValueError:
+        return UNAVAILABLE
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        return UNAVAILABLE
+    matches = [row for row in rows if row.get("name") == "connector"]
+    if not matches:
+        return None
+    if len(matches) != 1 or not managed_connector(matches[0]):
+        return UNAVAILABLE
+    if matches[0].get("status") != "Running":
+        return "not running"
+    return incus + ["exec", REMOTE + ":connector", "-T", "--user", "65534", "--group", "65534", "--"]
+
+
+def managed_connector(row):
+    config = row.get("config") or {}
+    if not isinstance(config, dict):
+        return False
+    return config.get("user.pairtask.role") == "pairing-connector" and config.get("user.pairtask.managed") == "infra/incus"
+
+
+def nameservers(text):
+    """An ordered list of literal nameservers, or no usable evidence."""
+    servers = []
+    for line in (text or "").splitlines():
+        words = line.split()
+        if words[:1] == ["nameserver"]:
+            try:
+                servers.append(str(ipaddress.ip_address(words[1])))
+            except (ValueError, IndexError):
+                return []
+    return servers
+
+
+def vm_servers():
+    servers = nameservers(read(VM + ["cat", "/etc/resolv.conf"]))
+    if servers in (["127.0.0.53"], ["127.0.0.54"]):
+        # systemd-resolved's local stub hides the upstream list.
+        return nameservers(read(VM + ["cat", "/run/systemd/resolve/resolv.conf"]))
+    return servers
+
+
+def has_address(text):
+    for line in text.splitlines():
+        try:
+            ipaddress.ip_address(line.split()[0])
+            return True
+        except (ValueError, IndexError):
+            continue
+    return False
+
+
+def lookup(name, target=None):
+    """Use only the system resolver at the requested hop, with no external fallback."""
+    mac = target is None
+    command = MAC_LOOKUP if mac else target + GUEST_LOOKUP
+    try:
+        result = run(command, name + "\n")
+    except subprocess.TimeoutExpired:
+        return TIMEOUT if mac else UNAVAILABLE
+    except (OSError, UnicodeError):
+        return UNAVAILABLE
+    if result.returncode == 0 and has_address(result.stdout):
+        return OK
+    # xargs returns 123 when getent could not resolve the name.
+    if result.returncode == (2 if mac else 123):
+        return FAILED
+    if result.returncode in (124, 137):
+        return TIMEOUT
+    return UNAVAILABLE
