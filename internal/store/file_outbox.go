@@ -49,19 +49,38 @@ func filesDirOf(path string) string {
 	return path + ".files"
 }
 
-// filesDir is one of the store's files directories, created 0700.
+// filesDir is one of the store's files directories, 0700 like its parent.
+// Each level is made 0700 before the next is made inside it: a process
+// umask such as the secured broker's 0117 creates directories without
+// their search bit, and a parent left so can't hold a child. That also
+// repairs a parent an earlier version left 0600.
 func (p *PeerMessages) filesDir(name string) (string, error) {
 	if p.files == "" {
 		return "", ErrNoFilesDir
 	}
 	dir := filepath.Join(p.files, name)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
+	for _, level := range []string{p.files, dir} {
+		if err := privateDir(level); err != nil {
+			return "", err
+		}
 	}
-	if err := os.Chmod(p.files, 0o700); err != nil {
-		return "", err
+	return dir, nil
+}
+
+// privateDir makes dir, if missing, and sets it 0700 whatever the umask.
+// Anything there that isn't a directory, a symlink included, is refused.
+func privateDir(dir string) error {
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
 	}
-	return dir, os.Chmod(dir, 0o700)
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("files: %s isn't a directory", dir)
+	}
+	return os.Chmod(dir, 0o700)
 }
 
 // OfferFile is a file to offer a contact.
