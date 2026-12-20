@@ -65,6 +65,40 @@ func TestWhatsNewWithoutNotesStillRecordsTheLaunch(t *testing.T) {
 	v3Contains(t, frame, "version:")
 }
 
+func TestWhatsNewWaitsForAVisiblePanelOnTheFirstSnapshot(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after tea.Msg
+		help          bool
+	}{
+		{"help", chatKey(tea.KeyF1, 0), chatKey(tea.KeyEscape, 0), true},
+		{"tiny terminal", tea.WindowSizeMsg{Width: 15, Height: 3}, tea.WindowSizeMsg{Width: 80, Height: 24}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opens := 0
+			h := newChatHarnessWith(t, chat.DefaultBounds(), protocol.SessionCapabilities, func(o *chat.Options) {
+				o.Release = chat.ReleaseNotes{Version: "v2004", Lines: []string{"First.", "Second.", "Third."},
+					Opened: func() bool { opens++; return true }}
+			})
+			h.input(tea.WindowSizeMsg{Width: 80, Height: 24})
+			h.input(tc.before)
+			chatEqual(t, "help before connection", h.m.State().Help, tc.help)
+			inbox, history := h.baseline()
+			h.reply(inbox, chatInbox())
+			h.reply(history, chatHistory())
+			h.await(func() bool { return h.m.State().InFlight == 0 })
+			chatEqual(t, "help unaffected", h.m.State().Help, tc.help)
+			chatEqual(t, "hidden notes are not recorded", opens, 0)
+			h.input(tc.after)
+			v3Contains(t, ansi.Strip(h.m.View().Content), "What’s new in Pairtask v2004")
+			h.input(chatKey(tea.KeyEscape, 0))
+			h.input(tea.WindowSizeMsg{Width: 85, Height: 24})
+			chatEqual(t, "only one automatic opening", opens, 1)
+			chatEqual(t, "summary stays closed", strings.Contains(ansi.Strip(h.m.View().Content), "What’s new"), false)
+		})
+	}
+}
+
 func TestWhatsNewNeverConsumesACommandOrPaste(t *testing.T) {
 	notes := chat.ReleaseNotes{Version: "v2003", Lines: []string{"One.", "Two.", "Three."},
 		Opened: func() bool { return true }}

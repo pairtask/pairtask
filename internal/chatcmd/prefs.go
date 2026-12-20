@@ -29,7 +29,11 @@ func openedRelease(path, version string) bool {
 	if old.Release == version {
 		return false
 	}
-	keepChatPrefs(path, func(p *chatPrefs) { p.Release = version })
+	// Without a saved marker, every launch would cover the chat again.
+	// /version works independently of these preferences.
+	if !keepChatPrefs(path, func(p *chatPrefs) { p.Release = version }) {
+		return false
+	}
 	previous := buildinfo.ReleaseNumber(old.Release)
 	return previous > 0 && current > previous
 }
@@ -80,17 +84,17 @@ func keepSidebarWidth(path string, width int) {
 }
 
 // keepChatPrefs changes the file's preferences, replacing it whole.
-func keepChatPrefs(path string, change func(*chatPrefs)) {
+func keepChatPrefs(path string, change func(*chatPrefs)) bool {
 	if path == "" {
-		return
+		return false
 	}
 	p, _ := readChatPrefs(path)
 	change(&p)
 	b, err := json.Marshal(p)
 	if err != nil || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
-		return
+		return false
 	}
-	_ = replaceFile(path, b)
+	return replaceFile(path, b) == nil
 }
 
 // replaceFile writes b to a fresh private file beside path, then renames
