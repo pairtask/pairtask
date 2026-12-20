@@ -168,7 +168,8 @@ func (m *Model) editingTag() (string, bool) {
 	line, _, _ := strings.Cut(e.Value(), "\n")
 	runes := []rune(line)
 	col := min(e.Column(), len(runes))
-	if col < len(runes) && unicode.IsSpace(runes[col]) && m.compose.openPicker(PickerAgent) == nil {
+	beforeSpace := col < len(runes) && unicode.IsSpace(runes[col])
+	if beforeSpace && m.compose.openPicker(PickerAgent) == nil {
 		return "", false // picked immediately before an existing separator
 	}
 	return tagAtCursor(runes, col)

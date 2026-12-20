@@ -82,9 +82,11 @@ func TestMentionCursorEditsEarlierTagWithoutOfferingOtherRecipients(t *testing.T
 	h, _ := pairedMentionsChat(t, true)
 	insertMention(h, "| @home-a please", "@")
 	p := h.m.State().Picker
-	if p == nil || !slices.Contains(p.Items, "remote-a") || slices.Contains(p.Items, "home-a") {
-		t.Fatalf("wrong choices while inserting a tag before another: %+v", p)
+	if p == nil {
+		t.Fatal("no picker before the other recipient")
 	}
+	chatEqual(t, "offers the new recipient", slices.Contains(p.Items, "remote-a"), true)
+	chatEqual(t, "omits the later recipient", slices.Contains(p.Items, "home-a"), false)
 	v2PickAgent(h, "remote-a")
 	chatEqual(t, "later tag kept", h.m.State().Draft, "@remote-a @home-a please")
 	if strings.Contains(h.m.State().Hint, "editing") {
