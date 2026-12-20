@@ -39,11 +39,21 @@ func (m *Model) checkInProgress(contact string) bool {
 }
 
 func retryDue(c protocol.PairingContactView, now time.Time) bool {
-	if c.State != protocol.LinkUnreachable || pausedHere(c) || stateOf(c).word != wordSyncCut {
+	if c.State != protocol.LinkUnreachable || pausedHere(c) {
 		return false
 	}
-	s := c.Summary.Sync
-	return s.Dials && s.NextAt != nil && s.NextAt.After(now.Add(retryInterval))
+	if stateOf(c).word != wordSyncCut {
+		return false
+	}
+	return scheduledRetry(c.Summary.Sync).After(now.Add(retryInterval))
+}
+
+// Only the side that opens sessions has a retry schedule of its own.
+func scheduledRetry(s protocol.ContactSyncView) time.Time {
+	if s.Dials && s.NextAt != nil {
+		return *s.NextAt
+	}
+	return time.Time{}
 }
 
 // The reply acknowledges a request, not a recovery. A live link announces
@@ -69,8 +79,9 @@ func (m *Model) readRetrySchedule(tick retrySchedule) tea.Cmd {
 }
 
 func retryTime(s protocol.ContactSyncView) string {
-	if !s.Dials || s.NextAt == nil || !s.NextAt.After(time.Now()) {
+	next := scheduledRetry(s)
+	if !next.After(time.Now()) {
 		return ""
 	}
-	return " · retry at " + s.NextAt.Local().Format("15:04")
+	return " · retry at " + next.Local().Format("15:04")
 }
