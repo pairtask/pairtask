@@ -116,7 +116,7 @@ type OperatorSnapshot struct {
 	RoomsTotal     int             `json:"rooms_total"`     // every room
 	RoomsTruncated bool            `json:"rooms_truncated"` // the list or a frame trim left rooms out
 	// MemberRooms are, per paired workspace, the rooms it hosts that this
-	// side's person is in (#663); a workspace not listed is unknown.
+	// side's person or agents are in (#663, #713). An omitted host is unknown.
 	MemberRooms         []HostedRoomList `json:"member_rooms,omitempty"`
 	AgentsTotal         int              `json:"agents_total"`
 	AgentsTruncated     bool             `json:"agents_truncated"`

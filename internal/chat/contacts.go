@@ -176,6 +176,12 @@ func (m *Model) contactHint(key viewKey) string { return plainSegments(m.contact
 // contactSegments is that line in parts: the tab, who the draft goes to,
 // and when it leaves.
 func (m *Model) contactSegments(key viewKey) []hintSegment {
+	if m.endedTab(key) {
+		return []hintSegment{{"Membership changed · /rooms to see current rooms", mutedStyle}}
+	}
+	if key.agentsOnly {
+		return []hintSegment{{"Agents only · the host can add you to post", mutedStyle}}
+	}
 	if p := m.pendingPairing(key); p != notPending && m.contactsAvailable() {
 		return []hintSegment{{pendingLine(p), mutedStyle}}
 	}

@@ -31,8 +31,9 @@ type viewKey struct {
 	// A room on a paired machine (#663) is contact and room, in the
 	// membership it was opened in: that pairing and generation. A tab of
 	// an ended membership keeps its draft, and never posts.
-	hostEpoch int64
-	hostGen   uint64
+	hostEpoch  int64
+	hostGen    uint64
+	agentsOnly bool // informational hosted room; never a personal membership
 }
 
 var allKey = viewKey{}
@@ -225,7 +226,9 @@ func (m *Model) liveViews() keySet {
 	live.addAll(m.hostedViews())
 	live.addAll(m.requestViews())
 	live.addAll(m.spaceViews())
-	live.add(m.conv.selected)
+	if m.keepSelectionListed() {
+		live.add(m.conv.selected)
+	}
 	live.addAll(m.protectedViews())
 	return live
 }
@@ -374,6 +377,9 @@ func (m *Model) freshComposer() composer {
 }
 
 func (m *Model) placeholder() string {
+	if m.conv.selected.agentsOnly {
+		return "Agents only · /rooms to see your rooms"
+	}
 	if m.conv.selected.common() {
 		return "Message everyone · @agent for one · / for commands"
 	}

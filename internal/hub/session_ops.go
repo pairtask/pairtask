@@ -190,7 +190,8 @@ func (h *Hub) buildSnapshot(ctx context.Context, clients map[string]*Client, ver
 	return fitSnapshot(snap)
 }
 
-// fitSnapshot drops the oldest recent messages until the frame fits.
+// fitSnapshot bounds the optional agent-room names before dropping the
+// oldest recent messages and other lists to fit the frame.
 func fitSnapshot(snap protocol.OperatorSnapshot) (protocol.OperatorSnapshot, error) {
 	for {
 		data, err := json.Marshal(protocol.Message{Type: protocol.TypeOperatorSnapshot, RequestID: string(make([]byte, 128)), Snapshot: &snap})
@@ -199,6 +200,9 @@ func fitSnapshot(snap protocol.OperatorSnapshot) (protocol.OperatorSnapshot, err
 		}
 		if len(data)+snapshotReserve <= protocol.MaxFrameBytes {
 			return snap, nil
+		}
+		if trimAgentRooms(snap.MemberRooms, len(data)+snapshotReserve-protocol.MaxFrameBytes) {
+			continue
 		}
 		switch {
 		case len(snap.RecentSent) > 0:
