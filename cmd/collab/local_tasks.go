@@ -73,13 +73,21 @@ func subtreeEventsEnabled(root fs.FS) bool {
 	if err != nil {
 		return false
 	}
+	found := false
 	for line := range strings.SplitSeq(string(mounts), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) == 6 && fields[1] == "/"+cgroups && fields[2] == "cgroup2" {
-			return !slices.Contains(strings.Split(fields[3], ","), "pids_localevents")
+		if len(fields) != 6 || fields[1] != "/"+cgroups {
+			continue
 		}
+		if found || fields[2] != "cgroup2" {
+			return false // the visible mount is ambiguous or has another type
+		}
+		if slices.Contains(strings.Split(fields[3], ","), "pids_localevents") {
+			return false
+		}
+		found = true
 	}
-	return false
+	return found
 }
 
 // A process may belong directly to the slice or to a service rather than

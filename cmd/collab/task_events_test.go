@@ -42,6 +42,7 @@ func TestLocalAgentTaskUsageRejectsLocalOnlyOrUnknownMounts(t *testing.T) {
 	for _, line := range []string{
 		"none /sys/fs/cgroup cgroup2 ro,pids_localevents,nsdelegate 0 0",
 		"none /sys/fs/cgroup cgroup ro 0 0",
+		"none /sys/fs/cgroup cgroup2 ro 0 0\ntmpfs /sys/fs/cgroup tmpfs ro 0 0",
 		"none /other cgroup2 rw 0 0",
 		"none /sys/fs/cgroup cgroup2",
 		"",
@@ -75,9 +76,11 @@ func TestLocalAgentTaskUsageRequiresLocalCountersForEachScope(t *testing.T) {
 	if got.LimitEvents != nil || got.Scopes["users"].LimitEvents != nil {
 		t.Fatalf("unverified counter reported: %s", pressureJSON(t, root))
 	}
-	container := got.Scopes["container"].LimitEvents
-	if got.Scopes["session"].LimitEvents == nil || container == nil || *container != 2 {
-		t.Fatalf("lost a verified counter: %s", pressureJSON(t, root))
+	for scope, want := range map[string]int{"session": 0, "container": 2} {
+		count := got.Scopes[scope].LimitEvents
+		if count == nil || *count != want {
+			t.Fatalf("expected %d events for %s: %s", want, scope, pressureJSON(t, root))
+		}
 	}
 }
 
