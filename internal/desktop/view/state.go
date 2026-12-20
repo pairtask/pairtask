@@ -51,22 +51,32 @@ func fallbackState(c protocol.PairingContactView, inbox *Conversation, self Self
 		m := in.listed[c.IdentityKey]
 		return linkState{Dot: onlineDot(m), Text: "Unpaired · no route", Unpaired: true}
 	}
-	route := ""
-	if c.Dials || c.Destination != "" {
-		route = "Paired directly"
-	}
+	route := directRoute(c)
 	if self.Paused {
 		return linkState{Text: joined(route, "Paused"), Paused: true}
 	}
-	fresh := inbox != nil && inbox.Fresh
-	if fresh || liveLink(c) || roundCounts(c) {
-		text := route
-		if text == "" {
-			text = "Connected"
-		}
-		return linkState{Dot: "on", Text: text}
+	if reachesNow(c, inbox) {
+		return linkState{Dot: "on", Text: wordsOr(route, "Connected")}
 	}
 	return linkState{Text: joined(route, unreachedText(c, in.clock))}
+}
+
+// directRoute is a pairing made by hand, named when this Mac knows its
+// address.
+func directRoute(c protocol.PairingContactView) string {
+	if c.Dials || c.Destination != "" {
+		return "Paired directly"
+	}
+	return ""
+}
+
+// reachesNow: a check just reached it, a link is open, or its last round
+// worked.
+func reachesNow(c protocol.PairingContactView, inbox *Conversation) bool {
+	if inbox != nil && inbox.Fresh {
+		return true
+	}
+	return liveLink(c) || roundCounts(c)
 }
 
 func liveLink(c protocol.PairingContactView) bool {
@@ -74,10 +84,14 @@ func liveLink(c protocol.PairingContactView) bool {
 }
 
 func roundCounts(c protocol.PairingContactView) bool {
-	if c.Summary == nil || c.Summary.Sync.LastSuccess == nil || c.Summary.Sync.Failures > 0 {
+	if c.Summary == nil {
 		return false
 	}
-	return c.DestinationAt == nil || !c.Summary.Sync.LastSuccess.Before(*c.DestinationAt)
+	sync := c.Summary.Sync
+	if sync.LastSuccess == nil || sync.Failures > 0 {
+		return false
+	}
+	return c.DestinationAt == nil || !sync.LastSuccess.Before(*c.DestinationAt)
 }
 
 // unreachedText says a peer can't be reached now, and when it last was.
