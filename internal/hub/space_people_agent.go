@@ -26,13 +26,16 @@ type cachedStatus struct {
 	at     time.Time
 }
 
-func (c *statusCache) put(id string, people []space.PersonStatus, at time.Time) {
+// put replaces the last complete report, returning the previous one.
+func (c *statusCache) put(id string, people []space.PersonStatus, at time.Time) []space.PersonStatus {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.spaces == nil {
 		c.spaces = map[string]cachedStatus{}
 	}
+	previous := c.spaces[id].people
 	c.spaces[id] = cachedStatus{people: people, at: at}
+	return previous
 }
 
 // get is id's status if fetched within maxAge of now.
@@ -59,8 +62,9 @@ func (h *Hub) fetchStatus(ctx context.Context, pin space.Pin, st space.Statuser)
 	if !h.listsSelf(people) {
 		return // partial: the last one stands
 	}
-	h.statusCache.put(pin.Space, people, h.authority.now())
+	previous := h.statusCache.put(pin.Space, people, h.authority.now())
 	if shown, err := h.visible(pin.Space); err == nil {
+		h.retryReturnedContacts(previous, people, shown)
 		h.keepStatusNames(ctx, pin.Space, statusNames{people, shown})
 	}
 }
