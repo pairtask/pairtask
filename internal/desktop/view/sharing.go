@@ -16,41 +16,81 @@ type agentsStatus struct {
 // knows, every app with its own inbox, and every agent already allowed
 // there (share.js's switches, peers-page.js's shareRow and shareReason).
 func sharing(in PeerInputs, local Local) SharingSection {
-	unknown := in.failedRead("check_inbox") && in.Inbox == nil
-	activityError := in.failedRead("check_inbox")
-	var shared []string
+	g := grantsOf(in, local)
+	out := SharingSection{State: g.state(), Rows: []ShareRow{}}
+	for _, id := range g.ids() {
+		out.Rows = append(out.Rows, g.row(id))
+	}
+	return out
+}
+
+// grants is what the Sharing tab is made from.
+type grants struct {
+	in      PeerInputs
+	local   Local
+	shared  []string // what this Mac shares with the machine
+	broker  []string // the agents its broker knows
+	read    bool     // agents_status was read
+	here    []string // the broker's agents and the own-inbox apps
+	unknown bool     // nothing says what is shared
+	stale   bool     // what is shared is the last known
+}
+
+func grantsOf(in PeerInputs, local Local) grants {
+	g := grants{in: in, local: local, stale: in.failedRead("check_inbox")}
+	g.unknown = g.stale && in.Inbox == nil
 	if in.Inbox != nil {
-		shared = in.Inbox.Shared
+		g.shared = in.Inbox.Shared
 	}
-	broker, read := brokerAgents(in.Agents)
-	here := slices.Clone(broker)
-	for _, id := range ownInbox(in, local) {
-		if !slices.Contains(here, id) {
-			here = append(here, id)
-		}
-	}
-	ids := slices.Clone(here)
-	for _, id := range shared {
-		if !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
-	}
-	out := SharingSection{State: ReadOK, Rows: []ShareRow{}}
+	g.broker, g.read = brokerAgents(in.Agents)
+	g.here = union(g.broker, ownInbox(in, local))
+	return g
+}
+
+// ids are every switch's agent: those here, then those only granted.
+func (g grants) ids() []string { return union(g.here, g.shared) }
+
+func (g grants) state() ReadState {
 	switch {
-	case unknown:
-		out.State = ReadUnavailable
-	case activityError:
-		out.State = ReadLastKnown
+	case g.unknown:
+		return ReadUnavailable
+	case g.stale:
+		return ReadLastKnown
 	}
-	for _, id := range ids {
-		on := slices.Contains(shared, id)
-		registered := !read || slices.Contains(broker, id)
-		known := slices.Contains(here, id)
-		label := appLabel(id, in, local)
-		row := ShareRow{AgentID: id, Label: label, On: on,
-			Enabled: !(unknown || (!registered && !on)) && !in.Lent,
-			Why:     shareReason(in, unknown, activityError, registered, known, on, label)}
-		out.Rows = append(out.Rows, row)
+	return ReadOK
+}
+
+// row is one agent's switch. A grant stays removable after its app is
+// gone; nothing changes on what was last known.
+func (g grants) row(id string) ShareRow {
+	on := slices.Contains(g.shared, id)
+	registered := !g.read || slices.Contains(g.broker, id)
+	enabled := !g.unknown && (registered || on) && !g.in.Lent
+	label := appLabel(id, g.in, g.local)
+	return ShareRow{AgentID: id, Label: label, On: on, Enabled: enabled, Why: g.reason(id, label, registered, on)}
+}
+
+func (g grants) reason(id, label string, registered, on bool) string {
+	switch {
+	case g.unknown:
+		return "Couldn’t read this Mac’s sharing settings. Pairtask will try again."
+	case !registered && !on:
+		return "Waiting for " + label + ". " + finishInboxSetup(label) + " Then turn on this switch."
+	case !slices.Contains(g.here, id):
+		return "No longer on this Mac"
+	case g.stale:
+		return "Last known setting. Couldn’t refresh sharing."
+	}
+	return shareLinkNote(g.in)
+}
+
+// union is a, then b's items not in a, in order.
+func union(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, id := range b {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
 	}
 	return out
 }
@@ -75,23 +115,6 @@ func agentLabel(id string, local Local) string {
 		return name
 	}
 	return id
-}
-
-func shareReason(in PeerInputs, unknown, activityError, registered, known, on bool, label string) string {
-	switch {
-	case unknown:
-		if activityError {
-			return "Couldn’t read this Mac’s sharing settings. Pairtask will try again."
-		}
-		return "Reading sharing settings…"
-	case !registered && !on:
-		return "Waiting for " + label + ". " + finishInboxSetup(label) + " Then turn on this switch."
-	case !known:
-		return "No longer on this Mac"
-	case activityError:
-		return "Last known setting. Couldn’t refresh sharing."
-	}
-	return shareLinkNote(in)
 }
 
 func shareLinkNote(in PeerInputs) string {
@@ -121,29 +144,35 @@ func finishInboxSetup(label string) string {
 
 // ownInbox are the agent IDs of this Mac's apps with an inbox of their own.
 func ownInbox(in PeerInputs, local Local) []string {
-	out := slices.Clone(local.OwnInbox)
+	ids := []string{}
 	for _, c := range in.Clients {
-		if c.Agent != "" && !slices.Contains(out, c.Agent) {
-			out = append(out, c.Agent)
+		if c.Agent != "" {
+			ids = append(ids, c.Agent)
 		}
 	}
-	return out
+	return union(local.OwnInbox, ids)
 }
 
 // appLabel is share.js's label: the own-inbox app's name, else the app by
 // that ID, else the ID itself.
 func appLabel(id string, in PeerInputs, local Local) string {
-	for _, c := range in.Clients {
-		if c.Agent == id && c.Label != "" {
-			return c.Label
-		}
+	if name := clientLabel(in.Clients, func(c Client) bool { return c.Agent == id }); name != "" {
+		return name
 	}
-	for _, c := range in.Clients {
-		if c.ID == id && c.Label != "" {
-			return c.Label
-		}
+	if name := clientLabel(in.Clients, func(c Client) bool { return c.ID == id }); name != "" {
+		return name
 	}
 	return agentLabel(id, local)
+}
+
+// clientLabel is the first named app that matches.
+func clientLabel(clients []Client, match func(Client) bool) string {
+	for _, c := range clients {
+		if match(c) && c.Label != "" {
+			return c.Label
+		}
+	}
+	return ""
 }
 
 // inboxless are installed apps with no inbox of their own yet.
