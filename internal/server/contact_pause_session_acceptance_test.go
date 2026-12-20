@@ -66,6 +66,7 @@ func TestContactPauseServerAcceptanceInboundSessionFenceSurvivesLiveHandoff(t *t
 	messageConfirm(f, id, 1)
 	ep, err := f.h.PairingEndpoint()
 	operatorNoError(t, err)
+	remote := pauseServerRemoteStore(t, ep.Identity.Fingerprint())
 	destination := relayToPairing(t, f)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -75,7 +76,6 @@ func TestContactPauseServerAcceptanceInboundSessionFenceSurvivesLiveHandoff(t *t
 	conn, err := firstcontact.MessageClient(ctx, raw, id, time.Now, ep.Identity.Fingerprint())
 	operatorNoError(t, err)
 	defer conn.Close()
-	remote := pauseServerRemoteStore(t, ep.Identity.Fingerprint())
 	s := messaging.Session{Frames: conn.MessageFrames(ctx), Store: remote.PeerMessages(), Contact: ep.Identity.Fingerprint(), Now: time.Now}
 	_, version, err := s.OpenDial(ctx)
 	operatorNoError(t, err)
@@ -95,15 +95,28 @@ func TestContactPauseServerAcceptanceInboundSessionFenceSurvivesLiveHandoff(t *t
 	wake <- struct{}{}
 	link := messaging.Link{Session: s, Open: func(ctx context.Context) messaging.Frames { return conn.MessageFrames(ctx) }, Wake: wake,
 		Timing: messaging.LinkTiming{Round: time.Second, Grace: time.Second, Heartbeat: time.Second, Rotate: 1 << 20, MaxAge: time.Minute}}
-	if err = link.RunDialer(ctx); err == nil {
-		t.Fatal("stale inbound live session continued after pause/resume")
-	}
+	requireStaleSessionRejection(t, ctx, link.RunDialer(ctx))
 	rows, _, err := f.st.PeerMessages().Page(context.Background(), id.Fingerprint(), 0, 100)
 	operatorNoError(t, err)
 	operatorEqual(t, "nothing stored through stale session", len(rows), 0)
 	rows, _, err = remote.PeerMessages().Page(context.Background(), ep.Identity.Fingerprint(), 0, 100)
 	operatorNoError(t, err)
 	operatorEqual(t, "retry remains queued", rows[0].State, messaging.StateQueued)
+}
+
+func requireStaleSessionRejection(t *testing.T, ctx context.Context, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("stale inbound live session continued after pause/resume")
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("timed out waiting for stale session rejection: %v", ctx.Err())
+	}
+	var timeout net.Error
+	frameTimedOut := errors.As(err, &timeout) && timeout.Timeout()
+	if frameTimedOut || errors.Is(err, messaging.ErrLinkDead) {
+		t.Fatalf("link stopped responding before stale session rejection: %v", err)
+	}
 }
 
 func TestContactPauseServerAcceptanceOnlyOperatorCanMutateAndSnapshotTracksPause(t *testing.T) {
