@@ -33,9 +33,8 @@ func TestWhatsNewAppearsOnceThenVersionReopensIt(t *testing.T) {
 		v3Contains(t, view(first), word)
 	}
 	v2Type(first, "hello")
-	if strings.Contains(view(first), "See file names.") || first.m.State().Draft != "hello" {
-		t.Fatalf("first keystroke should dismiss the recap and type it\n%s", view(first))
-	}
+	chatEqual(t, "typing dismissed the recap", strings.Contains(view(first), "See file names."), false)
+	chatEqual(t, "first keystroke retained", first.m.State().Draft, "hello")
 	second := releaseChat(t, notes)
 	if strings.Contains(view(second), "See file names.") {
 		t.Fatal("the recap appeared on a repeat open")
@@ -45,9 +44,9 @@ func TestWhatsNewAppearsOnceThenVersionReopensIt(t *testing.T) {
 	v3Contains(t, view(second), "What’s new in Pairtask v2001.2")
 	v3Contains(t, view(second), "See file names.")
 	second.input(chatKey(tea.KeyEscape, 0))
-	if strings.Contains(view(second), "See file names.") || second.m.State().Draft != "my unsent text" || opens != 2 {
-		t.Fatalf("closing /version must leave the draft alone, opens %d\n%s", opens, view(second))
-	}
+	chatEqual(t, "Esc closed /version", strings.Contains(view(second), "See file names."), false)
+	chatEqual(t, "closing /version kept the draft", second.m.State().Draft, "my unsent text")
+	chatEqual(t, "one marker per session", opens, 2)
 	for _, request := range second.requests {
 		if request.Type == protocol.TypeOperatorSend {
 			t.Fatal("reading local release notes sent a message")

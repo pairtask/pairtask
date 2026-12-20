@@ -60,7 +60,7 @@ class ReleaseNotesTests(unittest.TestCase):
     def archive(self, tag, ref):
         source = self.root / "source.tar"
         with patch.object(sandbox_source, "RECIPE_PATHS", []):
-            manifest = sandbox_source.source_archive(source, lock={}, root=self.root, ref=ref, release=tag)
+            manifest = sandbox_source.source_archive(source, lock={}, root=self.root, ref=sandbox_source.AppBuild(ref, tag))
         with tarfile.open(source) as files:
             if notes.DOCUMENT in files.getnames():
                 body = files.extractfile(notes.DOCUMENT).read()
