@@ -170,6 +170,7 @@ func syncCutWhat(s protocol.ContactSyncView) string {
 	if s.FailingSince != nil {
 		what += " since " + when(*s.FailingSince)
 	}
+	what += retryTime(s)
 	if s.LastFailure != "" {
 		what += ": " + safe(s.LastFailure)
 	}
