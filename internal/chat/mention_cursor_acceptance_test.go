@@ -66,6 +66,95 @@ func TestMentionCursorBodyPickDoesNotAddressTheMessage(t *testing.T) {
 	chatEqual(t, "text retained", v2Body(t, sent), "fix this @claude-1 please")
 }
 
+func TestMentionCursorTabWithinNameReplacesTheWholeName(t *testing.T) {
+	for _, marked := range []string{
+		"@cl|aude-1 please",
+		"ask @cl|aude-1, please",
+		"世界\nask @cl|au!\nnext",
+	} {
+		t.Run(marked, func(t *testing.T) {
+			h := mentionDraft(t, "claude-1")
+			insertMention(h, marked, "")
+			h.input(chatKey(tea.KeyTab, 0))
+			v2Type(h, "?")
+			want := strings.NewReplacer("@cl|aude-1", "@claude-1?", "@cl|au", "@claude-1?").Replace(marked)
+			chatEqual(t, "name replaced once, cursor after it", h.m.State().Draft, want)
+			chatEqual(t, "Tab never sends", h.m.State().InFlight, 0)
+		})
+	}
+}
+
+func TestMentionCursorInsidePairedNameKeepsScope(t *testing.T) {
+	h, _ := pairedMentionsChat(t, true)
+	insertMention(h, "ask @remote-a@Of|fice later", "")
+	v2PickAgent(h, "remote-a@Office")
+	chatEqual(t, "single qualified name", h.m.State().Draft, "ask @remote-a@Office later")
+}
+
+func TestMentionCursorEnterAfterCompleteNameSendsOnce(t *testing.T) {
+	for _, marked := range []string{
+		"ask @claude-1| about it",
+		"@claude-1| please",
+		"ask @claude-1|, please",
+		"first\n@claude-1|\nlast",
+	} {
+		t.Run(marked, func(t *testing.T) {
+			h := mentionDraft(t, "claude-1")
+			insertMention(h, marked, "")
+			sent := v2Send(h)
+			chatEqual(t, "draft sent intact", v2Body(t, sent), strings.Replace(marked, "|", "", 1))
+			chatEqual(t, "only a leading tag addresses", slices.Contains(sent.Mentions, "claude-1"), strings.HasPrefix(marked, "@"))
+		})
+	}
+}
+
+func TestMentionCursorMixedPasteStaysLiteralWhenMovingBack(t *testing.T) {
+	for _, name := range []string{"@claude-1", "@cl"} {
+		t.Run(name, func(t *testing.T) {
+			h := mentionDraft(t, "claude-1")
+			v2Type(h, "ask ")
+			h.input(tea.PasteMsg{Content: name + " about it"})
+			for range " about it" {
+				h.input(chatKey(tea.KeyLeft, 0))
+			}
+			sent := v2Send(h)
+			chatEqual(t, "mixed paste stays literal", v2Body(t, sent), "ask "+name+" about it")
+			chatEqual(t, "body remains unaddressed", len(sent.Mentions), 0)
+		})
+	}
+}
+
+func TestMentionCursorSeparatesPastedAndTypedCopies(t *testing.T) {
+	h := mentionDraft(t, "claude-1")
+	insertMention(h, "世界 |@cl later", "")
+	h.input(tea.PasteMsg{Content: "@cl "})
+	h.input(chatKey(tea.KeyLeft, 0))
+	if h.m.State().Picker != nil {
+		t.Fatal("a pasted copy opened the picker")
+	}
+	for range " @cl" {
+		h.input(chatKey(tea.KeyRight, 0))
+	}
+	v2PickAgent(h, "claude-1")
+	chatEqual(t, "typed copy still completes", h.m.State().Draft, "世界 @cl @claude-1 later")
+}
+
+func TestMentionCursorTypedPickBeforeMixedPasteKeepsLiteralMark(t *testing.T) {
+	h := mentionDraft(t, "claude-1")
+	v2Type(h, " ask ")
+	h.input(tea.PasteMsg{Content: "@cl later"})
+	h.input(chatKey(tea.KeyHome, 0))
+	v2Type(h, "@cl")
+	v2PickAgent(h, "claude-1")
+	h.input(chatKey(tea.KeyEnd, 0))
+	for range " later" {
+		h.input(chatKey(tea.KeyLeft, 0))
+	}
+	sent := v2Send(h)
+	chatEqual(t, "typed tag and pasted text", v2Body(t, sent), "@claude-1 ask @cl later")
+	chatEqual(t, "typed tag still addresses", strings.Join(sent.Mentions, ","), "claude-1")
+}
+
 func TestMentionCursorPairedNamesKeepTheSuffix(t *testing.T) {
 	for _, id := range []string{"remote-a@Office", "home-b@here"} {
 		t.Run(id, func(t *testing.T) {

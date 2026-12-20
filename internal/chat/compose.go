@@ -101,6 +101,7 @@ func (c *composer) draftEmpty() bool {
 // stays literal wherever it moves.
 func (c *composer) setDraft(text string, pasted bool) {
 	c.editor.SetValue(text)
+	c.slot.mixed = nil
 	c.editor.CursorEnd()
 	c.pasted, c.guard = pasted && text != "", ""
 }
@@ -108,6 +109,7 @@ func (c *composer) setDraft(text string, pasted bool) {
 // resetDraft clears the draft and the metadata that belongs to it.
 func (c *composer) resetDraft() {
 	c.editor.Reset()
+	c.slot.mixed = nil
 	c.pasted, c.to, c.reply, c.picker, c.guard, c.slash, c.picked = false, nil, nil, nil, "", false, nil
 }
 
@@ -185,6 +187,7 @@ func (m *Model) enter() tea.Cmd {
 	value := c.editor.Value()
 	if strings.HasSuffix(value, `\`) && c.editor.Line() == c.editor.LineCount()-1 {
 		c.editor.SetValue(strings.TrimSuffix(value, `\`) + "\n")
+		c.trackDraft(value, false)
 		m.afterEdit()
 		return nil
 	}
@@ -201,8 +204,12 @@ func (m *Model) enter() tea.Cmd {
 }
 
 func (m *Model) updateEditor(msg tea.Msg) tea.Cmd {
+	c := &m.compose
+	_, paste := msg.(tea.PasteMsg)
+	before := c.beforeEdit(paste)
 	var cmd tea.Cmd
-	m.compose.editor, cmd = m.compose.editor.Update(msg)
+	c.editor, cmd = c.editor.Update(msg)
+	c.trackDraft(before, paste)
 	return cmd
 }
 
@@ -249,9 +256,7 @@ func (m *Model) refreshAgentPicker() {
 		return
 	}
 	items := m.mentionCandidates(edit.fragment)
-	// A fully typed name at the end of a sentence is already literal
-	// text. Keep Enter available to send it, as before.
-	if len(items) == 0 || edit.completeBodyName(items) {
+	if len(items) == 0 || edit.completeName(items) {
 		c.picker = nil
 		return
 	}
