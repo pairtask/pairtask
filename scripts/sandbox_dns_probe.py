@@ -71,11 +71,11 @@ def instance_name(row):
     return name
 
 
-def managed_connector(row):
-    config = row.get("config") or {}
-    if not isinstance(config, dict):
-        return False
-    return config.get("user.pairtask.role") == "pairing-connector" and config.get("user.pairtask.managed") == "infra/incus"
+def managed_role(row):
+    config = row.get("config")
+    if not isinstance(config, dict) or config.get("user.pairtask.managed") != "infra/incus":
+        return None
+    return config.get("user.pairtask.role")
 
 
 def connector(project):
@@ -94,7 +94,11 @@ def connector(project):
 def connector_target(incus, row):
     if row is None:
         return Connector()
-    if not managed_connector(row):
+    role = managed_role(row)
+    if role == "peer-connector-probe":
+        # infra/incus/peer_probe.tf reuses the name for a separate experiment.
+        return Connector()
+    if role != "pairing-connector":
         return Connector(problem=UNAVAILABLE)
     if row.get("status") != "Running":
         return Connector(problem="not running")

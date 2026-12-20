@@ -107,8 +107,9 @@ grow waits until the VM answers.
 
 On the Mac, run `pairtask vm dns-check` with the managed VM running.
 It looks up the provisioning registry on the Mac, in the VM and in the
-project's managed pairing connector when present. It leaves settings and
-sessions alone. If the Mac fails, check its network or VPN first. A stopped
+project's managed pairing connector when present. A project with only the
+experimental peer probe gets the Mac and VM checks. The command leaves settings
+and sessions alone. If the Mac fails, check its network or VPN first. A stopped
 or unavailable connector cannot verify DNS. A successful lookup tells you
 nothing about whether a particular peer is connected or paused.
 
@@ -119,7 +120,8 @@ resolvers to handle. The check uses those system resolvers with no
 additional fallback. It skips IP literals and keeps names and addresses
 out of the report. If the Mac fails to resolve the name, or the VM's
 active nameservers differ from the custom selection, the guest checks
-skip that name.
+skip that name. This includes an extra server added by DHCP, since it
+might receive the private lookup.
 
 If the Mac can resolve a hostname but the dedicated Colima VM cannot,
 identify a DNS resolver reachable from the VM and use the managed profile
