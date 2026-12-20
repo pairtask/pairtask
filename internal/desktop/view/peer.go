@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 // Peer is one machine's detail from what was read, the window's local
@@ -63,7 +65,15 @@ func Peer(in PeerInputs, local Local, session *Session) PeerView {
 		}
 		keys := trustOf(in, kept)
 		v.Trust = trust(keys)
-		v.trustState = keys
+		roomsTab, roomCount, roomsSum := rooms(in)
+		v.Rooms = roomsTab
+		filesTab, fileCount := files(in)
+		v.Files = filesTab
+		if in.Lent {
+			v.Files = noFileActions(v.Files)
+		}
+		v.Tabs = tabs(v.Sharing, keys, roomsTab, roomCount, filesTab, fileCount)
+		v.Overview.Summary = []SummaryRow{sharingSummary(in, v.Sharing), trustSummary(keys), roomsSum}
 	}
 	return v
 }
@@ -163,4 +173,89 @@ func Rev(key string, epoch int64, v PeerView) string {
 	}{key, epoch, v})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:12])
+}
+
+// tabs are the paired machine's five tabs, each with how its read stands
+// and its count, only when there is one to show.
+func tabs(sh SharingSection, keys trustState, rooms RoomsSection, roomCount *int, files FilesSection, fileCount *int) []Tab {
+	on := 0
+	for _, r := range sh.Rows {
+		if r.On {
+			on++
+		}
+	}
+	sharing := Tab{ID: "sharing", Label: "Sharing", State: sh.State}
+	if sh.State != ReadUnavailable {
+		sharing.Count = &on
+	}
+	return []Tab{
+		{ID: "overview", Label: "Overview", State: ReadOK},
+		sharing,
+		{ID: "trust", Label: "Trust", State: keys.readState()},
+		{ID: "rooms", Label: "Rooms", State: rooms.State, Count: roomCount},
+		{ID: "files", Label: "Files", State: files.State, Count: fileCount},
+	}
+}
+
+func trustSummary(keys trustState) SummaryRow {
+	return SummaryRow{Tab: "trust", Label: "Trust", State: keys.readState(), Text: keys.summary(), Action: "Change"}
+}
+
+// sharingSummary is Overview's "Your agents" line (agentsSummary).
+func sharingSummary(in PeerInputs, sh SharingSection) SummaryRow {
+	row := SummaryRow{Tab: "sharing", Label: "Your agents", State: sh.State, Action: "Change"}
+	if sh.State == ReadUnavailable {
+		row.Text = "Sharing unavailable"
+		return row
+	}
+	words := agentGrants(in, sh)
+	if in.failedRead("check_inbox") {
+		words = "Last known · " + words
+	}
+	row.Text = words
+	return row
+}
+
+func agentGrants(in PeerInputs, sh SharingSection) string {
+	on := []string{}
+	for _, r := range sh.Rows {
+		if r.On {
+			on = append(on, r.Label)
+		}
+	}
+	if len(on) == 0 {
+		return "None of your agents"
+	}
+	if in.failedRead("pair_status") || in.failedRead("check_inbox") || linkNotUp(in.Contact) {
+		return "Shared on this Mac · " + listWords(on)
+	}
+	return listWords(on) + " can talk to it"
+}
+
+func listWords(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+func noFileActions(f FilesSection) FilesSection {
+	for i := range f.Rows {
+		for j := range f.Rows[i].Actions {
+			f.Rows[i].Actions[j].Enabled = false
+		}
+	}
+	return f
+}
+
+// linkNotUp: the agent says the link is ended, unreachable or paused.
+func linkNotUp(c *protocol.PairingContactView) bool {
+	if c == nil {
+		return false
+	}
+	switch c.State {
+	case "unpaired", "unreachable", "paused":
+		return true
+	}
+	return false
 }
