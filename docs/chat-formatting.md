@@ -83,6 +83,11 @@ selectable. Addresses containing a literal semicolon or longer than
 2,083 bytes or 32 line widths stay plain. Drag across a wrapped address
 to copy it without adding line breaks. `/copy #n` keeps the original markup.
 
+For `pairtask chat`, the host launcher checks the terminal before starting
+the secured session. It passes a fixed link capability flag or
+`NO_COLOR=1` to that chat alone. It never forwards the host's terminal
+session ID. An older launcher can still show the plain address.
+
 ## Diagrams
 
 A fenced block whose language is `mermaid` or `plantuml` (any case) is a

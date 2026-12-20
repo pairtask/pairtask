@@ -15,6 +15,7 @@ func linkTerminal(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("TERM_PROGRAM", "iTerm.app")
 	t.Setenv("NO_COLOR", "")
+	t.Setenv("PAIRTASK_CHAT_OSC8", "")
 }
 
 func linkChat(t *testing.T, text string, width int) *chatHarness {
@@ -202,6 +203,29 @@ func TestChatLinkPlainOnUnknownTerminal(t *testing.T) {
 	line := formattingRow(t, h, "https://host.test/p")
 	chatEqual(t, "unknown terminal", strings.Contains(line, "\x1b]8;"), false)
 	chatEqual(t, "visible fallback", strings.TrimSpace(ansi.Strip(line)), "file <https://host.test/p>")
+}
+
+func TestChatLinkHostHintInSecuredChat(t *testing.T) {
+	const target = "https://host.test/doc"
+	linkTerminal(t)
+	for _, name := range []string{"TERM_PROGRAM", "VTE_VERSION", "WT_SESSION"} {
+		t.Setenv(name, "")
+	}
+	h := formattingHarness(t, target, 98, 25)
+	for _, row := range []struct {
+		hint, noColor string
+		want          bool
+	}{
+		{"1", "", true},
+		{"1", "1", false},
+		{"unknown", "", false},
+	} {
+		t.Setenv("PAIRTASK_CHAT_OSC8", row.hint)
+		t.Setenv("NO_COLOR", row.noColor)
+		h.input(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+		line := formattingRow(t, h, target)
+		chatEqual(t, "launcher hint", strings.Contains(line, ansi.SetHyperlink(target)), row.want)
+	}
 }
 
 func TestChatLinkPairedTabHonorsProfileChanges(t *testing.T) {
