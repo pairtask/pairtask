@@ -62,11 +62,9 @@ def compare(label, name, connector, allow_guest=True):
         return False
     vm = probe.lookup(name, probe.VM)
     print(f"{label} in VM: {vm}")
-    if connector is None:
-        return vm == probe.OK
-    if isinstance(connector, str):
-        return False
-    through = probe.lookup(name, connector)
+    if connector.command is None:
+        return vm == probe.OK and not connector.problem
+    through = probe.lookup(name, connector.command)
     print(f"{label} in connector: {through}")
     return vm == probe.OK and through == probe.OK
 
@@ -74,10 +72,10 @@ def compare(label, name, connector, allow_guest=True):
 def diagnose(project, expected, service_stdin):
     service = read_service() if service_stdin else None
     connector = probe.connector(project)
-    if connector is None:
+    if connector.problem:
+        print(f"Pairing connector: {connector.problem}. Its DNS is unverified.")
+    elif connector.command is None:
         print("No pairing connector in this project. Checking the Mac and VM only.")
-    elif isinstance(connector, str):
-        print(f"Pairing connector: {connector}. Its DNS is unverified.")
     selected = check_selection(expected)
     public = compare("Public lookup", PUBLIC, connector)
     private = True

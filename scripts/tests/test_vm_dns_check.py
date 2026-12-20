@@ -159,7 +159,14 @@ class DiagnosticTests(unittest.TestCase):
             self.assertEqual(probe.lookup(SERVICE), probe.UNAVAILABLE)
         with patch.object(probe, "run", side_effect=OSError(SERVICE)):
             self.assertEqual(probe.lookup(SERVICE, probe.VM), probe.UNAVAILABLE)
-            self.assertEqual(probe.connector("lab"), probe.UNAVAILABLE)
+            self.assertEqual(probe.connector("lab").problem, probe.UNAVAILABLE)
+
+    def test_bad_inventory_cannot_be_mistaken_for_a_missing_connector(self):
+        for rows in ({}, [None], [managed(), managed()]):
+            with self.subTest(rows=rows):
+                self.dns.instances = rows
+                self.assertIn("unverified", self.diagnose(ok=False))
+        self.assertFalse(any("exec" in command for command in self.dns.log))
 
     def test_resolver_order_and_address_family_are_preserved(self):
         text = f"search {SERVICE}\nnameserver 2001:db8::53\n nameserver {A} # local\n"
