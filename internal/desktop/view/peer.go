@@ -49,7 +49,19 @@ func Peer(in PeerInputs, local Local, kept *Session) PeerView {
 	}
 	v.Status = Line{Text: statusLine(in, s, text, contactsStale, activityError, cl), Tone: statusTone(s)}
 	v.Paired = in.Contact != nil && in.Contact.UnpairedAt == nil
+	card := linkCardFor(in.Contact, v.Title, in.Book)
+	if card != nil {
+		v.LinkCard = &card.card
+	}
+	v.Actions = actions(in, n, unreadOf(in.Inbox), card)
 	return v
+}
+
+func unreadOf(c *Conversation) int {
+	if c == nil {
+		return 0
+	}
+	return c.Unread
 }
 
 // stateFor is how the machine is reached: as a paired peer when it is one,

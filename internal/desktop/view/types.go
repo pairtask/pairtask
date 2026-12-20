@@ -76,7 +76,7 @@ type PeerView struct {
 	Dot        string         `json:"dot"` // on | behind | hollow | ""
 	State      ReadState      `json:"state"`
 	Check      *Line          `json:"check,omitempty"`
-	LinkCard   *LinkCard      `json:"link_card,omitempty"`
+	LinkCard   *LinkCard      `json:"link,omitempty"`
 	Actions    []Action       `json:"actions"`
 	Banners    []Line         `json:"banners"`
 	Paired     bool           `json:"paired"`
@@ -179,7 +179,7 @@ type ShareRow struct {
 	Label   string `json:"label"`
 	On      bool   `json:"on"`
 	Enabled bool   `json:"enabled"`
-	Why     string `json:"why,omitempty"`
+	Why     string `json:"why"`
 }
 
 type TrustSection struct {
