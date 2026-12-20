@@ -3,6 +3,7 @@ package view
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -119,20 +120,26 @@ func roomRows(r roomsRead, in PeerInputs) []RoomRow {
 }
 
 // hostedRows are the machine's rooms you or this machine's agents are in,
-// each once, by name.
+// each once, by name, with who of this machine is in it. Only a room you
+// are in yourself offers Leave; an agent's membership is the agent's.
 func hostedRows(r roomsRead, key string) []RoomRow {
-	names := []string{}
+	members := map[string][]string{}
 	for _, room := range r.Hosted.Rooms {
-		names = append(names, room.Room)
+		members[room.Room] = append(members[room.Room], "You")
 	}
 	for _, room := range r.Hosted.AgentRooms {
-		names = append(names, room.Room)
+		for _, agent := range room.Agents {
+			members[room.Room] = append(members[room.Room], atName(agent))
+		}
 	}
-	slices.Sort(names)
-	names = slices.Compact(names)
+	names := slices.Sorted(maps.Keys(members))
 	out := make([]RoomRow, 0, len(names))
 	for _, name := range names {
-		out = append(out, RoomRow{Room: name, Title: "#" + name, Host: key})
+		row := RoomRow{Room: name, Title: "#" + name, Host: key, Members: slices.Compact(members[name]), Actions: []Action{}}
+		if row.Members[0] == "You" {
+			row.Actions = append(row.Actions, act("leave:"+name, "Leave…"))
+		}
+		out = append(out, row)
 	}
 	return out
 }

@@ -214,6 +214,7 @@ type RoomRow struct {
 	Room    string   `json:"room"`
 	Title   string   `json:"title"`
 	Host    string   `json:"host"` // the host machine's identity key
+	Members []string `json:"members,omitempty"` // who of this machine is in it: "You", then "@agent"s
 	Actions []Action `json:"actions"`
 }
 
