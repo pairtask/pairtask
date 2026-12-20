@@ -15,6 +15,9 @@ func terminalLinks() bool {
 	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
 		return false
 	}
+	if os.Getenv("PAIRTASK_CHAT_OSC8") == "1" {
+		return true // the host recognized its terminal before incus exec
+	}
 	switch strings.ToLower(os.Getenv("TERM_PROGRAM")) {
 	case "iterm.app", "wezterm", "vscode", "ghostty":
 		return true
