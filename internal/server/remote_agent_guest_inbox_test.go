@@ -24,8 +24,14 @@ func TestGuestAgentRoomPastFullInboxes(t *testing.T) {
 	operatorEqual(t, "host post", got.text("stage"), "accepted")
 	nextMessage(local)
 	copy := nextMessage(worker)
-	if copy.Remote == nil || copy.Remote.Room != room || copy.Assignment == nil || !slices.Equal(copy.Group, members) {
-		t.Fatalf("expected the original room group and the worker's assignment, got %+v", copy)
+	if copy.Remote == nil || copy.Remote.Room != room {
+		t.Fatal("missing hosted room")
+	}
+	if copy.Assignment == nil {
+		t.Fatal("missing worker assignment")
+	}
+	if !slices.Equal(copy.Group, members) {
+		t.Fatalf("group %v, want %v", copy.Group, members)
 	}
 	checkGuestAgentRows(t, guest, copy.MessageID)
 

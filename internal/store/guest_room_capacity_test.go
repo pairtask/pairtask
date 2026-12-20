@@ -49,8 +49,8 @@ func TestGuestAgentRoomRetryAfterAllFull(t *testing.T) {
 	replay, err := db.ImportRemote(ctx, imp, 102, messageAt)
 	pairOK(t, err)
 	pairEqual(t, replay.Changed, false)
-	checkGuestCopies(t, db, got.Msg.MessageID, "first", 0)
-	checkGuestCopies(t, db, got.Msg.MessageID, "second", 1)
+	pairEqual(t, guestCopies(t, db, got.Msg.MessageID, "first"), 0)
+	pairEqual(t, guestCopies(t, db, got.Msg.MessageID, "second"), 1)
 }
 
 func pendingGuestCopy(t *testing.T, db *store.Store) store.RemoteImport {
@@ -72,7 +72,7 @@ func freeGuestSlot(t *testing.T, db *store.Store, agent string) {
 	}
 }
 
-func checkGuestCopies(t *testing.T, db *store.Store, id, agent string, want int) {
+func guestCopies(t *testing.T, db *store.Store, id, agent string) int {
 	t.Helper()
 	r := protocol.Recipient{AgentID: agent, SessionID: "new-" + agent}
 	rows, err := db.ClaimPendingFor(context.Background(), r, protocol.Version)
@@ -83,5 +83,5 @@ func checkGuestCopies(t *testing.T, db *store.Store, id, agent string, want int)
 			n++
 		}
 	}
-	pairEqual(t, n, want)
+	return n
 }
