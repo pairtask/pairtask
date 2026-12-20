@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
@@ -222,6 +223,12 @@ func (h *Hub) contactSend(ctx context.Context, req operatorRequest, auditID int6
 	}
 	send := h.contactSendRow(msg, auditID, home)
 	sent, err := h.store.OperatorContactSent(ctx, send)
+	// A full local inbox rolls the peer copy back too. Keep the numbers
+	// visible in a narrow chat and omit any wrapped storage error.
+	if full, ok := errors.AsType[*store.InboxFullError](err); ok {
+		detail := fmt.Sprintf("local limit reached (%d/%d %s)", full.Count, full.Limit, full.Bound)
+		return protocol.Message{}, &routingError{protocol.ErrInboxFull, detail}
+	}
 	if err != nil {
 		return protocol.Message{}, err
 	}
