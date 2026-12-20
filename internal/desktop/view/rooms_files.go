@@ -234,7 +234,11 @@ func (k fileKind) row(f fileOffer) FileRow {
 	if k.byWhom {
 		by = offeredBy(f)
 	}
-	row := FileRow{ID: f.OfferID, Title: f.Label, Text: " · " + size(f.Size) + by + " · " + k.state(f), Size: f.Size, Actions: []Action{}}
+	text := " · " + size(f.Size) + by + " · " + k.state(f)
+	if f.Exec && !k.byWhom {
+		text += " · a program: opening it runs it"
+	}
+	row := FileRow{ID: f.OfferID, Title: f.Label, Text: text, Size: f.Size, Actions: []Action{}}
 	if f.State == k.deciding {
 		row.Actions = append(row.Actions, act("allow:"+f.OfferID, "Allow"), act("deny:"+f.OfferID, "Deny"))
 	}

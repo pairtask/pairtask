@@ -50,6 +50,9 @@ type Book struct {
 	Spaces  []Space                    `json:"spaces"`
 	Members map[string]json.RawMessage `json:"members"`
 	Failed  bool                       `json:"failed,omitempty"`
+	// Stale are the spaces whose members are as last read: this read of
+	// them failed.
+	Stale map[string]bool `json:"stale,omitempty"`
 }
 
 // PeerInputs is everything the detail of one machine is made from. A nil
