@@ -268,21 +268,41 @@ func TestPlainListenerStillNeedsARestart(t *testing.T) {
 	assertEqual(t, "no redial", l.Status().State, "disconnected")
 }
 
-// heldPublisher holds the host's submission of a DND summary until let
-// goes, as a slow host would; everything else passes at once.
+// heldPublisher holds the host's submission of a DND summary until it is
+// let go, as a slow host would, then takes it; everything else passes on.
 type heldPublisher struct {
 	testPublisher
-	summary chan struct{} // closed once the summary waits
-	let     chan struct{}
+	summary chan struct{}         // closed once the summary waits
+	let     chan struct{}         // closed to let it go
+	held    chan protocol.Message // the summary, once taken
 	once    sync.Once
+	letOnce sync.Once
 }
 
 func (p *heldPublisher) Publish(ctx context.Context, msg protocol.Message) error {
-	if msg.Type == protocol.TypeAttentionSummary {
-		p.once.Do(func() { close(p.summary) })
-		<-p.let
+	if msg.Type != protocol.TypeAttentionSummary {
+		return p.testPublisher.Publish(ctx, msg)
 	}
-	return p.testPublisher.Publish(ctx, msg)
+	p.once.Do(func() { close(p.summary) })
+	<-p.let
+	select {
+	case p.held <- msg:
+	default:
+	}
+	return nil
+}
+
+func (p *heldPublisher) release() { p.letOnce.Do(func() { close(p.let) }) }
+
+// within waits for ready, or fails the test after the crash broker's
+// startup allowance.
+func within(t *testing.T, ready <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ready:
+	case <-time.After(crashBrokerStartup):
+		t.Fatalf("%s took over %s", what, crashBrokerStartup)
+	}
 }
 
 // The broker goes away while the host is shown a DND summary: its receipt
@@ -293,17 +313,18 @@ func TestRedialingListenerSummaryReceiptAfterTheBrokerWent(t *testing.T) {
 	socket := crashSocket(t)
 	stop := startCrashBroker(t, socket)
 	p := &heldPublisher{testPublisher: testPublisher{messages: make(chan protocol.Message, 8)},
-		summary: make(chan struct{}), let: make(chan struct{})}
+		summary: make(chan struct{}), let: make(chan struct{}), held: make(chan protocol.Message, 1)}
 	l, _ := redialingListener(t, socket, "desk", p)
+	t.Cleanup(p.release) // runs before l.Close, so a failed step never leaves Close waiting on the host
 	l.LazyClient.gate <- struct{}{}
 	old := l.LazyClient.client
 	l.LazyClient.release()
 	// The summary arrives as the broker sends one: read by the listener.
 	summary := protocol.Message{Type: protocol.TypeAttentionSummary, AttentionSummary: &protocol.AttentionSummary{Generation: 7}}
 	requireNoError(t, old.bufferMessage(summary))
-	<-p.summary
+	within(t, p.summary, "the host getting the summary")
 	stop()
-	<-old.readDone
+	within(t, old.readDone, "the old connection closing")
 	startCrashBroker(t, socket)
 	// A tool registers the session again while the host still holds it.
 	_, err := l.LazyClient.ReadStatus(context.Background(), "")
@@ -314,12 +335,22 @@ func TestRedialingListenerSummaryReceiptAfterTheBrokerWent(t *testing.T) {
 	l.LazyClient.gate <- struct{}{}
 	replacement := l.LazyClient.client
 	l.LazyClient.release()
-	close(p.let)
-	assertEqual(t, "the summary reached the host", (<-p.messages).Type, protocol.TypeAttentionSummary)
+	p.release()
+	select {
+	case got := <-p.held:
+		assertEqual(t, "the summary reached the host", got.Type, protocol.TypeAttentionSummary)
+	case <-time.After(crashBrokerStartup):
+		t.Fatal("the host never took the summary")
+	}
 	assertEqual(t, "the tool's connection is untouched", replacement.connectionError(), error(nil))
 	// The listener's own reading saw the loss and comes back on its own.
 	awaitListenerState(t, l, "listening_delivery_unconfirmed")
-	assertEqual(t, "the gap notice", awaitPublished(t, &p.testPublisher).Code, CodeListenerGap)
+	select {
+	case got := <-p.messages:
+		assertEqual(t, "the gap notice", got.Code, CodeListenerGap)
+	case <-time.After(crashBrokerStartup):
+		t.Fatal("no gap notice")
+	}
 	// The receipt on the lost connection is a gap, which only a redialing
 	// listener reads on from.
 	var gap *connectionGap
