@@ -4,6 +4,8 @@ package server
 
 import (
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"strings"
@@ -52,11 +54,12 @@ func inviteListenerConn(t *testing.T, destination string) net.Conn {
 
 // helloAnswer sends a joiner hello over a pairing handshake and returns
 // the first frame answered, or the error reading it.
-func helloAnswer(t *testing.T, raw net.Conn, hello peer.JoinerHello) ([]byte, error) {
+func helloAnswer(t *testing.T, id *peer.WorkspaceIdentity, destination string, hello peer.JoinerHello) ([]byte, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	raw := inviteListenerConn(t, destination)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	conn, err := firstcontact.Client(ctx, raw, messageIdentity(t), time.Now)
+	conn, err := firstcontact.Client(ctx, raw, id, time.Now)
 	operatorNoError(t, err)
 	frames := conn.Frames(ctx)
 	frame, err := peer.EncodeJoinerHello(hello)
@@ -66,40 +69,54 @@ func helloAnswer(t *testing.T, raw net.Conn, hello peer.JoinerHello) ([]byte, er
 }
 
 func TestInviteListenerAcceptanceOffersNoMessageControlOrSpaceSession(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	raw := inviteListenerConn(t, inviteHere)
-	_, err := firstcontact.MessageClient(ctx, raw, messageIdentity(t), time.Now, strings.Repeat("0", 64))
-	if err == nil {
-		t.Fatal("a message session was negotiated at an invite listener")
+	id := messageIdentity(t)
+	for _, tc := range []struct {
+		name string
+		dial func(context.Context, net.Conn, *peer.WorkspaceIdentity, func() time.Time, string) (*firstcontact.Conn, error)
+	}{
+		{"message", firstcontact.MessageClient},
+		{"control", firstcontact.ControlClient},
+		{"space", firstcontact.SpaceClient},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := inviteListenerConn(t, inviteHere)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			_, err := tc.dial(ctx, raw, id, time.Now, strings.Repeat("0", 64))
+			if !firstcontact.NoCommonProtocol(err) {
+				t.Fatalf("want protocol refusal, got %v", err)
+			}
+		})
 	}
 }
 
 func TestInviteListenerAcceptanceClosesACodeJoinThatTheSocketWouldAnswer(t *testing.T) {
+	id := messageIdentity(t)
 	hello := peer.JoinerHello{OperationID: "op-code-join", Name: "Ada"}
-	answer, err := helloAnswer(t, inviteListenerConn(t, ""), hello)
+	answer, err := helloAnswer(t, id, "", hello)
 	operatorNoError(t, err)
 	if len(answer) == 0 {
 		t.Fatal("the pairing socket gave a code join no answer")
 	}
-	if answer, err := helloAnswer(t, inviteListenerConn(t, inviteHere), hello); err == nil {
-		t.Fatalf("an invite listener answered a code join: %x", answer)
+	if answer, err := helloAnswer(t, id, inviteHere, hello); !errors.Is(err, io.EOF) {
+		t.Fatalf("code join should close without an answer, got %x, %v", answer, err)
 	}
 }
 
 func TestInviteListenerAcceptanceServesOnlyItsOwnAddressesInvites(t *testing.T) {
+	id := messageIdentity(t)
 	other := peer.JoinerHello{OperationID: "op-other-invite", Name: "Ada", InviteID: strings.Repeat("b", 32)}
-	if answer, err := helloAnswer(t, inviteListenerConn(t, inviteHere), other); err == nil {
-		t.Fatalf("an invite listener answered a join through an invite not made for it: %x", answer)
+	if answer, err := helloAnswer(t, id, inviteHere, other); !errors.Is(err, io.EOF) {
+		t.Fatalf("unknown invite should close without an answer, got %x, %v", answer, err)
 	}
 	elsewhere := peer.JoinerHello{OperationID: "op-elsewhere", Name: "Ada", InviteID: admittedInvite}
-	if answer, err := helloAnswer(t, inviteListenerConn(t, "192.168.1.9:7446"), elsewhere); err == nil {
-		t.Fatalf("an invite listener answered a join through an invite made for another address: %x", answer)
+	if answer, err := helloAnswer(t, id, "192.168.1.9:7446", elsewhere); !errors.Is(err, io.EOF) {
+		t.Fatalf("wrong address should close without an answer, got %x, %v", answer, err)
 	}
 	// The admitted invite reaches the inviter, which answers it (here with
 	// a refusal: the fixture has no such invite stored).
 	ours := peer.JoinerHello{OperationID: "op-ours", Name: "Ada", InviteID: admittedInvite}
-	answer, err := helloAnswer(t, inviteListenerConn(t, inviteHere), ours)
+	answer, err := helloAnswer(t, id, inviteHere, ours)
 	operatorNoError(t, err)
 	if _, err := peer.DecodeRefusal(answer); err != nil {
 		t.Fatalf("the admitted join got no inviter answer: %v", err)

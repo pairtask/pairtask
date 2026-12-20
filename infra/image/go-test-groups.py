@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-"""Run the Go suite inside the image build with internal/server split.
+"""Run the image's Go suite with internal/server and internal/store split.
 
-internal/server is the long pole of `go test ./...` on the image builders
-and ran into its 1800 s package limit on slow ARM runners (#667). This runs
-every other package as one `go test` and internal/server as a few groups of
-its top-level tests, all at once, so the server's tail overlaps the rest.
+Both packages can reach 1800 s on slow ARM runners. Smaller groups share
+the four process slots previously used by three server groups and the rest.
 
 - Every top-level test `go test -list` names runs in exactly one group; the
   run stops before testing if the groups' union isn't that list or a name
   repeats. Benchmarks don't run here, as before.
-- Groups are balanced by server-test-weights.json (seconds, from a timed
-  run); a test without a weight counts as the median. Stale weights only
-  change the balance, never what runs.
+- The server uses server-test-weights.json, with the median for a new test.
+  Store tests are distributed by count. Weights only affect the balance.
 - Each `go test` keeps -timeout=1800s, as before, and tests keep their own
   deadlines. Every process is waited for; the step fails if any failed.
 """
@@ -22,11 +19,15 @@ import statistics
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-HEAVY = "github.com/pairtask/pairtask/internal/server"
+SERVER = "github.com/pairtask/pairtask/internal/server"
+STORE = "github.com/pairtask/pairtask/internal/store"
 TIMEOUT = "-timeout=1800s"
-GROUPS = int(os.environ.get("PAIRTASK_SERVER_TEST_GROUPS", "3"))
+PROCESSES = 4
+SERVER_GROUPS = int(os.environ.get("PAIRTASK_SERVER_TEST_GROUPS", "6"))
+STORE_GROUPS = 3
 WEIGHTS = Path(__file__).with_name("server-test-weights.json")
 RUNNABLE = ("Test", "Fuzz", "Example")  # what go test runs without -bench
 
@@ -56,49 +57,58 @@ def balanced(names: list[str], weights: dict[str, float], groups: int) -> list[l
         i = load.index(min(load))
         out[i].append(name)
         load[i] += weights.get(name, fallback)
-    for i, group in enumerate(out):
-        print(f"go-test-groups: server group {i + 1}: {len(group)} tests, ~{load[i]:.0f}s by weight", flush=True)
     return [sorted(g) for g in out if g]
 
 
 def exact(names: list[str], groups: list[list[str]]) -> None:
     """Every listed name in exactly one group."""
     flat = [n for g in groups for n in g]
-    if len(flat) != len(set(flat)) or set(flat) != set(names):
-        sys.exit("go-test-groups: the server groups don't cover each test exactly once")
+    if len(flat) != len(set(flat)) or sorted(flat) != sorted(names):
+        sys.exit("go-test-groups: groups must cover every listed test exactly once")
+
+
+def split_package(package: str, count: int, weights: dict[str, float]) -> dict[str, list[str]]:
+    names = listed(package)
+    groups = balanced(names, weights, max(1, count))
+    exact(names, groups)
+    commands = {}
+    for i, group in enumerate(groups, 1):
+        label = f"{package.rsplit('/', 1)[-1]} group {i}"
+        print(f"go-test-groups: {label}: {len(group)} tests", flush=True)
+        commands[label] = ["go", "test", TIMEOUT, "-run", "^(" + "|".join(group) + ")$", package]
+    return commands
+
+
+def plan(packages: list[str]) -> dict[str, list[str]]:
+    """Validate both splits before starting any suite."""
+    for package in (SERVER, STORE):
+        if package not in packages:
+            sys.exit(f"go-test-groups: {package} not found")
+    rest = [p for p in packages if p not in (SERVER, STORE)]
+    commands = {"other packages": ["go", "test", TIMEOUT, *rest]} if rest else {}
+    weights = json.loads(WEIGHTS.read_text()) if WEIGHTS.exists() else {}
+    commands.update(split_package(SERVER, SERVER_GROUPS, weights))
+    commands.update(split_package(STORE, STORE_GROUPS, {}))
+    return commands
 
 
 def main() -> int:
     packages = subprocess.run(["go", "list", "./..."], check=True, stdout=subprocess.PIPE, text=True).stdout.split()
-    if HEAVY not in packages:
-        sys.exit(f"go-test-groups: {HEAVY} not found")
-    rest = [p for p in packages if p != HEAVY]
-    names = listed(HEAVY)
-    weights = json.loads(WEIGHTS.read_text()) if WEIGHTS.exists() else {}
-    groups = balanced(names, weights, max(1, GROUPS))
-    exact(names, groups)
-    commands = [["go", "test", TIMEOUT, *rest]]
-    commands += [["go", "test", TIMEOUT, "-run", "^(" + "|".join(g) + ")$", HEAVY] for g in groups]
-    return 1 if run_all(commands) else 0
+    return 1 if run_all(plan(packages)) else 0
 
 
-def run_all(commands: list[list[str]]) -> int:
-    """Runs every command at once and reaps each, failed or not; the number
-    that failed. Each one's exit and time is printed as it ends."""
+def run_one(item: tuple[str, list[str]]) -> bool:
+    label, command = item
     started = time.monotonic()
-    running = {i: subprocess.Popen(c) for i, c in enumerate(commands)}
-    failed = 0
-    while running:
-        for i, proc in list(running.items()):
-            code = proc.poll()
-            if code is None:
-                continue
-            del running[i]
-            label = "other packages" if i == 0 else f"server group {i}"
-            print(f"go-test-groups: {label} exited {code} after {time.monotonic() - started:.0f}s", flush=True)
-            failed += code != 0
-        time.sleep(1)
-    return failed
+    code = subprocess.run(command, check=False).returncode
+    print(f"go-test-groups: {label} exited {code} after {time.monotonic() - started:.0f}s", flush=True)
+    return code != 0
+
+
+def run_all(commands: dict[str, list[str]]) -> int:
+    """Reap every group, including those queued at the first failure."""
+    with ThreadPoolExecutor(max_workers=PROCESSES) as pool:
+        return sum(pool.map(run_one, commands.items()))
 
 
 if __name__ == "__main__":

@@ -212,13 +212,11 @@ func (f *spaceOutageFixture) retryOutageMaps(t *testing.T) outageRetryResult {
 
 func (f *spaceOutageFixture) deliverAfterOutage(t *testing.T, contact peer.Contact, remote *peer.WorkspaceIdentity, id string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(f.ctx, 5*time.Second)
-	defer cancel()
 	db, err := store.Open(t.TempDir() + "/remote.db")
 	messageWorkerOK(t, err)
 	t.Cleanup(func() { db.Close() })
-	messageWorkerOK(t, db.InitIdentity(ctx, remote.Fingerprint()))
-	_, err = db.InstallSpaceContact(ctx, peer.SpaceInstall{
+	messageWorkerOK(t, db.InitIdentity(f.ctx, remote.Fingerprint()))
+	_, err = db.InstallSpaceContact(f.ctx, peer.SpaceInstall{
 		Contact: peer.Contact{IdentityKey: f.self, Name: "Local", Invited: true, EstablishedAt: f.now},
 		Space:   f.mapBefore.Space, ConnectID: [16]byte{1}, PairingID: [32]byte{2}, Role: "joiner",
 	})
@@ -226,6 +224,9 @@ func (f *spaceOutageFixture) deliverAfterOutage(t *testing.T, contact peer.Conta
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	messageWorkerOK(t, err)
 	defer listener.Close()
+	// Database setup can take longer than the delivery deadline under -race.
+	ctx, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+	defer cancel()
 	served := make(chan error, 1)
 	go func() { served <- f.serveOutageMessages(ctx, listener, remote, db) }()
 	f.hub.SetPairing(PairingConfig{Clock: func() time.Time { return f.now }, Dial: func(ctx context.Context, _ string) (net.Conn, error) {

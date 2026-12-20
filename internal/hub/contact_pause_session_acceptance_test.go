@@ -19,6 +19,7 @@ import (
 
 type pauseRemoteServer struct {
 	id       *peer.WorkspaceIdentity
+	localKey string
 	db       *store.Store
 	listener net.Listener
 	ready    chan struct{}
@@ -29,14 +30,15 @@ type pauseRemoteServer struct {
 	hold     bool
 }
 
-func newPauseRemoteServer(t *testing.T, h *Hub, ctx context.Context, hold bool) *pauseRemoteServer {
+func newPauseRemoteServer(t *testing.T, f *addressFixture, hold bool) *pauseRemoteServer {
 	t.Helper()
+	ctx := f.ctx
 	id := addressPeer(t)
 	db, err := store.Open(filepath.Join(t.TempDir(), "pause-remote.db"))
 	messageWorkerOK(t, err)
 	t.Cleanup(func() { db.Close() })
 	messageWorkerOK(t, db.InitIdentity(ctx, id.Fingerprint()))
-	key, at := h.identity.Fingerprint(), time.Now()
+	key, at := f.h.identity.Fingerprint(), time.Now()
 	_, err = db.Commit(ctx, peer.PairingOutcome{OperationID: "remote-pair", InvitationID: "remote-invitation", IdentityKey: key, Name: "Peer", TranscriptID: make([]byte, 64), At: at})
 	messageWorkerOK(t, err)
 	_, err = db.Accept(ctx, key)
@@ -46,18 +48,33 @@ func newPauseRemoteServer(t *testing.T, h *Hub, ctx context.Context, hold bool) 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	messageWorkerOK(t, err)
 	t.Cleanup(func() { listener.Close() })
-	s := &pauseRemoteServer{id: id, db: db, listener: listener, ready: make(chan struct{}, 2), done: make(chan error, 4), stored: make(chan struct{}), release: make(chan struct{}), hold: hold}
+	s := &pauseRemoteServer{
+		id: id, localKey: key, db: db, listener: listener, hold: hold,
+		ready: make(chan struct{}, 2), done: make(chan error, 4),
+		stored: make(chan struct{}), release: make(chan struct{}),
+	}
 	t.Cleanup(func() { addressRelease(s.release) })
+	f.key = id.Fingerprint()
+	addressContact(t, f.h, f.key)
+	f.h.SetPairing(PairingConfig{Clock: time.Now, Dial: func(ctx context.Context, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", listener.Addr().String())
+	}})
+	return s
+}
+
+// Start the exchange deadline only once both stores and the listener are ready.
+func (s *pauseRemoteServer) start(parent context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(parent, limit)
 	go func() {
 		for {
-			err := s.serve(ctx, key)
+			err := s.serve(ctx)
 			s.done <- err
 			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				return
 			}
 		}
 	}()
-	return s
+	return ctx, cancel
 }
 
 type pauseStoredGate struct {
@@ -73,13 +90,13 @@ func (f pauseStoredGate) Send(frame []byte) error {
 	return f.Frames.Send(frame)
 }
 
-func (s *pauseRemoteServer) serve(ctx context.Context, key string) error {
+func (s *pauseRemoteServer) serve(ctx context.Context) error {
 	raw, err := s.listener.Accept()
 	if err != nil {
 		return err
 	}
 	defer raw.Close()
-	conn, err := firstcontact.ServerWith(ctx, raw, s.id, time.Now, firstcontact.ServerOptions{MessagePins: func(fp string) bool { return fp == key }})
+	conn, err := firstcontact.ServerWith(ctx, raw, s.id, time.Now, firstcontact.ServerOptions{MessagePins: func(fp string) bool { return fp == s.localKey }})
 	if err != nil {
 		return err
 	}
@@ -87,7 +104,7 @@ func (s *pauseRemoteServer) serve(ctx context.Context, key string) error {
 	open := func(ctx context.Context) messaging.Frames {
 		return pauseStoredGate{Frames: conn.MessageFrames(ctx), server: s}
 	}
-	session := messaging.Session{Frames: open(ctx), Store: s.db.PeerMessages(), Contact: key, Now: time.Now}
+	session := messaging.Session{Frames: open(ctx), Store: s.db.PeerMessages(), Contact: s.localKey, Now: time.Now}
 	_, version, err := session.OpenServe(ctx)
 	if err != nil {
 		return err
@@ -107,15 +124,10 @@ func (s *pauseRemoteServer) serve(ctx context.Context, key string) error {
 
 func TestContactPauseHubSessionAcceptanceOutboundFenceSurvivesLiveHandoff(t *testing.T) {
 	f := newAddressFixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	remote := newPauseRemoteServer(t, f.h, ctx, false)
-	f.key = remote.id.Fingerprint()
-	addressContact(t, f.h, f.key)
-	f.h.SetPairing(PairingConfig{Clock: time.Now, Dial: func(ctx context.Context, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "tcp", remote.listener.Addr().String())
-	}})
+	remote := newPauseRemoteServer(t, f, false)
 	c := f.contact(t)
+	ctx, cancel := remote.start(f.ctx, 5*time.Second)
+	defer cancel()
 	_, live, err := f.h.dialSession(ctx, c)
 	messageWorkerOK(t, err)
 	if live == nil {
@@ -150,16 +162,12 @@ func signedSessionOutgoing(t *testing.T, h *Hub, contact, id, body string) messa
 
 func TestContactPauseHubSessionAcceptanceDelayedStoredIsFencedAndFreshSessionReplays(t *testing.T) {
 	f := newAddressFixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	remote := newPauseRemoteServer(t, f.h, ctx, true)
-	f.key = remote.id.Fingerprint()
-	addressContact(t, f.h, f.key)
-	f.h.SetPairing(PairingConfig{Clock: time.Now, Dial: func(ctx context.Context, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "tcp", remote.listener.Addr().String())
-	}})
+	remote := newPauseRemoteServer(t, f, true)
 	out := signedSessionOutgoing(t, f.h, f.key, "in-flight", "stored remotely before pause")
-	_, live, err := f.h.dialSession(ctx, f.contact(t))
+	c := f.contact(t)
+	ctx, cancel := remote.start(f.ctx, 10*time.Second)
+	defer cancel()
+	_, live, err := f.h.dialSession(ctx, c)
 	messageWorkerOK(t, err)
 	if live == nil {
 		t.Fatal("fixture did not enter outbound live mode")
