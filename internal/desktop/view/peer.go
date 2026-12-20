@@ -231,6 +231,9 @@ func agentGrants(in PeerInputs, sh SharingSection) string {
 		}
 	}
 	if len(on) == 0 {
+		if inboxless(in) {
+			return "Only apps on this Mac's shared inbox"
+		}
 		return "None of your agents"
 	}
 	if in.failedRead("pair_status") || in.failedRead("check_inbox") || linkNotUp(in.Contact) {

@@ -63,6 +63,7 @@ type PeerInputs struct {
 	Inbox    *Conversation
 	Inboxes  []Conversation  // every conversation check_inbox answered, for the session
 	Agents   json.RawMessage // agents_status; nil when it couldn't be read
+	Clients  []Client        // the window's agent_clients list
 	Rooms    json.RawMessage
 	Keys     json.RawMessage
 	Files    json.RawMessage
@@ -87,6 +88,7 @@ type toolAnswers struct {
 		Conversations []Conversation `json:"conversations"`
 	} `json:"check_inbox"`
 	AgentsStatus json.RawMessage            `json:"agents_status"`
+	AgentClients []Client                   `json:"agent_clients"`
 	Rooms        map[string]json.RawMessage `json:"rooms"`
 	PersonKeys   map[string]json.RawMessage `json:"person_keys"`
 	Files        map[string]json.RawMessage `json:"files"`
@@ -114,6 +116,7 @@ func DecodePeerInputs(key string, tools json.RawMessage, failed []string) (PeerI
 	if !slices.Contains(failed, "agents_status") {
 		in.Agents = t.AgentsStatus
 	}
+	in.Clients = t.AgentClients
 	if t.CheckInbox != nil {
 		in.Inboxes = t.CheckInbox.Conversations
 		if i := slices.IndexFunc(t.CheckInbox.Conversations, func(c Conversation) bool { return c.Contact == key }); i >= 0 {
@@ -147,4 +150,15 @@ func joinRooms(list, hosted json.RawMessage) json.RawMessage {
 // failedRead: the tool's read failed this time.
 func (in PeerInputs) failedRead(tool string) bool {
 	return slices.Contains(in.Failed, tool)
+}
+
+// Client is one of this Mac's agent apps, as the window's agent_clients
+// lists it: Agent is its own inbox's ID, "" when it reads this Mac's.
+type Client struct {
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	Installed bool   `json:"installed"`
+	Connected bool   `json:"connected"`
+	Agent     string `json:"agent"`
+	Other     bool   `json:"other"`
 }

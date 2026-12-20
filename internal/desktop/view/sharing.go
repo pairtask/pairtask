@@ -24,7 +24,7 @@ func sharing(in PeerInputs, local Local) SharingSection {
 	}
 	broker, read := brokerAgents(in.Agents)
 	here := slices.Clone(broker)
-	for _, id := range local.OwnInbox {
+	for _, id := range ownInbox(in, local) {
 		if !slices.Contains(here, id) {
 			here = append(here, id)
 		}
@@ -46,7 +46,7 @@ func sharing(in PeerInputs, local Local) SharingSection {
 		on := slices.Contains(shared, id)
 		registered := !read || slices.Contains(broker, id)
 		known := slices.Contains(here, id)
-		label := agentLabel(id, local)
+		label := appLabel(id, in, local)
 		row := ShareRow{AgentID: id, Label: label, On: on,
 			Enabled: !(unknown || (!registered && !on)) && !in.Lent,
 			Why:     shareReason(in, unknown, activityError, registered, known, on, label)}
@@ -117,4 +117,36 @@ func finishInboxSetup(label string) string {
 		app = "the Claude app"
 	}
 	return "Restart " + app + ". Ask it: “Check my Pairtask messages.”"
+}
+
+// ownInbox are the agent IDs of this Mac's apps with an inbox of their own.
+func ownInbox(in PeerInputs, local Local) []string {
+	out := slices.Clone(local.OwnInbox)
+	for _, c := range in.Clients {
+		if c.Agent != "" && !slices.Contains(out, c.Agent) {
+			out = append(out, c.Agent)
+		}
+	}
+	return out
+}
+
+// appLabel is share.js's label: the own-inbox app's name, else the app by
+// that ID, else the ID itself.
+func appLabel(id string, in PeerInputs, local Local) string {
+	for _, c := range in.Clients {
+		if c.Agent == id && c.Label != "" {
+			return c.Label
+		}
+	}
+	for _, c := range in.Clients {
+		if c.ID == id && c.Label != "" {
+			return c.Label
+		}
+	}
+	return agentLabel(id, local)
+}
+
+// inboxless are installed apps with no inbox of their own yet.
+func inboxless(in PeerInputs) bool {
+	return slices.ContainsFunc(in.Clients, func(c Client) bool { return (c.Installed || c.Connected) && c.Agent == "" && !c.Other })
 }
