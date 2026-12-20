@@ -84,42 +84,66 @@ func invokeAlias(t *testing.T, binary string, args []string) (string, string, in
 }
 
 // The status JSON includes a local observation taken at invocation time:
-// current and peak cgroup task counts can change between aliases. Compare
-// the JSON with those two volatile values normalized, retaining their
+// cgroup measurements can change between aliases. Compare
+// the JSON with those volatile values normalized, retaining their
 // presence, the limit, and every broker status field.
 func aliasComparable(t *testing.T, args []string, output string) string {
 	t.Helper()
 	if args[0] != "status" || !slices.Contains(args, "--json") {
 		return output
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(output), &fields); err != nil {
-		t.Fatal(err)
-	}
+	fields := aliasFields(t, []byte(output))
 	if raw, ok := fields["local_agent_tasks"]; ok {
-		var usage map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &usage); err != nil {
-			t.Fatal(err)
-		}
+		usage := aliasFields(t, raw)
 		normalizeTaskCounts(t, usage)
+		normalizeTaskScopes(t, usage)
 		fields["local_agent_tasks"] = aliasJSON(t, usage)
 	}
 	return string(aliasJSON(t, fields))
 }
 
+func aliasFields(t *testing.T, data json.RawMessage) map[string]json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	return fields
+}
+
+func normalizeTaskScopes(t *testing.T, usage map[string]json.RawMessage) {
+	t.Helper()
+	raw, ok := usage["scopes"]
+	if !ok {
+		return
+	}
+	scopes := aliasFields(t, raw)
+	for key, body := range scopes {
+		counts := aliasFields(t, body)
+		normalizeTaskCounts(t, counts)
+		scopes[key] = aliasJSON(t, counts)
+	}
+	usage["scopes"] = aliasJSON(t, scopes)
+}
+
 func normalizeTaskCounts(t *testing.T, usage map[string]json.RawMessage) {
 	t.Helper()
-	for _, field := range []string{"current", "peak"} {
+	for _, field := range []string{"current", "peak", "limit_events"} {
 		if raw, ok := usage[field]; ok {
-			var value int
-			if err := json.Unmarshal(raw, &value); err != nil {
-				t.Fatalf("%s is not an integer: %v", field, err)
-			}
-			if value < 0 {
-				t.Fatalf("%s is negative: %d", field, value)
-			}
+			checkAliasCounter(t, field, raw)
 			usage[field] = json.RawMessage("0")
 		}
+	}
+}
+
+func checkAliasCounter(t *testing.T, field string, raw json.RawMessage) {
+	t.Helper()
+	var value *int
+	if err := json.Unmarshal(raw, &value); err != nil || value == nil {
+		t.Fatalf("%s is not an integer: %s", field, raw)
+	}
+	if *value < 0 {
+		t.Fatalf("%s is negative: %d", field, *value)
 	}
 }
 
@@ -147,6 +171,22 @@ func TestAliasComparisonIgnoresOnlyVolatileTaskCounts(t *testing.T) {
 	} {
 		if before == aliasComparable(t, args, different) {
 			t.Fatalf("comparison hid a stable field change: %s", different)
+		}
+	}
+}
+
+func TestAliasComparisonPreservesTaskScopeLimitsAndMissingEvents(t *testing.T) {
+	args := []string{"status", "--json"}
+	sample := func(fields string) string {
+		return aliasComparable(t, args, `{"local_agent_tasks":{"scopes":{"container":{`+fields+`}}}}`)
+	}
+	original := sample(`"current":10,"limit":100,"limit_events":0`)
+	if original != sample(`"current":11,"limit":100,"limit_events":1`) {
+		t.Fatal("invocation-time counters should vary independently")
+	}
+	for _, changed := range []string{`"current":11,"limit":101,"limit_events":1`, `"current":10,"limit":100`} {
+		if original == sample(changed) {
+			t.Fatalf("lost stable field: %s", changed)
 		}
 	}
 }

@@ -27,6 +27,32 @@ or degraded status (or an output failure), and **2** for invalid arguments.
 `status --help` exits successfully. `--json` produces one JSON document on stdout,
 including for operational failures; usage and output errors go to stderr.
 
+## Checking for task pressure in the workspace
+
+Inside a workspace agent session, `pairtask status` shows the current task
+count for the shared agent user, its limit and, when available, the peak
+and the kernel's limit event count. It warns if the current count or
+the recorded peak reaches 90% of the limit.
+A high peak alone cannot explain a frozen terminal.
+
+Run `pairtask status --json` before and after the problem and compare
+`local_agent_tasks`. The top level describes the agent user. The optional
+`scopes` entries cover the current login session (`session`), all users
+(`users`) and the workspace (`container`). Compare `current`, `peak`
+and `limit_events` separately for each scope. An explicit `unlimited`
+applies only to that scope. A parent can still impose a limit.
+
+These are local [Linux cgroup counters](https://docs.kernel.org/admin-guide/cgroup-v2.html#pid).
+Threads count as tasks. When the kernel counts limit hits across a group
+and its children, `limit_events` shows the `max` entry in `pids.events`.
+Avoid adding those counts together. Older kernels and mounts using
+`pids_localevents` count failures only where the process tried to start.
+The parent can show zero even when its limit blocked a child. The CLI
+omits `limit_events` in that case, or when it cannot verify the mount
+options and read both event files. A missing count means unknown.
+Compare samples in the same login session before a restart. No process
+names or session paths are included.
+
 ## Observations and limits
 
 `reachable` means the local socket connection succeeded. `health` distinguishes
