@@ -88,20 +88,21 @@ func (m *Model) untyped(tags []string, q pickQuery) []string {
 	return withPrefix(kept, q.fragment)
 }
 
-// finishedTags are the draft's leading @words, without their @, that a
-// space has finished: the one still being typed counts only once it is.
+// finishedTags are the other leading tags, on either side of the cursor.
+// The picker can replace the tag being typed, never the other recipients.
 func (m *Model) finishedTags() []string {
-	line, _, _ := strings.Cut(m.compose.editor.Value(), "\n")
-	words := strings.Fields(line)
-	if len(words) > 0 && !endsInSpace([]rune(line)) {
-		words = words[:len(words)-1]
+	edit, ok := m.compose.mentionAtCursor()
+	if !ok {
+		return nil
 	}
+	line, _, _ := strings.Cut(edit.before+edit.after, "\n")
 	var tags []string
-	for _, w := range words {
-		if !strings.HasPrefix(w, "@") {
+	for _, w := range strings.Fields(line) {
+		tag, ok := strings.CutPrefix(w, "@")
+		if !ok {
 			break
 		}
-		tags = append(tags, strings.TrimPrefix(w, "@"))
+		tags = append(tags, tag)
 	}
 	return tags
 }
@@ -166,13 +167,17 @@ func (m *Model) editingTag() (string, bool) {
 	}
 	line, _, _ := strings.Cut(e.Value(), "\n")
 	runes := []rune(line)
-	return tagAtCursor(runes, min(e.Column(), len(runes)))
+	col := min(e.Column(), len(runes))
+	if col < len(runes) && unicode.IsSpace(runes[col]) && m.compose.openPicker(PickerAgent) == nil {
+		return "", false // picked immediately before an existing separator
+	}
+	return tagAtCursor(runes, col)
 }
 
 // tagAtCursor is the word the cursor at col ends or is inside, when it is
 // one of the line's leading @words.
 func tagAtCursor(runes []rune, col int) (string, bool) {
-	if col == 0 || unicode.IsSpace(runes[col-1]) {
+	if col == 0 || endsInSpace(runes[:col]) {
 		return "", false
 	}
 	words := strings.Fields(string(runes[:col]))

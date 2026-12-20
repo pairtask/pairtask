@@ -3,40 +3,62 @@ package chat
 import (
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
-// mentionFragment is the "@…" token being typed at the end of the leading
-// prefix, without the "@".
-func (m *Model) mentionFragment() (string, bool) {
-	c := &m.compose
-	if c.pasted || c.editor.Line() != 0 {
-		return "", false
-	}
-	return lastMentionToken(c.editor.Value())
+// mentionEdit splits the draft around the @fragment ending at the cursor.
+// Keep the suffix verbatim, including whitespace, punctuation and later lines.
+type mentionEdit struct {
+	before, fragment, after string
 }
 
-func lastMentionToken(value string) (string, bool) {
-	fields := strings.Fields(value)
-	if len(fields) == 0 || !openToken(value) {
-		return "", false // also Unicode-only whitespace, which Fields drops
+func (c *composer) mentionAtCursor() (mentionEdit, bool) {
+	if c.pasted || c.editor.Column() == 0 {
+		return mentionEdit{}, false
 	}
-	if !leadingMentions(fields) {
-		return "", false // the prefix already ended
+	value := c.editor.Value()
+	tail := value
+	for range c.editor.Line() {
+		_, tail, _ = strings.Cut(tail, "\n")
 	}
-	return strings.TrimPrefix(fields[len(fields)-1], "@"), true
+	current, _, _ := strings.Cut(tail, "\n")
+	line := []rune(current)
+	head := line[:min(c.editor.Column(), len(line))]
+	start := len(head)
+	for start > 0 && !unicode.IsSpace(head[start-1]) {
+		start--
+	}
+	if start == len(head) || head[start] != '@' {
+		return mentionEdit{}, false
+	}
+	// The editor counts runes within a logical line, not display cells.
+	offset := len(value) - len(tail)
+	left := offset + len(string(head[:start]))
+	right := offset + len(string(head))
+	return mentionEdit{value[:left], value[left+1 : right], value[right:]}, true
 }
 
-// openToken reports a single-line, unescaped draft whose cursor (at the end)
-// is still inside a word.
-func openToken(value string) bool {
-	if value == "" || strings.Contains(value, "\n") {
-		return false
+func (edit mentionEdit) leading() bool {
+	return !strings.Contains(edit.before, "\n") && leadingMentions(strings.Fields(edit.before))
+}
+
+func (edit mentionEdit) completeBodyName(items []string) bool {
+	return edit.after == "" && len(items) == 1 && items[0] == edit.fragment && !edit.leading()
+}
+
+// replaceMention restores the logical row even when later lines wrap.
+func (c *composer) replaceMention(edit mentionEdit, text string) {
+	e := &c.editor
+	row := e.Line()
+	e.SetValue(edit.before + text + edit.after)
+	for e.Line() > row {
+		e.CursorStart()
+		e.CursorUp()
 	}
-	if strings.HasPrefix(strings.TrimLeft(value, " \t"), `\@`) {
-		return false
-	}
-	last := value[len(value)-1]
-	return last != ' ' && last != '\t'
+	prefix := edit.before[strings.LastIndexByte(edit.before, '\n')+1:]
+	e.SetCursorColumn(utf8.RuneCountInString(prefix + text))
+	c.picker = nil
 }
 
 // agentCandidates lists agent IDs matching a fragment: online first, then
