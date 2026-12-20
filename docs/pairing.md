@@ -104,6 +104,14 @@ tries at once.
 To find out now, `/pair check` in the other workspace's ⇄ tab asks it for a
 session and says within a few seconds whether it answered.
 
+After a connection failure, automatic retries can slow to once an hour.
+The dialing broker shortens a long wait when a shared space reports the
+other workspace back online, its relay reopens, or a new local network
+address appears. It also checks after a gap of two minutes or more in
+its regular checks, as can happen during sleep. Checks normally run every
+30 seconds. These early retries still leave a minute between attempts
+and respect pauses. The link shows as connected only after a session opens.
+
 Below that, **Waiting for you** lists what needs your decision, and
 **Waiting for them** what the other side still has to do. If a refresh
 fails, the last state stays on screen with the time it was read.

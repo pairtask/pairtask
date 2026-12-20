@@ -38,6 +38,7 @@ const messageSyncs = 4
 
 func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 	var collected time.Time
+	watch := recoveryWatch{lastTick: h.contactNow()}
 	pool := syncPool{slots: make(chan struct{}, messageSyncs)}
 	defer pool.wg.Wait()
 	h.syncDue(ctx, &pool, true)
@@ -51,6 +52,7 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 		case <-h.msgs.notices:
 			h.noticePass(ctx, &pool)
 		case <-tick:
+			watch.tick(h)
 			h.syncDue(ctx, &pool, false)
 			h.noticePass(ctx, &pool)
 			h.roomCopiesDue() // a full outbox may have room now (#622)
