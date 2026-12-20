@@ -1,0 +1,135 @@
+package view
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+// Self is this Mac as whoami says it.
+type Self struct {
+	Identity string `json:"identity"`
+	Name     string `json:"name"`
+	Paused   bool   `json:"paused,omitempty"`
+}
+
+// Conversation is check_inbox's entry for one machine: its messages,
+// newest first, its agents and what this Mac shares with it.
+type Conversation struct {
+	Contact   string                        `json:"contact"`
+	Name      string                        `json:"name"`
+	Directory []string                      `json:"directory,omitempty"`
+	Shared    []string                      `json:"shared,omitempty"`
+	Unread    int                           `json:"unread"`
+	Fresh     bool                          `json:"fresh"`
+	Warning   string                        `json:"warning,omitempty"`
+	Messages  []protocol.ContactMessageView `json:"messages"`
+}
+
+// Space is one of pairbook_spaces' pins.
+type Space struct {
+	Space string `json:"space"`
+	Name  string `json:"name,omitempty"`
+}
+
+// Book is what the Pairbook reads said: the spaces, each space's members as
+// pairbook_members answered (raw, for the machines and people in them),
+// and the reads that failed.
+type Book struct {
+	Spaces  []Space                    `json:"spaces"`
+	Members map[string]json.RawMessage `json:"members"`
+	Failed  bool                       `json:"failed,omitempty"`
+}
+
+// PeerInputs is everything the detail of one machine is made from. A nil
+// per-key read is one not answered yet: its section is busy.
+type PeerInputs struct {
+	Key      string
+	Self     Self
+	Contact  *protocol.PairingContactView
+	Contacts []protocol.PairingContactView
+	Book     Book
+	Inbox    *Conversation
+	Rooms    json.RawMessage
+	Keys     json.RawMessage
+	Files    json.RawMessage
+	Failed   []string // tools whose read failed this time
+	ReadAt   time.Time
+	// Lent: a failed read was filled from the session's last good one.
+	Lent bool
+}
+
+// toolAnswers is the wire shape of what the tools answered: by tool name,
+// a per-key tool's answers by "tool:key" (or, for rooms, "hosted:key").
+type toolAnswers struct {
+	Whoami     *Self `json:"whoami"`
+	PairStatus *struct {
+		Contacts []protocol.PairingContactView `json:"contacts"`
+	} `json:"pair_status"`
+	PairbookSpaces *struct {
+		Spaces []Space `json:"spaces"`
+	} `json:"pairbook_spaces"`
+	PairbookMembers map[string]json.RawMessage `json:"pairbook_members"`
+	CheckInbox      *struct {
+		Conversations []Conversation `json:"conversations"`
+	} `json:"check_inbox"`
+	Rooms      map[string]json.RawMessage `json:"rooms"`
+	PersonKeys map[string]json.RawMessage `json:"person_keys"`
+	Files      map[string]json.RawMessage `json:"files"`
+}
+
+// DecodePeerInputs reads the tools' answers for key, as the view process
+// collects them and as the parity fixtures hold them: the one decoder for
+// both, so the code under test is the code that runs.
+func DecodePeerInputs(key string, tools json.RawMessage, failed []string) (PeerInputs, error) {
+	var t toolAnswers
+	if err := json.Unmarshal(tools, &t); err != nil {
+		return PeerInputs{}, fmt.Errorf("view: the tools' answers: %w", err)
+	}
+	in := PeerInputs{Key: key, Failed: slices.Clone(failed)}
+	if t.Whoami != nil {
+		in.Self = *t.Whoami
+	}
+	if t.PairStatus != nil {
+		in.Contacts = t.PairStatus.Contacts
+		if i := slices.IndexFunc(in.Contacts, func(c protocol.PairingContactView) bool { return c.IdentityKey == key }); i >= 0 {
+			in.Contact = &in.Contacts[i]
+		}
+	}
+	in.Book = decodeBook(t, failed)
+	if t.CheckInbox != nil {
+		if i := slices.IndexFunc(t.CheckInbox.Conversations, func(c Conversation) bool { return c.Contact == key }); i >= 0 {
+			in.Inbox = &t.CheckInbox.Conversations[i]
+		}
+	}
+	in.Rooms = t.Rooms["hosted:"+key]
+	if list := t.Rooms["list"]; in.Rooms != nil && list != nil {
+		in.Rooms = joinRooms(list, in.Rooms)
+	}
+	in.Keys = t.PersonKeys[key]
+	in.Files = t.Files[key]
+	return in, nil
+}
+
+func decodeBook(t toolAnswers, failed []string) Book {
+	b := Book{Members: t.PairbookMembers, Failed: slices.Contains(failed, "pairbook_spaces")}
+	if t.PairbookSpaces != nil {
+		b.Spaces = t.PairbookSpaces.Spaces
+	}
+	return b
+}
+
+// joinRooms keeps the room list and the machine's hosted rooms together:
+// the rooms summary needs both read for this pairing.
+func joinRooms(list, hosted json.RawMessage) json.RawMessage {
+	out, _ := json.Marshal(map[string]json.RawMessage{"list": list, "hosted": hosted})
+	return out
+}
+
+// failedRead: the tool's read failed this time.
+func (in PeerInputs) failedRead(tool string) bool {
+	return slices.Contains(in.Failed, tool)
+}

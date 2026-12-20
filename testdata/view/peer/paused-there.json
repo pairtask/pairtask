@@ -1,0 +1,233 @@
+{
+  "case": "paused-there",
+  "key": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "local": {
+    "labels": {},
+    "clock": {
+      "h24": true,
+      "locale": "en_GB"
+    },
+    "now": "2026-12-20T19:00:00Z"
+  },
+  "tools": {
+    "whoami": {
+      "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "Home"
+    },
+    "pair_status": {
+      "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "Home",
+      "contacts": [
+        {
+          "identity_key": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "name": "Studio",
+          "pairing_epoch": 2,
+          "state": "paused",
+          "confirmed": true,
+          "destination": "192.0.2.10:7445",
+          "space_managed": false,
+          "dials": true,
+          "peer_state": "paused",
+          "state_since": "2026-12-20T17:48:00Z"
+        }
+      ],
+      "joins": []
+    },
+    "check_inbox": {
+      "conversations": [
+        {
+          "contact": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "name": "Studio",
+          "directory": [
+            "helper"
+          ],
+          "shared": [
+            "codex"
+          ],
+          "unread": 0,
+          "fresh": false,
+          "messages": []
+        }
+      ]
+    },
+    "agents_status": {
+      "agents": [
+        {
+          "agent_id": "codex",
+          "connected": true
+        },
+        {
+          "agent_id": "reviewer",
+          "connected": false
+        }
+      ]
+    },
+    "pairbook_spaces": {
+      "spaces": []
+    },
+    "pairbook_members": {},
+    "rooms": {
+      "list": {
+        "rooms": []
+      },
+      "hosted:sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "pairing": 2,
+        "rooms": []
+      }
+    },
+    "person_keys": {
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "pairing": 2,
+        "keys": []
+      }
+    },
+    "files": {
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "incoming": [],
+        "offered": []
+      }
+    }
+  },
+  "want": {
+    "title": "Studio",
+    "other_names": [],
+    "status": {
+      "text": "Paused on their side since 17:48",
+      "tone": "normal"
+    },
+    "actions": [
+      {
+        "id": "check",
+        "label": "Check connection",
+        "enabled": true
+      },
+      {
+        "id": "rename",
+        "label": "Rename…",
+        "enabled": true
+      },
+      {
+        "id": "address",
+        "label": "Address…",
+        "enabled": true
+      },
+      {
+        "id": "unpair",
+        "label": "Unpair…",
+        "enabled": true
+      },
+      {
+        "id": "block",
+        "label": "Block this machine…",
+        "enabled": true
+      }
+    ],
+    "banners": [],
+    "link": {
+      "title": "Studio paused this link",
+      "text": "Messages you send wait here and go once it resumes on their side.",
+      "tone": "warn"
+    },
+    "dot": "behind",
+    "state": "ok",
+    "paired": true,
+    "tabs": [
+      {
+        "id": "overview",
+        "label": "Overview",
+        "state": "ok"
+      },
+      {
+        "id": "sharing",
+        "label": "Sharing",
+        "state": "ok",
+        "count": 1
+      },
+      {
+        "id": "trust",
+        "label": "Trust",
+        "state": "ok"
+      },
+      {
+        "id": "rooms",
+        "label": "Rooms",
+        "state": "ok",
+        "count": 0
+      },
+      {
+        "id": "files",
+        "label": "Files",
+        "state": "ok"
+      }
+    ],
+    "overview": {
+      "agents": [
+        {
+          "id": "helper",
+          "label": "@helper",
+          "copy": "",
+          "copy_label": "",
+          "reachable": false,
+          "why": "Sharing unconfirmed while paused"
+        }
+      ],
+      "agents_head": "Their agents",
+      "notes": [],
+      "recent": [],
+      "summary": [
+        {
+          "tab": "sharing",
+          "label": "Your agents",
+          "state": "ok",
+          "text": "Shared on this Mac · codex",
+          "action": "Change"
+        },
+        {
+          "tab": "trust",
+          "label": "Trust",
+          "state": "ok",
+          "text": "No signed messages yet",
+          "action": "Change"
+        },
+        {
+          "tab": "rooms",
+          "label": "Rooms",
+          "state": "ok",
+          "text": "None yet",
+          "action": "Create a room"
+        }
+      ]
+    },
+    "sharing": {
+      "state": "ok",
+      "rows": [
+        {
+          "agent_id": "codex",
+          "label": "codex",
+          "on": true,
+          "enabled": true,
+          "why": "Connection paused. You can still change this setting."
+        },
+        {
+          "agent_id": "reviewer",
+          "label": "reviewer",
+          "on": false,
+          "enabled": true,
+          "why": "Connection paused. You can still change this setting."
+        }
+      ]
+    },
+    "trust": {
+      "state": "ok",
+      "rows": []
+    },
+    "rooms": {
+      "state": "ok",
+      "rows": []
+    },
+    "files": {
+      "state": "ok",
+      "rows": []
+    }
+  }
+}
