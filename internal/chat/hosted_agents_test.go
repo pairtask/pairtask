@@ -54,15 +54,19 @@ func TestHostedAgentsCannotReadOrAcknowledgeThePersonsThread(t *testing.T) {
 	hostedWithAgents(t, m, "[]", teamMembers)
 	m.openNamed("studio@home")
 	k := m.conv.selected
+	hostedEqual(t, "informational tab", k.agentsOnly, true)
+	hostedEqual(t, "no personal thread refresh", m.contactFollowUp() == nil, true)
 	v := protocol.ContactMessageView{ID: "prior", Room: "studio", PairingEpoch: 3, Direction: "in", Cursor: 1}
 	thread := m.contacts.thread(homeKey)
 	thread.rows[rowKey(v)] = v
-	if !k.isHosted() || m.inHostedRoom(k, v) || len(m.tabRows(k, thread)) != 0 || m.hostedUnread(k) != 0 {
-		t.Fatal("agent-only view included the person's prior thread")
-	}
-	if len(m.tabLines(k).spans) != 0 || len(m.shownReads(homeKey)) != 0 {
-		t.Fatal("agent-only view marked a message as shown")
-	}
+	hostedEqual(t, "personal messages", m.inHostedRoom(k, v), false)
+	hostedEqual(t, "rows", len(m.tabRows(k, thread)), 0)
+	hostedEqual(t, "unread", m.hostedUnread(k), 0)
+	hostedEqual(t, "messages shown", len(m.tabLines(k).spans), 0)
+	hostedEqual(t, "reads", len(m.shownReads(homeKey)), 0)
+	thread.more, thread.oldest, thread.offset = true, 1, 7
+	hostedEqual(t, "no paging", m.contactMove(-1) == nil, true)
+	hostedEqual(t, "thread offset", thread.offset, 7)
 }
 
 func TestHostedAgentsInPanelAndSidebar(t *testing.T) {
@@ -78,31 +82,31 @@ func TestHostedAgentsInPanelAndSidebar(t *testing.T) {
 	if !slices.Contains(m.conv.order, roomKey("studio")) {
 		t.Fatal("lost the local namesake")
 	}
+	m.jumpNav(studioJump(t, m))
+	tab := m.conv.selected
+	hostedEqual(t, "agent room", tab.agentsOnly, true)
+	hostedEqual(t, "current tab", m.current(tab), true)
+	hostedEqual(t, "agent hint", strings.Contains(m.contactHint(tab), "Agents only"), true)
+	hostedEqual(t, "post hint", strings.Contains(strings.Join(m.roomHints(), " "), "/rooms post"), false)
+	m.selectView(allKey)
+	m.openNamed("studio@home")
+	hostedEqual(t, "same tab by name", m.conv.selected, tab)
+}
+
+func studioJump(t *testing.T, m *Model) int {
+	t.Helper()
 	var jumps []int
 	for _, it := range m.navItems() {
-		if it.key.isHosted() && it.key.room == "studio" && it.key.contact == homeKey {
-			if !strings.Contains(it.aside, "@home") {
-				t.Fatalf("no host label %q", it.aside)
-			}
-			jumps = append(jumps, it.num)
+		if it.key.contact != homeKey || it.key.room != "studio" {
+			continue
 		}
+		hostedEqual(t, "host label", strings.Contains(it.aside, "@home"), true)
+		jumps = append(jumps, it.num)
 	}
 	if len(jumps) != 1 {
 		t.Fatalf("want exactly one hosted studio entry, got %v", jumps)
 	}
-	m.jumpNav(jumps[0])
-	tab := m.conv.selected
-	if !tab.isHosted() || !m.current(tab) {
-		t.Fatalf("jump selected %+v", tab)
-	}
-	if !strings.Contains(m.contactHint(tab), "Agents only") || strings.Contains(strings.Join(m.roomHints(), " "), "/rooms post") {
-		t.Fatal("composer or help implies the agent tab can post")
-	}
-	m.selectView(allKey)
-	m.openNamed("studio@home")
-	if m.conv.selected != tab {
-		t.Fatalf("open selected %+v, wanted %+v", m.conv.selected, tab)
-	}
+	return jumps[0]
 }
 
 func TestHostedAgentsNeverGrantPersonalMembership(t *testing.T) {
@@ -110,67 +114,52 @@ func TestHostedAgentsNeverGrantPersonalMembership(t *testing.T) {
 	hostedWithAgents(t, m, "[]", teamMembers)
 	m.openNamed("studio@home")
 	k := m.conv.selected
-	if !k.isHosted() {
-		t.Fatal("no agent room tab")
-	}
-	if _, ok := m.shownMembership(k, "studio"); ok {
-		t.Fatal("agent list became a personal leave")
-	}
-	if len(m.hostedRooms(k)) != 0 {
-		t.Fatal("offered agent room as personal post target")
-	}
+	hostedEqual(t, "agent room", k.agentsOnly, true)
+	_, ok := m.shownMembership(k, "studio")
+	hostedEqual(t, "personal leave", ok, false)
+	hostedEqual(t, "personal targets", len(m.hostedRooms(k)), 0)
 	m.compose.editor.SetValue("don't send")
-	if cmd := m.hostedSubmit(k); cmd != nil || m.contacts.send != nil {
-		t.Fatal("sent as a person from an agent room")
-	}
-	if cmd := m.roomPostCommand(roomPostLine{room: "studio", text: "send"}); cmd != nil {
-		t.Fatal("slash post from an agent room")
-	}
-	if cmd := m.leaveHostedCommand([]string{"leave", "studio"}); cmd != nil {
-		t.Fatal("personal leave from an agent room")
-	}
-	if cmd := m.leaveHostedCommand([]string{"leave", "studio", "@worker"}); cmd != nil {
-		t.Fatal("informational tab allowed changing agent membership")
-	}
+	hostedEqual(t, "no submit", m.hostedSubmit(k) == nil, true)
+	hostedEqual(t, "no send queued", m.contacts.send == nil, true)
+	hostedEqual(t, "no post", m.roomPostCommand(roomPostLine{room: "studio", text: "send"}) == nil, true)
+	hostedEqual(t, "no leave", m.leaveHostedCommand([]string{"leave", "studio"}) == nil, true)
+	hostedEqual(t, "no agent change", m.leaveHostedCommand([]string{"leave", "studio", "@worker"}) == nil, true)
+}
+
+func TestHostedAgentsInvitationCannotPromoteADraft(t *testing.T) {
+	m := hostedModel()
+	hostedWithAgents(t, m, "[]", teamMembers)
+	m.openNamed("studio@home")
+	k := m.conv.selected
+	m.compose.editor.SetValue("don't send")
 	hostedWithAgents(t, m, `[{"room":"studio","gen":5}]`, teamMembers)
 	if got := m.hostedViews(); len(got) != 1 || got[0].hostGen != 5 {
 		t.Fatalf("expected one personal tab after add, got %+v", got)
 	}
-	if m.current(k) {
-		t.Fatal("agent-only tab gained personal rights")
-	}
-	if cmd := m.hostedSubmit(k); cmd != nil || m.contacts.send != nil {
-		t.Fatal("old tab permitted posting after add")
-	}
-	if m.conv.selected != k || m.compose.editor.Value() != "don't send" {
-		t.Fatal("an invitation moved the draft into a writable tab")
-	}
+	hostedEqual(t, "old tab active", m.current(k), false)
+	hostedEqual(t, "no post", m.hostedSubmit(k) == nil, true)
+	hostedEqual(t, "no send queued", m.contacts.send == nil, true)
+	hostedEqual(t, "draft destination", m.conv.selected, k)
+	hostedEqual(t, "draft preserved", m.compose.editor.Value(), "don't send")
 }
 
 func TestHostedAgentsAreCombinedAndForgotten(t *testing.T) {
 	m := hostedModel()
 	hostedWithAgents(t, m, `[{"room":"studio","gen":1}]`, teamMembers)
 	rows := ansi.Strip(strings.Join(m.hostedRows(), "\n"))
-	if strings.Count(rows, "/rooms open studio@home") != 1 || !strings.Contains(rows, "@alpha") || !strings.Contains(rows, "you") {
-		t.Fatalf("missing or duplicate membership in %q", rows)
-	}
+	hostedEqual(t, "one command", strings.Count(rows, "/rooms open studio@home"), 1)
+	hostedEqual(t, "both memberships", strings.Contains(rows, "you, @alpha, @worker"), true)
 	person := m.hostedTab(homeKey, "studio")
 	hostedWithAgents(t, m, "[]", teamMembers)
-	if m.current(person) || len(m.hostedViews()) != 1 {
-		t.Fatal("person removal must leave only agent visibility")
-	}
+	hostedEqual(t, "person active after removal", m.current(person), false)
+	hostedEqual(t, "still listed for agents", len(m.hostedViews()), 1)
 	m.pairing.snapshot.Contacts[0].PairingEpoch++
-	if len(m.hostedViews()) != 0 {
-		t.Fatal("agent room crossed pairings")
-	}
+	hostedEqual(t, "after re-pair", len(m.hostedViews()), 0)
 	m.pairing.snapshot.Contacts[0].PairingEpoch--
 	m.pairing.snapshot.Contacts[0].Confirmed = false
-	if len(m.hostedViews()) != 0 {
-		t.Fatal("shown without a confirmed pairing")
-	}
+	hostedEqual(t, "before confirmation", len(m.hostedViews()), 0)
 	m.pairing.snapshot.Contacts[0].Confirmed = true
 	hostedWithAgents(t, m, "[]", "[]")
-	if len(m.hostedViews()) != 0 || len(m.hostedRows()) != 0 {
-		t.Fatal("room still present after last removal")
-	}
+	hostedEqual(t, "tabs after last removal", len(m.hostedViews()), 0)
+	hostedEqual(t, "rows after last removal", len(m.hostedRows()), 0)
 }

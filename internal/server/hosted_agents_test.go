@@ -27,23 +27,16 @@ func TestHostedAgentsInOperatorListsBeforeFirstPost(t *testing.T) {
 		snap, _ := session.request("operator_snapshot", nil)
 		lists := sessionDecode[protocol.OperatorSnapshot](t, snap, "snapshot").MemberRooms
 		i := slices.IndexFunc(lists, func(l protocol.HostedRoomList) bool { return l.Contact == guest.key })
-		if i < 0 {
-			t.Fatal("host missing from snapshot")
-		}
+		operatorEqual(t, "host in snapshot", i >= 0, true)
 		direct := guest.f.send(protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpHostedRooms, ContactKey: guest.key}).HostedRooms
-		if direct == nil {
-			t.Fatal("missing hosted command response")
-		}
+		operatorEqual(t, "hosted command returned a list", direct != nil, true)
 		for _, l := range []protocol.HostedRoomList{lists[i], *direct} {
-			if !visibility.personMatches(l.Rooms, person) {
-				t.Fatalf("person=%v, got %+v", person, l.Rooms)
-			}
+			operatorEqual(t, "personal membership", visibility.personMatches(l.Rooms, person), true)
 			checkAgentMembership(t, l, room, agent)
 		}
 		other := mcpTool(t, observer, "list_rooms", map[string]any{})
-		if rows, _ := other["hosted_rooms"].([]any); len(rows) != 0 {
-			t.Fatalf("another agent saw worker's rooms: %v", rows)
-		}
+		rows, _ := other["hosted_rooms"].([]any)
+		operatorEqual(t, "observer's rooms", len(rows), 0)
 	}
 	check(false, true)
 	host.personRoomChange("add_person", room)
@@ -58,17 +51,15 @@ func TestHostedAgentsInOperatorListsBeforeFirstPost(t *testing.T) {
 
 func checkAgentMembership(t *testing.T, l protocol.HostedRoomList, room string, want bool) {
 	t.Helper()
+	operatorEqual(t, "total", l.AgentRoomsTotal, len(l.AgentRooms))
+	operatorEqual(t, "truncated", l.AgentRoomsTruncated, false)
 	if !want {
-		if len(l.AgentRooms) != 0 || l.AgentRoomsTotal != 0 {
-			t.Fatalf("membership survived leave: %+v", l)
-		}
+		operatorEqual(t, "memberships after leave", len(l.AgentRooms), 0)
 		return
 	}
-	if len(l.AgentRooms) != 1 || l.AgentRoomsTotal != 1 || l.AgentRoomsTruncated {
-		t.Fatalf("unexpected hosted list: %+v", l)
-	}
+	operatorEqual(t, "agent rooms", len(l.AgentRooms), 1)
 	got := l.AgentRooms[0]
-	if got.Room != room || !slices.Equal(got.Agents, []string{"worker"}) {
-		t.Fatalf("want worker in %s, got %+v", room, got)
-	}
+	operatorEqual(t, "room", got.Room, room)
+	operatorEqual(t, "agent count", len(got.Agents), 1)
+	operatorEqual(t, "member", got.Agents[0], "worker")
 }

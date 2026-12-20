@@ -137,8 +137,12 @@ func (m *Model) contactFollowUp() tea.Cmd {
 	return tea.Batch(append(cmds, m.retryOnOpen(key.contact, t), m.readShown(key.contact))...)
 }
 
-// contactTabShown: a contact tab is open and nothing covers it.
+// contactTabShown: the person is looking at a contact's thread. A card
+// listing agent memberships never starts a read or retries a message.
 func (m *Model) contactTabShown(key viewKey) bool {
+	if key.agentsOnly {
+		return false
+	}
 	return key.isContact() && m.panel == nil
 }
 

@@ -68,6 +68,12 @@ func (m *Model) tabLines(key viewKey) contactLayout {
 	if key.agentsOnly {
 		return m.agentRoomCard(key)
 	}
+	return m.messageTabLines(key)
+}
+
+// messageTabLines uses the machine's thread for the contact or one of
+// the person's rooms. An agent listing has no thread to render.
+func (m *Model) messageTabLines(key viewKey) contactLayout {
 	fingerprint := key.contact
 	c, _ := m.pendingContact(contactKey(fingerprint))
 	l := contactLayout{header: m.contactHeader(c)}
@@ -622,6 +628,9 @@ type lineDelta int
 // contactMove moves a contact tab's messages by delta; at the top, older
 // messages load when there are any.
 func (m *Model) contactMove(delta lineDelta) tea.Cmd {
+	if m.conv.selected.agentsOnly {
+		return nil
+	}
 	contact := m.conv.selected.contact
 	t := m.contacts.thread(contact)
 	l := m.tabLines(m.conv.selected)
