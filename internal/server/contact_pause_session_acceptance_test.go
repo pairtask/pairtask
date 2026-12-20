@@ -109,10 +109,13 @@ func requireStaleSessionRejection(t *testing.T, ctx context.Context, err error) 
 	if err == nil {
 		t.Fatal("stale inbound live session continued after pause/resume")
 	}
+	if ctx.Err() != nil {
+		t.Fatalf("timed out waiting for stale session rejection: %v", ctx.Err())
+	}
 	var timeout net.Error
 	frameTimedOut := errors.As(err, &timeout) && timeout.Timeout()
-	if frameTimedOut || ctx.Err() != nil || errors.Is(err, messaging.ErrLinkDead) {
-		t.Fatalf("timed out waiting for stale session rejection: %v", err)
+	if frameTimedOut || errors.Is(err, messaging.ErrLinkDead) {
+		t.Fatalf("link stopped responding before stale session rejection: %v", err)
 	}
 }
 
