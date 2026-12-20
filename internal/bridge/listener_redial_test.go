@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -122,6 +121,50 @@ func awaitPublishedUntil(t *testing.T, p *testPublisher, last string) []protocol
 	}
 }
 
+// restartRig is a redialing listener over a crash broker that a test
+// restarts under it.
+type restartRig struct {
+	l      *Listener
+	gate   *dialGate
+	host   *testPublisher
+	socket string
+	stop   func()
+}
+
+// restart stops the broker under the listener, has a message with ID
+// during accepted while it is away, then lets it back: the host gets the
+// gap notice first and then only that message. It answers the new session.
+func (r *restartRig) restart(t *testing.T, during string) string {
+	t.Helper()
+	r.gate.hold()
+	r.stop()
+	awaitListenerState(t, r.l, "reconnecting")
+	r.stop = startCrashBroker(t, r.socket)
+	sender := connectAgent(t, r.socket, "sender")
+	sendTracked(t, sender, SendRequest{To: "desk", Text: "sent in the gap", MessageID: during})
+	assertStage(t, nextFrame(t, sender), during, protocol.StageAccepted)
+	r.gate.release()
+	got := awaitPublishedUntil(t, r.host, during)
+	assertEqual(t, "the gap notice comes first", got[0].Code, CodeListenerGap)
+	assertEqual(t, "the notice is no one's message", got[0].From, "")
+	assertEqual(t, "nothing given twice", len(got), 2)
+	return awaitListenerState(t, r.l, "listening_delivery_unconfirmed").SessionID
+}
+
+// heldOnce: the fallback copy holds each of ids at most once.
+func heldOnce(t *testing.T, l *Listener, ids ...string) {
+	t.Helper()
+	inbox, err := l.Receive(context.Background(), 100, 0)
+	requireNoError(t, err)
+	seen := map[string]int{}
+	for _, msg := range inbox.Messages {
+		seen[msg.MessageID]++
+	}
+	for _, id := range ids {
+		assertEqual(t, "copies of "+id, seen[id] <= 1, true)
+	}
+}
+
 func TestRedialingListenerComesBackAfterEachBrokerRestart(t *testing.T) {
 	quickRedial(t, 20*time.Millisecond)
 	socket := crashSocket(t)
@@ -131,47 +174,20 @@ func TestRedialingListenerComesBackAfterEachBrokerRestart(t *testing.T) {
 	sender := connectAgent(t, socket, "sender")
 	sendTracked(t, sender, SendRequest{To: "desk", Text: "from before", MessageID: "before"})
 	assertEqual(t, "first delivery", awaitPublished(t, p).MessageID, "before")
-	session := l.Status().SessionID
-	for cycle := 1; cycle <= 2; cycle++ {
-		gate.hold()
-		stop()
-		awaitListenerState(t, l, "reconnecting")
-		stop = startCrashBroker(t, socket)
-		during := fmt.Sprintf("during-%d", cycle)
-		sender = connectAgent(t, socket, "sender")
-		sendTracked(t, sender, SendRequest{To: "desk", Text: "sent in the gap", MessageID: during})
-		assertStage(t, nextFrame(t, sender), during, protocol.StageAccepted)
-		gate.release()
-		got := awaitPublishedUntil(t, p, during)
-		assertEqual(t, "the gap notice comes first", got[0].Code, CodeListenerGap)
-		assertEqual(t, "the notice is no one's message", got[0].From, "")
-		for _, msg := range got[1:] {
-			if msg.MessageID != during {
-				t.Fatalf("cycle %d: host given %q again", cycle, msg.MessageID)
-			}
-		}
-		status := awaitListenerState(t, l, "listening_delivery_unconfirmed")
-		assertEqual(t, "a fresh session", status.SessionID != session, true)
-		session = status.SessionID
+	rig := &restartRig{l: l, gate: gate, host: p, socket: socket, stop: stop}
+	sessions := map[string]bool{l.Status().SessionID: true}
+	for _, during := range []string{"during-1", "during-2"} {
+		session := rig.restart(t, during)
+		assertEqual(t, "a fresh session", sessions[session], false)
+		sessions[session] = true
 	}
 	// The session's tools work without a restart, and acknowledge what
 	// came before and during the gaps.
-	for _, id := range []string{"before", "during-1", "during-2"} {
+	ids := []string{"before", "during-1", "during-2"}
+	for _, id := range ids {
 		requireNoError(t, l.Acknowledge(context.Background(), id))
 	}
-	inbox, err := l.Receive(context.Background(), 100, 0)
-	requireNoError(t, err)
-	seen := map[string]int{}
-	for _, msg := range inbox.Messages {
-		if msg.Type == protocol.TypeMsg {
-			seen[msg.MessageID]++
-		}
-	}
-	for _, id := range []string{"before", "during-1", "during-2"} {
-		if seen[id] > 1 {
-			t.Fatalf("fallback copy holds %q %d times", id, seen[id])
-		}
-	}
+	heldOnce(t, l, ids...)
 }
 
 func TestRedialingListenerStopsForAnotherOwner(t *testing.T) {
