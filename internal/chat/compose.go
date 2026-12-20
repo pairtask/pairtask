@@ -513,7 +513,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 // available for selecting text whenever the editor has a draft to select.
 // Translate before routing so a modal preview still owns its own scrolling.
 func (m *Model) pagingShortcut(msg tea.KeyPressMsg) tea.KeyPressMsg {
-	if msg.Mod != tea.ModShift || m.editingDraftText() {
+	const locks = tea.ModCapsLock | tea.ModNumLock | tea.ModScrollLock
+	if msg.Mod&^locks != tea.ModShift || m.editingDraftText() {
 		return msg
 	}
 	switch msg.Code {

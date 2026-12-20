@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -21,6 +22,31 @@ func TestPagingWithoutFnMatchesPageKeys(t *testing.T) {
 	h.input(chatKey(tea.KeyDown, tea.ModShift))
 	chatEqual(t, "Shift+Down returns to newest", h.m.State().ScrollOffset, 0)
 	chatEqual(t, "neither shortcut sends", h.m.State().Intent, nil)
+}
+
+func TestPagingWithoutFnIgnoresLockStates(t *testing.T) {
+	h := mouseHarness(t)
+	h.input(chatKey(tea.KeyPgUp, 0))
+	step := h.m.State().ScrollOffset
+	h.input(chatKey(tea.KeyEnd, tea.ModCtrl))
+	// Kitty encodes Caps Lock and Num Lock alongside Shift.
+	for _, seq := range []string{"\x1b[1;66A", "\x1b[1;130A", "\x1b[1;194A"} {
+		var decoder uv.EventDecoder
+		n, event := decoder.Decode([]byte(seq))
+		up, ok := event.(uv.KeyPressEvent)
+		if !ok || n != len(seq) || up.Code != tea.KeyUp || up.Mod == tea.ModShift {
+			t.Fatalf("missing lock state in %q: %#v", seq, event)
+		}
+		h.input(tea.KeyPressMsg(up))
+		chatEqual(t, "locked Shift+Up pages", h.m.State().ScrollOffset, step)
+		h.input(chatKey(tea.KeyDown, tea.ModShift|tea.ModScrollLock))
+		chatEqual(t, "Scroll Lock leaves Shift+Down available", h.m.State().ScrollOffset, 0)
+	}
+	for _, extra := range []tea.KeyMod{tea.ModCtrl, tea.ModAlt, tea.ModSuper, tea.ModMeta} {
+		h.input(chatKey(tea.KeyUp, tea.ModShift|tea.ModNumLock|extra))
+		chatEqual(t, "additional modifiers do not page", h.m.State().ScrollOffset, 0)
+	}
+	chatEqual(t, "no outgoing send", h.m.State().Intent, nil)
 }
 
 func TestPagingWithoutFnHelpIsLocalToPanel(t *testing.T) {
@@ -44,12 +70,14 @@ func TestPagingWithoutFnHelpIsLocalToPanel(t *testing.T) {
 }
 
 func TestPagingWithoutFnDoesNotStealMultilineSelection(t *testing.T) {
-	h := mouseHarness(t)
-	v2Type(h, "first\nsecond")
-	h.input(chatKey(tea.KeyUp, tea.ModShift))
-	chatEqual(t, "draft key did not scroll transcript", h.m.State().ScrollOffset, 0)
-	v2Type(h, "!")
-	chatEqual(t, "typing replaced the selection", h.m.State().Draft, "first!")
+	for _, mod := range []tea.KeyMod{tea.ModShift, tea.ModShift | tea.ModCapsLock | tea.ModNumLock} {
+		h := mouseHarness(t)
+		v2Type(h, "first\nsecond")
+		h.input(chatKey(tea.KeyUp, mod))
+		chatEqual(t, "draft key did not scroll transcript", h.m.State().ScrollOffset, 0)
+		v2Type(h, "!")
+		chatEqual(t, "typing replaced the selection", h.m.State().Draft, "first!")
+	}
 }
 
 func TestPagingWithoutFnBottomKeepsDraftAndHistory(t *testing.T) {
