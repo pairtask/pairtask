@@ -1,6 +1,7 @@
 package view
 
 import (
+	"encoding/json"
 	"slices"
 	"sync"
 
@@ -19,6 +20,13 @@ type Session struct {
 	book     *Book
 	contacts []protocol.PairingContactView
 	inbox    map[string]keptInbox
+	keys     map[string]keptKeys
+}
+
+// keptKeys is a machine's last good person_keys read, for its pairing.
+type keptKeys struct {
+	epoch int64
+	read  keysRead
 }
 
 // keptInbox is a machine's last good conversation, bound to the pairing it
@@ -34,7 +42,7 @@ func (s *Session) fill(in PeerInputs) PeerInputs {
 	defer s.mu.Unlock()
 	if in.Self.Identity != "" && in.Self.Identity != s.identity {
 		// Another identity: nothing kept carries over.
-		s.identity, s.book, s.contacts, s.inbox = in.Self.Identity, nil, nil, nil
+		s.identity, s.book, s.contacts, s.inbox, s.keys = in.Self.Identity, nil, nil, nil, nil
 	}
 	in = s.fillBook(in)
 	in = s.fillContacts(in)
@@ -62,6 +70,11 @@ func (s *Session) fillContacts(in PeerInputs) PeerInputs {
 		for key, kept := range s.inbox {
 			if epoch, ok := pairedEpoch(in.Contacts, key); !ok || epoch != kept.epoch {
 				delete(s.inbox, key)
+			}
+		}
+		for key, kept := range s.keys {
+			if epoch, ok := pairedEpoch(in.Contacts, key); !ok || epoch != kept.epoch {
+				delete(s.keys, key)
 			}
 		}
 		return in
@@ -104,4 +117,31 @@ func pairedEpoch(contacts []protocol.PairingContactView, key string) (int64, boo
 		}
 	}
 	return 0, false
+}
+
+// keptKeysFor keeps a good person_keys read for the pairing shown and
+// answers the last good one for that pairing, or nil.
+func (s *Session) keptKeysFor(in PeerInputs) *keysRead {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	epoch, paired := pairedEpoch(in.Contacts, in.Key)
+	if !paired {
+		delete(s.keys, in.Key)
+		return nil
+	}
+	if !in.failedRead("person_keys") && in.Keys != nil {
+		var r keysRead
+		if json.Unmarshal(in.Keys, &r) == nil && r.Pairing == epoch {
+			if s.keys == nil {
+				s.keys = map[string]keptKeys{}
+			}
+			s.keys[in.Key] = keptKeys{epoch: epoch, read: r}
+		}
+		return nil
+	}
+	if kept, ok := s.keys[in.Key]; ok && kept.epoch == epoch {
+		r := kept.read
+		return &r
+	}
+	return nil
 }
