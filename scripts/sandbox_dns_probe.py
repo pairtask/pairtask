@@ -48,14 +48,27 @@ class Connector(NamedTuple):
     problem: str = ""
 
 
-def connector_entry(data):
-    rows = json.loads(data or "")
-    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+def instance_names(data):
+    """Index the live inventory. An invalid list cannot prove absence."""
+    rows = json.loads(data)
+    if not isinstance(rows, list):
         raise ValueError("Invalid instance list")
-    matches = [row for row in rows if row.get("name") == "connector"]
-    if len(matches) > 1:
-        raise ValueError("Ambiguous connector")
-    return matches[0] if matches else None
+    names = {}
+    for row in rows:
+        name = instance_name(row)
+        if name in names:
+            raise ValueError("Duplicate instance name")
+        names[name] = row
+    return names
+
+
+def instance_name(row):
+    if not isinstance(row, dict):
+        raise ValueError("Invalid instance")
+    name = row.get("name")
+    if not isinstance(name, str) or not name:
+        raise ValueError("Missing instance name")
+    return name
 
 
 def managed_connector(row):
@@ -71,9 +84,14 @@ def connector(project):
         raise ValueError("Invalid project name")
     incus = ["incus", "--project", project]
     try:
-        row = connector_entry(read(incus + ["list", REMOTE + ":", "--format=json"]))
+        data = read(incus + ["list", REMOTE + ":", "--format=json"])
+        row = instance_names(data or "").get("connector")
     except ValueError:
         return Connector(problem=UNAVAILABLE)
+    return connector_target(incus, row)
+
+
+def connector_target(incus, row):
     if row is None:
         return Connector()
     if not managed_connector(row):

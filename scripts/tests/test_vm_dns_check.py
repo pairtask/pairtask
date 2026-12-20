@@ -162,7 +162,7 @@ class DiagnosticTests(unittest.TestCase):
             self.assertEqual(probe.connector("lab").problem, probe.UNAVAILABLE)
 
     def test_bad_inventory_cannot_be_mistaken_for_a_missing_connector(self):
-        for rows in ({}, [None], [managed(), managed()]):
+        for rows in ({}, [None], [{}], [{"name": []}], [managed(), managed()]):
             with self.subTest(rows=rows):
                 self.dns.instances = rows
                 self.assertIn("unverified", self.diagnose(ok=False))
