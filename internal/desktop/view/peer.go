@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,7 +57,13 @@ func Peer(in PeerInputs, local Local, session *Session) PeerView {
 		v.LinkCard = &card.card
 	}
 	v.Actions = actions(in, n, unreadOf(in.Inbox), card)
-	v.Banners = banners(in, machineLabel(n.plain(), in.Key, clashing), cl)
+	peerName := machineLabel(n.plain(), in.Key, clashing)
+	v.Banners = banners(in, peerName, cl)
+	if in.Contact == nil || in.Contact.UnpairedAt == nil || in.Contact.State != "" {
+		m, ok := listed[in.Key]
+		v.Overview.AgentsHead, v.Overview.Agents, v.Overview.Notes = agentTiles(in, v.Title, m, ok)
+	}
+	v.Overview.Recent = recent(in, peerName, local, cl)
 	if v.Paired {
 		v.Sharing = sharing(in, local)
 		var kept *keysRead
@@ -259,3 +266,5 @@ func linkNotUp(c *protocol.PairingContactView) bool {
 	}
 	return false
 }
+
+func itoa(n int) string { return strconv.Itoa(n) }

@@ -13,15 +13,17 @@ type Machine struct {
 	Space  string
 	Online bool
 	Fresh  bool
+	Agents []rosterAgent
 }
 
 type rosterPerson struct {
 	Name       string `json:"name"`
 	Workspaces []struct {
-		Workspace string `json:"workspace"`
-		Name      string `json:"name"`
-		GivenName string `json:"given_name"`
-		Online    bool   `json:"online"`
+		Workspace string        `json:"workspace"`
+		Name      string        `json:"name"`
+		GivenName string        `json:"given_name"`
+		Online    bool          `json:"online"`
+		Agents    []rosterAgent `json:"agents"`
 	} `json:"workspaces"`
 }
 
@@ -41,7 +43,7 @@ func machines(b Book) map[string]Machine {
 			for _, w := range p.Workspaces {
 				m, seen := out[w.Workspace]
 				if !seen {
-					m = Machine{Name: w.Name, Owner: p.Name, Space: pin.Space, Online: w.Online, Fresh: !b.Failed}
+					m = Machine{Name: w.Name, Owner: p.Name, Space: pin.Space, Online: w.Online, Fresh: !b.Failed, Agents: w.Agents}
 				}
 				if m.Given == "" {
 					m.Given = w.GivenName
