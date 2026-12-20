@@ -43,9 +43,14 @@ type keptInbox struct {
 func (s *Session) fill(in PeerInputs) PeerInputs {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if in.Self.Identity != "" && in.Self.Identity != s.identity {
-		// Another identity: nothing kept carries over.
+	if in.Unbound || in.Self.Identity != s.identity {
+		// Another identity, or one the reads can't settle: nothing kept
+		// carries over, and an unbound read keeps nothing for later.
 		s.identity, s.book, s.contacts, s.inbox, s.keys, s.members, s.agents = in.Self.Identity, nil, nil, nil, nil, nil, nil
+	}
+	if in.Unbound {
+		s.identity = ""
+		return in
 	}
 	in = s.fillBook(in)
 	in = s.fillContacts(in)
@@ -183,6 +188,9 @@ func pairedEpoch(contacts []protocol.PairingContactView, key string) (int64, boo
 func (s *Session) keptKeysFor(in PeerInputs) *keysRead {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if in.Unbound {
+		return nil
+	}
 	epoch, paired := pairedEpoch(in.Contacts, in.Key)
 	if !paired {
 		delete(s.keys, in.Key)

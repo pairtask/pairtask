@@ -74,6 +74,9 @@ type PeerInputs struct {
 	ReadAt   time.Time
 	// Lent: a failed read was filled from the session's last good one.
 	Lent bool
+	// Unbound: this Mac's identity is unknown, or its reads disagree on
+	// it, so nothing kept may be lent to or kept from this read.
+	Unbound bool
 }
 
 // toolAnswers is the wire shape of what the tools answered: by tool name,
@@ -81,6 +84,7 @@ type PeerInputs struct {
 type toolAnswers struct {
 	Whoami     *Self `json:"whoami"`
 	PairStatus *struct {
+		Identity string                        `json:"identity"`
 		Contacts []protocol.PairingContactView `json:"contacts"`
 	} `json:"pair_status"`
 	PairbookSpaces *struct {
@@ -106,9 +110,7 @@ func DecodePeerInputs(key string, tools json.RawMessage, failed []string) (PeerI
 		return PeerInputs{}, fmt.Errorf("view: the tools' answers: %w", err)
 	}
 	in := PeerInputs{Key: key, Failed: slices.Clone(failed)}
-	if t.Whoami != nil {
-		in.Self = *t.Whoami
-	}
+	in.Self, in.Unbound = selfOf(t)
 	if t.PairStatus != nil {
 		in.Contacts = t.PairStatus.Contacts
 		if i := slices.IndexFunc(in.Contacts, func(c protocol.PairingContactView) bool { return c.IdentityKey == key }); i >= 0 {
@@ -164,4 +166,26 @@ type Client struct {
 	Connected bool   `json:"connected"`
 	Agent     string `json:"agent"`
 	Other     bool   `json:"other"`
+}
+
+// selfOf is this Mac as the reads say: pair_status's identity, which the
+// window takes, else whoami's. Reads that disagree, or none, are unbound.
+func selfOf(t toolAnswers) (Self, bool) {
+	var self Self
+	if t.Whoami != nil {
+		self = *t.Whoami
+	}
+	paired := ""
+	if t.PairStatus != nil {
+		paired = t.PairStatus.Identity
+	}
+	switch {
+	case paired == "":
+		return self, self.Identity == ""
+	case self.Identity != "" && self.Identity != paired:
+		self.Identity = paired
+		return self, true
+	}
+	self.Identity = paired
+	return self, false
 }
