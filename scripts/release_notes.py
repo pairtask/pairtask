@@ -38,8 +38,10 @@ def document(root, revision, tag):
 
 def for_build(root, revision, tag, base=None):
     """Compare the whole main push, or a hotfix with its first parent."""
+    if base is not None and not COMMIT.fullmatch(base):
+        return ""
     body = document(root, revision, tag)
-    if not body or (base is not None and not COMMIT.fullmatch(base)):
+    if not body:
         return ""
     try:
         if base:

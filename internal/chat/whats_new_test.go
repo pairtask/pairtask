@@ -72,6 +72,8 @@ func TestWhatsNewWaitsForAVisiblePanelOnTheFirstSnapshot(t *testing.T) {
 		help          bool
 	}{
 		{"help", chatKey(tea.KeyF1, 0), chatKey(tea.KeyEscape, 0), true},
+		{"draft", tea.KeyPressMsg{Code: 'a', Text: "a"}, chatKey(tea.KeyBackspace, 0), false},
+		{"command", chatKey('k', tea.ModCtrl), chatKey(tea.KeyEscape, 0), false},
 		{"tiny terminal", tea.WindowSizeMsg{Width: 15, Height: 3}, tea.WindowSizeMsg{Width: 80, Height: 24}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
