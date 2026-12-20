@@ -26,8 +26,13 @@ pairtask; otherwise nothing is sent and the chat says which tag is the
 problem. To write to one agent privately, use its 1:1 tab or `/to ["id"]`. On
 a broker too old to assign, a tag in All is refused, the draft kept, rather
 than sent privately. In a group, a leading `@a @b` still only marks the named
-members as **addressed**. `@` opens a picker (Tab/Enter completes); later `@`
-is plain text, pasted text stays literal, and a leading `\@` escapes it.
+members as **addressed**. Type `@` at the start of a word on any line to
+open the picker. Tab or Enter replaces the whole name under the cursor
+and keeps the rest of the draft. When the cursor follows a complete name
+before more text, Enter sends. A leading name at the end of the draft
+still takes a pick or a space. Only leading tags on the first line affect
+who is addressed. Names in the body stay literal. Moving the cursor over
+a pasted name leaves the picker closed. A leading `\@` escapes a tag.
 A paired workspace's agent is written to from that workspace's `⇄` tab: a
 leading `@AGENT@WORKSPACE` here (the workspace by its name or full key) holds
 the draft and says which tab, or why that workspace can't be written to

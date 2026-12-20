@@ -102,7 +102,7 @@ func (m *Model) mentionCandidates(fragment string) []string {
 // unnamedRemote are the selected room's remote members not yet named on
 // the line, as agent@machine, starting with fragment.
 func (m *Model) unnamedRemote(fragment string) []string {
-	typed := m.namedBefore()
+	typed := m.finishedTags()
 	tags := m.guests(m.conv.selected).tags()
 	return slices.DeleteFunc(withPrefix(tags, fragment), func(tag string) bool { return slices.Contains(typed, tag) })
 }
@@ -128,7 +128,7 @@ func (m *Model) directoryChanged(contact string) {
 // unnamed are ids not yet named on the line that a mention can carry,
 // sorted, starting with fragment.
 func (m *Model) unnamed(ids []string, fragment string) []string {
-	typed := m.namedBefore()
+	typed := m.finishedTags()
 	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
 		return slices.Contains(typed, id) || id == "all" || !mentionID.MatchString(id) // the inline grammar can't carry it
 	})
@@ -146,26 +146,6 @@ func addressedNote(ids []string) string {
 		shown[i] = "@" + safe(id)
 	}
 	return " · addressed " + strings.Join(shown, " ")
-}
-
-// namedBefore are the mentions already complete in the draft, leaving out the
-// one being typed.
-func (m *Model) namedBefore() []string {
-	value := m.compose.editor.Value()
-	tokens := m.draftPrefix().tokens
-	if typingLast(value, tokens) {
-		tokens = tokens[:len(tokens)-1]
-	}
-	return tokens
-}
-
-// typingLast reports that the cursor is still inside the last mention.
-func typingLast(value string, tokens []string) bool {
-	if len(tokens) == 0 || !openToken(value) {
-		return false
-	}
-	fields := strings.Fields(value)
-	return fields[len(fields)-1] == "@"+tokens[len(tokens)-1]
 }
 
 // pickedWorkspace is the muted "@WORKSPACE" after an @ picker row in a ⇄
