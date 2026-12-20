@@ -1,0 +1,268 @@
+package bridge
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+// quickRedial shortens the waits between redials for one test.
+func quickRedial(t *testing.T, first time.Duration) {
+	t.Helper()
+	oldFirst, oldMost := redialFirst, redialMost
+	redialFirst, redialMost = first, 4*first
+	t.Cleanup(func() { redialFirst, redialMost = oldFirst, oldMost })
+}
+
+// dialGate counts a client's registrations and can hold them back, so a
+// test can make the broker accept something while the listener is away.
+type dialGate struct {
+	mu        sync.Mutex
+	held      chan struct{}
+	attempts  int
+	connected int
+}
+
+func gateDials(c *LazyClient) *dialGate {
+	g := &dialGate{}
+	dial := c.dial
+	c.dial = func(ctx context.Context) (*Client, error) {
+		g.mu.Lock()
+		g.attempts++
+		held := g.held
+		g.mu.Unlock()
+		if held != nil {
+			select {
+			case <-held:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		client, err := dial(ctx)
+		if err == nil {
+			g.mu.Lock()
+			g.connected++
+			g.mu.Unlock()
+		}
+		return client, err
+	}
+	return g
+}
+
+func (g *dialGate) hold() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.held = make(chan struct{})
+}
+
+func (g *dialGate) release() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	close(g.held)
+	g.held = nil
+}
+
+func (g *dialGate) counts() (attempts, connected int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.attempts, g.connected
+}
+
+// redialingListener is a Desktop-style listener for agent at socket.
+func redialingListener(t *testing.T, socket, agent string, host Publisher) (*Listener, *dialGate) {
+	t.Helper()
+	c, err := NewRedialingClient(ClientConfig{SocketPath: socket, AgentID: agent, Harness: "test"})
+	requireNoError(t, err)
+	g := gateDials(c)
+	l := NewListener(context.Background(), c, host)
+	t.Cleanup(l.Close)
+	_, err = l.Activate(context.Background())
+	requireNoError(t, err)
+	return l, g
+}
+
+func awaitListenerState(t *testing.T, l *Listener, state string) ListenerStatus {
+	t.Helper()
+	deadline := time.Now().Add(crashBrokerStartup)
+	for {
+		status := l.Status()
+		if status.State == state {
+			return status
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("listener state %q (%s), want %q", status.State, status.Error, state)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// awaitPublishedUntil collects what the host is given up to and including
+// the message with ID last.
+func awaitPublishedUntil(t *testing.T, p *testPublisher, last string) []protocol.Message {
+	t.Helper()
+	var out []protocol.Message
+	for {
+		select {
+		case msg := <-p.messages:
+			out = append(out, msg)
+			if msg.MessageID == last {
+				return out
+			}
+		case <-time.After(crashBrokerStartup):
+			t.Fatalf("host never given %q; got %v", last, out)
+			return nil
+		}
+	}
+}
+
+func TestRedialingListenerComesBackAfterEachBrokerRestart(t *testing.T) {
+	quickRedial(t, 20*time.Millisecond)
+	socket := crashSocket(t)
+	stop := startCrashBroker(t, socket)
+	p := &testPublisher{messages: make(chan protocol.Message, 32)}
+	l, gate := redialingListener(t, socket, "desk", p)
+	sender := connectAgent(t, socket, "sender")
+	sendTracked(t, sender, SendRequest{To: "desk", Text: "from before", MessageID: "before"})
+	assertEqual(t, "first delivery", awaitPublished(t, p).MessageID, "before")
+	session := l.Status().SessionID
+	for cycle := 1; cycle <= 2; cycle++ {
+		gate.hold()
+		stop()
+		awaitListenerState(t, l, "reconnecting")
+		stop = startCrashBroker(t, socket)
+		during := fmt.Sprintf("during-%d", cycle)
+		sender = connectAgent(t, socket, "sender")
+		sendTracked(t, sender, SendRequest{To: "desk", Text: "sent in the gap", MessageID: during})
+		assertStage(t, nextFrame(t, sender), during, protocol.StageAccepted)
+		gate.release()
+		got := awaitPublishedUntil(t, p, during)
+		assertEqual(t, "the gap notice comes first", got[0].Code, CodeListenerGap)
+		assertEqual(t, "the notice is no one's message", got[0].From, "")
+		for _, msg := range got[1:] {
+			if msg.MessageID != during {
+				t.Fatalf("cycle %d: host given %q again", cycle, msg.MessageID)
+			}
+		}
+		status := awaitListenerState(t, l, "listening_delivery_unconfirmed")
+		assertEqual(t, "a fresh session", status.SessionID != session, true)
+		session = status.SessionID
+	}
+	// The session's tools work without a restart, and acknowledge what
+	// came before and during the gaps.
+	for _, id := range []string{"before", "during-1", "during-2"} {
+		requireNoError(t, l.Acknowledge(context.Background(), id))
+	}
+	inbox, err := l.Receive(context.Background(), 100, 0)
+	requireNoError(t, err)
+	seen := map[string]int{}
+	for _, msg := range inbox.Messages {
+		if msg.Type == protocol.TypeMsg {
+			seen[msg.MessageID]++
+		}
+	}
+	for _, id := range []string{"before", "during-1", "during-2"} {
+		if seen[id] > 1 {
+			t.Fatalf("fallback copy holds %q %d times", id, seen[id])
+		}
+	}
+}
+
+func TestRedialingListenerStopsForAnotherOwner(t *testing.T) {
+	quickRedial(t, 20*time.Millisecond)
+	socket := crashSocket(t)
+	stop := startCrashBroker(t, socket)
+	p := &testPublisher{messages: make(chan protocol.Message, 8)}
+	l, gate := redialingListener(t, socket, "desk", p)
+	gate.hold()
+	stop()
+	awaitListenerState(t, l, "reconnecting")
+	startCrashBroker(t, socket)
+	owner := connectAgent(t, socket, "desk")
+	gate.release()
+	status := awaitListenerState(t, l, "disconnected")
+	assertEqual(t, "refused as a duplicate", strings.Contains(status.Error, protocol.ErrDuplicateID), true)
+	attempts, _ := gate.counts()
+	time.Sleep(10 * redialFirst)
+	after, _ := gate.counts()
+	assertEqual(t, "no retry after a refusal", after, attempts)
+	sender := connectAgent(t, socket, "sender")
+	requireNoError(t, sender.Send(context.Background(), "desk", "still yours"))
+	assertEqual(t, "the owner keeps its inbox", nextFrame(t, owner).From, "sender")
+}
+
+func TestRedialingListenerSharesAToolsRedial(t *testing.T) {
+	quickRedial(t, 300*time.Millisecond)
+	socket := crashSocket(t)
+	stop := startCrashBroker(t, socket)
+	p := &testPublisher{messages: make(chan protocol.Message, 8)}
+	l, gate := redialingListener(t, socket, "desk", p)
+	stop()
+	awaitListenerState(t, l, "reconnecting")
+	_, before := gate.counts()
+	startCrashBroker(t, socket)
+	// A tool call while the listener waits registers the session again.
+	ctx := context.Background()
+	if _, err := l.LazyClient.ReadStatus(ctx, ""); err != nil {
+		// It found the broken connection first: that call shows the gap.
+		_, err = l.LazyClient.ReadStatus(ctx, "")
+		requireNoError(t, err)
+	}
+	awaitListenerState(t, l, "listening_delivery_unconfirmed")
+	assertEqual(t, "the gap notice", awaitPublished(t, p).Code, CodeListenerGap)
+	_, after := gate.counts()
+	assertEqual(t, "one registration serves the tool and the listener", after-before, 1)
+	sender := connectAgent(t, socket, "sender")
+	requireNoError(t, sender.Send(ctx, "desk", "after the gap"))
+	assertEqual(t, "delivered on the shared connection", awaitPublished(t, p).From, "sender")
+}
+
+func TestRedialingListenerClosesDuringAStalledWelcome(t *testing.T) {
+	quickRedial(t, 20*time.Millisecond)
+	socket := crashSocket(t)
+	stop := startCrashBroker(t, socket)
+	l, _ := redialingListener(t, socket, "desk", &testPublisher{messages: make(chan protocol.Message, 8)})
+	stop()
+	awaitListenerState(t, l, "reconnecting")
+	// Something listens at the socket and never answers the hello.
+	stalled, err := net.Listen("unix", socket)
+	requireNoError(t, err)
+	t.Cleanup(func() { stalled.Close() })
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		if conn, err := stalled.Accept(); err == nil {
+			accepted <- conn
+		}
+	}()
+	select {
+	case conn := <-accepted:
+		t.Cleanup(func() { conn.Close() })
+	case <-time.After(crashBrokerStartup):
+		t.Fatal("the listener never dialed again")
+	}
+	start := time.Now()
+	l.Close()
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("Close took %s during a stalled welcome", took)
+	}
+	assertEqual(t, "stopped", l.Status().State, "stopped")
+}
+
+func TestPlainListenerStillNeedsARestart(t *testing.T) {
+	quickRedial(t, 20*time.Millisecond)
+	path, stop := startBroker(t)
+	l := NewListener(context.Background(), lazyAgent(t, path, "worker"), &testPublisher{messages: make(chan protocol.Message, 8)})
+	t.Cleanup(l.Close)
+	_, err := l.Activate(context.Background())
+	requireNoError(t, err)
+	stop()
+	status := awaitListenerState(t, l, "disconnected")
+	assertEqual(t, "says to restart", strings.Contains(status.Error, "restart required"), true)
+	time.Sleep(10 * redialFirst)
+	assertEqual(t, "no redial", l.Status().State, "disconnected")
+}
