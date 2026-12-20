@@ -32,7 +32,7 @@ func (f *formatter) table(lines []string, i int) int {
 		if j == i+1 { // the separator row renders as a rule, below
 			continue
 		}
-		rows = append(rows, cells(lines[j]))
+		rows = append(rows, f.cells(lines[j]))
 	}
 	avail := max(1, f.width-len(body))
 	if columns := columnCount(rows); total(make([]int, columns))+columns > avail {
@@ -122,14 +122,14 @@ func (f *formatter) stackedName(field stackedField) {
 // cells splits a row on every pipe, dropping the outer empty cells. Pipes
 // inside code spans and backslash-escaped pipes are not special in this
 // subset; a cell that needs a literal pipe is not supported.
-func cells(line string) []cell {
+func (f *formatter) cells(line string) []cell {
 	var out []cell
 	pos := 0
 	for _, field := range strings.Split(line, "|") {
 		text := strings.TrimSpace(field)
 		start := pos + strings.Index(field, text)
 		pos += len(field) + 1
-		out = append(out, cell{inline: inlineSpans(text), start: start})
+		out = append(out, cell{inline: inlineSpans(text, f.b.links), start: start})
 	}
 	if len(out) > 1 && out[0].plain == "" {
 		out = out[1:]
@@ -255,17 +255,13 @@ func (l tableLayout) join(w wrappedRow, line int) string {
 // wrapCell wraps a cell's plain text to the column width and styles each
 // part; it also returns each part's plain offset.
 func wrapCell(c inline, width int, base lipgloss.Style) ([]string, []int) {
-	parts := strings.Split(ansi.Hardwrap(ansi.Wordwrap(c.plain, width, ""), width, true), "\n")
+	cursor, parts := c.wrapAt(width)
 	out := make([]string, 0, len(parts))
 	offsets := make([]int, 0, len(parts))
-	pos := 0
 	for _, part := range parts {
-		if at := strings.Index(c.plain[pos:], part); at >= 0 {
-			pos += at
-		}
-		out = append(out, c.render(segment{pos, pos + len(part)}, base)+strings.Repeat(" ", max(0, width-ansi.StringWidth(part))))
+		pos, _ := cursor.take(part)
+		out = append(out, c.render(segment{pos, cursor.end}, base)+strings.Repeat(" ", max(0, width-ansi.StringWidth(part))))
 		offsets = append(offsets, pos)
-		pos += len(part)
 	}
 	return out, offsets
 }

@@ -16,6 +16,7 @@ request easier to follow.
 | `**bold**` or `__bold__` | **bold** |
 | `*italic*` or `_italic_` | *italic* |
 | `<u>underlined</u>` | Underlined text |
+| `[issue](https://example.org/1)` | `issue <https://example.org/1>` |
 | `✅` and other emoji | The emoji as typed |
 
 This complete example can be pasted into a message. The heading appears bold;
@@ -54,12 +55,38 @@ Cmd+V on macOS. That selects the displayed text rather than the raw message.
 
 Underscore styles work at word boundaries, so `file_name` stays literal.
 
-The chat keeps these forms literal: `[text](url)` links, `![alt](url)` images,
-`> block quotes`, and HTML other than `<u>`. An indented list line keeps its
+Relative links like `[text](url)`, `![alt](url)` images, `> block quotes`
+and HTML other than `<u>` stay literal. An indented list line keeps its
 indent, but nested list meaning is not parsed. Unmatched style marks remain
 visible. A line over 4096 bytes displays inline marks as typed. A literal
 pipe cannot be escaped inside a table cell, even with a backslash or code
 span. Fenced code wraps across screen lines instead of scrolling sideways.
+
+## Links
+
+Type a bare URL, enclose it in angle brackets, or give it a label such as
+`[issue](https://example.org/1)`. The full address stays visible next to
+the label, even if the label names another site. Only the address gets a
+clickable underline. Your terminal handles clicks. Chat never opens or
+fetches a link. Inline code and fenced code keep the original spelling.
+
+Chat recognizes `http`, `https` and `mailto` destinations with printable
+ASCII characters. Use percent encoding for spaces and non-ASCII text.
+Other schemes, credentials in web addresses and control characters do
+not produce hyperlinks. Use the displayed address to check where a link
+goes before opening it.
+
+When chat detects [OSC 8 support](https://iterm2.com/feature-reporting/Hyperlinks_in_Terminal_Emulators.html),
+each wrapped part links to the full destination. With `NO_COLOR`, plain
+output or an unknown terminal, the same address stays readable and
+selectable. Addresses containing a literal semicolon or longer than
+2,083 bytes or 32 line widths stay plain. Drag across a wrapped address
+to copy it without adding line breaks. `/copy #n` keeps the original markup.
+
+For `pairtask chat`, the host launcher checks the terminal before starting
+the secured session. It passes a fixed link capability flag or
+`NO_COLOR=1` to that chat alone. It never forwards the host's terminal
+session ID. An older launcher can still show the plain address.
 
 ## Diagrams
 

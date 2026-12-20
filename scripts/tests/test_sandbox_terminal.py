@@ -236,11 +236,42 @@ class SessionEntryPointAcceptanceTests(unittest.TestCase):
             "ssh", "-t", "-F", "/tmp/a config", "workspace", "pairtask", "dashboard",
         ])
 
+    @mock.patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True)
     def test_chat_wraps_current_secured_entry_point(self):
         result = self.main(["chat", "--remote", "lab", "--project", "work", "--secured", "secured-one"])
         self.assertEqual(result, 23)
         self.run.assert_called_once_with([
             "incus", "--project", "work", "exec", "-t", "lab:secured-one", "--", "pairtask", "operator", "chat",
+        ])
+
+    def test_chat_passes_only_a_terminal_capability(self):
+        links = ["--env", "PAIRTASK_CHAT_OSC8=1"]
+        for env, option in [
+            ({"TERM_PROGRAM": "iTerm.app"}, links),
+            ({"TERM_PROGRAM": "WezTerm"}, links),
+            ({"TERM_PROGRAM": "vscode"}, links),
+            ({"TERM_PROGRAM": "ghostty"}, links),
+            ({"WT_SESSION": "private-session-id"}, links),
+            ({"VTE_VERSION": "5000"}, links),
+            ({"VTE_VERSION": "4999"}, []),
+            ({"VTE_VERSION": "malformed"}, []),
+            ({"TERM_PROGRAM": "other\n--env"}, []),
+            ({"TERM_PROGRAM": "iTerm.app", "TERM": "dumb"}, []),
+            ({"TERM_PROGRAM": "iTerm.app", "NO_COLOR": "private"}, ["--env", "NO_COLOR=1"]),
+        ]:
+            with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=True):
+                self.run.reset_mock()
+                self.assertEqual(self.main(["chat", "--remote", "lab", "--secured", "secured-one"]), 23)
+                self.run.assert_called_once_with([
+                    "incus", "--project", "pairtask", "exec", "-t", "lab:secured-one",
+                    *option, "--", "pairtask", "operator", "chat",
+                ])
+
+    @mock.patch.dict(os.environ, {"TERM_PROGRAM": "iTerm.app", "NO_COLOR": "1"}, clear=True)
+    def test_chat_options_do_not_change_other_secured_commands(self):
+        self.assertEqual(self.main(["secured", "--remote", "lab", "--tty", "helper"]), 23)
+        self.run.assert_called_once_with([
+            "incus", "--project", "pairtask", "exec", "-t", "lab:secured", "--", "helper",
         ])
 
     def test_identity_commands_run_in_secured(self):

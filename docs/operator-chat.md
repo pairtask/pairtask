@@ -352,9 +352,12 @@ the newest, Tab cycles conversations. Each received message shows one mark:
 (`◇ reply: codex-1 (owner, active)`) tells you who took a task — never an
 approval.
 
-Message text renders a small Markdown subset (lists, tables, headings, bold,
-italics, underline, code): see [chat formatting](chat-formatting.md). Delivery
-and acknowledgment are not the same as approval: agents decide and you approve.
+Message text supports lists, tables, headings, emphasis, links and code.
+For a link such as `[issue](https://example.org/1)`, chat shows the address
+beside the label. Only the address gets a terminal hyperlink. See
+[chat formatting](chat-formatting.md#links) and the
+[formatting guide issue](https://github.com/pairtask/pairtask/issues/139).
+Your explicit approval is separate from delivery and acknowledgment.
 
 A message to everyone with no `@` tag is settled by the agents' claims. The
 optional [classifier](classifier.md), when the broker

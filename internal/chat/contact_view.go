@@ -126,6 +126,7 @@ type contactRenderKey struct {
 	tag      workspaceLabel
 	dotOff   bool
 	mono     bool
+	links    bool
 	pending  bool
 }
 
@@ -150,7 +151,7 @@ func (c *contactRenderCache) matches(m *Model, in renderInput, now time.Time) bo
 func (m *Model) contactRenderKey(in renderInput) contactRenderKey {
 	c := in.contact
 	return contactRenderKey{tab: in.tab, revision: in.revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
-		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, pending: m.pendingAvailable()}
+		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, links: m.links, pending: m.pendingAvailable()}
 }
 
 // contactSignaturesExpire returns the next time a future-dated seal's
@@ -386,11 +387,12 @@ func (m *Model) messageBody(s contactSides, v protocol.ContactMessageView, threa
 	return append(lines, m.messageStatusRows(s, v, !m.privateRow(v))...)
 }
 
-// contactBodyLayout is one message's formatted body, reused when its text and
-// width are unchanged even if the whole message-area cache is invalidated.
+// contactBodyLayout reuses a formatted body while its text, width and link
+// mode are unchanged, even after the whole message-area cache is invalidated.
 type contactBodyLayout struct {
 	text  string
 	width int
+	links bool
 	rows  []renderLine
 }
 
@@ -404,14 +406,14 @@ func (t *contactThread) bodyRows(m *Model, v protocol.ContactMessageView, text s
 	}
 	key := rowKey(v)
 	if cached, ok := t.bodies[key]; ok {
-		if cached.holds(text, m.width) {
+		if cached.holds(text, m.width) && cached.links == m.links {
 			return cached.rows
 		}
 	}
 	// formatBody indents the text as a body already, as in local chat.
-	b := lineBuilder{id: v.ID, inert: true}
+	b := lineBuilder{id: v.ID, inert: true, links: m.links}
 	b.formatBody(text, m.contactWidth())
-	t.bodies[key] = contactBodyLayout{text: text, width: m.width, rows: b.lines}
+	t.bodies[key] = contactBodyLayout{text: text, width: m.width, links: m.links, rows: b.lines}
 	return b.lines
 }
 
