@@ -384,10 +384,8 @@ func (f *pairedMentionsFixture) requireInboxRefusal(t *testing.T, request map[st
 	r, _ := f.owner.request(protocol.TypeOperatorContact, request)
 	operatorEqual(t, "full local inbox refuses whole send", r.text("type"), protocol.TypeError)
 	operatorEqual(t, "capacity refusal identifies the problem", r.text("code"), protocol.ErrInboxFull)
-	want := fmt.Sprintf("local delivery limit (%s: %d/%d", bound, limit, limit)
-	if !strings.Contains(r.text("detail"), want) {
-		t.Fatalf("capacity refusal %q does not report %q", r.text("detail"), want)
-	}
+	want := fmt.Sprintf("local limit reached (%d/%d %s)", limit, limit, bound)
+	operatorEqual(t, "capacity refusal puts the numbers first", r.text("detail"), want)
 	if after := pairedMentionsCounts(t, f); !reflect.DeepEqual(before, after) {
 		t.Fatalf("capacity failure leaked another destination: before=%v after=%v", before, after)
 	}

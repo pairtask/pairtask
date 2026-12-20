@@ -127,8 +127,8 @@ these tags, and the draft is held with that explanation.
 
 If a local inbox you tag in a `⇄` tab is full, the whole send stops.
 Nothing is queued here or on the paired workspace. Chat keeps your
-draft and shows the local limit, such as `recipient messages: 32/32` for
-an agent or `operator inbox messages: 512/512` for your own inbox.
+draft and shows the local limit, such as `32/32 recipient messages` for
+an agent or `512/512 operator inbox messages` for your own inbox.
 Retry when the recipient has acknowledged enough messages to make room.
 
 ### A ⇄ tab like All (#663)
