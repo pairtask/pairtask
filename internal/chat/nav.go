@@ -70,11 +70,11 @@ type navItem struct {
 	// asideCut: the aside names a machine whose sync is cut, so it is
 	// yellow, as "sync cut" is under SPACES (#673).
 	asideCut bool
-	owner   string
-	right   string // a state ("unpaired", "away 2h", "offline") or "N hosts"
-	unread  int
-	needs   int
-	notes   []navNote // dim, unnumbered lines under the row, in the column only (#673)
+	owner    string
+	right    string // a state ("unpaired", "away 2h", "offline") or "N hosts"
+	unread   int
+	needs    int
+	notes    []navNote // dim, unnumbered lines under the row, in the column only (#673)
 }
 
 // navItems is the nav in order, numbered.
@@ -219,7 +219,11 @@ func agentItem(at agentAt, agent string) navItem {
 	if at.machine != "" {
 		prefix = "@" + agent + "@" + at.machine + " "
 	}
-	return navItem{kind: navAgent, group: at.group, key: at.key, agent: agent, prefix: prefix, glyph: "·", tone: at.tone, name: safe(agent), depth: at.depth}
+	item := navItem{kind: navAgent, group: at.group, key: at.key, agent: agent, prefix: prefix, glyph: "·", tone: at.tone, name: safe(agent), depth: at.depth}
+	if at.tone == toneAway {
+		item.right = "last known"
+	}
+	return item
 }
 
 // agentAt is where an agent row sits: its group, its machine's
@@ -338,7 +342,7 @@ func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.Spac
 		items = append(items, item)
 	}
 	if len(unshared) > 0 {
-		items[0].notes = append(items[0].notes, navNote{depth: 4, text: unsharedWords(len(unshared))})
+		items[0].notes = append(items[0].notes, unsharedNote(len(unshared), host.tone))
 	}
 	known := append(slices.Clone(items), unshared...) // an old directory never lists an unshared one again
 	return append(items, m.sharedAgentItems(at, w.Workspace, known)...)

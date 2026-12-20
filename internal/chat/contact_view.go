@@ -229,7 +229,7 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []renderLine {
 		lines = append(lines, m.contactDetailRows(pauseNoteOf(c), warnStyle)...)
 	default:
 		lines = append(lines, m.syncRows(c)...)
-		if share := sharingLine(m.contacts.threads[c.IdentityKey]); share != "" && m.routingAvailable() {
+		if share := sharingLine(m.contacts.threads[c.IdentityKey], stateOf(c).word == wordSyncCut); share != "" && m.routingAvailable() {
 			lines = append(lines, m.contactDetailRows(share, mutedStyle)...)
 		}
 		lines = append(lines, m.remadeCardRows(c)...)
@@ -313,6 +313,9 @@ func cutWords(c protocol.PairingContactView) string {
 	}
 	if c.Destination != "" {
 		words += " · this side dials" + dialedAt(c)
+	}
+	if c.Summary.Sync.Dials {
+		words += retryTime(c.Summary.Sync) + " · /pair check to try now"
 	}
 	return words + " · messages may arrive late; each shows its own delivery state"
 }

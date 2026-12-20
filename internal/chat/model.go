@@ -397,6 +397,9 @@ func (m *Model) tickUpdate(msg tea.Msg) (tea.Cmd, bool) {
 
 // contactTickUpdate handles the paired workspaces' timers.
 func (m *Model) contactTickUpdate(msg tea.Msg) (tea.Cmd, bool) {
+	if tick, ok := msg.(retrySchedule); ok {
+		return m.readRetrySchedule(tick), true
+	}
 	if c, ok := msg.(waitCheck); ok {
 		return m.onWaitCheck(c), true
 	}
