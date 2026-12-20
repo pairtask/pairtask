@@ -118,6 +118,13 @@ class DiagnosticTests(unittest.TestCase):
         self.assertIn("Could not verify", self.diagnose([A], ok=False))
         self.assertNotIn(("VM", SERVICE), self.dns.queries)
 
+    def test_extra_upstream_cannot_receive_private_names(self):
+        self.dns.servers = "127.0.0.53"
+        self.dns.upstream = A + "\nnameserver " + B
+        self.assertIn("differ", self.diagnose([A], ok=False))
+        self.assertNotIn(("VM", SERVICE), self.dns.queries)
+        self.assertNotIn(("connector", SERVICE), self.dns.queries)
+
     def test_timeouts_are_distinct_from_unavailable_transport(self):
         self.dns.failures[("connector", SERVICE)] = 124
         self.dns.failures[("VM", SERVICE)] = subprocess.TimeoutExpired(SERVICE, 9)
@@ -129,6 +136,7 @@ class DiagnosticTests(unittest.TestCase):
 
     def test_stopped_or_unrelated_connector_never_receives_the_probe(self):
         for instance in (dict(managed(), status="Stopped"), dict(managed(), config={}),
+                         dict(managed(), config={"user.pairtask.role": "peer-connector-probe"}),
                          dict(managed(), config={"user.pairtask.role": "pairing-connector"})):
             with self.subTest(instance=instance):
                 self.dns.instances = [instance]
@@ -140,6 +148,14 @@ class DiagnosticTests(unittest.TestCase):
         report = self.diagnose(service="")
         self.assertIn("Mac and VM only", report)
         self.assertEqual(self.dns.queries, [("Mac", check.PUBLIC), ("VM", check.PUBLIC)])
+
+    def test_managed_probe_is_not_a_pairing_connector(self):
+        row = managed()
+        row["config"]["user.pairtask.role"] = "peer-connector-probe"
+        self.dns.instances = [row]
+        self.assertIn("Mac and VM only", self.diagnose())
+        self.assertFalse(any("exec" in command for command in self.dns.log))
+        self.assertIn(("VM", SERVICE), self.dns.queries)
 
     def test_literal_and_duplicate_service_do_not_start_more_lookups(self):
         for value in ("192.0.2.1", "2001:db8::1", check.PUBLIC.upper() + "."):
