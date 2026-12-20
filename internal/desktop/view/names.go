@@ -30,8 +30,9 @@ type rosterWorkspace struct {
 }
 
 // machines are the machines the spaces' rosters list, by key, as
-// model.js's readPairbook keeps them: the first space read lists a machine,
-// and its Pairbook name, given_name, is kept beside its own.
+// model.js's readPairbook keeps them: the last roster read now that lists a
+// machine describes it, one kept from before only fills a gap, and its
+// Pairbook name is the lowest space ID's.
 func machines(b Book) map[string]Machine {
 	out := map[string]Machine{}
 	given := map[string]givenBy{}
