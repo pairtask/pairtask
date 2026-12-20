@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/hub"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -21,15 +22,11 @@ func TestExplicitSpaceConnectHigherKeyNonHost(t *testing.T) {
 	delete(p.directory.addresses, high.key)
 	p.directory.mu.Unlock()
 	contactChange(t, high, low, protocol.ContactOpUnpair)
-	low.send(protocol.Message{Type: protocol.TypeOperatorContact, ContactOp: protocol.ContactOpSync, ContactKey: high.key, MessageID: "learn-host-case"})
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if topologyContact(t, low, high).PeerState == "unpaired" {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	operatorEqual(t, "host received detach notice", topologyContact(t, low, high).PeerState, "unpaired")
+	// If a session is still busy, the notice stays due until the next
+	// worker pass. Forcing a reverse sync can consume the control slot
+	// before that pass. Wait for the host to observe the real detach.
+	host := waitForRemoteDetach(t, low, high, hub.MessageActiveInterval+10*time.Second)
+	operatorEqual(t, "host received detach notice", host.PeerState, "unpaired")
 	detached := topologyContact(t, high, low)
 	applied := useSpaceRoute(t, high, low, routeChoice{detached.PairingEpoch, autoSpaceID, "connect-non-host"})
 	operatorEqual(t, "explicit Connect accepted", applied.text("type"), protocol.TypeOperatorContactResult)
