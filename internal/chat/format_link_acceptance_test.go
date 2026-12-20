@@ -111,6 +111,21 @@ func TestChatLinkRejectsUnsafeTargets(t *testing.T) {
 	}
 }
 
+func TestChatLinkRejectedMarkupStaysLiteralAsAWhole(t *testing.T) {
+	for _, invalid := range []string{
+		"[https://label.test](file:///tmp/report)",
+		"[label](javascript:show(https://host.test/doc))",
+		"[**keep**](not a https://host.test/doc)",
+		"![https://label.test](https://host.test/doc)",
+	} {
+		h := linkChat(t, invalid+" then https://valid.test/", 135)
+		line := formattingRow(t, h, "then https://valid.test/")
+		chatEqual(t, "literal rejected markup", strings.TrimSpace(ansi.Strip(line)), invalid+" then https://valid.test/")
+		chatEqual(t, "only the following address is linked", strings.Count(line, ansi.ResetHyperlink()), 1)
+		chatEqual(t, "following address works", strings.Contains(line, ansi.SetHyperlink("https://valid.test/")), true)
+	}
+}
+
 func TestChatLinkFallbackAndProfileChanges(t *testing.T) {
 	const target = "https://host.test/pairtask"
 	h := linkChat(t, "[project]("+target+")", 100)

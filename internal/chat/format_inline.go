@@ -58,8 +58,11 @@ const inlineLimit = 4096
 
 // inlineSpans parses one source line. A marker that has no balancing close
 // on the same line stays literal.
-func inlineSpans(src string) inline {
+func inlineSpans(src string, links bool) inline {
 	p := inlineParser{src: src, parse: len(src) <= inlineLimit}
+	if links {
+		p.in.linkLimit = 2083 // OSC 8 URI limit in VTE and iTerm2
+	}
 	for i := 0; i < len(src); {
 		i = p.step(i)
 	}
@@ -203,7 +206,7 @@ func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r
 func plainText(text string) string {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	for i, line := range lines {
-		lines[i] = inlineSpans(line).plain
+		lines[i] = inlineSpans(line, false).plain
 	}
 	return strings.Join(lines, "\n")
 }

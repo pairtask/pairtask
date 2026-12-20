@@ -129,7 +129,7 @@ func (f *formatter) cells(line string) []cell {
 		text := strings.TrimSpace(field)
 		start := pos + strings.Index(field, text)
 		pos += len(field) + 1
-		out = append(out, cell{inline: f.inline(text), start: start})
+		out = append(out, cell{inline: inlineSpans(text, f.b.links), start: start})
 	}
 	if len(out) > 1 && out[0].plain == "" {
 		out = out[1:]

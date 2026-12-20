@@ -66,14 +66,17 @@ func invalidURLRune(r rune) bool {
 	return strings.ContainsRune("\\<>\"`{}|^", r)
 }
 
-// linkEnd finds the first byte after the URL. Keep balanced path
-// parentheses and omit the parenthesis closing the surrounding prose.
-func linkEnd(text string) int {
+// linkEnd keeps balanced path parentheses. Inside ](...) consume the
+// entire destination, even if it contains invalid characters, so a
+// rejected link can be shown literally without parsing links inside it.
+func linkEnd(text string, labeled bool) int {
 	depth := 0
 	for i, r := range text {
 		switch r {
 		case ' ', '\t', '<', '>', '"', '`':
-			return i
+			if !labeled {
+				return i
+			}
 		case '(':
 			depth++
 		case ')':
@@ -93,7 +96,7 @@ func (p *inlineParser) linkAt(i int, body segment) int {
 	case '[':
 		return p.labeledLink(i, body.to)
 	case 'h', 'H', 'm', 'M':
-		raw := bareTarget(p.src[body.from:i], p.src[i:body.to])
+		raw := p.bareTarget(i, body)
 		if raw != "" && terminalURL(raw) {
 			return p.appendURL(segment{i, i + len(raw)})
 		}
@@ -101,11 +104,12 @@ func (p *inlineParser) linkAt(i int, body segment) int {
 	return i
 }
 
-func bareTarget(prefix, text string) string {
+func (p *inlineParser) bareTarget(i int, body segment) string {
+	prefix, text := p.src[body.from:i], p.src[i:body.to]
 	if !linkBoundary(prefix) || !hasLinkScheme(text) {
 		return ""
 	}
-	end := linkEnd(text)
+	end := linkEnd(text, false)
 	if strings.HasSuffix(prefix, "<") && strings.HasPrefix(text[end:], ">") {
 		return text[:end]
 	}
@@ -139,9 +143,6 @@ func linkBoundary(prefix string) bool {
 }
 
 func (p *inlineParser) labeledLink(i, limit int) int {
-	if i > 0 && p.src[i-1] == '!' {
-		return i
-	}
 	src := p.src[:limit]
 	close := strings.IndexByte(src[i+1:], ']')
 	if close <= 0 {
@@ -152,9 +153,14 @@ func (p *inlineParser) labeledLink(i, limit int) int {
 		return i
 	}
 	start := close + 2
-	end := start + linkEnd(src[start:])
-	if !strings.HasPrefix(src[end:], ")") || !terminalURL(src[start:end]) {
+	end := start + linkEnd(src[start:], true)
+	if !strings.HasPrefix(src[end:], ")") {
 		return i
+	}
+	image := i > 0 && p.src[i-1] == '!'
+	if image || !terminalURL(src[start:end]) {
+		p.append(segment{i, end + 1})
+		return end + 1
 	}
 	// Each byte in the rendered " <" replaces one byte of "](".
 	p.append(segment{i + 1, close})
