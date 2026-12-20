@@ -61,6 +61,15 @@ func listedAbove(items []navItem, direct map[viewKey]bool) []navItem {
 // to: its operator didn't share it with this machine.
 const notSharedHere = "not shared with this machine"
 
+// While a connection is down this count describes the last directory.
+func unsharedNote(n int, tone navTone) navNote {
+	text := unsharedWords(n)
+	if tone == toneAway {
+		text = strconv.Itoa(n) + " unshared at last sync"
+	}
+	return navNote{depth: 4, text: text}
+}
+
 // unsharedWords counts a host's agents not shared with this machine.
 func unsharedWords(n int) string {
 	if n == 1 {

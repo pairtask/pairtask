@@ -183,6 +183,7 @@ var responseHandlers = map[string]responseHandler{
 	kindContactName:        (*Model).contactNameResult,
 	kindContactPause:       (*Model).contactPauseResult,
 	kindContactCheck:       (*Model).contactCheckResult,
+	kindContactRetry:       (*Model).contactRetryResult,
 	kindContactAcceptKey:   (*Model).contactAcceptKeyResult,
 	kindContactPerson:      (*Model).contactPersonKeyResult,
 	kindContactRequireSeal: (*Model).contactRequireSealsResult,
