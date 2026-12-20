@@ -121,12 +121,17 @@ tag=$(release_tag)
 check_tag "$tag"
 redo=$(existing_draft "$tag")
 latest=$(latest_flag "$tag")
+# Keep the array nonempty even without a summary. macOS Bash treats an
+# empty array as unset under set -u.
+notes=(--generate-notes)
+summary=$(python3 "$(dirname "$0")/release_notes.py" "$GITHUB_SHA" "$tag")
+if [[ -n "$summary" ]]; then notes+=(--notes "$summary"); fi
 if [[ "$redo" == yes ]]; then
   gh release delete "$tag" --repo "$repo" --yes
 fi
 # The bundles live in their bundles-<digest> releases, named by each bundle manifest.
 rm -f release/collab-ai-bundle-*.tar.gz release/collab-ai-bundle-inputs-linux-*.json
-gh release create "$tag" release/* --repo "$repo" --target "$GITHUB_SHA" --draft --title "$tag" --generate-notes
+gh release create "$tag" release/* --repo "$repo" --target "$GITHUB_SHA" --draft --title "$tag" "${notes[@]}"
 # Keep incomplete uploads out of latest. Published assets are never overwritten.
 gh release edit "$tag" --repo "$repo" --draft=false "$latest"
 echo "published $tag"

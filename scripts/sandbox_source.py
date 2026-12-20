@@ -6,6 +6,9 @@ import json
 from pathlib import Path
 import subprocess
 import tarfile
+from typing import NamedTuple, Optional
+
+import release_notes
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,8 +112,20 @@ def add_file(archive, name, data):
     archive.addfile(info, io.BytesIO(data))
 
 
+class AppBuild(NamedTuple):
+    """The selected app revision and the release it will be stamped with."""
+    ref: str
+    release: Optional[str] = None
+    release_base: Optional[str] = None
+
+
 def source_archive(destination, lock=None, ref="working-tree", root=ROOT):
-    files, app = app_source(root, ref)
+    build = ref if isinstance(ref, AppBuild) else AppBuild(ref)
+    files, app = app_source(root, build.ref)
+    if build.release and not app["working_tree"]:
+        notes = release_notes.for_build(root, app["commit"], build.release, build.release_base)
+        if notes:
+            files[release_notes.DOCUMENT] = notes.encode()
     for relative in RECIPE_PATHS:
         files[relative] = repository_file(root, relative)
     if lock is None:

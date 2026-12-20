@@ -4,16 +4,38 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"github.com/pairtask/pairtask/internal/buildinfo"
 )
 
-// The chat's own preferences, kept between runs: for now whether the
-// conversations show in a sidebar (Ctrl+B), on unless turned off. A file
+// The chat's preferences and the last installed release it opened. A file
 // that can't be read is no preference; one that can't be written leaves
 // the choice for this run only.
 
 type chatPrefs struct {
-	Sidebar      *bool `json:"sidebar,omitempty"`
-	SidebarWidth int   `json:"sidebar_width,omitempty"` // as the divider was last dragged
+	Release      string `json:"release,omitempty"`
+	Sidebar      *bool  `json:"sidebar,omitempty"`
+	SidebarWidth int    `json:"sidebar_width,omitempty"` // as the divider was last dragged
+}
+
+// A first launch establishes the baseline. Even a release without notes
+// advances it, so a later one cannot announce a skipped version.
+func openedRelease(path, version string) bool {
+	current := buildinfo.ReleaseNumber(version)
+	if current == 0 || path == "" {
+		return false
+	}
+	old, _ := readChatPrefs(path)
+	if old.Release == version {
+		return false
+	}
+	// Without a saved marker, every launch would cover the chat again.
+	// /version works independently of these preferences.
+	if !keepChatPrefs(path, func(p *chatPrefs) { p.Release = version }) {
+		return false
+	}
+	previous := buildinfo.ReleaseNumber(old.Release)
+	return previous > 0 && current > previous
 }
 
 // chatPrefsPath is <user config dir>/pairtask/chat.json.
@@ -62,17 +84,17 @@ func keepSidebarWidth(path string, width int) {
 }
 
 // keepChatPrefs changes the file's preferences, replacing it whole.
-func keepChatPrefs(path string, change func(*chatPrefs)) {
+func keepChatPrefs(path string, change func(*chatPrefs)) bool {
 	if path == "" {
-		return
+		return false
 	}
 	p, _ := readChatPrefs(path)
 	change(&p)
 	b, err := json.Marshal(p)
 	if err != nil || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
-		return
+		return false
 	}
-	_ = replaceFile(path, b)
+	return replaceFile(path, b) == nil
 }
 
 // replaceFile writes b to a fresh private file beside path, then renames

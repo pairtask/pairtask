@@ -14,7 +14,7 @@ from sandbox_artifacts import sha256, image_variables, release_assets
 from sandbox_base_image import DEFAULT_REPO, Store, ensure_base
 from sandbox_builder import cleanup_project, identifier, run
 from sandbox_releases import repository
-from sandbox_source import source_archive
+from sandbox_source import AppBuild, source_archive
 from sandbox_versions import resolve_lock, version, fingerprint
 
 
@@ -33,7 +33,9 @@ def build(args, output):
     command = ["incus", "--project", project]
     with tempfile.TemporaryDirectory(prefix="collab-image-") as directory:
         source = Path(directory) / "source.tar"
-        provenance = source_archive(source, lock, getattr(args, "collab_ref", "working-tree"))
+        app = AppBuild(getattr(args, "collab_ref", "working-tree"), getattr(args, "release", None),
+                       getattr(args, "release_base", None))
+        provenance = source_archive(source, lock, app)
         # Only clean up a project after this invocation successfully created it.
         run(["incus", "project", "create", f"{args.remote}:{project}",
              "-c", "features.images=true", "-c", "features.profiles=true",
@@ -51,7 +53,7 @@ def build(args, output):
             run(command + ["file", "push", str(source), f"{target}/root/source.tar"])
             run(command + ["exec", target, "-T", "--", "mkdir", "/root/build"])
             run(command + ["exec", target, "-T", "--", "tar", "-xf", "/root/source.tar", "-C", "/root/build"])
-            run(command + ["exec", target, "-T"] + release_env(getattr(args, "release", None)) + ["--", "bash", "/root/build/infra/image/install.sh"])
+            run(command + ["exec", target, "-T"] + release_env(app.release) + ["--", "bash", "/root/build/infra/image/install.sh"])
             run(command + ["stop", target])
             run(command + ["publish", target, f"{args.remote}:", "--alias", "workspace", "--compression", "gzip",
                            "description=collab-ai workspace", f"user.collab-ai.source={sha256(source)}"])
@@ -93,6 +95,7 @@ def main():
     parser.add_argument("--codex-version", type=version)
     parser.add_argument("--claude-version", type=version)
     parser.add_argument("--release", type=release_tag, help="The release the image's programs report (vN): main and tag builds only")
+    parser.add_argument("--release-base", help="Commit on main before the push, for selecting this release's notes")
     parser.add_argument("--repo", type=repository, default=DEFAULT_REPO, help="Repository holding the base-<fingerprint> mirror releases")
     parser.add_argument("--base-image", type=fingerprint, help="Ubuntu 24.04 container fingerprint for the server architecture")
     args = parser.parse_args()

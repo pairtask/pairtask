@@ -91,6 +91,7 @@ func hostStep(n *protocol.UpdateNotice) string {
 
 func (m *Model) versionCommand(argument) tea.Cmd {
 	m.status = m.versionLine(time.Now())
+	m.showRelease()
 	return nil
 }
 

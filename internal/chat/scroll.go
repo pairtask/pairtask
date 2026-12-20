@@ -235,6 +235,7 @@ func (p *panel) scroll(direction, height int) {
 
 // panelBuilders are each panel's rows.
 var panelBuilders = map[string]func(*Model) []string{
+	panelRelease:     (*Model).releaseRows,
 	panelHelp:        (*Model).helpRows,
 	panelAgents:      (*Model).agentsPanelRows,
 	panelSpaceAgents: (*Model).spaceAgentRows,

@@ -6,6 +6,21 @@ import (
 	"testing"
 )
 
+func TestWhatsNewNamesOnlyTheStampedRelease(t *testing.T) {
+	const body = "## What’s new in Pairtask v2021.2\n\n- One.\n- Two.\n- Three.\n"
+	if got := changes("v2021.2", body); len(got) != 3 || got[0] != "One." {
+		t.Fatalf("changes = %q", got)
+	}
+	for _, v := range []string{"dev", "v2021", "v2021.3", "v2022", ""} {
+		if got := changes(v, body); len(got) != 0 {
+			t.Fatalf("%s borrowed %q", v, got)
+		}
+	}
+	if got := changes("v2021.2", ""); len(got) != 0 {
+		t.Fatalf("missing summary = %q", got)
+	}
+}
+
 func TestTheReleaseNamesTheVersionAndTheBuildStaysBeside(t *testing.T) {
 	was := release
 	t.Cleanup(func() { release = was })

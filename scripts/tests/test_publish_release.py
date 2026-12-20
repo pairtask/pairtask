@@ -78,6 +78,9 @@ class PublishReleaseTests(unittest.TestCase):
     def test_main_publishes_vN_as_latest(self):
         done, calls = self.publish("refs/heads/main")
         self.assertEqual(done.returncode, 0, done.stderr)
+        create, = [c for c in calls if c[:2] == ["release", "create"]]
+        self.assertIn("--generate-notes", create)
+        self.assertNotIn("--notes", create)
         self.assertIn(["release", "edit", "v1165", "--repo", "pairtask/pairtask", "--draft=false", "--latest"], calls)
 
     def test_a_published_release_is_never_replaced(self):
