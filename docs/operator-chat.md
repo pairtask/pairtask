@@ -367,8 +367,11 @@ have it all).
 ## Messages and delivery
 
 Enter sends; Shift+Enter, Alt+Enter, Ctrl+J, or `\` then Enter inserts a new
-line. PgUp/PgDn scroll (PgUp at the top loads older history), Ctrl+End jumps to
-the newest, Tab cycles conversations. Each received message shows one mark:
+line. PgUp/PgDn scroll. With an empty draft or an open panel, Shift+↑ and
+Shift+↓ do the same without Fn. Paging up at the top loads older history.
+While editing, Shift+↑ and Shift+↓ select text. Press Ctrl+K to page with
+those keys while keeping the draft. Use `/bottom` or Ctrl+End to return to
+the newest message. Tab cycles conversations. Each received message shows one mark:
 `○ needs ack`, `◐ ack queued`, `● acknowledged`. A claim under a message
 (`◇ reply: codex-1 (owner, active)`) tells you who took a task — never an
 approval.

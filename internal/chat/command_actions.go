@@ -272,6 +272,12 @@ func (m *Model) setTo(arg argument) {
 	}
 }
 
+func (m *Model) bottomCommand(argument) tea.Cmd {
+	m.panel = nil
+	m.follow()
+	return nil
+}
+
 func (m *Model) clearCommand(argument) tea.Cmd {
 	if n := len(m.timeline.order); n > 0 {
 		m.cutoff = m.timeline.order[n-1].msg.Seq
