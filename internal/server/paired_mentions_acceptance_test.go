@@ -29,17 +29,14 @@ type pairedMentionsFixture struct {
 
 func pairedMentionsServer(t *testing.T) *pairedMentionsFixture {
 	t.Helper()
-	return pairedMentionsServerSeeded(t, nil)
+	return pairedMentionsServerWithHistory(t, "")
 }
 
-func pairedMentionsServerSeeded(t *testing.T, seed func(*redeemOperatorFixture)) *pairedMentionsFixture {
+func pairedMentionsServerWithHistory(t *testing.T, path string) *pairedMentionsFixture {
 	t.Helper()
-	f := newRedeemOperator(t, redeemConfig(), "")
+	f := newRedeemOperator(t, redeemConfig(), path)
 	id := messageIdentity(t)
 	messageConfirm(f, id, 1)
-	if seed != nil {
-		seed(f)
-	}
 	owner := sessionOpen(f.operatorFixture)
 	owner.snapshot()
 	return &pairedMentionsFixture{f, owner, id.Fingerprint()}
@@ -155,6 +152,7 @@ func TestPairedMentionsAcceptanceSecondAssignmentFailureRollsBackEveryDestinatio
 	request := pairedMentionsRequest(f.key, "atomic-paired", "home-a", "home-b")
 	r, _ := f.owner.request(protocol.TypeOperatorContact, request)
 	operatorEqual(t, "transaction failure is explicit", r.text("code"), protocol.ErrInternal)
+	operatorEqual(t, "storage details stay private", strings.Contains(r.text("detail"), "second home assignment failure"), false)
 	if after := pairedMentionsCounts(t, f); !reflect.DeepEqual(after, before) {
 		t.Fatalf("partial paired delivery escaped rollback: before=%v after=%v", before, after)
 	}
@@ -329,19 +327,69 @@ func TestPairedMentionsAcceptanceLiveReplyAppearsInBothPairedTabs(t *testing.T) 
 	}
 }
 
+// Fill the real store before opening the broker. The refusal under test
+// still goes over the socket, without hundreds of timed setup exchanges.
+func pairedFullOperatorHistory(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "full.db")
+	st, err := store.Open(path)
+	operatorNoError(t, err)
+	defer func() { operatorNoError(t, st.Close()) }()
+	to := []protocol.Recipient{{AgentID: protocol.OperatorID, SessionID: store.OperatorInboxSession}}
+	for i := range store.OperatorInboxMessages {
+		now := time.Now()
+		msg := inboxMessage(fmt.Sprintf("item-%03d", i))
+		msg.From = fmt.Sprintf("sender-%d", i/store.OperatorSenderMessages)
+		msg.Origin, msg.Seq, msg.TS = protocol.OriginAgent, uint64(i+1), &now
+		operatorNoError(t, st.PersistMessage(t.Context(), msg, "session-"+msg.From, to))
+	}
+	return path
+}
+
 func TestPairedMentionsAcceptanceFullHumanInboxRollsBackHomeAndPeerCopies(t *testing.T) {
-	f := pairedMentionsServerSeeded(t, func(base *redeemOperatorFixture) {
-		base.peer("home-a", protocol.Version)
-		seedInboxMessages(t, base.operatorFixture, store.OperatorInboxMessages)
-	})
-	before := pairedMentionsCounts(t, f)
+	f := pairedMentionsServerWithHistory(t, pairedFullOperatorHistory(t))
+	f.peer("home-a", protocol.Version)
+	status, err := f.st.OperatorInboxStatus(t.Context())
+	operatorNoError(t, err)
+	operatorEqual(t, "operator inbox at capacity", status.Unacknowledged, store.OperatorInboxMessages)
 	request := pairedMentionsRequest(f.key, "human-capacity", "home-a")
 	request["contact_operator_here"] = true
+	f.requireInboxRefusal(t, request, "operator inbox messages", store.OperatorInboxMessages)
+}
+
+func TestPairedMentionsAcceptanceFullAgentInboxRollsBackHomeAndPeerCopies(t *testing.T) {
+	f := pairedMentionsServer(t)
+	agent := f.peer("home-a", protocol.Version)
+	sender := f.peer("filler", protocol.Version)
+	for i := range store.MaxPendingMessages {
+		msg := inboxMessage(fmt.Sprintf("fill-%03d", i))
+		msg.To = "home-a"
+		sender.write(msg)
+		requireOperatorAccepted(t, sender.read(), "home-a")
+		operatorEqual(t, "unacknowledged message", agent.read().MessageID, msg.MessageID)
+	}
+	request := pairedMentionsRequest(f.key, "agent-capacity", "home-a")
+	f.requireInboxRefusal(t, request, "recipient messages", store.MaxPendingMessages)
+	acknowledgeRemoteAgent(t, agent, "fill-000")
+	pairedMentionsSend(t, f, request)
+	pairedMentionsNotice(t, agent, f.key, pairedMentionsAudience{Operator: true})
+	pairedMentionsSend(t, f, request)
+	operatorEqual(t, "one peer copy after retry", len(pairedMentionsRows(t, f)), 1)
+	pairedMentionsNoLiveNotice(t, agent)
+}
+
+func (f *pairedMentionsFixture) requireInboxRefusal(t *testing.T, request map[string]any, bound string, limit int) {
+	t.Helper()
+	before := pairedMentionsCounts(t, f)
 	r, _ := f.owner.request(protocol.TypeOperatorContact, request)
-	operatorEqual(t, "full local human inbox refuses whole send", r.text("type"), protocol.TypeError)
-	operatorEqual(t, "capacity refusal has a code", r.text("code") != "", true)
+	operatorEqual(t, "full local inbox refuses whole send", r.text("type"), protocol.TypeError)
+	operatorEqual(t, "capacity refusal identifies the problem", r.text("code"), protocol.ErrInboxFull)
+	want := fmt.Sprintf("local delivery limit (%s: %d/%d", bound, limit, limit)
+	if !strings.Contains(r.text("detail"), want) {
+		t.Fatalf("capacity refusal %q does not report %q", r.text("detail"), want)
+	}
 	if after := pairedMentionsCounts(t, f); !reflect.DeepEqual(before, after) {
-		t.Fatalf("human capacity failure leaked another destination: before=%v after=%v", before, after)
+		t.Fatalf("capacity failure leaked another destination: before=%v after=%v", before, after)
 	}
 }
 
