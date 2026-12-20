@@ -179,6 +179,14 @@ func TestShutdownClosesEstablishedAndHandshakeConnections(t *testing.T) {
 func TestClosePreservesReplacementPath(t *testing.T) {
 	srv, _, done, _ := startTestServer(t)
 	dialTestServer(t, srv)
+	// Dial can succeed while Listen is still recording the socket it owns.
+	// Wait for that step before replacing the path under test.
+	srv.mu.Lock()
+	bound := srv.socketInfo
+	srv.mu.Unlock()
+	if bound == nil || bound.Mode()&os.ModeSocket == 0 {
+		t.Fatal("listener did not record its socket")
+	}
 	if err := os.Remove(srv.socketPath); err != nil {
 		t.Fatal(err)
 	}
