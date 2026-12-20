@@ -17,13 +17,50 @@ func Peer(in PeerInputs, local Local, session *Session) PeerView {
 	if session != nil {
 		in = session.fill(in)
 	}
+	p := newPeerCtx(in, local)
+	v := emptyView(p)
+	p.header(&v)
+	v.Banners = banners(in, p.peerName, p.clock)
+	if showsAgents(in.Contact) {
+		m, ok := p.listed[in.Key]
+		v.Overview.AgentsHead, v.Overview.Agents, v.Overview.Notes = agentTiles(in, v.Title, m, ok)
+	}
+	v.Overview.Recent = recent(in, p.peerName, local, p.clock)
+	if v.Paired {
+		p.pairedSections(&v, session)
+	}
+	return v
+}
+
+// peerCtx is what working out one machine's detail shares: its inputs and
+// the names and clock they are written with.
+type peerCtx struct {
+	in       PeerInputs
+	local    Local
+	listed   map[string]Machine
+	clashing map[string]bool
+	names    names
+	peerName string
+	clock    clock
+	state    stateInputs
+}
+
+func newPeerCtx(in PeerInputs, local Local) peerCtx {
 	listed := machines(in.Book)
 	clashing := clashes(namedInView(in, local, listed))
 	nameOf := func(key string) names { return namesFor(key, in, local, listed) }
 	n := nameOf(in.Key)
+	cl := clockOf(local)
+	return peerCtx{in: in, local: local, listed: listed, clashing: clashing, names: n,
+		peerName: machineLabel(n.plain(), in.Key, clashing), clock: cl,
+		state: stateInputs{book: in.Book, listed: listed, clock: cl, clashing: clashing, names: nameOf}}
+}
+
+// emptyView is a view with every list empty and no section read yet.
+func emptyView(p peerCtx) PeerView {
 	v := PeerView{
-		Title:      n.title(),
-		OtherNames: n.otherNames(clashing),
+		Title:      p.names.title(),
+		OtherNames: p.names.otherNames(p.clashing),
 		State:      ReadOK,
 		Actions:    []Action{},
 		Banners:    []Line{},
@@ -34,23 +71,22 @@ func Peer(in PeerInputs, local Local, session *Session) PeerView {
 		Rooms:      RoomsSection{State: ReadHidden, Rows: []RoomRow{}},
 		Files:      FilesSection{State: ReadHidden, Rows: []FileRow{}},
 	}
-	contactsStale := in.failedRead("pair_status")
-	activityError := in.failedRead("check_inbox")
-	if in.Lent {
+	if p.in.Lent {
 		v.State = ReadLastKnown
 	}
-	cl := clockOf(local)
-	si := stateInputs{book: in.Book, listed: listed, clock: cl, clashing: clashing, names: nameOf}
-	s := stateFor(in, si)
-	if contactsStale && in.Contact != nil {
+	return v
+}
+
+// header is the title's neighbours: the dot, the status line, the link
+// card and the actions.
+func (p peerCtx) header(v *PeerView) {
+	in := p.in
+	s := stateFor(in, p.state)
+	if in.failedRead("pair_status") && in.Contact != nil {
 		s.Dot = "hollow"
 	}
 	v.Dot = s.Dot
-	text := s.Status
-	if text == "" {
-		text = ownerLine(listed, in.Key, s.Text)
-	}
-	v.Status = Line{Text: statusLine(in, s, text, contactsStale, activityError, cl), Tone: statusTone(s)}
+	v.Status = Line{Text: p.statusLine(s), Tone: statusTone(s)}
 	v.Paired = in.Contact != nil && in.Contact.UnpairedAt == nil
 	if in.Contact != nil {
 		v.epoch = in.Contact.PairingEpoch
@@ -59,33 +95,38 @@ func Peer(in PeerInputs, local Local, session *Session) PeerView {
 	if card != nil {
 		v.LinkCard = &card.card
 	}
-	v.Actions = actions(in, n, unreadOf(in.Inbox), card)
-	peerName := machineLabel(n.plain(), in.Key, clashing)
-	v.Banners = banners(in, peerName, cl)
-	if in.Contact == nil || in.Contact.UnpairedAt == nil || in.Contact.State != "" {
-		m, ok := listed[in.Key]
-		v.Overview.AgentsHead, v.Overview.Agents, v.Overview.Notes = agentTiles(in, v.Title, m, ok)
+	v.Actions = actions(in, p.names, unreadOf(in.Inbox), card)
+}
+
+// pairedSections are a paired machine's tabs, their sections and
+// Overview's summary.
+func (p peerCtx) pairedSections(v *PeerView, session *Session) {
+	in := p.in
+	v.Sharing = sharing(in, p.local)
+	var kept *keysRead
+	if session != nil {
+		kept = session.keptKeysFor(in)
 	}
-	v.Overview.Recent = recent(in, peerName, local, cl)
-	if v.Paired {
-		v.Sharing = sharing(in, local)
-		var kept *keysRead
-		if session != nil {
-			kept = session.keptKeysFor(in)
-		}
-		keys := trustOf(in, kept)
-		v.Trust = trust(keys)
-		roomsTab, roomCount, roomsSum := rooms(in)
-		v.Rooms = roomsTab
-		filesTab, fileCount := files(in)
-		v.Files = filesTab
-		if in.Lent {
-			v.Files = noFileActions(v.Files)
-		}
-		v.Tabs = tabs(v.Sharing, keys, roomsTab, roomCount, filesTab, fileCount)
-		v.Overview.Summary = []SummaryRow{sharingSummary(in, v.Sharing), trustSummary(keys), roomsSum}
+	keys := trustOf(in, kept)
+	v.Trust = trust(keys)
+	var counts tabCounts
+	var roomsSum SummaryRow
+	v.Rooms, counts.rooms, roomsSum = rooms(in)
+	v.Files, counts.files = files(in)
+	if in.Lent {
+		v.Files = noFileActions(v.Files)
 	}
-	return v
+	v.Tabs = tabs(v, keys, counts)
+	v.Overview.Summary = []SummaryRow{sharingSummary(in, v.Sharing), trustSummary(keys), roomsSum}
+}
+
+// showsAgents: the detail has an agents block; an older agent's unpaired
+// peer has only its ended note.
+func showsAgents(c *protocol.PairingContactView) bool {
+	if c == nil || c.UnpairedAt == nil {
+		return true
+	}
+	return c.State != ""
 }
 
 func unreadOf(c *Conversation) int {
@@ -111,16 +152,30 @@ func stateFor(in PeerInputs, si stateInputs) linkState {
 
 // ownerLine leads a line with whose machine it is, when a roster says.
 func ownerLine(listed map[string]Machine, key, text string) string {
-	m, ok := listed[key]
-	if !ok || m.Owner == "" || m.Owner == "Unknown person" || text == "" {
+	owner := ownerOf(listed, key)
+	if owner == "" || text == "" {
 		return text
 	}
-	return m.Owner + " · " + strings.ToLower(text[:1]) + text[1:]
+	return owner + " · " + strings.ToLower(text[:1]) + text[1:]
+}
+
+// ownerOf is the person a roster lists the machine under, "" for none.
+func ownerOf(listed map[string]Machine, key string) string {
+	m, ok := listed[key]
+	if !ok || m.Owner == "Unknown person" {
+		return ""
+	}
+	return m.Owner
 }
 
 // statusLine is the state, then when the last message was (desktop#130).
-func statusLine(in PeerInputs, s linkState, text string, contactsStale, activityError bool, cl clock) string {
-	if contactsStale && in.Contact != nil {
+func (p peerCtx) statusLine(s linkState) string {
+	in := p.in
+	text := s.Status
+	if text == "" {
+		text = ownerLine(p.listed, in.Key, s.Text)
+	}
+	if in.failedRead("pair_status") && in.Contact != nil {
 		text = "Last known · " + text
 	}
 	last := lastMessageAt(in.Inbox)
@@ -128,10 +183,10 @@ func statusLine(in PeerInputs, s linkState, text string, contactsStale, activity
 		return text
 	}
 	label := "last message"
-	if activityError {
+	if in.failedRead("check_inbox") {
 		label = "last recorded message"
 	}
-	return text + " · " + label + " " + cl.at(last)
+	return text + " · " + label + " " + p.clock.at(last)
 }
 
 // lastMessageAt is when the newest message with the machine was made.
@@ -185,26 +240,37 @@ func Rev(key string, epoch int64, v PeerView) string {
 	return hex.EncodeToString(sum[:12])
 }
 
+// tabCounts are the counts the Rooms and Files tabs show, when they have one.
+type tabCounts struct {
+	rooms, files *int
+}
+
 // tabs are the paired machine's five tabs, each with how its read stands
 // and its count, only when there is one to show.
-func tabs(sh SharingSection, keys trustState, rooms RoomsSection, roomCount *int, files FilesSection, fileCount *int) []Tab {
-	on := 0
-	for _, r := range sh.Rows {
-		if r.On {
-			on++
-		}
-	}
-	sharing := Tab{ID: "sharing", Label: "Sharing", State: sh.State}
-	if sh.State != ReadUnavailable {
+func tabs(v *PeerView, keys trustState, counts tabCounts) []Tab {
+	sharing := Tab{ID: "sharing", Label: "Sharing", State: v.Sharing.State}
+	if v.Sharing.State != ReadUnavailable {
+		on := len(onLabels(v.Sharing))
 		sharing.Count = &on
 	}
 	return []Tab{
 		{ID: "overview", Label: "Overview", State: ReadOK},
 		sharing,
 		{ID: "trust", Label: "Trust", State: keys.readState()},
-		{ID: "rooms", Label: "Rooms", State: rooms.State, Count: roomCount},
-		{ID: "files", Label: "Files", State: files.State, Count: fileCount},
+		{ID: "rooms", Label: "Rooms", State: v.Rooms.State, Count: counts.rooms},
+		{ID: "files", Label: "Files", State: v.Files.State, Count: counts.files},
 	}
+}
+
+// onLabels are the agents switched on for the machine, by name.
+func onLabels(sh SharingSection) []string {
+	on := []string{}
+	for _, r := range sh.Rows {
+		if r.On {
+			on = append(on, r.Label)
+		}
+	}
+	return on
 }
 
 func trustSummary(keys trustState) SummaryRow {
@@ -227,22 +293,30 @@ func sharingSummary(in PeerInputs, sh SharingSection) SummaryRow {
 }
 
 func agentGrants(in PeerInputs, sh SharingSection) string {
-	on := []string{}
-	for _, r := range sh.Rows {
-		if r.On {
-			on = append(on, r.Label)
-		}
-	}
+	on := onLabels(sh)
 	if len(on) == 0 {
-		if inboxless(in) {
-			return "Only apps on this Mac's shared inbox"
-		}
-		return "None of your agents"
+		return noGrants(in)
 	}
-	if in.failedRead("pair_status") || in.failedRead("check_inbox") || linkNotUp(in.Contact) {
+	if sharedOnly(in) {
 		return "Shared on this Mac · " + listWords(on)
 	}
 	return listWords(on) + " can talk to it"
+}
+
+func noGrants(in PeerInputs) string {
+	if inboxless(in) {
+		return "Only apps on this Mac's shared inbox"
+	}
+	return "None of your agents"
+}
+
+// sharedOnly: a grant says only what this Mac allows, not that it works:
+// a read failed, or the link isn't up.
+func sharedOnly(in PeerInputs) bool {
+	if in.failedRead("pair_status") || in.failedRead("check_inbox") {
+		return true
+	}
+	return linkNotUp(in.Contact)
 }
 
 func listWords(names []string) string {

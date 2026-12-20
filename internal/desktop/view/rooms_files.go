@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 // --- Rooms (room-people.js) ---
@@ -61,44 +63,69 @@ func (r roomHere) remoteCut() bool {
 // machine's rooms you're in must be read, for this pairing, before it can
 // say there are none.
 func rooms(in PeerInputs) (RoomsSection, *int, SummaryRow) {
-	sum := SummaryRow{Tab: "rooms", Label: "Rooms", Action: "View"}
-	if in.failedRead("rooms") {
-		sum.State, sum.Text = ReadUnavailable, "Rooms unavailable"
-		return RoomsSection{State: ReadUnavailable, Rows: []RoomRow{}}, nil, sum
+	r, state := readRooms(in)
+	if state != ReadOK {
+		return RoomsSection{State: state, Rows: []RoomRow{}}, nil, roomsSummary(state, 0)
 	}
-	if in.Rooms == nil {
-		sum.State = ReadBusy
-		return RoomsSection{State: ReadBusy, Rows: []RoomRow{}}, nil, sum
-	}
+	out := RoomsSection{State: ReadOK, Rows: roomRows(r, in)}
+	n := len(out.Rows)
+	return out, &n, roomsSummary(ReadOK, n)
+}
+
+// readRooms is the rooms read for the pairing shown, and how it stands.
+func readRooms(in PeerInputs) (roomsRead, ReadState) {
 	var r roomsRead
-	if json.Unmarshal(in.Rooms, &r) != nil || r.List == nil || r.Hosted == nil || in.Contact == nil || r.Hosted.Pairing != in.Contact.PairingEpoch {
-		sum.State, sum.Text = ReadUnavailable, "Rooms unavailable"
-		return RoomsSection{State: ReadUnavailable, Rows: []RoomRow{}}, nil, sum
+	switch {
+	case in.failedRead("rooms"):
+		return r, ReadUnavailable
+	case in.Rooms == nil:
+		return r, ReadBusy
+	case json.Unmarshal(in.Rooms, &r) != nil || !r.forPairing(in.Contact):
+		return r, ReadUnavailable
+	case roomsIncomplete(r, in.Key):
+		return r, ReadIncomplete
 	}
-	if roomsIncomplete(r, in.Key) {
-		sum.State, sum.Text = ReadIncomplete, "Incomplete room list"
-		return RoomsSection{State: ReadIncomplete, Rows: []RoomRow{}}, nil, sum
+	return r, ReadOK
+}
+
+// forPairing: both lists were read, the machine's for its pairing now.
+func (r roomsRead) forPairing(c *protocol.PairingContactView) bool {
+	if c == nil || r.List == nil {
+		return false
 	}
-	out := RoomsSection{State: ReadOK, Rows: []RoomRow{}}
+	return r.Hosted != nil && r.Hosted.Pairing == c.PairingEpoch
+}
+
+func roomRows(r roomsRead, in PeerInputs) []RoomRow {
+	out := []RoomRow{}
 	for _, room := range r.List.Rooms {
 		if room.has(in.Key) {
-			out.Rows = append(out.Rows, RoomRow{Room: room.ID, Title: "#" + room.Name, Host: in.Self.Identity})
+			out = append(out, RoomRow{Room: room.ID, Title: "#" + room.Name, Host: in.Self.Identity})
 		}
 	}
 	for _, room := range r.Hosted.Rooms {
-		out.Rows = append(out.Rows, RoomRow{Room: room.Room, Title: "#" + room.Room, Host: in.Key})
+		out = append(out, RoomRow{Room: room.Room, Title: "#" + room.Room, Host: in.Key})
 	}
-	n := len(out.Rows)
-	sum.State, sum.Action = ReadOK, "Change"
-	switch n {
-	case 0:
+	return out
+}
+
+// roomsSummary is Overview's Rooms line.
+func roomsSummary(state ReadState, n int) SummaryRow {
+	sum := SummaryRow{Tab: "rooms", Label: "Rooms", State: state, Action: "View"}
+	switch {
+	case state == ReadUnavailable:
+		sum.Text = "Rooms unavailable"
+	case state == ReadIncomplete:
+		sum.Text = "Incomplete room list"
+	case state != ReadOK:
+	case n == 0:
 		sum.Text, sum.Action = "None yet", "Create a room"
-	case 1:
-		sum.Text = "1 room"
+	case n == 1:
+		sum.Text, sum.Action = "1 room", "Change"
 	default:
-		sum.Text = strconv.Itoa(n) + " rooms"
+		sum.Text, sum.Action = strconv.Itoa(n)+" rooms", "Change"
 	}
-	return out, &n, sum
+	return sum
 }
 
 func roomsIncomplete(r roomsRead, key string) bool {
@@ -106,11 +133,19 @@ func roomsIncomplete(r roomsRead, key string) bool {
 		return true
 	}
 	for _, room := range r.List.Rooms {
-		if !room.has(key) && (room.PeopleTruncated || room.remoteCut()) {
+		if room.cutWithout(key) {
 			return true
 		}
 	}
 	return false
+}
+
+// cutWithout: the room's listing was cut, and doesn't show key in it.
+func (r roomHere) cutWithout(key string) bool {
+	if r.has(key) {
+		return false
+	}
+	return r.PeopleTruncated || r.remoteCut()
 }
 
 // --- Files (files.js) ---
@@ -151,62 +186,100 @@ var offeredStates = map[string]string{
 // files is the Files tab and its count: how many files wait for your
 // decision, absent when none do or nothing was read.
 func files(in PeerInputs) (FilesSection, *int) {
-	if in.failedRead("files") {
-		return FilesSection{State: ReadUnavailable, Rows: []FileRow{}}, nil
+	r, state := readFiles(in)
+	out := FilesSection{State: state, Rows: []FileRow{}}
+	if state != ReadOK {
+		return out, nil
 	}
-	if in.Files == nil {
-		return FilesSection{State: ReadBusy, Rows: []FileRow{}}, nil
-	}
-	var r filesRead
-	if json.Unmarshal(in.Files, &r) != nil {
-		return FilesSection{State: ReadUnavailable, Rows: []FileRow{}}, nil
-	}
-	out := FilesSection{State: ReadOK, Rows: []FileRow{}}
+	out.Rows = append(received.rows(r.Incoming, in.Key), sent.rows(r.Offered, in.Key)...)
 	deciding := 0
-	for _, f := range r.Incoming {
-		if f.Contact != in.Key {
-			continue
-		}
-		state := incomingStates[f.State]
-		if f.State == "verified" {
-			state = "fetched and checked"
-			if f.Saved {
-				state = "saved"
-			}
-		}
-		if state == "" {
-			state = f.State
-		}
-		row := FileRow{ID: f.OfferID, Title: f.Label, Text: " · " + size(f.Size) + " · " + state, Size: f.Size, Actions: []Action{}}
-		if f.State == "awaiting_approval" {
+	for _, row := range out.Rows {
+		if len(row.Actions) > 0 {
 			deciding++
-			row.Actions = append(row.Actions, act("allow:"+f.OfferID, "Allow"), act("deny:"+f.OfferID, "Deny"))
 		}
-		out.Rows = append(out.Rows, row)
-	}
-	for _, f := range r.Offered {
-		if f.Contact != in.Key {
-			continue
-		}
-		by := ""
-		if f.From != "" {
-			by = " · by @" + f.From
-		}
-		state := offeredStates[f.State]
-		if state == "" {
-			state = f.State
-		}
-		row := FileRow{ID: f.OfferID, Title: f.Label, Text: " · " + size(f.Size) + by + " · " + state, Size: f.Size, Actions: []Action{}}
-		if f.State == "pending_approval" {
-			deciding++
-			row.Actions = append(row.Actions, act("allow:"+f.OfferID, "Allow"), act("deny:"+f.OfferID, "Deny"))
-		}
-		out.Rows = append(out.Rows, row)
 	}
 	if deciding == 0 {
 		return out, nil
 	}
 	return out, &deciding
+}
+
+// fileKind is received or sent files: how a file's state reads, whether
+// its row names who offered it, and the state that waits for you.
+type fileKind struct {
+	state    func(fileOffer) string
+	byWhom   bool
+	deciding string
+}
+
+var (
+	received = fileKind{state: incomingState, deciding: "awaiting_approval"}
+	sent     = fileKind{state: offeredState, byWhom: true, deciding: "pending_approval"}
+)
+
+// rows are the files of this kind with the machine.
+func (k fileKind) rows(list []fileOffer, key string) []FileRow {
+	out := []FileRow{}
+	for _, f := range list {
+		if f.Contact == key {
+			out = append(out, k.row(f))
+		}
+	}
+	return out
+}
+
+// row is one file and, while it waits for you, Allow and Deny.
+func (k fileKind) row(f fileOffer) FileRow {
+	by := ""
+	if k.byWhom {
+		by = offeredBy(f)
+	}
+	row := FileRow{ID: f.OfferID, Title: f.Label, Text: " · " + size(f.Size) + by + " · " + k.state(f), Size: f.Size, Actions: []Action{}}
+	if f.State == k.deciding {
+		row.Actions = append(row.Actions, act("allow:"+f.OfferID, "Allow"), act("deny:"+f.OfferID, "Deny"))
+	}
+	return row
+}
+
+func readFiles(in PeerInputs) (filesRead, ReadState) {
+	var r filesRead
+	switch {
+	case in.failedRead("files"):
+		return r, ReadUnavailable
+	case in.Files == nil:
+		return r, ReadBusy
+	case json.Unmarshal(in.Files, &r) != nil:
+		return r, ReadUnavailable
+	}
+	return r, ReadOK
+}
+
+func offeredBy(f fileOffer) string {
+	if f.From == "" {
+		return ""
+	}
+	return " · by @" + f.From
+}
+
+func incomingState(f fileOffer) string {
+	if f.State == "verified" {
+		if f.Saved {
+			return "saved"
+		}
+		return "fetched and checked"
+	}
+	return wordsOr(incomingStates[f.State], f.State)
+}
+
+func offeredState(f fileOffer) string {
+	return wordsOr(offeredStates[f.State], f.State)
+}
+
+func wordsOr(words, raw string) string {
+	if words == "" {
+		return raw
+	}
+	return words
 }
 
 func size(n int64) string {
