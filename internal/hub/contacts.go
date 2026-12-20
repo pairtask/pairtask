@@ -222,6 +222,11 @@ func (h *Hub) contactSend(ctx context.Context, req operatorRequest, auditID int6
 	}
 	send := h.contactSendRow(msg, auditID, home)
 	sent, err := h.store.OperatorContactSent(ctx, send)
+	// A full local inbox rolls the peer copy back too. Share only the
+	// measured limit with the operator, never a wrapped storage error.
+	if full, ok := errors.AsType[*store.InboxFullError](err); ok {
+		return protocol.Message{}, &routingError{protocol.ErrInboxFull, "local delivery limit (" + full.Detail() + ")"}
+	}
 	if err != nil {
 		return protocol.Message{}, err
 	}

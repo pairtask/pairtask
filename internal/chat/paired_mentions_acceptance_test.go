@@ -89,6 +89,22 @@ func TestPairedMentionsChatAcceptanceAudienceShowsBothSidesBeforeEnter(t *testin
 	}
 }
 
+func TestPairedMentionsChatAcceptanceFullLocalInboxKeepsAddressedDraft(t *testing.T) {
+	h, _ := pairedMentionsChat(t, true)
+	h.input(tea.WindowSizeMsg{Width: 80, Height: 24})
+	const draft = "@home-a@here @remote-a question"
+	v2Type(h, draft)
+	h.input(chatKey(tea.KeyEnter, 0))
+	request := h.take(protocol.TypeOperatorContact)
+	h.reply(request, protocol.Message{Type: protocol.TypeError, Code: protocol.ErrInboxFull,
+		Detail: "local delivery limit (recipient messages: 32/32 unacknowledged messages)"})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	chatEqual(t, "refusal keeps the local tag and remote audience", h.m.State().Draft, draft)
+	chatEqual(t, "no automatic resend", h.m.State().Queued, 0)
+	v3Contains(t, h.m.State().Status, "inbox_full")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "32/32")
+}
+
 func TestPairedMentionsChatAcceptanceRepeatedTagsBecomeOneAtomicRequest(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	h, key := pairedMentionsChat(t, true)
