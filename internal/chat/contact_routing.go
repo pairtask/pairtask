@@ -139,12 +139,22 @@ func (m *Model) requestCard(req pendingRequest) *actionCard {
 }
 
 // sharingLine is what each side shares, for the contact's card.
-func sharingLine(t *contactThread) string {
+func sharingLine(t *contactThread, cut bool) string {
 	if t == nil || !t.loaded {
 		return ""
 	}
-	return "you share " + agentNames(t.shared, "no agents (/pair share AGENT)") +
-		" · they share " + agentNames(t.directory, "none") + " · @agent text writes to theirs"
+	ours := "you share " + agentNames(t.shared, "no agents (/pair share AGENT)")
+	if cut {
+		return ours + " · " + agentNamesAtLastSync(t.directory)
+	}
+	return ours + " · they share " + agentNames(t.directory, "none") + " · @agent text writes to theirs"
+}
+
+func agentNamesAtLastSync(directory []string) string {
+	if len(directory) == 0 {
+		return "their sharing is not confirmed"
+	}
+	return "their last known agents: " + agentNames(directory, "")
 }
 
 // agentNames is a list of agents, escaped, or none when empty.

@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/google/uuid"
@@ -56,6 +57,7 @@ type contactThread struct {
 	personKeys *protocol.PersonKeys
 	signing    signingView // what its seals verify against, from the newest page (#115)
 	recheck    []int64     // loaded messages an acknowledgment selected, read again oldest last
+	retryAfter time.Time   // earliest next automatic retry on opening this tab
 }
 
 // contactOp is a send or a read whose ID and content are fixed when made,
@@ -71,6 +73,7 @@ type contactOp struct {
 // contactState is every contact's thread and the operations in flight.
 type contactState struct {
 	threads map[string]*contactThread
+	opened  string                // a newly selected contact, consumed once by contactFollowUp
 	send    *contactOp            // one send at a time
 	check   connectionCheck       // the newest /pair check
 	reads   map[string]*contactOp // by operation ID
@@ -131,7 +134,7 @@ func (m *Model) contactFollowUp() tea.Cmd {
 	if m.contactNeedsLoad(key.contact, t) {
 		cmds = append(cmds, m.refreshContact(key.contact, 0))
 	}
-	return tea.Batch(append(cmds, m.readShown(key.contact))...)
+	return tea.Batch(append(cmds, m.retryOnOpen(key.contact, t), m.readShown(key.contact))...)
 }
 
 // contactTabShown: a contact tab is open and nothing covers it.
