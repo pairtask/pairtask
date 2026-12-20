@@ -13,6 +13,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
+	"github.com/pairtask/pairtask/internal/buildinfo"
 	"github.com/pairtask/pairtask/internal/chat"
 	"github.com/pairtask/pairtask/internal/filexfer"
 	"github.com/pairtask/pairtask/internal/forge"
@@ -63,6 +64,8 @@ func Run(ctx context.Context, l Launch, stdout, stderr io.Writer) int {
 	opts := chat.Options{Dial: chat.SocketDialer(l.Socket, l.Timeout), Bounds: chat.Bounds{ResolveChange: ChangeLookup(forges), CheckPins: PinCheck(forges)},
 		Seal: seal, SpaceAction: l.SpaceAction, Files: filexfer.Socket(l.Socket)}
 	prefs := chatPrefsPath()
+	opts.Release = chat.ReleaseNotes{Version: buildinfo.Version(), Lines: buildinfo.WhatsNew(),
+		Opened: func() bool { return openedRelease(prefs, buildinfo.Version()) }}
 	opts.Sidebar = sidebarWanted(prefs)
 	opts.SidebarChanged = func(on bool) { keepSidebar(prefs, on) }
 	opts.SidebarWidth = sidebarWidthWanted(prefs)

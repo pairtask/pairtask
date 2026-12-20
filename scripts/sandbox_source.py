@@ -7,6 +7,8 @@ from pathlib import Path
 import subprocess
 import tarfile
 
+import release_notes
+
 
 ROOT = Path(__file__).resolve().parents[1]
 # Every app revision has these; testdata, fixtures Go tests share with
@@ -109,8 +111,12 @@ def add_file(archive, name, data):
     archive.addfile(info, io.BytesIO(data))
 
 
-def source_archive(destination, lock=None, ref="working-tree", root=ROOT):
+def source_archive(destination, lock=None, ref="working-tree", root=ROOT, release=None):
     files, app = app_source(root, ref)
+    if release and not app["working_tree"]:
+        notes = release_notes.for_build(root, app["commit"], release)
+        if notes:
+            files[release_notes.DOCUMENT] = notes.encode()
     for relative in RECIPE_PATHS:
         files[relative] = repository_file(root, relative)
     if lock is None:

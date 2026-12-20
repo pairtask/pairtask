@@ -226,6 +226,7 @@ func (m *Model) paste(msg tea.PasteMsg) tea.Cmd {
 	if m.consent != nil { // never a choice, never the draft underneath
 		return nil
 	}
+	m.typingOverRelease()
 	c := &m.compose
 	if c.cmd != nil {
 		c.picker = nil // a paste completes nothing
@@ -553,6 +554,8 @@ func (m *Model) panelKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case msg.String() == "esc":
 		m.panel = nil
+	case msg.Text != "" && m.typingOverRelease():
+		return m.editorKey(msg)
 	case msg.Text == "c" && m.panel.kind == panelSpace:
 		return m.spacePanelCopy()
 	case msg.Text == "/":

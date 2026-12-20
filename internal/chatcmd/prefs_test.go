@@ -6,6 +6,29 @@ import (
 	"testing"
 )
 
+func TestWhatsNewUsesTheLastInstalledReleaseIncludingHotfixesAndSkips(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pairtask", "chat.json")
+	keepSidebar(path, false)
+	keepSidebarWidth(path, 44)
+	for _, step := range []struct {
+		version string
+		updated bool
+	}{
+		{"v999", false}, {"v999", false}, {"v1002", true}, {"v1002", false}, {"dev", false},
+		{"v1002.1", true}, {"v1002.1", false}, {"v1002.12", true}, {"v1002.2", false}, {"v1003", true},
+	} {
+		if got := openedRelease(path, step.version); got != step.updated {
+			t.Errorf("open %s = %v, want %v", step.version, got, step.updated)
+		}
+	}
+	if sidebarWanted(path) || sidebarWidthWanted(path) != 44 {
+		t.Fatal("recording a release changed the sidebar")
+	}
+	if openedRelease("", "v1003") {
+		t.Fatal("missing preferences do not prove an upgrade")
+	}
+}
+
 func TestTheSidebarChoiceIsKeptBetweenRuns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pairtask", "chat.json")
 	if !sidebarWanted(path) {

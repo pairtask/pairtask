@@ -1,0 +1,3 @@
+- Open chat after an upgrade to see what changed in the release you installed.
+- Press Esc to close the summary or start typing to return to your draft.
+- Type /version to read the changes again, even when you’re offline.
