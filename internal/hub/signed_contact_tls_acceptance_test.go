@@ -6,7 +6,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"log/slog"
-	"net"
 	"testing"
 	"time"
 
@@ -27,19 +26,12 @@ type tlsSealReceipt struct {
 
 func TestSignedContactTLSAcceptancePinnedLinkKeepsOperatorSeal(t *testing.T) {
 	f := newAddressFixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	remote := newPauseRemoteServer(t, f.h, ctx, false)
-	f.key = remote.id.Fingerprint()
-	addressContact(t, f.h, f.key)
-	messageWorkerOK(t, remote.db.InitIdentity(ctx, f.key))
+	remote := newPauseRemoteServer(t, f, false)
+	messageWorkerOK(t, remote.db.InitIdentity(f.ctx, f.key))
 	receiver := New(remote.db, 0, slog.Default())
 	receiver.identity = remote.id
 	agent := remoteHubClient(t, receiver, "recipient-agent", protocol.SealVersion)
 	remoteHubShare(t, receiver, f.h.identity.Fingerprint(), agent.ID)
-	f.h.SetPairing(PairingConfig{Clock: time.Now, Dial: func(ctx context.Context, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "tcp", remote.listener.Addr().String())
-	}})
 
 	_, person, err := ed25519.GenerateKey(nil)
 	messageWorkerOK(t, err)
@@ -59,10 +51,13 @@ func TestSignedContactTLSAcceptancePinnedLinkKeepsOperatorSeal(t *testing.T) {
 		CreatedAt: now, TextHash: signing.TextHash(body),
 	}
 	seal := signing.Sign(device, []signing.Cert{cert}, personPublic, header).Marshal()
-	_, err = f.h.store.PeerMessages().Queue(ctx, messaging.Outgoing{Contact: f.key, ID: id, Text: body, To: []string{agent.ID}, Now: now, Seal: seal})
+	_, err = f.h.store.PeerMessages().Queue(f.ctx, messaging.Outgoing{Contact: f.key, ID: id, Text: body, To: []string{agent.ID}, Now: now, Seal: seal})
 	messageWorkerOK(t, err)
 
-	result, live, err := f.h.dialSession(ctx, f.contact(t))
+	c := f.contact(t)
+	ctx, cancel := remote.start(f.ctx, 8*time.Second)
+	defer cancel()
+	result, live, err := f.h.dialSession(ctx, c)
 	messageWorkerOK(t, err)
 	if live == nil {
 		t.Fatal("pinned TLS session did not negotiate a live link")
