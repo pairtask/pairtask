@@ -156,18 +156,10 @@ func (f *formatter) listLead(marker string) lead {
 	return lead{first: first, rest: strings.Repeat(" ", ansi.StringWidth(first)), skip: len(marker)}
 }
 
-func (f *formatter) inline(text string) inline {
-	in := inlineSpans(text)
-	if f.b.links {
-		in.linkLimit = 2083 // OSC 8 URI limit in VTE and iTerm2
-	}
-	return in
-}
-
 // styledLine wraps the plain text of a line and prefixes the visual rows with
 // the lead; col offsets point into the source line, marker included.
 func (f *formatter) styledLine(text string, l lead, base lipgloss.Style) {
-	in := f.inline(text)
+	in := inlineSpans(text, f.b.links)
 	avail := max(1, f.width-len(body)-ansi.StringWidth(l.first))
 	cursor, parts := in.wrapAt(avail)
 	for i, part := range parts {
