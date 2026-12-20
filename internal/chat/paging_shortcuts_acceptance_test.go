@@ -30,13 +30,19 @@ func TestPagingWithoutFnIgnoresLockStates(t *testing.T) {
 	step := h.m.State().ScrollOffset
 	h.input(chatKey(tea.KeyEnd, tea.ModCtrl))
 	// Kitty encodes Caps Lock and Num Lock alongside Shift.
-	for _, seq := range []string{"\x1b[1;66A", "\x1b[1;130A", "\x1b[1;194A"} {
+	for seq, locks := range map[string]tea.KeyMod{
+		"\x1b[1;66A":  tea.ModCapsLock,
+		"\x1b[1;130A": tea.ModNumLock,
+		"\x1b[1;194A": tea.ModCapsLock | tea.ModNumLock,
+	} {
 		var decoder uv.EventDecoder
 		n, event := decoder.Decode([]byte(seq))
 		up, ok := event.(uv.KeyPressEvent)
-		if !ok || n != len(seq) || up.Code != tea.KeyUp || up.Mod == tea.ModShift {
-			t.Fatalf("missing lock state in %q: %#v", seq, event)
+		if !ok || n != len(seq) {
+			t.Fatalf("could not decode %q: %#v", seq, event)
 		}
+		chatEqual(t, "decoded arrow", up.Code, rune(tea.KeyUp))
+		chatEqual(t, "decoded lock states", up.Mod, tea.ModShift|locks)
 		h.input(tea.KeyPressMsg(up))
 		chatEqual(t, "locked Shift+Up pages", h.m.State().ScrollOffset, step)
 		h.input(chatKey(tea.KeyDown, tea.ModShift|tea.ModScrollLock))
