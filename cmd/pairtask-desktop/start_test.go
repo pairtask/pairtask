@@ -118,7 +118,7 @@ func TestStartCodexRunsTheManagedSessionWhenTheAgentRuns(t *testing.T) {
 	if err := runStart([]string{"codex", "--", "-m", "a model", "--", "--remote=literal prompt"}, rt); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{pairtask, "codex", "--terminal", agentFlag, "codex", "--socket", "/data/agent.sock", "--codex", "/test/codex", "--",
+	want := []string{pairtask, "codex", "--terminal", agentFlag, "codex", "--socket", "/data/agent.sock", "--redial", "--codex", "/test/codex", "--",
 		"-m", "a model", "--", "--remote=literal prompt"}
 	if path != pairtask || !slices.Equal(argv, want) {
 		t.Fatalf("managed launch: %s %q", path, argv)

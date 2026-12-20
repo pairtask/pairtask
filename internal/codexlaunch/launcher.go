@@ -38,6 +38,7 @@ func Main(args, relay []string) int {
 	binary := flag.String("codex", "codex", "Codex executable")
 	terminal := flag.Bool("terminal", false, "launch the normal Codex terminal UI through this proxy; pass Codex arguments after --")
 	mcpSocket := flag.String("mcp-socket", "", "internal stdio relay to the managed session's MCP socket")
+	redial := flag.Bool("redial", false, "reconnect to the broker by itself after it restarts, as Desktop's agent socket does on an update")
 	tokenCap := flag.Int64("token-cap", 0, "soft cap on reported Codex totalTokens; requires --budget-file")
 	budgetFile := flag.String("budget-file", "", "persistent token budget file (one launcher at a time)")
 	budgetName := flag.String("budget", "", "named budget created by collab budget create; cannot combine with inline cap flags")
@@ -76,6 +77,7 @@ func Main(args, relay []string) int {
 		return 1
 	}
 	defer closeStatus()
+	cfg.Redials = *redial
 	launcher := codexLauncher{client: cfg, binary: *binary, budget: cap, restricted: *restricted, masked: masked}
 	err = launcher.runMode(ctx, *mcpSocket, *terminal, flag.Args())
 	if err != nil {
@@ -164,6 +166,16 @@ func (l codexLauncher) budgetResult(err error) error {
 	return err
 }
 
+// brokerClient is the session's broker client: one that redials after
+// the broker restarts when asked to (--redial, Desktop's agent socket),
+// else one that needs a restart, as in a sandbox.
+func (l codexLauncher) brokerClient() (*bridge.LazyClient, error) {
+	if l.client.Redials {
+		return bridge.NewRedialingClient(l.client)
+	}
+	return bridge.NewLazyClient(l.client)
+}
+
 func runWithOperator(ctx context.Context, cfg bridge.ClientConfig, binary string, operator operatorIO) error {
 	return (codexLauncher{client: cfg, binary: binary}).runOperator(ctx, operator)
 }
@@ -171,7 +183,7 @@ func runWithOperator(ctx context.Context, cfg bridge.ClientConfig, binary string
 func (l codexLauncher) runOperator(ctx context.Context, operator operatorIO) (result error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	client, err := bridge.NewLazyClient(l.client)
+	client, err := l.brokerClient()
 	if err != nil {
 		return err
 	}

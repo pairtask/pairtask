@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -60,7 +59,7 @@ func (c *LazyClient) connection(ctx context.Context) (*Client, error) {
 	}
 	defer c.release()
 	if c.closed {
-		return nil, errors.New("MCP connection closed")
+		return nil, errClosed
 	}
 	c.dropAfterGap()
 	if c.client == nil {
@@ -109,6 +108,19 @@ func (c *LazyClient) broken() bool {
 		return false
 	}
 	return c.client.connectionError() != nil
+}
+
+// retire forgets old, a broken connection, unless a call has already
+// replaced it: a listener that lost its broker lets the next dial register
+// again without closing a connection a tool made since.
+func (c *LazyClient) retire(old *Client) {
+	c.gate <- struct{}{}
+	defer c.release()
+	if c.client != old {
+		return
+	}
+	old.Close()
+	c.client, c.gapShown = nil, false
 }
 
 // announceRelease is how long an announcement keeps this client's calls

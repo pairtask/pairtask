@@ -169,7 +169,8 @@ func (rt startRuntime) managedCodex(l cliLaunch) ([]string, bool) {
 		}
 		return nil, false
 	}
-	argv := []string{rt.pairtask, "codex", "--terminal", agentFlag, "codex", "--socket", rt.agentSocket, "--codex", l.binary}
+	// The agent's socket moves on a Desktop update: the session reconnects.
+	argv := []string{rt.pairtask, "codex", "--terminal", agentFlag, "codex", "--socket", rt.agentSocket, "--redial", "--codex", l.binary}
 	if rt.masksDesktopServer() {
 		argv = append(argv, "--mask-mcp", serverName)
 	}
