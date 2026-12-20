@@ -1,19 +1,63 @@
-"""The image build's grouped Go suite (#667): every server test in exactly
-one group, groups balanced by weight, and a failing group fails the step
+"""The image build's grouped Go suite: each server and store test in exactly
+one group, bounded parallelism, and a failing group fails the step
 only after every process was reaped."""
 
 import importlib.util
+import re
 import sys
 import tarfile
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("go_test_groups", ROOT / "infra" / "image" / "go-test-groups.py")
 groups = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(groups)
+
+
+class ImagePlanTest(unittest.TestCase):
+    server = "github.com/pairtask/pairtask/internal/server"
+    store = "github.com/pairtask/pairtask/internal/store"
+    other = "github.com/pairtask/pairtask/internal/peer"
+
+    @mock.patch.object(groups, "SERVER_GROUPS", 3)
+    def test_only_the_two_large_packages_are_split_and_all_tests_run_once(self):
+        names = {
+            self.server: ["TestSame", "TestA", "TestA2", "FuzzSeed", "ExampleUse", "TestÉquipe"],
+            self.store: ["TestSame", "TestB", "TestB2", "TestLong", "TestNew", "TestZ"],
+        }
+        with mock.patch.object(groups, "listed", side_effect=names.__getitem__):
+            tasks = groups.plan([self.server, self.other, self.store])
+        self.assertEqual(tasks["other packages"], ["go", "test", "-timeout=1800s", self.other])
+        for pkg, wanted in names.items():
+            commands = [cmd for cmd in tasks.values() if cmd[-1] == pkg]
+            self.assertGreater(len(commands), 1)
+            actual = []
+            for cmd in commands:
+                self.assertEqual(cmd[:4], ["go", "test", "-timeout=1800s", "-run"])
+                self.assertRegex(cmd[4], r"^\^\(.+\)\$$")
+                actual.extend(name for name in wanted if re.search(cmd[4], name))
+            self.assertCountEqual(actual, wanted)
+
+    @mock.patch.object(groups, "SERVER_GROUPS", 1)
+    def test_server_override_does_not_disable_store_groups_or_run_the_root(self):
+        names = ["TestOne", "TestTwo", "TestThree"]
+        with mock.patch.object(groups, "listed", return_value=names):
+            tasks = groups.plan([self.server, self.store])
+        self.assertNotIn("other packages", tasks)
+        self.assertEqual(sum(cmd[-1] == self.server for cmd in tasks.values()), 1)
+        self.assertEqual(sum(cmd[-1] == self.store for cmd in tasks.values()), 3)
+
+    def test_missing_package_and_invalid_split_stop_before_launch(self):
+        with self.assertRaises(SystemExit):
+            groups.plan([self.server, self.other])
+        listing = mock.patch.object(groups, "listed", return_value=["TestA", "TestB"])
+        missing = mock.patch.object(groups, "balanced", return_value=[["TestA"]])
+        with listing, missing, self.assertRaises(SystemExit):
+            groups.plan([self.server, self.store, self.other])
 
 
 class BalanceTest(unittest.TestCase):
@@ -68,12 +112,20 @@ class ArchiveTest(unittest.TestCase):
 class RunAllTest(unittest.TestCase):
     def test_an_early_failure_waits_for_the_rest(self):
         started = time.monotonic()
-        failed = groups.run_all([["false"], ["sleep", "2"], ["true"]])
+        failed = groups.run_all({"early": ["false"], "slow": ["sleep", "2"], "last": ["true"]})
         self.assertEqual(failed, 1)
         self.assertGreaterEqual(time.monotonic() - started, 2)
 
     def test_all_passing(self):
-        self.assertEqual(groups.run_all([["true"], ["true"]]), 0)
+        self.assertEqual(groups.run_all({"first": ["true"], "second": ["true"]}), 0)
+
+    @mock.patch.object(groups, "ThreadPoolExecutor", wraps=groups.ThreadPoolExecutor)
+    def test_bounded_workers_finish_waiting_groups_after_failure(self, pool):
+        commands = {str(i): ["test", str(i)] for i in range(10)}
+        with mock.patch.object(groups, "run_one", side_effect=lambda item: item[0] in ("0", "9")) as run:
+            self.assertEqual(groups.run_all(commands), 2)
+        pool.assert_called_once_with(max_workers=4)
+        self.assertCountEqual([c.args[0] for c in run.call_args_list], commands.items())
 
 
 if __name__ == "__main__":
