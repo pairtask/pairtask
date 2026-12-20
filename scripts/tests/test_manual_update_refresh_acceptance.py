@@ -60,6 +60,18 @@ class ManualUpdateRefreshAcceptance(unittest.TestCase):
         self.assertEqual(self.host.check(refresh=False)["guidance"], "pk upgrade")
         self.assertEqual(self.host.requests, [])
 
+    def test_non_build_tags_in_cache_and_latest_never_suggest_a_step(self):
+        self.prime()
+        path = self.host.root / "pairtask" / "version-cache.json"
+        cache = json.loads(path.read_text())
+        cache[self.host.repo]["latest"]["tag"] = "bundles-" + "c" * 40
+        path.write_text(json.dumps(cache))
+        self.host.latest_fields = {"tag_name": "v1.2.3"}
+        report = self.host.check(refresh=False)
+        self.assert_one_check()
+        self.assertEqual(report["update"], {"state": "check_failed", "action": "none"})
+        self.assertEqual(report["guidance"], "")
+
     def test_failed_check_keeps_age_and_suggests_a_scoped_refresh(self):
         self.host.project = "team-two"
         self.prime()
