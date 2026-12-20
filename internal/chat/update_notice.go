@@ -57,8 +57,15 @@ func (m *Model) updateReminder() string {
 }
 
 func refreshDue(n *protocol.UpdateNotice, now time.Time) bool {
+	if n.AvailableState == protocol.AvailableStale {
+		return true
+	}
+	// A known app upgrade remains actionable as a successful check ages.
+	if n.Action == protocol.UpdateActionUpgradeApp {
+		return false
+	}
 	at, err := time.Parse(time.RFC3339, n.CheckedAt)
-	return n.AvailableState == protocol.AvailableStale || (err == nil && now.Sub(at) >= updateAdviceTTL)
+	return err == nil && now.Sub(at) >= updateAdviceTTL
 }
 
 func refreshStep(n *protocol.UpdateNotice) string {

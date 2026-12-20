@@ -134,6 +134,24 @@ func TestManualUpdateChatAcceptanceStaleMetadataIsLabelled(t *testing.T) {
 	v3Contains(t, ansi.Strip(h.m.View().Content), "pk version --refresh")
 }
 
+func TestManualUpdateChatAcceptanceOldAppUpgradeKeepsStep(t *testing.T) {
+	for _, source := range []string{"fresh", "cached"} {
+		t.Run(source, func(t *testing.T) {
+			notice := manualUpdateNotice("update_available", "upgrade_app")
+			notice["available_state"] = source
+			notice["checked_at"] = time.Now().UTC().Add(-6 * time.Minute).Format(time.RFC3339)
+			h := manualUpdateHarness(t, true, notice)
+			v3Contains(t, ansi.Strip(h.m.View().Content), "update: build 100.1 available (running 99.1) · host: pk upgrade")
+			v2Command(h, "/version")
+			frame := ansi.Strip(h.m.View().Content)
+			v3Contains(t, frame, "checked 6m ago")
+			if strings.Count(frame, "pk upgrade") != 2 {
+				t.Fatalf("missing upgrade in footer or /version: %s", frame)
+			}
+		})
+	}
+}
+
 func TestManualUpdateChatAcceptanceCurrentNoticeAgesWhileChatStaysOpen(t *testing.T) {
 	notice := manualUpdateNotice("current", "none")
 	notice["app_release"] = notice["available_release"]
