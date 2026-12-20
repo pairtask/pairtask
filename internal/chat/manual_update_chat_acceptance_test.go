@@ -131,4 +131,66 @@ func TestManualUpdateChatAcceptanceStaleMetadataIsLabelled(t *testing.T) {
 	h := manualUpdateHarness(t, true, notice)
 	v2Command(h, "/version")
 	v3Contains(t, strings.ToLower(ansi.Strip(h.m.View().Content)), "stale")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "pk version --refresh")
+}
+
+func TestManualUpdateChatAcceptanceOldAppUpgradeKeepsStep(t *testing.T) {
+	for _, source := range []string{"fresh", "cached"} {
+		t.Run(source, func(t *testing.T) {
+			notice := manualUpdateNotice("update_available", "upgrade_app")
+			notice["available_state"] = source
+			notice["checked_at"] = time.Now().UTC().Add(-6 * time.Minute).Format(time.RFC3339)
+			h := manualUpdateHarness(t, true, notice)
+			v3Contains(t, ansi.Strip(h.m.View().Content), "update: build 100.1 available (running 99.1) · host: pk upgrade")
+			v2Command(h, "/version")
+			frame := ansi.Strip(h.m.View().Content)
+			v3Contains(t, frame, "checked 6m ago")
+			if strings.Count(frame, "pk upgrade") != 2 {
+				t.Fatalf("missing upgrade in footer or /version: %s", frame)
+			}
+			h.input(tea.WindowSizeMsg{Width: 80, Height: 24})
+			v2Type(h, "unfinished draft")
+			v2Command(h, "/version")
+			narrow := ansi.Strip(h.m.View().Content)
+			for _, word := range []string{"latest build 100.1", "checked 6m ago", "pk upgrade"} {
+				v3Contains(t, narrow, word)
+			}
+			v2FrameFits(t, h, 80, 24)
+		})
+	}
+}
+
+func TestManualUpdateChatAcceptanceCurrentNoticeAgesWhileChatStaysOpen(t *testing.T) {
+	notice := manualUpdateNotice("current", "none")
+	notice["app_release"] = notice["available_release"]
+	notice["available_state"] = "fresh"
+	notice["checked_at"] = time.Now().UTC().Add(-4 * time.Hour).Format(time.RFC3339)
+	h := manualUpdateHarness(t, true, notice)
+	h.input(tea.WindowSizeMsg{Width: 80, Height: 24})
+	v2Command(h, "/version")
+	frame := ansi.Strip(h.m.View().Content)
+	v3Contains(t, frame, "checked 4h ago")
+	v3Contains(t, frame, "pk version --refresh")
+	if strings.Contains(frame, "up to date") {
+		t.Fatal("old notice still promises the app is current")
+	}
+	chatEqual(t, "refresh advice stays local", h.m.State().InFlight, 0)
+}
+
+func TestManualUpdateChatAcceptanceOldHostAdvicePointsToRefresh(t *testing.T) {
+	notice := manualUpdateNotice("update_available", "update_host")
+	notice["app_release"], notice["host_release"] = notice["available_release"], notice["app_release"]
+	notice["available_state"] = "cached"
+	notice["checked_at"] = time.Now().UTC().Add(-5 * time.Minute).Format(time.RFC3339)
+	notice["scope"] = "custom"
+	h := manualUpdateHarness(t, true, notice)
+	h.input(tea.WindowSizeMsg{Width: 260, Height: 32})
+	v3Contains(t, ansi.Strip(h.m.View().Content), "pk version --refresh")
+	v2Command(h, "/version")
+	frame := ansi.Strip(h.m.View().Content)
+	for _, word := range []string{"pk version --refresh", "--project", "--remote", "--repo"} {
+		if strings.Count(frame, word) < 2 {
+			t.Fatalf("missing %q in footer or /version: %s", word, frame)
+		}
+	}
 }

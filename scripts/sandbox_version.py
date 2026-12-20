@@ -22,6 +22,7 @@ from sandbox_version_observe import INCUS_TIMEOUT, INSTANCES, OBSERVE_BUDGET, Ob
 
 DEFAULT_PROJECT, DEFAULT_REPO = "pairtask", "pairtask/pairtask"
 CHAT_BUDGET = 10  # all of the pre-chat observation and publication
+ADVICE_TTL = 5 * 60  # recheck before advising that the app can be left alone
 OPERATOR_SOCKET = "/run/collab-ai-operator/operator.sock"
 
 # The deployment a report is about.
@@ -177,6 +178,16 @@ def open_lookup(scope, network):
         return None
 
 
+def recheck_latest(available, instances, releases):
+    """Only an older cache hit can hide an app update. A previous attempt,
+    successful or not, already spent this report's one latest-release check."""
+    if available["state"] != "cached" or available["age_seconds"] < ADVICE_TTL:
+        return False
+    if app_state(instances, releases) != "known":
+        return False
+    return parse_build(next(iter(releases.values()))) >= parse_build(available["release"])
+
+
 def resolve_metadata(scope, lookup, cache, refresh):
     """Everything that asks GitHub, before the observation the report rests
     on: the latest release, and which release built each image seen now.
@@ -185,7 +196,9 @@ def resolve_metadata(scope, lookup, cache, refresh):
         return latest_release(None, cache, False)
     seen = Observer(scope.project, scope.remote).app()
     available = latest_release(lookup, cache, refresh, [i["architecture"] for i in seen.values() if i["architecture"]])
-    installed_releases(lookup, cache, seen)
+    releases = installed_releases(lookup, cache, seen)
+    if recheck_latest(available, seen, releases):
+        available = latest_release(lookup, cache, True)
     save_cache(scope.repo, cache)
     return available
 
@@ -232,11 +245,23 @@ def age_text(seconds):
     return "checked just now"
 
 
+def needs_refresh(available):
+    return available["state"] == "stale" or (available["age_seconds"] or 0) >= ADVICE_TTL
+
+
+def check_text(data):
+    available = data["available"]
+    text = age_text(available["age_seconds"])
+    if needs_refresh(available):
+        scope = Scope(data["project"], data["remote"], data["repo"])
+        text += ", check now with " + shlex.join(["pairtask", "version", "--refresh"] + scope_flags(scope))
+    return text
+
+
 def summary_line(data):
     app, available = data["app"], data["available"]
     running = build_name(app["release"]) if app["state"] == "known" else "app " + app["state"]
-    text = "version: %s; latest %s (%s)" % (running, build_name(available["release"]),
-                                            age_text(available["age_seconds"]))
+    text = "version: %s; latest %s (%s)" % (running, build_name(available["release"]), check_text(data))
     if data["guidance"]:
         text += "; to update, on this host: " + data["guidance"]
     return text
@@ -248,6 +273,8 @@ def with_commit(name, commit, suffix=""):
 
 def no_step(data):
     if data["update"]["state"] == "current":
+        if needs_refresh(data["available"]):
+            return "no update found at the last successful check"
         return "up to date"
     if data["rollout"] == "unsupported":
         return "no step suggested: pairtask upgrade only takes a local or Colima remote and a project of letters, digits, - and _"
@@ -262,7 +289,7 @@ def lines(data):
     step = data["guidance"] or no_step(data)
     return ["app:       " + with_commit(app_name, app["commit"]),
             "host:      " + with_commit(host_name, host["commit"], ", modified" if host["dirty"] else ""),
-            "available: %s (%s%s)" % (build_name(available["release"]), age_text(available["age_seconds"]), error),
+            "available: %s (%s%s)" % (build_name(available["release"]), check_text(data), error),
             "update:    " + step]
 
 
