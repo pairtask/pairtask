@@ -79,6 +79,33 @@ type ClientConfig struct {
 	Redials bool
 }
 
+// BrokerRefusal is a broker's answer to a hello other than this agent's
+// welcome: another live owner of the agent ID (duplicate_id), a refusal
+// (forbidden) or a frame this client can't use. Dialing again can't fix
+// it while its cause holds.
+type BrokerRefusal struct {
+	Type, Code, Detail string
+}
+
+func (r *BrokerRefusal) Error() string {
+	return fmt.Sprintf("unexpected welcome: type=%s code=%s detail=%s", r.Type, r.Code, r.Detail)
+}
+
+var (
+	// errClosed: this side closed the client; nothing dials for it again.
+	errClosed = errors.New("MCP connection closed")
+	// errInboxOverflow: frames arrived faster than anything drained them,
+	// so some may be missing.
+	errInboxOverflow = errors.New("inbox overflow; connection closed and messages may be missing; drain the inbox and restart the MCP server")
+)
+
+// redialable: a connection that failed with err may be dialed again: the
+// broker went away or the stream broke, rather than a refusal, an overflow
+// or this side closing.
+func redialable(err error) bool {
+	return err != nil && !errors.Is(err, errClosed) && !errors.Is(err, errInboxOverflow) && !errors.As(err, new(*BrokerRefusal))
+}
+
 // Dial registers the agent before returning. The caller must call Close.
 func Dial(ctx context.Context, cfg ClientConfig) (*Client, error) {
 	if err := protocol.ValidateAgentID(cfg.AgentID); err != nil {
@@ -106,7 +133,7 @@ func Dial(ctx context.Context, cfg ClientConfig) (*Client, error) {
 	}
 	if welcome.Type != protocol.TypeWelcome || welcome.AgentID != cfg.AgentID {
 		conn.Close()
-		return nil, fmt.Errorf("unexpected welcome: type=%s code=%s detail=%s", welcome.Type, welcome.Code, welcome.Detail)
+		return nil, &BrokerRefusal{Type: welcome.Type, Code: welcome.Code, Detail: welcome.Detail}
 	}
 	conn.SetDeadline(time.Time{})
 	c := &Client{conn: conn, writeGate: make(chan struct{}, 1), notify: make(chan struct{}, 1), done: make(chan struct{}), readDone: make(chan struct{}),
@@ -154,7 +181,7 @@ func (c *Client) bufferMessage(msg protocol.Message) error {
 	full := len(c.inbox) >= maxInboxMessages || c.inboxBytes+len(data) > maxInboxBytes
 	c.mu.Unlock()
 	if full {
-		return errors.New("inbox overflow; connection closed and messages may be missing; drain the inbox and restart the MCP server")
+		return errInboxOverflow
 	}
 	// Only the read loop adds messages; concurrent consumers can only free space.
 	// Send receipt before exposing the decoded message so agent acknowledgment
@@ -197,7 +224,7 @@ func (c *Client) fail(err error) {
 }
 
 func (c *Client) Close() {
-	c.fail(errors.New("MCP connection closed"))
+	c.fail(errClosed)
 	<-c.readDone
 }
 
