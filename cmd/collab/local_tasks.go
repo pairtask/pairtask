@@ -51,7 +51,10 @@ func readAgentTasks(root fs.FS) *agentTasks {
 		return nil
 	}
 	counts := readTaskCounts(root, agentSlice)
-	if counts == nil || counts.Limit == nil || *counts.Limit == 0 {
+	if counts == nil {
+		return nil
+	}
+	if counts.Limit == nil || *counts.Limit == 0 {
 		return nil
 	}
 	scopes := map[string]string{"users": "user.slice", "container": ""}

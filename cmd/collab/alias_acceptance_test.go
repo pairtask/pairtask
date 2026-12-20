@@ -92,20 +92,23 @@ func aliasComparable(t *testing.T, args []string, output string) string {
 	if args[0] != "status" || !slices.Contains(args, "--json") {
 		return output
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(output), &fields); err != nil {
-		t.Fatal(err)
-	}
+	fields := aliasFields(t, []byte(output))
 	if raw, ok := fields["local_agent_tasks"]; ok {
-		var usage map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &usage); err != nil {
-			t.Fatal(err)
-		}
+		usage := aliasFields(t, raw)
 		normalizeTaskCounts(t, usage)
 		normalizeTaskScopes(t, usage)
 		fields["local_agent_tasks"] = aliasJSON(t, usage)
 	}
 	return string(aliasJSON(t, fields))
+}
+
+func aliasFields(t *testing.T, data json.RawMessage) map[string]json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	return fields
 }
 
 func normalizeTaskScopes(t *testing.T, usage map[string]json.RawMessage) {
@@ -114,15 +117,9 @@ func normalizeTaskScopes(t *testing.T, usage map[string]json.RawMessage) {
 	if !ok {
 		return
 	}
-	var scopes map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &scopes); err != nil {
-		t.Fatal(err)
-	}
+	scopes := aliasFields(t, raw)
 	for key, body := range scopes {
-		var counts map[string]json.RawMessage
-		if err := json.Unmarshal(body, &counts); err != nil {
-			t.Fatal(err)
-		}
+		counts := aliasFields(t, body)
 		normalizeTaskCounts(t, counts)
 		scopes[key] = aliasJSON(t, counts)
 	}
@@ -133,15 +130,20 @@ func normalizeTaskCounts(t *testing.T, usage map[string]json.RawMessage) {
 	t.Helper()
 	for _, field := range []string{"current", "peak", "limit_events"} {
 		if raw, ok := usage[field]; ok {
-			var value int
-			if err := json.Unmarshal(raw, &value); err != nil {
-				t.Fatalf("%s is not an integer: %v", field, err)
-			}
-			if value < 0 {
-				t.Fatalf("%s is negative: %d", field, value)
-			}
+			checkAliasCounter(t, field, raw)
 			usage[field] = json.RawMessage("0")
 		}
+	}
+}
+
+func checkAliasCounter(t *testing.T, field string, raw json.RawMessage) {
+	t.Helper()
+	var value *int
+	if err := json.Unmarshal(raw, &value); err != nil || value == nil {
+		t.Fatalf("%s is not an integer: %s", field, raw)
+	}
+	if *value < 0 {
+		t.Fatalf("%s is negative: %d", field, *value)
 	}
 }
 
