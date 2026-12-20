@@ -17,7 +17,9 @@ type Ask struct {
 	Errors []string        `json:"errors,omitempty"`
 }
 
-// maxLine bounds one request: a window's reads, never a stream.
+// maxLine bounds one request, all of it: the window's reads for one machine
+// (its tools' answers), never a stream. A client keeps what it sends under
+// it, and falls back to the web detail when its reads are larger.
 const maxLine = 8 << 20
 
 // Serve answers asks, one JSON line each, until in ends. One Session per
@@ -51,9 +53,7 @@ func answer(line []byte, session *Session) Answer {
 		return a
 	}
 	peer := Peer(in, ask.Local, session)
-	if in.Contact != nil {
-		a.Epoch = in.Contact.PairingEpoch
-	}
+	a.Epoch = peer.Epoch()
 	a.Rev = Rev(ask.Key, a.Epoch, peer)
 	if ask.Since != "" && ask.Since == a.Rev {
 		a.Unchanged = true
