@@ -19,14 +19,22 @@ type Self struct {
 // Conversation is check_inbox's entry for one machine: its messages,
 // newest first, its agents and what this Mac shares with it.
 type Conversation struct {
-	Contact   string                        `json:"contact"`
-	Name      string                        `json:"name"`
-	Directory []string                      `json:"directory,omitempty"`
-	Shared    []string                      `json:"shared,omitempty"`
-	Unread    int                           `json:"unread"`
-	Fresh     bool                          `json:"fresh"`
-	Warning   string                        `json:"warning,omitempty"`
-	Messages  []protocol.ContactMessageView `json:"messages"`
+	Contact   string   `json:"contact"`
+	Name      string   `json:"name"`
+	Directory []string `json:"directory,omitempty"`
+	Shared    []string `json:"shared,omitempty"`
+	Unread    int      `json:"unread"`
+	Fresh     bool     `json:"fresh"`
+	Warning   string   `json:"warning,omitempty"`
+	Load      *struct {
+		Waiting int `json:"waiting"`
+		Limit   int `json:"limit"`
+	} `json:"inbox,omitempty"`
+	Held *struct {
+		Queued int        `json:"queued"`
+		Since  *time.Time `json:"since"`
+	} `json:"held,omitempty"`
+	Messages []protocol.ContactMessageView `json:"messages"`
 }
 
 // Space is one of pairbook_spaces' pins.
