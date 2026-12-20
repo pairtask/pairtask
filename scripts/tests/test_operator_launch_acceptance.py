@@ -23,24 +23,30 @@ class Incus:
         self.calls = []
         self.hung = set()
         self.projects = []
+        self.instances = {}
 
     def __call__(self, command, **options):
         self.calls.append((command, options.get("timeout")))
         args = command[3:] if command[1] == "--project" else command[1:]
-        if args[0] == self.fail or args[0] in self.hung or " ".join(args[:2]) in self.hung:
+        if args[0] == self.fail or self.hung.intersection((args[0], " ".join(args[:2]))):
             raise subprocess.TimeoutExpired(command, options.get("timeout"))
-        output = "[]"
-        if args[:2] == ["project", "list"]:
-            output = json.dumps(self.projects)
-        if args[0] == "list" and self.fail == "start" and not self.scratch():
-            output = '[{"name":"operator","status":"Stopped"}]'
-        if args[0] == "info":
-            output = "Name: operator\nStatus: STOPPED\n"
-        if args[0] == "console":
-            output = "earliest " + "x" * 64000 + "\n\x1b[31mfinal boot line\n"
+        output = self.response(command[2], args)
         if options.get("stdout") not in (None, subprocess.PIPE):
             options["stdout"].write(output.encode())
         return subprocess.CompletedProcess(command, 0, output if options.get("text") else output.encode())
+
+    def response(self, project, args):
+        if args[:2] == ["project", "list"]:
+            return json.dumps(self.projects)
+        if args[0] == "init":
+            self.instances[project] = [{"name": args[2].split(":")[1], "status": "Stopped"}]
+        if args[0] == "list":
+            return json.dumps(self.instances.get(project, []))
+        if args[0] == "info":
+            return "Name: operator\nStatus: STOPPED\n"
+        if args[0] == "console":
+            return "earliest " + "x" * 64000 + "\n\x1b[31mfinal boot line\n"
+        return "[]"
 
     def step(self, word):
         return [(cmd, limit) for cmd, limit in self.calls if word in cmd]
