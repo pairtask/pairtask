@@ -19,6 +19,9 @@ import (
 
 const buildTagPrefix = "workspace-v0.0.0-build."
 
+// Match the host's ADVICE_TTL even when a fresh notice ages in an open chat.
+const updateAdviceTTL = 5 * time.Minute
+
 // setUpdateNotice installs a snapshot's notice: none from an older broker,
 // or before the host reported one.
 func (m *Model) setUpdateNotice(snap *protocol.OperatorSnapshot) {
@@ -39,6 +42,10 @@ func (m *Model) updateReminder() string {
 	if n == nil || n.Action == protocol.UpdateActionNone {
 		return ""
 	}
+	now := time.Now()
+	if refreshDue(n, now) {
+		return bandWarn.Render("update") + bandStyle.Render(" · "+refreshStep(n)+" · "+checkedText(n, now))
+	}
 	head := "update: " + buildName(n.AvailableRelease) + " available"
 	switch {
 	case n.State == protocol.UpdateMixed:
@@ -47,6 +54,26 @@ func (m *Model) updateReminder() string {
 		head += " (running " + shortName(buildName(n.AppRelease)) + ")"
 	}
 	return bandWarn.Render(head) + bandStyle.Render(" · "+hostStep(n))
+}
+
+func refreshDue(n *protocol.UpdateNotice, now time.Time) bool {
+	if n.AvailableState == protocol.AvailableStale {
+		return true
+	}
+	// A known app upgrade remains actionable as a successful check ages.
+	if n.Action == protocol.UpdateActionUpgradeApp {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, n.CheckedAt)
+	return err == nil && now.Sub(at) >= updateAdviceTTL
+}
+
+func refreshStep(n *protocol.UpdateNotice) string {
+	step := "host: pk version --refresh"
+	if n.Scope == protocol.ScopeCustom {
+		step += " with the same --project/--remote/--repo"
+	}
+	return step
 }
 
 // hostStep is the fixed words for the notice's action.
@@ -77,17 +104,23 @@ func (m *Model) versionLine(now time.Time) string {
 	if n == nil {
 		return "version: not reported yet (run pk version on the host)"
 	}
-	parts := []string{"version: app " + appVersion(n), "host " + orUnknown(buildName(n.HostRelease)),
-		"latest " + orUnknown(buildName(n.AvailableRelease)) + " (" + checkedText(n, now) + ")"}
-	switch {
-	case n.Action != protocol.UpdateActionNone:
-		parts = append(parts, hostStep(n))
-	case n.State == protocol.UpdateCurrent:
-		parts = append(parts, "up to date")
-	default:
-		parts = append(parts, "no step suggested; pk version on the host has details")
+	parts := []string{"app " + appVersion(n), "host " + orUnknown(buildName(n.HostRelease))}
+	latest := "latest " + orUnknown(buildName(n.AvailableRelease))
+	checked := checkedText(n, now)
+	if refreshDue(n, now) {
+		// Put the age and command first so both fit in an 80-column terminal.
+		return "version: " + checked + " · " + refreshStep(n) + " · " + strings.Join(append(parts, latest), " · ")
 	}
-	return strings.Join(parts, " · ")
+	latest += " (" + checked + ")"
+	if n.Action != protocol.UpdateActionNone {
+		// The draft or a panel can hide the footer. Keep the step in view here.
+		return "version: " + latest + " · " + hostStep(n) + " · " + strings.Join(parts, " · ")
+	}
+	advice := "no step suggested; pk version on the host has details"
+	if n.State == protocol.UpdateCurrent {
+		advice = "up to date"
+	}
+	return "version: " + strings.Join(append(parts, latest, advice), " · ")
 }
 
 func appVersion(n *protocol.UpdateNotice) string {

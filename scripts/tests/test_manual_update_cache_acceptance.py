@@ -6,6 +6,7 @@ import json
 import os
 import runpy
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -35,6 +36,12 @@ class ManualUpdateCacheAcceptance(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("version:", output.getvalue())
         self.assertNotIn("up to date", output.getvalue().lower())
+        return output.getvalue()
+
+    def test_old_summary_points_to_an_online_check_without_making_one(self):
+        summary = self.summary_with_cache({"latest": {"tag": NEW, "checked_at": time.time() - 14400}})
+        self.assertIn("checked 4h ago", summary)
+        self.assertIn("pairtask version --refresh", summary)
 
     def test_cached_tag_without_a_check_time_is_discarded(self):
         self.summary_with_cache({"latest": {"tag": NEW}})
