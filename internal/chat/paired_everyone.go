@@ -315,6 +315,7 @@ func (m *Model) clearSentContactDraft(op *contactOp) {
 type draftSlot struct {
 	epoch  int64
 	legacy bool
+	mixed  []bool // pasted runes in an otherwise typed draft, including while parked
 }
 
 // noteDraft keeps what the shown ⇄ draft was begun under, and moves a

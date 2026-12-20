@@ -29,25 +29,29 @@ func (l *commandLine) set(value string) {
 	l.pasted = make([]bool, len([]rune(l.input.Value())))
 }
 
-// track marks the one region an edit changed: the runes before it and after
-// it keep their marks, the runes it inserted take the edit's.
 func (l *commandLine) track(before string, pasted bool) {
-	old, now := []rune(before), []rune(l.input.Value())
-	if len(l.pasted) != len(old) { // never out of step: unknown text is pasted
-		l.pasted = filled(len(old), true)
+	old := []rune(before)
+	l.pasted = editMarks(l.pasted, old, []rune(l.input.Value()), pasted, len(old))
+}
+
+// editMarks marks the one region an edit changed: the runes before it and after
+// it keep their marks, the runes it inserted take the edit's.
+func editMarks(previous []bool, old, now []rune, pasted bool, headLimit int) []bool {
+	if len(previous) != len(old) { // never out of step: unknown text is pasted
+		previous = filled(len(old), true)
 	}
 	head := 0
-	for head < len(old) && head < len(now) && old[head] == now[head] {
+	for head < min(headLimit, len(old), len(now)) && old[head] == now[head] {
 		head++
 	}
 	tail := 0
-	for tail < len(old)-head && tail < len(now)-head && old[len(old)-1-tail] == now[len(now)-1-tail] {
+	for tail < min(len(old), len(now))-head && old[len(old)-1-tail] == now[len(now)-1-tail] {
 		tail++
 	}
 	marks := make([]bool, 0, len(now))
-	marks = append(marks, l.pasted[:head]...)
+	marks = append(marks, previous[:head]...)
 	marks = append(marks, filled(len(now)-head-tail, pasted)...)
-	l.pasted = append(marks, l.pasted[len(old)-tail:]...)
+	return append(marks, previous[len(old)-tail:]...)
 }
 
 func filled(n int, v bool) []bool {
