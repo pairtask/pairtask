@@ -16,6 +16,7 @@ const (
 	spanBold
 	spanItalic
 	spanUnderline
+	spanLink
 )
 
 // span is a styled byte range of the plain text.
@@ -27,9 +28,10 @@ type span struct {
 // inline is a line's plain text (markers removed, controls escaped) with its
 // styled spans and a map from plain byte offsets back to the source line.
 type inline struct {
-	plain string
-	spans []span
-	orig  []int // orig[i] is the source offset of plain byte i; len(plain) entries plus one
+	plain     string
+	spans     []span
+	orig      []int // orig[i] is the source offset of plain byte i; len(plain) entries plus one
+	linkLimit int   // maximum bytes to repeat in a hyperlink on each visual row
 }
 
 // marker is an inline delimiter and how it closes.
@@ -39,8 +41,10 @@ type marker struct {
 	word        bool // only at word boundaries (the underscore forms)
 }
 
+var codeMarker = marker{"`", "`", spanCode, false}
+
 var markers = []marker{
-	{"`", "`", spanCode, false},
+	codeMarker,
 	{"**", "**", spanBold, false},
 	{"__", "__", spanBold, true},
 	{"<u>", "</u>", spanUnderline, false},
@@ -76,9 +80,12 @@ type inlineParser struct {
 func (p *inlineParser) step(i int) int {
 	c := cursor{src: p.src, at: i}
 	if p.parse {
+		if end := p.linkAt(i, segment{0, len(p.src)}); end > i {
+			return end
+		}
 		if m, end := c.openingMarker(); m != nil {
 			start := p.plain.Len()
-			p.append(segment{i + len(m.open), end})
+			p.appendStyled(segment{i + len(m.open), end}, m.kind)
 			p.in.spans = append(p.in.spans, span{start: start, end: p.plain.Len(), kind: m.kind})
 			return end + len(m.close)
 		}
@@ -86,6 +93,29 @@ func (p *inlineParser) step(i int) int {
 	size := c.runeLen()
 	p.append(segment{i, i + size})
 	return i + size
+}
+
+// Nested styles stay literal. Allow links in emphasis, while keeping any
+// code it contains untouched, including the backticks.
+func (p *inlineParser) appendStyled(body segment, kind spanKind) {
+	raw := p.src[body.from:body.to]
+	if kind == spanCode || !strings.Contains(raw, ":") {
+		p.append(body)
+		return
+	}
+	for i := body.from; i < body.to; {
+		c := cursor{src: p.src[:body.to], at: i}
+		if end := p.linkAt(i, body); end > i {
+			i = end
+			continue
+		}
+		next := i + c.runeLen()
+		if end := codeMarker.closes(c); end > 0 {
+			next = end + len(codeMarker.close)
+		}
+		p.append(segment{i, next})
+		i = next
+	}
 }
 
 // segment is a byte range [from, to) of a string.
@@ -206,7 +236,7 @@ func (in inline) styleAt(seg segment, base lipgloss.Style) (int, lipgloss.Style)
 	for _, s := range in.spans {
 		switch {
 		case s.start <= seg.from && seg.from < s.end:
-			style = spanStyle(s.kind, style)
+			style = in.spanStyle(s, style)
 			next = min(next, s.end)
 		case s.start > seg.from:
 			next = min(next, s.start)
@@ -215,8 +245,16 @@ func (in inline) styleAt(seg segment, base lipgloss.Style) (int, lipgloss.Style)
 	return next, style
 }
 
-func spanStyle(kind spanKind, base lipgloss.Style) lipgloss.Style {
-	switch kind {
+func (in inline) spanStyle(s span, base lipgloss.Style) lipgloss.Style {
+	switch s.kind {
+	case spanLink:
+		target := in.plain[s.start:s.end]
+		// Ultraviolet's ReadLink splits on every semicolon. Keep the
+		// exact URL visible without promising a broken hyperlink.
+		if len(target) > in.linkLimit || strings.Contains(target, ";") {
+			return base
+		}
+		return base.Underline(true).Hyperlink(target)
 	case spanCode:
 		return base.Foreground(codeStyle.GetForeground())
 	case spanBold:

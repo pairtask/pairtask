@@ -10,7 +10,7 @@ import (
 
 // Message text is rendered with a small, fixed subset of Markdown: headings,
 // list items with a hanging indent, pipe tables, fenced code, and inline
-// `code`, **bold** / __bold__, *italic* / _italic_ and <u>underline</u>.
+// links, `code`, **bold** / __bold__, *italic* / _italic_ and <u>underline</u>.
 // Markers that don't balance within a line stay literal; nothing else is
 // interpreted. Every source line keeps one logical line number (src), so
 // resize anchors and /find offsets still point into the original text.
@@ -156,13 +156,20 @@ func (f *formatter) listLead(marker string) lead {
 	return lead{first: first, rest: strings.Repeat(" ", ansi.StringWidth(first)), skip: len(marker)}
 }
 
+func (f *formatter) inline(text string) inline {
+	in := inlineSpans(text)
+	if f.b.links {
+		in.linkLimit = 2083 // OSC 8 URI limit in VTE and iTerm2
+	}
+	return in
+}
+
 // styledLine wraps the plain text of a line and prefixes the visual rows with
 // the lead; col offsets point into the source line, marker included.
 func (f *formatter) styledLine(text string, l lead, base lipgloss.Style) {
-	in := inlineSpans(text)
+	in := f.inline(text)
 	avail := max(1, f.width-len(body)-ansi.StringWidth(l.first))
-	parts := wrap(in.plain, avail)
-	cursor := wrapCursor{text: in.plain}
+	cursor, parts := in.wrapAt(avail)
 	for i, part := range parts {
 		at, gap := cursor.take(part)
 		prefix := l.rest
