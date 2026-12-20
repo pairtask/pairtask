@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -53,7 +52,7 @@ func (c *LazyClient) DelegateListener(ctx context.Context) (ListenerGrant, error
 		return ListenerGrant{}, err
 	}
 	if c.closed {
-		return ListenerGrant{}, errors.New("MCP connection closed")
+		return ListenerGrant{}, errClosed
 	}
 	return c.replaceDelegation(client)
 }

@@ -340,12 +340,21 @@ released from the fallback queue only after the broker confirms this session's
   errors are never evicted. Healthy delivery needs no periodic `receive`
   drains.
 - **`listener_status`:** reports `inactive`, `listening_delivery_unconfirmed`,
-  `disconnected`, or `stopped`, session ID, submission counts, buffered
-  frame/byte counts, and `receipts_dropped`.
+  `reconnecting`, `disconnected`, or `stopped`, session ID, submission counts,
+  buffered frame/byte counts, and `receipts_dropped`.
 - **Disconnects and limits:** overflow, failed host submission (5 s deadline),
   or broker disconnect stops the listener and logs to stderr. There is no
   silent reconnect; restart with the same agent ID to replay unacknowledged
-  durable messages. The App Server proxy accepts host frames up to 32 MiB (peer
+  durable messages. A Desktop session (Claude, or managed Codex with
+  `--redial`), whose agent socket moves when Desktop updates or another copy
+  takes the node over, reconnects by itself after a lost broker connection:
+  it waits 1 s, doubling up to 30 s, between attempts, then submits one
+  `error` frame with code `listener_gap` naming the gap before any replayed
+  message. A replayed message is not submitted again while its ID is still in
+  the listener's fallback copy; one already drained with `receive` or
+  `wait_reply` before the broker confirmed its acknowledgment can arrive
+  again. `duplicate_id`, `forbidden`, overflow, a failed host submission or
+  closing the session still stop it. The App Server proxy accepts host frames up to 32 MiB (peer
   frames remain 1 MiB).
 
 ## Validation and host references

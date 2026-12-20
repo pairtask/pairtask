@@ -48,6 +48,9 @@ that peer messages were discarded. Unknown/null metrics are not zero.
 - On disconnect, notification failure, or message/error overflow, report the
   fault and retain unresolved IDs. A working manual fallback can inspect retained
   messages; use [manual recovery](manual.md) without creating a second owner.
+- A Desktop session reconnects by itself after its broker restarts and then
+  submits one `error` frame with code `listener_gap` saying when the gap was;
+  check `receive` for anything from that window. No restart is needed.
 - Process restart with the same logical ID can recover accepted, unacknowledged
   durable messages. Ephemeral frames need not replay. Recovery does not repeat
   already completed actions and does not restore the model conversation by itself.
