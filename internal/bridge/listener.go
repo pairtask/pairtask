@@ -128,7 +128,7 @@ func (l *Listener) read(c *Client) error {
 		if err != nil {
 			return err
 		}
-		if err := l.deliver(inbox.Messages); err != nil {
+		if err := l.submit(c, inbox.Messages); err != nil {
 			return err
 		}
 		if inbox.Connected {
@@ -146,7 +146,28 @@ func (l *Listener) read(c *Client) error {
 	}
 }
 
+// submit gives the host what c read. A summary receipt that finds c lost
+// doesn't stop a redialing listener: reading c on drains what it still
+// holds, then shows the gap.
+func (l *Listener) submit(c *Client, messages []protocol.Message) error {
+	err := l.deliverFrom(c, messages)
+	var gap *connectionGap
+	if l.redials && errors.As(err, &gap) {
+		return nil
+	}
+	return err
+}
+
+// deliver submits messages, a summary's receipt going to the connection
+// the listener has now.
 func (l *Listener) deliver(messages []protocol.Message) error {
+	return l.deliverFrom(nil, messages)
+}
+
+// deliverFrom submits messages read from c, nil for the connection the
+// listener has now: a summary's receipt goes back on c, never on a
+// connection that replaced it.
+func (l *Listener) deliverFrom(c *Client, messages []protocol.Message) error {
 	for _, msg := range messages {
 		if l.replayed(msg) {
 			continue // the host was given it before the gap
@@ -168,7 +189,7 @@ func (l *Listener) deliver(messages []protocol.Message) error {
 		l.status.Submitted++
 		l.status.LastMessageID = msg.MessageID
 		l.mu.Unlock()
-		if err := l.reportSummary(msg); err != nil {
+		if err := l.reportSummary(c, msg); err != nil {
 			return err
 		}
 	}
@@ -182,17 +203,34 @@ var unpublished = map[string]bool{protocol.TypeAck: true, protocol.TypeAttention
 // reportSummary tells the broker the host was shown a DND summary (#422),
 // only after it was: the broker then stops owing it. The receipt names
 // the generation and nothing else; it acknowledges no message.
-func (l *Listener) reportSummary(msg protocol.Message) error {
+// The receipt goes on from, the connection that read the summary (nil for
+// the one the listener has now); one it finds lost is a *connectionGap.
+func (l *Listener) reportSummary(from *Client, msg protocol.Message) error {
 	if msg.Type != protocol.TypeAttentionSummary || msg.AttentionSummary == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(l.ctx, ioTimeout)
 	defer cancel()
-	c, err := l.connection(ctx)
+	c, err := l.receiptConnection(ctx, from)
 	if err != nil {
 		return err
 	}
-	return c.writeFrame(ctx, protocol.Message{Type: protocol.TypeAttentionSubmitted, AttentionGeneration: msg.AttentionSummary.Generation})
+	err = c.writeFrame(ctx, protocol.Message{Type: protocol.TypeAttentionSubmitted, AttentionGeneration: msg.AttentionSummary.Generation})
+	if err == nil || from == nil {
+		return err
+	}
+	if lost := c.connectionError(); lost != nil {
+		return &connectionGap{cause: lost}
+	}
+	return err
+}
+
+// receiptConnection is from, or the listener's connection now for nil.
+func (l *Listener) receiptConnection(ctx context.Context, from *Client) (*Client, error) {
+	if from != nil {
+		return from, nil
+	}
+	return l.connection(ctx)
 }
 
 // quiet: the broker says this message must not interrupt (#422). A

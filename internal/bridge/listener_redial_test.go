@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -265,4 +266,65 @@ func TestPlainListenerStillNeedsARestart(t *testing.T) {
 	assertEqual(t, "says to restart", strings.Contains(status.Error, "restart required"), true)
 	time.Sleep(10 * redialFirst)
 	assertEqual(t, "no redial", l.Status().State, "disconnected")
+}
+
+// heldPublisher holds the host's submission of a DND summary until let
+// goes, as a slow host would; everything else passes at once.
+type heldPublisher struct {
+	testPublisher
+	summary chan struct{} // closed once the summary waits
+	let     chan struct{}
+	once    sync.Once
+}
+
+func (p *heldPublisher) Publish(ctx context.Context, msg protocol.Message) error {
+	if msg.Type == protocol.TypeAttentionSummary {
+		p.once.Do(func() { close(p.summary) })
+		<-p.let
+	}
+	return p.testPublisher.Publish(ctx, msg)
+}
+
+// The broker goes away while the host is shown a DND summary: its receipt
+// must not go to a connection a tool opened since, and the lost connection
+// is a gap to reconnect after, not the end of the listener.
+func TestRedialingListenerSummaryReceiptAfterTheBrokerWent(t *testing.T) {
+	quickRedial(t, 20*time.Millisecond)
+	socket := crashSocket(t)
+	stop := startCrashBroker(t, socket)
+	p := &heldPublisher{testPublisher: testPublisher{messages: make(chan protocol.Message, 8)},
+		summary: make(chan struct{}), let: make(chan struct{})}
+	l, _ := redialingListener(t, socket, "desk", p)
+	l.LazyClient.gate <- struct{}{}
+	old := l.LazyClient.client
+	l.LazyClient.release()
+	// The summary arrives as the broker sends one: read by the listener.
+	summary := protocol.Message{Type: protocol.TypeAttentionSummary, AttentionSummary: &protocol.AttentionSummary{Generation: 7}}
+	requireNoError(t, old.bufferMessage(summary))
+	<-p.summary
+	stop()
+	<-old.readDone
+	startCrashBroker(t, socket)
+	// A tool registers the session again while the host still holds it.
+	_, err := l.LazyClient.ReadStatus(context.Background(), "")
+	if err != nil {
+		_, err = l.LazyClient.ReadStatus(context.Background(), "")
+	}
+	requireNoError(t, err)
+	l.LazyClient.gate <- struct{}{}
+	replacement := l.LazyClient.client
+	l.LazyClient.release()
+	close(p.let)
+	assertEqual(t, "the summary reached the host", (<-p.messages).Type, protocol.TypeAttentionSummary)
+	assertEqual(t, "the tool's connection is untouched", replacement.connectionError(), error(nil))
+	// The listener's own reading saw the loss and comes back on its own.
+	awaitListenerState(t, l, "listening_delivery_unconfirmed")
+	assertEqual(t, "the gap notice", awaitPublished(t, &p.testPublisher).Code, CodeListenerGap)
+	// The receipt on the lost connection is a gap, which only a redialing
+	// listener reads on from.
+	var gap *connectionGap
+	err = l.deliverFrom(old, []protocol.Message{summary})
+	if !errors.As(err, &gap) {
+		t.Fatalf("a receipt on the lost connection: %v, want a connection gap", err)
+	}
 }
