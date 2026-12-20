@@ -237,7 +237,7 @@ func (s relaySlots) keep(ctx context.Context, spaceID string) {
 		return
 	}
 	if next.open() {
-		s.h.relays.opened(spaceID, time.Now())
+		s.h.relayOpened(spaceID, next.relay)
 	}
 	s.live[spaceID] = next
 }

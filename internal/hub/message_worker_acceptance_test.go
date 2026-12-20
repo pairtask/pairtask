@@ -150,6 +150,12 @@ func TestMessageWorkerAcceptanceStartTickBackoffAndExplicitWake(t *testing.T) {
 	tick <- time.Unix(seconds.Load(), 0)
 	awaitMessageWorkerDial(t, started)
 	awaitMessageFailures(t, h, key, 3)
+	// The third timeout defers the next attempt for four minutes. Missing
+	// two minutes of ticks (e.g. sleep) should allow one earlier attempt.
+	seconds.Add(2 * 60)
+	tick <- time.Unix(seconds.Load(), 0)
+	awaitMessageWorkerDial(t, started)
+	awaitMessageFailures(t, h, key, 4)
 	select {
 	case extra := <-started:
 		t.Fatalf("unexpected extra dial %s", extra)
