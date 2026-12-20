@@ -499,6 +499,7 @@ func (m *Model) runPicked() tea.Cmd {
 // key routes a key press: global keys, then the help panel, then the
 // command line, then the draft.
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
+	msg = m.pagingShortcut(msg)
 	if m.consent != nil { // the held-request preview takes every key first (#293)
 		return m.consentKey(msg)
 	}
@@ -518,6 +519,30 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.panelKey(msg)
 	}
 	return m.editorKey(msg)
+}
+
+// On compact keyboards, Shift+arrows can page without Fn. Keep them
+// available for selecting text whenever the editor has a draft to select.
+// Translate before routing so a modal preview still owns its own scrolling.
+func (m *Model) pagingShortcut(msg tea.KeyPressMsg) tea.KeyPressMsg {
+	const locks = tea.ModCapsLock | tea.ModNumLock | tea.ModScrollLock
+	if msg.Mod&^locks != tea.ModShift || m.editingDraftText() {
+		return msg
+	}
+	switch msg.Code {
+	case tea.KeyUp:
+		return tea.KeyPressMsg{Code: tea.KeyPgUp}
+	case tea.KeyDown:
+		return tea.KeyPressMsg{Code: tea.KeyPgDown}
+	}
+	return msg
+}
+
+func (m *Model) editingDraftText() bool {
+	if m.panel != nil || m.consent != nil {
+		return false
+	}
+	return m.compose.cmd == nil && !m.compose.draftEmpty()
 }
 
 // globalKeys act in every input mode.

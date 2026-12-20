@@ -156,6 +156,7 @@ var commands = []command{
 	{name: "reply", aliases: []string{"r"}, usage: "[#n|cancel]", help: "reply to a received message", check: replyArg, run: (*Model).replyRun, available: (*Model).hasReceived},
 	{name: "ack", usage: "[#n|all|from id]", help: "acknowledge: pick one, #n, all, or from one agent (received, not approval)", check: ackArg, run: (*Model).ackCommand, available: (*Model).hasReceived},
 	{name: "history", help: "load older messages", check: noArgs, run: (*Model).historyCommand},
+	{name: "bottom", help: "return to the newest message", check: noArgs, run: (*Model).bottomCommand},
 	{name: "chat", usage: `all|id|@a @b|"id"|["a","b"]`, help: "switch conversation: all, an agent, a group of agents, or JSON for any IDs", check: chatArg, run: (*Model).chatCommand},
 	{name: "rooms", usage: "[NAME | open NAME | NAME add @a | NAME add-person MACHINE | NAME remove @a | NAME delete | post NAME TEXT | leave NAME]", help: "rooms: list, open (creating) a room's tab, add or remove agents and people, delete a room; in a paired machine's tab, post to or leave a room of its; in a team space's tab also its groups' rooms: groups, offer GROUP ROOM, unoffer GROUP", check: roomsArg, run: (*Model).roomsCommand},
 	{name: "pair", usage: "[open | status | cancel | accept KEY | reject KEY | redeem HOST:PORT CODE [NAME] | settle [ID]]", help: "experimental pairing: open or cancel an invitation code, decide requests, redeem another workspace's code", check: pairArg, run: (*Model).pairCommand, secret: true},
