@@ -184,8 +184,9 @@ replacing the draft. The receiver's actual sharing checks are unchanged.
 ## Commands
 
 After an upgrade, the first chat you open shows the changes for the
-installed chat version when it includes a summary. If you have another
-panel open when chat connects, the summary waits until you close it.
+installed chat version when it includes a summary. If you started a
+draft or opened a command or panel before chat connected, the summary
+waits until you finish.
 Press Esc to close the summary, start typing to return to your draft,
 or use PgUp and PgDn to scroll.
 `/version` reopens the summary alongside the host's version report.

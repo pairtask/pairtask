@@ -12,18 +12,28 @@ const panelRelease = "release"
 
 func (m *Model) openedRelease() {
 	opened := m.opts.Release.Opened
-	if opened == nil || !m.baseline || m.tooSmall() {
+	if opened == nil || !m.baseline {
 		return
 	}
-	// A panel opened during connection keeps its place. Only record the
-	// launch once the summary can be shown, or /version already opened it.
-	if m.panel != nil && m.panel.kind != panelRelease {
+	if !m.canShowRelease() {
 		return
 	}
 	m.opts.Release.Opened = nil
 	if opened() && m.panel == nil {
 		m.showRelease()
 	}
+}
+
+func (m *Model) canShowRelease() bool {
+	if m.tooSmall() || m.compose.cmd != nil {
+		return false
+	}
+	// A manual /version already showed the summary. Leave other panels
+	// and a draft started during connection in control of their keys.
+	if m.panel != nil {
+		return m.panel.kind == panelRelease
+	}
+	return m.compose.draftEmpty()
 }
 
 func (m *Model) showRelease() {
