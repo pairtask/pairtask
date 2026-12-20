@@ -23,6 +23,7 @@ type Session struct {
 	inbox    map[string]keptInbox
 	keys     map[string]keptKeys
 	members  map[string]json.RawMessage // each space's last good pairbook_members
+	agents   json.RawMessage            // the last good agents_status
 }
 
 // keptKeys is a machine's last good person_keys read, for its pairing.
@@ -44,11 +45,23 @@ func (s *Session) fill(in PeerInputs) PeerInputs {
 	defer s.mu.Unlock()
 	if in.Self.Identity != "" && in.Self.Identity != s.identity {
 		// Another identity: nothing kept carries over.
-		s.identity, s.book, s.contacts, s.inbox, s.keys, s.members = in.Self.Identity, nil, nil, nil, nil, nil
+		s.identity, s.book, s.contacts, s.inbox, s.keys, s.members, s.agents = in.Self.Identity, nil, nil, nil, nil, nil, nil
 	}
 	in = s.fillBook(in)
 	in = s.fillContacts(in)
+	in = s.fillAgents(in)
 	return s.fillInbox(in)
+}
+
+// fillAgents keeps a good agents_status; a failed one is lent the last, as
+// the window keeps the agents it last read.
+func (s *Session) fillAgents(in PeerInputs) PeerInputs {
+	if in.Agents != nil {
+		s.agents = in.Agents
+	} else if in.failedRead("agents_status") {
+		in.Agents = s.agents
+	}
+	return in
 }
 
 func (s *Session) fillBook(in PeerInputs) PeerInputs {
