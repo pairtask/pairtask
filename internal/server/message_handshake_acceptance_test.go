@@ -70,12 +70,13 @@ func TestMessageAdmissionAcceptanceHandshakeCapAndRecovery(t *testing.T) {
 		raw.Close()
 	}
 	awaitAdmissionSlots(t, p.handshakes, 0)
+	id := messageIdentity(t)
 	raw, err := net.Dial("unix", p.socketPath)
 	operatorNoError(t, err)
 	defer raw.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	conn, err := firstcontact.Client(ctx, raw, messageIdentity(t), time.Now)
+	conn, err := firstcontact.Client(ctx, raw, id, time.Now)
 	operatorNoError(t, err)
 	defer conn.Close()
 }
