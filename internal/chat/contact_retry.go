@@ -56,10 +56,13 @@ func scheduledRetry(s protocol.ContactSyncView) time.Time {
 	return time.Time{}
 }
 
-// The reply acknowledges a request, not a recovery. A live link announces
+// The reply says only whether a round was requested. A live link announces
 // itself. Read the schedule once after the round as a failure can be quiet.
 func (m *Model) contactRetryResult(req pendingRequest, resp protocol.Message) tea.Cmd {
-	if resp.Type != protocol.TypeOperatorContactResult || resp.ContactSync == nil || !resp.ContactSync.Requested {
+	if resp.Type != protocol.TypeOperatorContactResult || resp.ContactSync == nil {
+		return nil
+	}
+	if !resp.ContactSync.Requested {
 		return nil
 	}
 	tick := retrySchedule{contact: req.ids[0], gen: m.gen}
@@ -72,10 +75,13 @@ type retrySchedule struct {
 }
 
 func (m *Model) readRetrySchedule(tick retrySchedule) tea.Cmd {
-	if m.ready() && tick.gen == m.gen && m.conv.selected == contactKey(tick.contact) {
-		return m.pairingChanged()
+	if !m.ready() || tick.gen != m.gen {
+		return nil
 	}
-	return nil
+	if m.conv.selected != contactKey(tick.contact) {
+		return nil
+	}
+	return m.pairingChanged()
 }
 
 func retryTime(s protocol.ContactSyncView) string {
