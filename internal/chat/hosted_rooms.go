@@ -78,7 +78,10 @@ func (m *Model) listedHosted(k viewKey) []string {
 // copies that came.
 func (m *Model) knowsHosted(k viewKey) bool {
 	c, paired := m.contact(k.contact)
-	if !paired || !c.Confirmed || unpairedHere(c) || c.State == "unpaired" {
+	if !paired || !c.Confirmed {
+		return false
+	}
+	if unpairedHere(c) || c.State == "unpaired" {
 		return false
 	}
 	list, ok := m.hosted[k.contact]
