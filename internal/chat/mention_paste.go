@@ -23,16 +23,16 @@ func (c *composer) trackDraft(before string, paste bool) {
 	if c.pasted || before == after {
 		return
 	}
-	old, now := []rune(before), []rune(after)
+	edit := textEdit{before: []rune(before), after: []rune(after)}
 	if c.slot.mixed == nil {
-		c.slot.mixed = make([]bool, len(old))
+		c.slot.mixed = make([]bool, len(edit.before))
 	}
 	// If two adjacent words are identical, the unchanged prefix cannot
 	// extend past the insertion. The cursor is just after the edit.
 	offset, head := c.lineToCursor(after)
 	cursor := utf8.RuneCountInString(after[:offset]) + len(head)
-	start := cursor - max(0, len(now)-len(old))
-	c.slot.mixed = editMarks(c.slot.mixed, old, now, paste, start)
+	start := cursor - max(0, len(edit.after)-len(edit.before))
+	c.slot.mixed = edit.marks(c.slot.mixed, paste, start)
 	if !slices.Contains(c.slot.mixed, true) {
 		c.slot.mixed = nil
 	}

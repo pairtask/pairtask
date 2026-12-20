@@ -30,13 +30,19 @@ func (l *commandLine) set(value string) {
 }
 
 func (l *commandLine) track(before string, pasted bool) {
-	old := []rune(before)
-	l.pasted = editMarks(l.pasted, old, []rune(l.input.Value()), pasted, len(old))
+	edit := textEdit{before: []rune(before), after: []rune(l.input.Value())}
+	l.pasted = edit.marks(l.pasted, pasted, len(edit.before))
 }
 
-// editMarks marks the one region an edit changed: the runes before it and after
-// it keep their marks, the runes it inserted take the edit's.
-func editMarks(previous []bool, old, now []rune, pasted bool, headLimit int) []bool {
+// A single edit to the command line or draft.
+type textEdit struct {
+	before, after []rune
+}
+
+// The unchanged prefix and suffix keep their marks. Inserted runes take
+// the edit's mark. A known cursor position can limit the prefix length.
+func (edit textEdit) marks(previous []bool, pasted bool, headLimit int) []bool {
+	old, now := edit.before, edit.after
 	if len(previous) != len(old) { // never out of step: unknown text is pasted
 		previous = filled(len(old), true)
 	}
