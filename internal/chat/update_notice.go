@@ -111,16 +111,16 @@ func (m *Model) versionLine(now time.Time) string {
 		// Put the age and command first so both fit in an 80-column terminal.
 		return "version: " + checked + " · " + refreshStep(n) + " · " + strings.Join(append(parts, latest), " · ")
 	}
-	parts = append(parts, latest+" ("+checked+")")
-	switch {
-	case n.Action != protocol.UpdateActionNone:
-		parts = append(parts, hostStep(n))
-	case n.State == protocol.UpdateCurrent:
-		parts = append(parts, "up to date")
-	default:
-		parts = append(parts, "no step suggested; pk version on the host has details")
+	latest += " (" + checked + ")"
+	if n.Action != protocol.UpdateActionNone {
+		// The draft or a panel can hide the footer. Keep the step in view here.
+		return "version: " + latest + " · " + hostStep(n) + " · " + strings.Join(parts, " · ")
 	}
-	return "version: " + strings.Join(parts, " · ")
+	advice := "no step suggested; pk version on the host has details"
+	if n.State == protocol.UpdateCurrent {
+		advice = "up to date"
+	}
+	return "version: " + strings.Join(append(parts, latest, advice), " · ")
 }
 
 func appVersion(n *protocol.UpdateNotice) string {

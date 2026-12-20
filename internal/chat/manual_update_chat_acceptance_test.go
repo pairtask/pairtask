@@ -148,6 +148,14 @@ func TestManualUpdateChatAcceptanceOldAppUpgradeKeepsStep(t *testing.T) {
 			if strings.Count(frame, "pk upgrade") != 2 {
 				t.Fatalf("missing upgrade in footer or /version: %s", frame)
 			}
+			h.input(tea.WindowSizeMsg{Width: 80, Height: 24})
+			v2Type(h, "unfinished draft")
+			v2Command(h, "/version")
+			narrow := ansi.Strip(h.m.View().Content)
+			for _, word := range []string{"latest build 100.1", "checked 6m ago", "pk upgrade"} {
+				v3Contains(t, narrow, word)
+			}
+			v2FrameFits(t, h, 80, 24)
 		})
 	}
 }
