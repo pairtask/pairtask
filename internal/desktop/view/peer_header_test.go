@@ -59,6 +59,28 @@ func TestPeerHeaderMatchesTheWindow(t *testing.T) {
 			check("dot", got.Dot, c.Want.Dot)
 			check("state", got.State, c.Want.State)
 			check("paired", got.Paired, c.Want.Paired)
+			check("link", got.LinkCard, c.Want.LinkCard)
+			want := c.Want.Actions
+			if c.Want.State == ReadLastKnown {
+				// The documented difference: nothing acts on what was last known.
+				for i := range want {
+					want[i].Enabled = false
+				}
+			}
+			check("actions", ids(got.Actions), ids(want))
 		})
 	}
+}
+
+// ids are the actions as "id label", with "(off)" when disabled.
+func ids(actions []Action) []string {
+	out := []string{}
+	for _, a := range actions {
+		s := a.ID + " " + a.Label
+		if !a.Enabled {
+			s += " (off)"
+		}
+		out = append(out, s)
+	}
+	return out
 }
