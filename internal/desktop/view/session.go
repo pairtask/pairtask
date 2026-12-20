@@ -22,6 +22,7 @@ type Session struct {
 	contacts []protocol.PairingContactView
 	inbox    map[string]keptInbox
 	keys     map[string]keptKeys
+	members  map[string]json.RawMessage // each space's last good pairbook_members
 }
 
 // keptKeys is a machine's last good person_keys read, for its pairing.
@@ -43,7 +44,7 @@ func (s *Session) fill(in PeerInputs) PeerInputs {
 	defer s.mu.Unlock()
 	if in.Self.Identity != "" && in.Self.Identity != s.identity {
 		// Another identity: nothing kept carries over.
-		s.identity, s.book, s.contacts, s.inbox, s.keys = in.Self.Identity, nil, nil, nil, nil
+		s.identity, s.book, s.contacts, s.inbox, s.keys, s.members = in.Self.Identity, nil, nil, nil, nil, nil
 	}
 	in = s.fillBook(in)
 	in = s.fillContacts(in)
@@ -51,15 +52,47 @@ func (s *Session) fill(in PeerInputs) PeerInputs {
 }
 
 func (s *Session) fillBook(in PeerInputs) PeerInputs {
-	if !in.Book.Failed {
-		b := in.Book
-		s.book = &b
-	} else if s.book != nil {
-		kept := *s.book
-		kept.Failed = true
-		in.Book = kept
+	if in.Book.Failed {
+		if s.book != nil {
+			kept := *s.book
+			kept.Failed = true
+			in.Book = kept
+		}
+		return in
 	}
+	in.Book = s.fillMembers(in.Book, in.failedRead("pairbook_members"))
+	b := in.Book
+	s.book = &b
 	return in
+}
+
+// fillMembers keeps each space's good members read; a space whose read
+// failed is lent its last good one, marked stale. A space no longer
+// pinned keeps nothing.
+func (s *Session) fillMembers(b Book, failed bool) Book {
+	kept := map[string]json.RawMessage{}
+	members := map[string]json.RawMessage{}
+	for _, pin := range b.Spaces {
+		got, ok := b.Members[pin.Space]
+		if ok && !failed {
+			kept[pin.Space], members[pin.Space] = got, got
+			continue
+		}
+		if last, had := s.members[pin.Space]; had {
+			kept[pin.Space], members[pin.Space] = last, last
+			b.Stale = staleSpace(b.Stale, pin.Space)
+		}
+	}
+	s.members, b.Members = kept, members
+	return b
+}
+
+func staleSpace(stale map[string]bool, space string) map[string]bool {
+	if stale == nil {
+		stale = map[string]bool{}
+	}
+	stale[space] = true
+	return stale
 }
 
 // fillContacts keeps a good pair_status, dropping every kept conversation

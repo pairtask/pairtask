@@ -37,11 +37,16 @@ func machines(b Book) map[string]Machine {
 	for _, pin := range b.Spaces {
 		for _, p := range rosterOf(b, pin.Space) {
 			for _, w := range p.Workspaces {
-				out[w.Workspace] = listMachine(out[w.Workspace], w, listing{owner: p.Name, space: pin.Space, fresh: !b.Failed})
+				out[w.Workspace] = listMachine(out[w.Workspace], w, listing{owner: p.Name, space: pin.Space, fresh: b.fresh(pin.Space)})
 			}
 		}
 	}
 	return out
+}
+
+// fresh: the space's members were read now.
+func (b Book) fresh(space string) bool {
+	return !b.Failed && !b.Stale[space]
 }
 
 // rosterOf is the people a space's pairbook_members answered, none when
