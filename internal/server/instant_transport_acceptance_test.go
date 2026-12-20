@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/hub"
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -73,9 +74,37 @@ func newInstantPairSeeded(t *testing.T, seed func(*instantPair)) *instantPair {
 	}
 	close(ready)
 	joiner.h.SyncMessages(inviterKey)
-	awaitInstantExchange(t, instantSide{joiner, inviterKey}, "initial empty exchange did not complete")
-
+	if seed == nil {
+		awaitInstantExchange(t, instantSide{joiner, inviterKey}, "initial empty exchange did not complete")
+	} else {
+		p.awaitSeededExchange(t)
+	}
 	return p
+}
+
+// A seeded round stores up to SessionMessages in each direction before
+// LastSuccess advances. Keep the three-second stall check, measuring
+// progress only by newly stored messages, within one session's budget.
+func (p *instantPair) awaitSeededExchange(t *testing.T) {
+	t.Helper()
+	progress := time.Now()
+	deadline := progress.Add(hub.MessageBudget)
+	received := 0
+	for {
+		status := p.joiner.h.MessageSyncStatus(p.inviterKey)
+		if !status.LastSuccess.IsZero() {
+			return
+		}
+		total := p.inviter.countInboundPeerMessages() + p.joiner.countInboundPeerMessages()
+		if total > received {
+			progress, received = time.Now(), total
+		}
+		if time.Since(progress) >= 3*time.Second || time.Now().After(deadline) {
+			t.Fatalf("seeded exchange incomplete: received=%d idle=%s dials=%d last_failure=%q",
+				received, time.Since(progress), p.forwardDials.Load(), status.LastFailure)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func (p *instantPair) assertOneConnection(t *testing.T) {

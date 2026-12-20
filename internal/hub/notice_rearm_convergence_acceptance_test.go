@@ -19,9 +19,9 @@ import (
 // in a real control session between both stores, and the two then install
 // one fresh pairing.
 func TestNoticeRearmAcceptanceRosterReturnRepairsBothEpochs(t *testing.T) {
+	low, high := newDialOrderPair(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	low, high := newDialOrderPair(t)
 	lowKey, highKey := low.dialer.id.Fingerprint(), high.dialer.id.Fingerprint()
 	retired := space.ConnectRequest{Space: hubSpaceID, ConnectID: [16]byte{1}}
 	next := space.ConnectRequest{Space: hubSpaceID, ConnectID: [16]byte{2}}
