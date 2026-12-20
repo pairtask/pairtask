@@ -5,6 +5,7 @@ import json
 import re
 import subprocess
 import sys
+from typing import List, NamedTuple, Optional
 
 from sandbox_remote import PROFILE, REMOTE
 
@@ -41,26 +42,20 @@ def read(argv):
     return result.stdout if result.returncode == 0 else None
 
 
-def connector(project):
-    """Check the live role and ownership before entering a connector."""
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", project):
-        raise ValueError("Invalid project name")
-    incus = ["incus", "--project", project]
-    data = read(incus + ["list", REMOTE + ":", "--format=json"])
-    try:
-        rows = json.loads(data or "")
-    except ValueError:
-        return UNAVAILABLE
+class Connector(NamedTuple):
+    """Without a command or a problem the deployment has no connector."""
+    command: Optional[List[str]] = None
+    problem: str = ""
+
+
+def connector_entry(data):
+    rows = json.loads(data or "")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-        return UNAVAILABLE
+        raise ValueError("Invalid instance list")
     matches = [row for row in rows if row.get("name") == "connector"]
-    if not matches:
-        return None
-    if len(matches) != 1 or not managed_connector(matches[0]):
-        return UNAVAILABLE
-    if matches[0].get("status") != "Running":
-        return "not running"
-    return incus + ["exec", REMOTE + ":connector", "-T", "--user", "65534", "--group", "65534", "--"]
+    if len(matches) > 1:
+        raise ValueError("Ambiguous connector")
+    return matches[0] if matches else None
 
 
 def managed_connector(row):
@@ -68,6 +63,24 @@ def managed_connector(row):
     if not isinstance(config, dict):
         return False
     return config.get("user.pairtask.role") == "pairing-connector" and config.get("user.pairtask.managed") == "infra/incus"
+
+
+def connector(project):
+    """Check the live role and ownership before entering a connector."""
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", project):
+        raise ValueError("Invalid project name")
+    incus = ["incus", "--project", project]
+    try:
+        row = connector_entry(read(incus + ["list", REMOTE + ":", "--format=json"]))
+    except ValueError:
+        return Connector(problem=UNAVAILABLE)
+    if row is None:
+        return Connector()
+    if not managed_connector(row):
+        return Connector(problem=UNAVAILABLE)
+    if row.get("status") != "Running":
+        return Connector(problem="not running")
+    return Connector(incus + ["exec", REMOTE + ":connector", "-T", "--user", "65534", "--group", "65534", "--"])
 
 
 def nameservers(text):
@@ -101,16 +114,7 @@ def has_address(text):
     return False
 
 
-def lookup(name, target=None):
-    """Use only the system resolver at the requested hop, with no external fallback."""
-    mac = target is None
-    command = MAC_LOOKUP if mac else target + GUEST_LOOKUP
-    try:
-        result = run(command, name + "\n")
-    except subprocess.TimeoutExpired:
-        return TIMEOUT if mac else UNAVAILABLE
-    except (OSError, UnicodeError):
-        return UNAVAILABLE
+def outcome(result, mac):
     if result.returncode == 0 and has_address(result.stdout):
         return OK
     # xargs returns 123 when getent could not resolve the name.
@@ -119,3 +123,15 @@ def lookup(name, target=None):
     if result.returncode in (124, 137):
         return TIMEOUT
     return UNAVAILABLE
+
+
+def lookup(name, target=None):
+    """Use only the system resolver at the requested hop, with no external fallback."""
+    mac = target is None
+    command = MAC_LOOKUP if mac else target + GUEST_LOOKUP
+    try:
+        return outcome(run(command, name + "\n"), mac)
+    except subprocess.TimeoutExpired:
+        return TIMEOUT if mac else UNAVAILABLE
+    except (OSError, UnicodeError):
+        return UNAVAILABLE
