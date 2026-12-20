@@ -10,6 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+import release_notes
 import sandbox_source
 
 FLAGS = ("go", "scripts", "pi", "infra", "tools")
@@ -137,6 +138,24 @@ class ClassifierAcceptanceTests(unittest.TestCase):
         self.assertEqual(result.stdout,
                          "images=false\nreason=safe-docs-only\ndocs_only=true\n"
                          "go=false\nscripts=false\npi=false\ninfra=false\ntools=false\n")
+
+    def test_release_notes_alone_reach_the_main_build(self):
+        self.write(release_notes.SOURCE)
+        head = self.commit()
+        result = self.run_cli("--event", "push", "--ref", "refs/heads/main",
+                              "--base", self.base, "--head", head)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("images=true\n", result.stdout)
+        self.assertIn("docs_only=false\n", result.stdout)
+        self.assertEqual(self.job_flags(self.base, head), FULL)
+
+    def test_notes_are_outside_the_workflow_push_filters(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        ignore = workflow.split("paths-ignore:", 1)[1].splitlines()[0].strip()
+        for pattern in ast.literal_eval(ignore):
+            self.assertFalse(Path(release_notes.SOURCE).match(pattern), pattern)
+        self.assertIn("PUSH_BASE: ${{ github.event.before }}", workflow)
+        self.assertIn('"$GITHUB_REF" == refs/heads/main ]]; then args+=(--release-base "$PUSH_BASE")', workflow)
 
     def test_main_push_with_code_then_docs_still_builds(self):
         self.write("cmd/broker/main.go")

@@ -194,6 +194,16 @@ replacing the draft. The receiver's actual sharing checks are unchanged.
 
 ## Commands
 
+After an upgrade, the first chat you open shows the changes for the
+installed chat version when it includes a summary. If you started a
+draft or opened a command or panel before chat connected, the summary
+waits until you finish.
+Press Esc to close the summary, start typing to return to your draft,
+or use PgUp and PgDn to scroll.
+`/version` reopens the summary alongside the host's version report.
+It works offline and even when chat can't save preferences. In that case,
+chat skips the automatic popup so it won't interrupt every launch.
+
 `/` on an empty input (or Ctrl+K) opens the command line; it never touches your
 draft. `#n` is a message's number.
 

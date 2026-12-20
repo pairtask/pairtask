@@ -377,6 +377,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           APP_REF: ${{ inputs.collab_ref || github.sha }}
+          PUSH_BASE: ${{ github.event.before }}
           CODEX_VERSION: ${{ inputs.codex_version }}
           CLAUDE_VERSION: ${{ inputs.claude_version }}
           GO_VERSION: ${{ inputs.go_version }}
@@ -388,6 +389,7 @@ jobs:
           # A run that publishes names its release in every program.
           RELEASE="$(bash scripts/release-tag.sh)"
           if [[ -n "$RELEASE" ]]; then args+=(--release "$RELEASE"); fi
+          if [[ -n "$RELEASE" && "$GITHUB_REF" == refs/heads/main ]]; then args+=(--release-base "$PUSH_BASE"); fi
           set -o pipefail
           sudo --preserve-env=GH_TOKEN python3 scripts/sandbox-image.py "${args[@]}" | tee build.log
           # The build imported the cached split pair into its own project, and removed that project.

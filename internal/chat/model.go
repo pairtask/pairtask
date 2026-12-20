@@ -61,6 +61,8 @@ func defaultBackoff() BackoffPolicy {
 
 // Options configure a chat model.
 type Options struct {
+	// Release describes the installed chat binary, independent of the host's update report.
+	Release ReleaseNotes
 	Dial    Dialer
 	Bounds  Bounds
 	Now     func() time.Time
@@ -351,6 +353,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.terminalUpdate(msg)
 	}
 	m.checkUnpairCard()
+	m.openedRelease()
 	return m, tea.Batch(cmd, m.contactFollowUp(), m.spaceRosterFollowUp(), m.spaceThreadsFollowUp())
 }
 
