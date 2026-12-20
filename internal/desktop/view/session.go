@@ -2,6 +2,7 @@ package view
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"sync"
 
@@ -67,25 +68,32 @@ func (s *Session) fillBook(in PeerInputs) PeerInputs {
 func (s *Session) fillContacts(in PeerInputs) PeerInputs {
 	if !in.failedRead("pair_status") {
 		s.contacts = slices.Clone(in.Contacts)
-		for key, kept := range s.inbox {
-			if epoch, ok := pairedEpoch(in.Contacts, key); !ok || epoch != kept.epoch {
-				delete(s.inbox, key)
-			}
-		}
-		for key, kept := range s.keys {
-			if epoch, ok := pairedEpoch(in.Contacts, key); !ok || epoch != kept.epoch {
-				delete(s.keys, key)
-			}
-		}
+		s.forgetOtherPairings(in.Contacts)
 		return in
 	}
 	in.Contacts = slices.Clone(s.contacts)
 	in.Lent = in.Lent || s.contacts != nil
-	in.Contact = nil
-	if i := slices.IndexFunc(in.Contacts, func(c protocol.PairingContactView) bool { return c.IdentityKey == in.Key }); i >= 0 {
-		in.Contact = &in.Contacts[i]
-	}
+	in.Contact = contactOf(in.Contacts, in.Key)
 	return in
+}
+
+// forgetOtherPairings drops every kept read whose machine contacts no
+// longer has paired, or has under another epoch.
+func (s *Session) forgetOtherPairings(contacts []protocol.PairingContactView) {
+	same := func(key string, epoch int64) bool {
+		now, ok := pairedEpoch(contacts, key)
+		return ok && now == epoch
+	}
+	maps.DeleteFunc(s.inbox, func(key string, kept keptInbox) bool { return !same(key, kept.epoch) })
+	maps.DeleteFunc(s.keys, func(key string, kept keptKeys) bool { return !same(key, kept.epoch) })
+}
+
+// contactOf is key's contact in contacts, nil for none.
+func contactOf(contacts []protocol.PairingContactView, key string) *protocol.PairingContactView {
+	if i := slices.IndexFunc(contacts, func(c protocol.PairingContactView) bool { return c.IdentityKey == key }); i >= 0 {
+		return &contacts[i]
+	}
+	return nil
 }
 
 // fillInbox keeps a good check_inbox, all of it: a machine it no longer
@@ -101,12 +109,17 @@ func (s *Session) fillInbox(in PeerInputs) PeerInputs {
 		}
 		return in
 	}
-	kept, ok := s.inbox[in.Key]
-	if epoch, paired := pairedEpoch(in.Contacts, in.Key); ok && paired && epoch == kept.epoch {
+	if kept, ok := s.inbox[in.Key]; ok && s.samePairing(in, kept.epoch) {
 		conv := kept.conv
 		in.Inbox, in.Lent = &conv, true
 	}
 	return in
+}
+
+// samePairing: in's machine is paired now under epoch.
+func (s *Session) samePairing(in PeerInputs, epoch int64) bool {
+	now, paired := pairedEpoch(in.Contacts, in.Key)
+	return paired && now == epoch
 }
 
 // pairedEpoch is the pairing epoch of key's contact, while it is paired.
@@ -129,14 +142,8 @@ func (s *Session) keptKeysFor(in PeerInputs) *keysRead {
 		delete(s.keys, in.Key)
 		return nil
 	}
-	if !in.failedRead("person_keys") && in.Keys != nil {
-		var r keysRead
-		if json.Unmarshal(in.Keys, &r) == nil && r.Pairing == epoch {
-			if s.keys == nil {
-				s.keys = map[string]keptKeys{}
-			}
-			s.keys[in.Key] = keptKeys{epoch: epoch, read: r}
-		}
+	if !in.failedRead("person_keys") {
+		s.keepKeys(in, epoch)
 		return nil
 	}
 	if kept, ok := s.keys[in.Key]; ok && kept.epoch == epoch {
@@ -144,4 +151,16 @@ func (s *Session) keptKeysFor(in PeerInputs) *keysRead {
 		return &r
 	}
 	return nil
+}
+
+// keepKeys keeps a person_keys read made for the pairing shown.
+func (s *Session) keepKeys(in PeerInputs, epoch int64) {
+	var r keysRead
+	if in.Keys == nil || json.Unmarshal(in.Keys, &r) != nil || r.Pairing != epoch {
+		return
+	}
+	if s.keys == nil {
+		s.keys = map[string]keptKeys{}
+	}
+	s.keys[in.Key] = keptKeys{epoch: epoch, read: r}
 }
