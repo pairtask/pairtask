@@ -49,9 +49,9 @@ func TestLocalAgentTaskUsageOmitsUnrelatedOrUnlimitedSlices(t *testing.T) {
 
 func TestLocalAgentTaskUsageWarnsAtNinetyPercent(t *testing.T) {
 	for _, current := range []int{1382, 1383} {
-		tasks := agentTasks{Current: current, Limit: 1536}
+		tasks := agentTasks{taskCounts: taskCounts{Current: current, Limit: new(1536)}}
 		if got := strings.Contains(tasks.String(), "Warning:"); got != (current == 1383) {
-			t.Fatalf("warning = %t at %d / %d", got, current, tasks.Limit)
+			t.Fatalf("warning = %t at %d / %d", got, current, *tasks.Limit)
 		}
 	}
 }
