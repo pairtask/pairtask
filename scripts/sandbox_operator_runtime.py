@@ -22,6 +22,24 @@ INIT_OPTIONS = ("--no-profiles", "-c", "security.privileged=false",
                 "-c", "limits.cpu=2", "-c", "limits.memory=2GiB", "-c", "limits.processes=256",
                 "-d", "root,size=8GiB")
 
+# Allow cold image unpacking on a slow host. Each diagnostic has its own
+# short limit so an unresponsive Incus cannot prevent the cleanup attempt.
+LAUNCH_SECONDS = 300
+DIAGNOSTIC_SECONDS = 10
+DELETE_SECONDS = 30
+
+
+class LaunchTimeout(ValueError):
+    """A stalled init or start must stop rollout, including during image preparation."""
+
+
+def diagnostic_text(stream, tail):
+    """Read only the start of instance info or the end of the boot console."""
+    end = stream.seek(0, 2)
+    stream.seek(max(0, end - 1024) if tail else 0)
+    data = stream.read(1024).decode("utf-8", errors="replace")
+    return "".join(c if c.isprintable() else " " for c in data).strip()
+
 
 def stage_times(marks):
     """'image 0.3s copy 4.1s launch 2.0s verify 0.9s total 7.3s' from (name, time) marks."""
@@ -79,8 +97,28 @@ class Operator:
         self.created = True
 
     def launch(self, image):
-        self.run("init", image, self.target, "--storage", self.pool, "--network", self.network, *INIT_OPTIONS)
-        self.run("start", self.target)
+        self.launch_step("init", image, self.target, "--storage", self.pool, "--network", self.network, *INIT_OPTIONS)
+        self.launch_step("start", self.target)
+
+    def launch_step(self, step, *args):
+        try:
+            self.run(step, *args, timeout=LAUNCH_SECONDS)
+        except subprocess.TimeoutExpired as error:
+            summary = f"Incus {step} of {self.target} in {self.project} timed out after {LAUNCH_SECONDS} seconds"
+            print(summary, flush=True)
+            self.diagnostic("info")
+            self.diagnostic("console", "--show-log")
+            raise LaunchTimeout(summary) from error
+
+    def diagnostic(self, command, *args):
+        try:
+            with tempfile.TemporaryFile() as output:
+                self.run(command, self.target, *args, timeout=DIAGNOSTIC_SECONDS,
+                         stdout=output, stderr=subprocess.STDOUT)
+                detail = diagnostic_text(output, command == "console") or "(empty)"
+        except (OSError, subprocess.SubprocessError) as error:
+            detail = f"unavailable ({type(error).__name__})"
+        print(f"operator {command}: {detail}", flush=True)
 
     def create(self, repo=DEFAULT_REPO):
         self.create_project()
@@ -168,13 +206,23 @@ class Operator:
             snapshot = prepared.inspect(self.incus, self.remote[:-1], self.prepared.project, scratch.name)
             prepared.verify_clean(snapshot, prepared.expected_binary_sha256(self.arch))
             fingerprint = self.prepared.publish(scratch.name, key)
+        except LaunchTimeout:
+            # No publish was attempted. Avoid another query to a stalled store.
+            raise
         except BaseException:
             self.prepared.discard(key)
             raise
         finally:
-            scratch.incus(scratch.base + ["delete", scratch.target, "--force"])
+            scratch.remove_scratch()
         print(f"prepared: built {key[:12]} in {prepared.timed(start)}", flush=True)
         return fingerprint
+
+    def remove_scratch(self):
+        try:
+            self.run("delete", self.target, "--force", timeout=DELETE_SECONDS)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Could not remove scratch instance {self.target} in {self.project} ({type(error).__name__})",
+                  flush=True)
 
     def discard_images(self):
         """Remove any partially copied image from this operation's project."""
@@ -213,13 +261,13 @@ class Operator:
         self.run("config", "device", "add", self.target, "state", "proxy", "bind=instance",
                  "listen=tcp:127.0.0.1:8080", "connect=" + state_connection)
 
-    def cleanup(self):
+    def cleanup(self, timeout=None):
         if not self.created:
             return
-        instances = self.run("list", self.remote, "--format=json", capture_output=True, text=True)
+        instances = self.run("list", self.remote, "--format=json", capture_output=True, text=True, timeout=timeout)
         for instance in json.loads(instances.stdout):
-            self.run("delete", self.remote + instance["name"], "--force")
-        images = self.run("image", "list", self.remote, "--format=json", capture_output=True, text=True)
+            self.run("delete", self.remote + instance["name"], "--force", timeout=timeout)
+        images = self.run("image", "list", self.remote, "--format=json", capture_output=True, text=True, timeout=timeout)
         for image in json.loads(images.stdout):
-            self.run("image", "delete", self.remote + image["fingerprint"])
-        self.incus(["incus", "project", "delete", self.remote + self.project], check=True)
+            self.run("image", "delete", self.remote + image["fingerprint"], timeout=timeout)
+        self.incus(["incus", "project", "delete", self.remote + self.project], check=True, timeout=timeout)

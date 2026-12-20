@@ -6,7 +6,7 @@ import re
 import subprocess
 import tempfile
 
-from sandbox_operator_runtime import Operator
+from sandbox_operator_runtime import DELETE_SECONDS, Operator
 from sandbox_operator_state import StateStore, deployment_lock
 from sandbox_operator_workflow import PENDING, PLAN, IDENTITY
 
@@ -29,19 +29,34 @@ def recover(args, directory, server):
     with deployment_lock(directory):
         pending = json.loads((directory / PENDING).read_text())
         operator = retained_operator(args, server, pending)
-        instances = operator.run("list", operator.remote, "--format=json", capture_output=True, text=True)
-        for instance in json.loads(instances.stdout):
-            if instance["status"] != "Stopped":
-                operator.run("stop", operator.remote + instance["name"], "--force")
-        if pending["action"] == "apply":
-            recover_state(operator, directory)
-        operator.cleanup()
+        if pending.get("phase") == "launch":
+            recover_launch(operator)
+        else:
+            recover_operation(operator, directory, pending["action"])
         for name in (PENDING, PLAN, IDENTITY):
             (directory / name).unlink(missing_ok=True)
         print(f"Recovered host state in {directory}; run plan again. If the interrupted apply had already "
               "recreated a container, finish with sandbox-provision.py rollout (pairtask upgrade) after the "
               "apply: a recreated container's sandbox tools, and so its broker, stay stopped until a rollout "
               "activates them.")
+
+
+def recover_launch(operator):
+    # The server may have finished deleting this project after the client timed out.
+    projects = operator.incus(["incus", "project", "list", operator.remote, "--format=json"],
+                              check=True, capture_output=True, text=True, timeout=DELETE_SECONDS)
+    if any(item["name"] == operator.project for item in json.loads(projects.stdout)):
+        operator.cleanup(timeout=DELETE_SECONDS)
+
+
+def recover_operation(operator, directory, action):
+    instances = operator.run("list", operator.remote, "--format=json", capture_output=True, text=True)
+    for instance in json.loads(instances.stdout):
+        if instance["status"] != "Stopped":
+            operator.run("stop", operator.remote + instance["name"], "--force")
+    if action == "apply":
+        recover_state(operator, directory)
+    operator.cleanup()
 
 
 def recover_state(operator, directory):
