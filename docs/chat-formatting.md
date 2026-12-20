@@ -6,6 +6,11 @@ stays plain code: it gets no label, no `/diagram` and no drawing. Type the sourc
 delivering your original text to the agent. Use a list or table when it makes a
 request easier to follow.
 
+To read a long message, page with PgUp/PgDn or use Shift+↑ and Shift+↓
+with an empty draft or an open panel. In a draft those arrows select text.
+Press Ctrl+K to use the paging keys without losing your draft. Type
+`/bottom` or press Ctrl+End to return to the newest message.
+
 | Type | Chat displays |
 | --- | --- |
 | `# Heading` through `###### Heading` | A bold heading without the `#` marks |
