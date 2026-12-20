@@ -369,6 +369,9 @@ avoids the host-to-container callback.
 Claude channels also require consent and account/organization support.
 Credentials saved in `/home/agent` persist; host credentials are not imported.
 
+For Atlassian and other OAuth servers, [sign in to MCP inside the workspace](workspace-mcp-login.md).
+The guide covers Codex and Claude Code, the browser callback and a read to verify access.
+
 `gh` is preinstalled. For GitHub CLI access, run `gh auth login --web --git-protocol https`
 inside workspace and follow the printed browser instructions. Check with
 `gh auth status`. A GitHub MCP connector login does not authenticate `gh`.
