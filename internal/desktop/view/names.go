@@ -2,6 +2,7 @@ package view
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -37,11 +38,43 @@ func machines(b Book) map[string]Machine {
 	for _, pin := range b.Spaces {
 		for _, p := range rosterOf(b, pin.Space) {
 			for _, w := range p.Workspaces {
-				out[w.Workspace] = listMachine(out[w.Workspace], w, listing{owner: p.Name, space: pin.Space, fresh: b.fresh(pin.Space)})
+				listMachine(out, w, listing{owner: p.Name, space: pin.Space, fresh: b.fresh(pin.Space)})
 			}
 		}
 	}
+	for key, m := range out {
+		m.Given = givenName(b, key)
+		out[key] = m
+	}
 	return out
+}
+
+// givenName is the Pairbook name of the lowest space ID that names the
+// machine, whichever order the spaces were read in (model.js
+// nameFromSpaces).
+func givenName(b Book, key string) string {
+	spaces := make([]string, 0, len(b.Spaces))
+	for _, pin := range b.Spaces {
+		spaces = append(spaces, pin.Space)
+	}
+	slices.Sort(spaces)
+	for _, space := range spaces {
+		for _, p := range rosterOf(b, space) {
+			if name := givenIn(p, key); name != "" {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+func givenIn(p rosterPerson, key string) string {
+	for _, w := range p.Workspaces {
+		if w.Workspace == key && w.GivenName != "" {
+			return w.GivenName
+		}
+	}
+	return ""
 }
 
 // fresh: the space's members were read now.
@@ -68,16 +101,14 @@ type listing struct {
 	fresh        bool
 }
 
-// listMachine adds one space's listing to what was seen: the first space
-// that lists the machine names it, and a Pairbook name is kept from any.
-func listMachine(m Machine, w rosterWorkspace, at listing) Machine {
-	if m.Space == "" {
-		m = Machine{Name: w.Name, Owner: at.owner, Space: at.space, Online: w.Online, Fresh: at.fresh, Agents: w.Agents}
+// listMachine adds one space's listing as model.js's addMachines and
+// keepLast do: a roster read now replaces what was there, the last of them
+// winning; one kept from before only fills a gap.
+func listMachine(out map[string]Machine, w rosterWorkspace, at listing) {
+	if _, seen := out[w.Workspace]; seen && !at.fresh {
+		return
 	}
-	if m.Given == "" {
-		m.Given = w.GivenName
-	}
-	return m
+	out[w.Workspace] = Machine{Name: w.Name, Owner: at.owner, Space: at.space, Online: w.Online, Fresh: at.fresh, Agents: w.Agents}
 }
 
 // names is what a machine is called by each source, as app.js's
