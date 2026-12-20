@@ -25,5 +25,8 @@ name is unset, and print one deprecation warning on stderr. A `PAIRTASK_*` varia
 set to an empty value is an error for settings with a default; unset it to use the
 default.
 
+If your host login works but the agent reports `not_logged_in` or lacks tools,
+[sign in inside the workspace](workspace-mcp-login.md), then check the
+active session's `/mcp` and try one read.
 For MCP registration errors, see [adapter troubleshooting](mcp.md#troubleshooting).
 For host-specific behavior, see [Codex and Claude setup](host-integration.md).
