@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -168,25 +169,25 @@ func TestReviewPinAdvisoriesAcceptanceOperatorQueuesBeforeCheckerFinishes(t *tes
 }
 
 func TestReviewPinAdvisoriesAcceptanceCheckerGetsFiveSecondBudget(t *testing.T) {
-	h, lookup := advisoryPinHarness(t, false)
-	start := time.Now()
-	ask := advisoryPinQueue(t, h)
-	advisoryPinReply(t, h, ask, nil)
-	call := advisoryPinStarted(t, lookup)
-	deadline, ok := call.ctx.Deadline()
-	if !ok {
-		t.Fatal("asynchronous pin checker has no deadline")
-	}
-	if deadline.After(start.Add(5100 * time.Millisecond)) {
-		t.Fatal("asynchronous pin checker exceeds five-second budget")
-	}
-	select {
-	case <-call.ctx.Done():
-	case <-time.After(6 * time.Second):
-		t.Fatal("asynchronous pin check never expired")
-	}
-	h.await(func() bool {
-		return strings.Contains(advisoryPinSteps(t, h, ask.MessageID), "Pins not checked: timeout")
+	// The checker gets its own deadline after dispatch. Keep scheduling
+	// and the time it takes to enter the command out of that measurement.
+	synctest.Test(t, func(t *testing.T) {
+		h, lookup := advisoryPinHarness(t, false)
+		ask := advisoryPinQueue(t, h)
+		advisoryPinReply(t, h, ask, nil)
+		call := advisoryPinStarted(t, lookup)
+		start := time.Now()
+		deadline, ok := call.ctx.Deadline()
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if !ok {
+			t.Fatal("asynchronous pin checker has no deadline")
+		}
+		chatEqual(t, "pin checker budget", deadline.Sub(start), 5*time.Second)
+		chatEqual(t, "checker timed out", call.ctx.Err(), context.DeadlineExceeded)
+		h.await(func() bool {
+			return strings.Contains(advisoryPinSteps(t, h, ask.MessageID), "Pins not checked: timeout")
+		})
 	})
 }
 

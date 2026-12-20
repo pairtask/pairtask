@@ -25,7 +25,8 @@ func TestGuestPostVerifiesForMembersOfTheHostRoom(t *testing.T) {
 		"payload": map[string]string{"text": "guest progress"},
 	})
 	operatorEqual(t, "guest post accepted", first.frame().text("stage"), "accepted")
-	local.read()
+	// Wait for the cross-workspace import through the MCP member. The local
+	// socket's short frame deadline only needs to cover its copy of the post.
 	got := mcpMessage(t, watcher)
 	operatorEqual(t, "the post", got.Room+" "+got.From, room+" first")
 	if got.Seal == "" {
@@ -34,4 +35,7 @@ func TestGuestPostVerifiesForMembersOfTheHostRoom(t *testing.T) {
 	if got.Verification == nil || got.Verification.State != signing.Verified {
 		t.Fatalf("the member reads the guest's signature as %+v", got.Verification)
 	}
+	other := nextMessage(local)
+	operatorEqual(t, "same room post for both members", other.MessageID, got.MessageID)
+	operatorEqual(t, "same guest seal for both members", other.Seal, got.Seal)
 }

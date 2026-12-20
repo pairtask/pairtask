@@ -486,11 +486,25 @@ func pairedMentionsLocalReplyRead(t *testing.T, f *pairedMentionsFixture, root s
 	t.Fatal("accepted locally-kept reply absent from actual operator read")
 }
 
-func pairedMentionsNotSentPage(t *testing.T, f *pairedMentionsFixture, reason string) {
+func (f *pairedMentionsFixture) keptHistoryPage(t *testing.T, before int64) protocol.ContactMessagePage {
 	t.Helper()
-	r, _ := f.owner.request(protocol.TypeOperatorContact, map[string]any{"contact_op": protocol.ContactOpList, "contact_key": f.key})
-	operatorEqual(t, "kept paired reply can be listed", r.text("type"), protocol.TypeOperatorContactResult)
-	page := sessionDecode[protocol.ContactMessagePage](t, r, "contact_page")
+	fields := map[string]any{"contact_op": protocol.ContactOpList, "contact_key": f.key}
+	if before == 0 {
+		// The first page joins routing, reads and claims for all 64 rows.
+		// Bound that one read separately under -race, without retrying it.
+		previous := f.owner.readTimeout
+		f.owner.readTimeout = 5 * time.Second
+		defer func() { f.owner.readTimeout = previous }()
+	} else {
+		fields["contact_before"] = before
+	}
+	r, _ := f.owner.request(protocol.TypeOperatorContact, fields)
+	operatorEqual(t, "mixed paired history is readable", r.text("type"), protocol.TypeOperatorContactResult)
+	return sessionDecode[protocol.ContactMessagePage](t, r, "contact_page")
+}
+
+func pairedMentionsNotSentPage(t *testing.T, page protocol.ContactMessagePage, reason string) {
+	t.Helper()
 	count := 0
 	for _, row := range page.Messages {
 		if row.ID != "kept-answer" {
@@ -534,21 +548,22 @@ func (c *pairedHistoryCursor) record(t *testing.T, rows []protocol.ContactMessag
 	return oldest
 }
 
-func pairedMentionsHistoryCursors(t *testing.T, f *pairedMentionsFixture) map[string]int64 {
+func (c *pairedKeptReadScenario) historyCursors(t *testing.T, f *pairedMentionsFixture) map[string]int64 {
 	t.Helper()
-	c := pairedHistoryCursor{seen: map[string]int64{}}
+	cursor := pairedHistoryCursor{seen: map[string]int64{}}
 	for range 3 {
-		r, _ := f.owner.request(protocol.TypeOperatorContact, map[string]any{"contact_op": protocol.ContactOpList, "contact_key": f.key, "contact_before": c.before})
-		operatorEqual(t, "mixed paired history is readable", r.text("type"), protocol.TypeOperatorContactResult)
-		page := sessionDecode[protocol.ContactMessagePage](t, r, "contact_page")
-		oldest := c.record(t, page.Messages)
+		page := f.keptHistoryPage(t, cursor.before)
+		if cursor.before == 0 {
+			pairedMentionsNotSentPage(t, page, c.reason)
+		}
+		oldest := cursor.record(t, page.Messages)
 		if !page.More {
-			return c.seen
+			return cursor.seen
 		}
 		if oldest <= 0 {
 			t.Fatal("mixed history advertised another page without a cursor")
 		}
-		c.before = oldest
+		cursor.before = oldest
 	}
 	t.Fatal("mixed history pagination never finished")
 	return nil
@@ -589,9 +604,8 @@ func (c *pairedKeptReadScenario) before(t *testing.T) {
 	operatorEqual(t, "reply did not leave", ack.PeerDelivery.State, "not_sent")
 	operatorEqual(t, "reply's actual reason", ack.PeerDelivery.Reason, c.reason)
 	c.acceptedSeq = ack.Seq
-	pairedMentionsNotSentPage(t, f, c.reason)
 	pairedMentionsLocalReplyRead(t, f, c.root)
-	c.cursors = pairedMentionsHistoryCursors(t, f)
+	c.cursors = c.historyCursors(t, f)
 	operatorEqual(t, "mixed history retains transport and local-only rows", len(c.cursors), 65)
 	c.checkWire(t, f)
 }
@@ -630,8 +644,7 @@ func (c *pairedKeptReadScenario) after(t *testing.T) {
 	owner := sessionOpen(base.operatorFixture)
 	owner.snapshot()
 	f := &pairedMentionsFixture{base, owner, c.contact}
-	pairedMentionsNotSentPage(t, f, c.reason)
-	if got := pairedMentionsHistoryCursors(t, f); !reflect.DeepEqual(got, c.cursors) {
+	if got := c.historyCursors(t, f); !reflect.DeepEqual(got, c.cursors) {
 		t.Fatalf("restart/replay changed mixed history IDs/cursors: before=%v after=%v", c.cursors, got)
 	}
 	pairedMentionsLocalReplyRead(t, f, c.root)
@@ -642,8 +655,7 @@ func (c *pairedKeptReadScenario) after(t *testing.T) {
 	operatorEqual(t, "kept reply retry remains accepted", ack.Stage, protocol.StageAccepted)
 	operatorEqual(t, "kept reply retry has stable local sequence", ack.Seq, c.acceptedSeq)
 	operatorEqual(t, "kept reply retry is explicit replay", ack.Repeated, true)
-	pairedMentionsNotSentPage(t, f, c.reason)
-	if got := pairedMentionsHistoryCursors(t, f); !reflect.DeepEqual(got, c.cursors) {
+	if got := c.historyCursors(t, f); !reflect.DeepEqual(got, c.cursors) {
 		t.Fatalf("replay changed mixed history IDs/cursors: before=%v after=%v", c.cursors, got)
 	}
 	if c.reason == "contact_removed" {
@@ -659,8 +671,9 @@ func TestPairedMentionsAcceptanceNotSentActualReadsSurviveRestart(t *testing.T) 
 	for _, reason := range []string{"not_shared", "paused", "contact_removed"} {
 		t.Run(reason, func(t *testing.T) {
 			c := &pairedKeptReadScenario{database: filepath.Join(t.TempDir(), "kept-paired.db"), reason: reason}
-			t.Run("before", c.before)
-			t.Run("after", c.after)
+			if t.Run("before", c.before) {
+				t.Run("after", c.after)
+			}
 		})
 	}
 }
