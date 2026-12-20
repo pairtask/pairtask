@@ -105,6 +105,22 @@ grow waits until the VM answers.
 
 ### Repair DNS forwarding in the VM
 
+On the Mac, run `pairtask vm dns-check` with the managed VM running.
+It looks up the provisioning registry on the Mac, in the VM and in the
+project's managed pairing connector when present. It leaves settings and
+sessions alone. If the Mac fails, check its network or VPN first. A stopped
+or unavailable connector cannot verify DNS. A successful lookup tells you
+nothing about whether a particular peer is connected or paused.
+
+If a service still fails, run `pairtask vm dns-check --service-stdin`
+and enter its hostname at the prompt. Leave out the scheme, port and path.
+Only enter a name you trust the Mac, VM and connector's configured
+resolvers to handle. The check uses those system resolvers with no
+additional fallback. It skips IP literals and keeps names and addresses
+out of the report. If the Mac fails to resolve the name, or the VM's
+active nameservers differ from the custom selection, the guest checks
+skip that name.
+
 If the Mac can resolve a hostname but the dedicated Colima VM cannot,
 identify a DNS resolver reachable from the VM and use the managed profile
 commands. For example, if `192.168.5.2` has been verified from that VM:
@@ -114,7 +130,7 @@ pairtask vm dns-plan --dns 192.168.5.2
 colima stop pairtask
 pairtask vm dns-apply --dns 192.168.5.2
 pairtask vm apply
-colima ssh -p pairtask -- getent hosts registry.terraform.io
+pairtask vm dns-check --service-stdin
 ```
 
 Stopping the VM ends running sessions. Repeat `--dns` for multiple known
@@ -122,12 +138,15 @@ resolvers. The selection is recorded in the profile's owner marker and
 Colima's `network.dns` setting, so VM starts, resizes and mount changes
 preserve it. Custom resolvers replace Colima's default DNS forwarding.
 Use resolvers that also handle the private names the workspace needs.
-Verify the lookup from the VM and retry the provisioning operation.
+Check the result again after the next restart. If the active nameservers
+still differ from the profile, the change remains unverified even when
+the public lookup works. Restore any previous custom selection with the
+same plan and apply steps, then check again.
 [Colima's DNS configuration](https://github.com/abiosoft/colima/blob/main/environment/vm/lima/yaml.go).
 
 To restore Colima's forwarding, preview with `pairtask vm dns-plan
 --default-dns`, stop the VM, apply with `pairtask vm dns-apply
---default-dns`, then start the VM again. If an apply is interrupted while
+--default-dns`, then start the VM and check the lookups again. If an apply is interrupted while
 writing the profile, retry the same resolver selection.
 
 ## Back up and restore
