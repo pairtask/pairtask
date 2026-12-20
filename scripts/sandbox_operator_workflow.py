@@ -146,6 +146,16 @@ def finish_operator(operator, pending, launch_timeout):
     pending.unlink()
 
 
+def execute_operation(operator, applying):
+    """Stop a failed apply before retaining its emergency state for recovery."""
+    try:
+        operator.execute("python3", "/operator/run.py")
+    except BaseException:
+        if applying:
+            operator.run("stop", operator.target, "--force")
+        raise
+
+
 def run_locked_operation(args, directory, server):
     prepared = prepare(args, directory, server)
     operator = Operator(args.remote, server, args.storage_pool, args.network).using(
@@ -167,12 +177,7 @@ def run_locked_operation(args, directory, server):
             stage(operator, temporary, prepared, backend.store.token)
             operator.connect(address)
             apply_started = args.action == "apply"
-            try:
-                operator.execute("python3", "/operator/run.py")
-            except BaseException:
-                if apply_started:
-                    operator.run("stop", operator.target, "--force")
-                raise
+            execute_operation(operator, apply_started)
             complete_operation(operator, temporary, prepared)
             completed = True
     except LaunchTimeout as error:
