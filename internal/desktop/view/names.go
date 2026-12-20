@@ -2,7 +2,6 @@ package view
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 )
 
@@ -35,46 +34,35 @@ type rosterWorkspace struct {
 // and its Pairbook name, given_name, is kept beside its own.
 func machines(b Book) map[string]Machine {
 	out := map[string]Machine{}
+	given := map[string]givenBy{}
 	for _, pin := range b.Spaces {
 		for _, p := range rosterOf(b, pin.Space) {
 			for _, w := range p.Workspaces {
 				listMachine(out, w, listing{owner: p.Name, space: pin.Space, fresh: b.fresh(pin.Space)})
+				given[w.Workspace] = lowestName(given[w.Workspace], givenBy{pin.Space, w.GivenName})
 			}
 		}
 	}
 	for key, m := range out {
-		m.Given = givenName(b, key)
+		m.Given = given[key].name
 		out[key] = m
 	}
 	return out
 }
 
-// givenName is the Pairbook name of the lowest space ID that names the
-// machine, whichever order the spaces were read in (model.js
-// nameFromSpaces).
-func givenName(b Book, key string) string {
-	spaces := make([]string, 0, len(b.Spaces))
-	for _, pin := range b.Spaces {
-		spaces = append(spaces, pin.Space)
-	}
-	slices.Sort(spaces)
-	for _, space := range spaces {
-		for _, p := range rosterOf(b, space) {
-			if name := givenIn(p, key); name != "" {
-				return name
-			}
-		}
-	}
-	return ""
-}
+// givenBy is what one space's Pairbook calls a machine.
+type givenBy struct{ space, name string }
 
-func givenIn(p rosterPerson, key string) string {
-	for _, w := range p.Workspaces {
-		if w.Workspace == key && w.GivenName != "" {
-			return w.GivenName
-		}
+// lowestName keeps the name of the lowest space ID that gives one, as
+// model.js's nameFromSpaces does, whatever order the spaces come in.
+func lowestName(had, next givenBy) givenBy {
+	if next.name == "" {
+		return had
 	}
-	return ""
+	if had.name == "" || next.space < had.space {
+		return next
+	}
+	return had
 }
 
 // fresh: the space's members were read now.
