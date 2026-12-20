@@ -12,7 +12,7 @@ from sandbox_operator_config import (ROOT, OPERATOR_HOME, file_sha, image_select
                                      provisioning_files, state_project)
 from sandbox_operator_plan import created_instances, deletion_only, validate_plan
 from sandbox_base_image import DEFAULT_REPO
-from sandbox_operator_runtime import Operator
+from sandbox_operator_runtime import DELETE_SECONDS, LaunchTimeout, Operator
 from sandbox_operator_prepared import store_from_env
 from sandbox_operator_state import deployment_lock, private_write, state_server
 from sandbox_operator_tunnel import state_connection
@@ -131,6 +131,31 @@ def run_operation(args, directory, server):
         run_locked_operation(args, directory, server)
 
 
+def finish_operator(operator, pending, launch_timeout):
+    if launch_timeout is None:
+        operator.cleanup()
+    else:
+        # A partial start has no /operator/config or emergency apply state.
+        # Retain this distinction if cleanup fails or is interrupted.
+        write_json(pending, {**json.loads(pending.read_text()), "phase": "launch"})
+        try:
+            operator.cleanup(timeout=DELETE_SECONDS)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise ValueError(f"{launch_timeout}. Cleanup failed ({type(error).__name__}). "
+                             "Run pairtask recover on the host when Incus responds.") from error
+    pending.unlink()
+
+
+def execute_operation(operator, applying):
+    """Stop a failed apply before retaining its emergency state for recovery."""
+    try:
+        operator.execute("python3", "/operator/run.py")
+    except BaseException:
+        if applying:
+            operator.run("stop", operator.target, "--force")
+        raise
+
+
 def run_locked_operation(args, directory, server):
     prepared = prepare(args, directory, server)
     operator = Operator(args.remote, server, args.storage_pool, args.network).using(
@@ -141,6 +166,7 @@ def run_locked_operation(args, directory, server):
     print(f"Host state: {directory / 'terraform.tfstate'}", flush=True)
     apply_started = False
     completed = False
+    launch_timeout = None
     try:
         operator.create(getattr(args, "repo", DEFAULT_REPO))
         with ExitStack() as stack:
@@ -151,22 +177,19 @@ def run_locked_operation(args, directory, server):
             stage(operator, temporary, prepared, backend.store.token)
             operator.connect(address)
             apply_started = args.action == "apply"
-            try:
-                operator.execute("python3", "/operator/run.py")
-            except BaseException:
-                if apply_started:
-                    operator.run("stop", operator.target, "--force")
-                raise
+            execute_operation(operator, apply_started)
             complete_operation(operator, temporary, prepared)
             completed = True
+    except LaunchTimeout as error:
+        launch_timeout = error
+        raise
     finally:
         if apply_started and not completed:
             print(f"Apply interrupted/failed. Host state is retained at {directory}. "
                   f"Operator {operator.project} is retained. Run sandbox-provision.py recover "
                   "to reconcile emergency state before retrying.", flush=True)
         else:
-            operator.cleanup()
-            (directory / PENDING).unlink()
+            finish_operator(operator, directory / PENDING, launch_timeout)
 
 
 def saved_created(directory):
