@@ -33,17 +33,17 @@ func TestHostedLeaveNamesDisplayedMembership(t *testing.T) {
 			}
 			cmd()
 			got := capture.sent
-			leaveEqual(t, "operation", got.RoomOp, protocol.RoomOpLeaveHosted)
-			leaveEqual(t, "person", got.RoomPerson, true)
-			leaveEqual(t, "contact", got.ContactKey, homeKey)
-			leaveEqual(t, "room", got.Room, "studio")
-			leaveEqual(t, "pairing", got.ContactEpoch, 3)
-			leaveEqual(t, "generation", got.RoomGen, 9)
+			hostedEqual(t, "operation", got.RoomOp, protocol.RoomOpLeaveHosted)
+			hostedEqual(t, "person", got.RoomPerson, true)
+			hostedEqual(t, "contact", got.ContactKey, homeKey)
+			hostedEqual(t, "room", got.Room, "studio")
+			hostedEqual(t, "pairing", got.ContactEpoch, 3)
+			hostedEqual(t, "generation", got.RoomGen, 9)
 		})
 	}
 }
 
-func leaveEqual[T comparable](t *testing.T, field string, got, want T) {
+func hostedEqual[T comparable](t *testing.T, field string, got, want T) {
 	t.Helper()
 	if got != want {
 		t.Errorf("%s = %v, want %v", field, got, want)

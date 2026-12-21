@@ -2,7 +2,7 @@ package protocol
 
 import "errors"
 
-// RoomOpHostedRooms lists the operator's known memberships at one host.
+// RoomOpHostedRooms lists this workspace's known memberships at one host.
 const RoomOpHostedRooms = "hosted_rooms"
 
 // HostedRoomList is a local snapshot for one current pairing, never a
@@ -13,6 +13,19 @@ type HostedRoomList struct {
 	Rooms     []HostedRoom `json:"rooms"`
 	Total     int          `json:"total"`
 	Truncated bool         `json:"truncated"`
+	// Rooms and its total still refer only to the person's memberships.
+	// Older clients use each Rooms entry to offer Post and Leave. Never
+	// put a room there just because an agent belongs to it (#713).
+	AgentRooms          []HostedRoomAgents `json:"agent_rooms,omitempty"`
+	AgentRoomsTotal     int                `json:"agent_rooms_total,omitempty"`
+	AgentRoomsTruncated bool               `json:"agent_rooms_truncated,omitempty"`
+}
+
+// HostedRoomAgents names only the agents of this workspace that the host
+// lists in its room. A room can also be present in Rooms for the person.
+type HostedRoomAgents struct {
+	Room   string   `json:"room"`
+	Agents []string `json:"agents"`
 }
 
 // HostedRoom is a room from which a copy came for this person. Gen is

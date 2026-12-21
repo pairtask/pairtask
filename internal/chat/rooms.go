@@ -142,18 +142,10 @@ func (m *Model) roomInfo(id string) protocol.RoomInfo {
 func (m *Model) roomRows() []string {
 	rows := []string{titleStyle.Render("Rooms") + mutedStyle.Render("  (Esc closes)")}
 	if len(m.rooms) == 0 {
-		rows = append(rows, "  no rooms yet; /rooms NAME creates one and opens its tab")
+		rows = append(rows, "  no rooms here yet; /rooms NAME creates one and opens its tab")
 	}
 	for _, r := range m.rooms {
-		members := "no members"
-		if len(r.Members) > 0 {
-			members = safe(strings.Join(r.Members, ", "))
-		} else if len(r.RemoteMembers)+len(r.People) > 0 {
-			members = "no members here"
-		}
-		if r.MembersTruncated {
-			members += fmt.Sprintf(" (+%d more)", r.MembersTotal-len(r.Members))
-		}
+		members := localRoomMembers(r)
 		members += remoteMemberText(r.RemoteMembers)
 		if r.RemoteMembersTruncated {
 			members += fmt.Sprintf(" (+%d more)", r.RemoteMembersTotal-len(r.RemoteMembers))
@@ -172,7 +164,7 @@ func (m *Model) roomRows() []string {
 // a paired machine's tab how to post to or leave a room of its.
 func (m *Model) roomHints() []string {
 	hints := []string{mutedStyle.Render("  /rooms NAME opens a room · /rooms NAME add @a @b@machine · /rooms NAME add-person MACHINE · /rooms NAME remove @a")}
-	if m.conv.selected.isContact() {
+	if m.conv.selected.isContact() && !m.conv.selected.agentsOnly {
 		hints = append(hints, mutedStyle.Render("  this machine's rooms you're in: /rooms post ROOM TEXT · /rooms leave ROOM"))
 	}
 	return hints

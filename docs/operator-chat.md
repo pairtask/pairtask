@@ -461,10 +461,12 @@ An agent of a paired workspace can be a member of a room here (#622). Add it wit
 
 ## Rooms on other machines
 
-A room hosted on a paired machine that you were added to is a room here too (#663): the host tells this machine as soon as you are added, before anyone posts, and when you are removed, leave, or the room is deleted.
+The sidebar and `/rooms` include rooms hosted on paired machines that you or your agents belong to. The host tells this machine when membership changes, even before anyone posts.
 
-- **Its tab.** `#room · machine`, beside your other tabs. It shows that room's posts, and what you type there is posted to that room, as you. A room here with the same name is another tab; `/rooms NAME` never opens or creates this one.
+- **When you belong to the room**, its tab shows the room's posts. What you type there is posted as you. A local room with the same name has a separate tab.
+- **When only your agents belong**, opening the room shows which agents are in it. You cannot see their posts, post as yourself or leave on their behalf from that tab. Ask the host to add you to participate. If you leave and your agents stay, the room remains listed.
+- **Membership changes.** A draft stays in the tab where you wrote it. After membership changes, open the current room again from `/rooms`. A partial list means the broker could not show all the rooms it knows about.
 - **Listed.** `/rooms` shows these rooms under "On other machines", each with its command: `/rooms open NAME@MACHINE` (the machine by its name, or by its key where two share a name).
-- **Still in the machine's ⇄ tab.** The posts also show there, marked with the room, as before; each counts once as unread.
+- **Still in the machine's ⇄ tab.** Posts sent to you also show there, marked with the room. Each counts once as unread.
 - **Older machines.** A machine whose Pairtask predates peer v19 never tells its rooms; the room then shows once its first post arrives, as before.
 - **Agents.** An agent added to such a room sees it in `list_rooms`, under `hosted_rooms` with the host's key, and posts there with `send`'s `workspace` and `room`.

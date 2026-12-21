@@ -44,7 +44,7 @@ const endedTabRefusal = "this tab is from an earlier membership of its room; not
 
 // current: the tab's membership is the one open now.
 func (m *Model) current(k viewKey) bool {
-	return k.isHosted() && m.hostedTab(k.contact, k.room) == k
+	return k.isHosted() && m.listedTab(k.contact, k.room) == k
 }
 
 // isHosted: the tab of a room on a paired machine.
@@ -77,8 +77,15 @@ func (m *Model) listedHosted(k viewKey) []string {
 // An older machine never tells its rooms; then they are read from the
 // copies that came.
 func (m *Model) knowsHosted(k viewKey) bool {
+	c, paired := m.contact(k.contact)
+	if !paired || !c.Confirmed {
+		return false
+	}
+	if unpairedHere(c) || c.State == "unpaired" {
+		return false
+	}
 	list, ok := m.hosted[k.contact]
-	return ok && list.Pairing == m.contactEpoch(k)
+	return ok && list.Pairing == c.PairingEpoch
 }
 
 // hostedViews are the tabs of rooms on paired machines, each in the
@@ -86,9 +93,7 @@ func (m *Model) knowsHosted(k viewKey) bool {
 func (m *Model) hostedViews() []viewKey {
 	var keys []viewKey
 	for _, c := range m.contactsNow() {
-		for _, room := range m.listedHosted(contactKey(c.IdentityKey)) {
-			keys = append(keys, m.hostedTab(c.IdentityKey, room))
-		}
+		keys = append(keys, m.listedTabs(c)...)
 	}
 	return keys
 }
@@ -109,7 +114,7 @@ func (m *Model) hostedTabLabel(k viewKey) string {
 // inHostedRoom: a row of a paired machine's thread belongs to the tab of
 // its room there, in the tab's pairing.
 func (m *Model) inHostedRoom(k viewKey, v protocol.ContactMessageView) bool {
-	return v.Room == k.room && v.PairingEpoch == k.hostEpoch
+	return !k.agentsOnly && v.Room == k.room && v.PairingEpoch == k.hostEpoch
 }
 
 // hostedPostProblem is why a room tab can't post now, "" when it can.
@@ -117,6 +122,8 @@ func (m *Model) hostedPostProblem(k viewKey) string {
 	switch {
 	case !m.current(k):
 		return "this tab is from an earlier membership of #" + safe(k.room) + "; its draft stays here and isn't sent"
+	case k.agentsOnly:
+		return agentRoomNote
 	case !m.ready():
 		return "not connected; the draft is kept"
 	case m.contacts.send != nil:
@@ -191,14 +198,16 @@ func (m *Model) unreadInRoom(k viewKey, v protocol.ContactMessageView) bool {
 // how to open it.
 func (m *Model) hostedRows() []string {
 	keys := m.hostedViews()
-	if len(keys) == 0 {
+	cuts := m.hostedCuts()
+	if len(keys) == 0 && len(cuts) == 0 {
 		return nil
 	}
 	rows := []string{"", titleStyle.Render("On other machines")}
 	for _, k := range keys {
-		rows = append(rows, "  "+hostedLabel(k)+mutedStyle.Render("  /rooms open "+safe(k.room)+"@"+safe(m.openWord(k))))
+		host, _ := m.roomHost(k)
+		rows = append(rows, "  #"+safe(k.room)+" · "+host+"  "+m.hostedMembers(k)+mutedStyle.Render("  /rooms open "+safe(k.room)+"@"+safe(m.openWord(k))))
 	}
-	return rows
+	return append(rows, cuts...)
 }
 
 // openWord names a machine in /rooms open: what the chat calls it, or its
@@ -212,14 +221,14 @@ func (m *Model) openWord(k viewKey) string {
 }
 
 // openNamed is /rooms open NAME: a room here by that exact name, or with
-// @MACHINE that machine's room, which must be one you are in.
+// @MACHINE a room on that machine for you or your agents.
 func (m *Model) openNamed(name string) tea.Cmd {
 	room, machine, remote := strings.Cut(name, "@")
 	if !remote {
 		return m.openRoom(name)
 	}
 	contact := m.machineNamed(machine)
-	k := m.hostedTab(contact, room)
+	k := m.listedTab(contact, room)
 	if k.contact == "" {
 		k = hostedKey(contact, room) // for the refusal: no such machine, or not in it
 	}
@@ -238,7 +247,7 @@ func (m *Model) openProblem(k viewKey, typed string) string {
 	switch {
 	case k.contact == "":
 		return "no paired machine is called " + safe(typed) + "; /pair status lists them"
-	case !slices.Contains(m.listedHosted(k), k.room):
+	case !m.current(k):
 		return "you aren't in #" + safe(k.room) + " on " + contactLabel(k.contact) + "; its host adds you"
 	}
 	return ""
