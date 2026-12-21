@@ -28,27 +28,40 @@ type windowCase struct {
 	Want   map[string]any `json:"want"`
 }
 
-func (read windowRead) render(t *testing.T, session *Session) PeerView {
+func (read windowRead) inputs(t *testing.T) PeerInputs {
 	t.Helper()
 	in, err := DecodePeerInputs(read.Key, read.Tools, read.Errors)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Peer(in, read.Local, session)
+	return in
+}
+
+func (read windowRead) render(t *testing.T, session *Session) PeerView {
+	t.Helper()
+	return Peer(read.inputs(t), read.Local, session)
+}
+
+func loadWindowFixture(t *testing.T, path string, target any) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func readWindowCase(t *testing.T, name string) windowCase {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("../../../testdata/view/peer", name+".json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var c windowCase
-	if err := json.Unmarshal(data, &c); err != nil {
-		t.Fatal(err)
+	loadWindowFixture(t, filepath.Join("../../../testdata/view/peer", name+".json"), &c)
+	if c.Case != name {
+		t.Fatalf("fixture %q identifies itself as %q", name, c.Case)
 	}
-	if c.Case != name || c.Key == "" || len(c.Want) == 0 {
-		t.Fatalf("incomplete or misnamed window fixture %q", name)
+	if c.Key == "" || len(c.Want) == 0 {
+		t.Fatalf("incomplete window fixture %q", name)
 	}
 	return c
 }
@@ -62,18 +75,23 @@ func staleControls(t *testing.T, c windowCase, got PeerView) {
 		disableRows(c.Want["actions"])
 		disableRows(c.Want["sharing"].(map[string]any)["rows"])
 	}
-	for _, row := range got.Trust.Rows {
-		if got.Trust.State == ReadLastKnown || got.State == ReadLastKnown {
+	if got.Trust.State == ReadLastKnown || got.State == ReadLastKnown {
+		for _, row := range got.Trust.Rows {
 			checkInactive(t, row.Actions)
 		}
 	}
 	if got.State == ReadLastKnown {
-		for _, row := range got.Rooms.Rows {
-			checkInactive(t, row.Actions)
-		}
-		for _, row := range got.Files.Rows {
-			checkInactive(t, row.Actions)
-		}
+		checkStaleRoomAndFileActions(t, got)
+	}
+}
+
+func checkStaleRoomAndFileActions(t *testing.T, got PeerView) {
+	t.Helper()
+	for _, row := range got.Rooms.Rows {
+		checkInactive(t, row.Actions)
+	}
+	for _, row := range got.Files.Rows {
+		checkInactive(t, row.Actions)
 	}
 }
 
