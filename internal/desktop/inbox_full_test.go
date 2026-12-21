@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/internal/store"
 )
 
 // A full inbox is never silent to a polling client (#511): check_inbox
@@ -214,4 +216,44 @@ func TestMarkReadAllReachesAnOldUnreadMessage(t *testing.T) {
 	incrementalOK(t, err)
 	desktopSpaceCheck(t, out.Marked == 1 && out.Remaining == 0, "marked: %+v", out)
 	desktopSpaceCheck(t, len(unreadIDs(t, f)) == 0, "the old message is still unread")
+}
+
+// Messages from an earlier pairing are listed, and counted unread, with the
+// current pairing's: mark_read with all marks them too, each in its own
+// pairing, so the count it leaves is the one the person can act on.
+func TestMarkReadAllMarksAnEarlierPairingsMessages(t *testing.T) {
+	f := newIncrementalFixture(t)
+	ctx := context.Background()
+	for i := 1; i <= 3; i++ {
+		f.incoming(t, i)
+	}
+	pairAgain(t, f)
+	for i := 4; i <= 5; i++ {
+		f.incoming(t, i)
+	}
+	out, err := f.node.markReadTool(ctx, ReadArgs{From: f.contact, All: true, Upto: newestCursor(t, f)})
+	incrementalOK(t, err)
+	desktopSpaceCheck(t, out.Marked == 5 && out.Remaining == 0 && !out.RemainingUnknown, "marked: %+v", out)
+	desktopSpaceCheck(t, len(unreadIDs(t, f)) == 0, "still unread: %v", unreadIDs(t, f))
+}
+
+// pairAgain ends the fixture's pairing and pairs with the same workspace
+// again: a second pairing, whose messages are told apart from the first's.
+func pairAgain(t *testing.T, f *incrementalFixture) {
+	t.Helper()
+	ctx, st := context.Background(), f.node.own.st
+	audit, err := st.RecordOperatorAudit(ctx, store.OperatorAudit{Action: "contact unpair", MessageID: "again-unpair", Scope: f.contact, Result: store.AuditPending})
+	incrementalOK(t, err)
+	_, _, err = st.UnpairContact(ctx, store.ContactUnpair{OperationID: "again-unpair", Contact: f.contact, Confirm: f.contact, SeenEpoch: 1, AuditID: audit, At: f.at})
+	incrementalOK(t, err)
+	mark, err := st.PairingMark(ctx)
+	incrementalOK(t, err)
+	o := peer.PairingOutcome{OperationID: "again-install", InvitationID: "again-invitation", IdentityKey: f.contact, Name: "Inbox Contact",
+		TranscriptID: make([]byte, 64), At: f.at, Mode: peer.ModeEpoch, BegunMark: mark}
+	_, err = st.Commit(ctx, o)
+	incrementalOK(t, err)
+	_, err = st.Accept(ctx, f.contact)
+	incrementalOK(t, err)
+	_, err = st.DeliverExchange(ctx, peer.ExchangeDelivery{IdentityKey: f.contact, OperationID: o.OperationID, Decision: peer.PairingAccepted, At: f.at})
+	incrementalOK(t, err)
 }
