@@ -760,9 +760,10 @@ func missedID(imp RemoteImport) string {
 
 // missedText says who a room post missed and why, and claims no more than
 // that the room accepted it. It fits one message: past that, each cause
-// names fewer members and counts the rest, and never drops a cause. The
-// most names that fit is found by halving, so a long list costs a few
-// renders, not one per name.
+// names fewer members and counts the rest, and never drops a cause. A
+// count that fits is found by halving, so a long list costs a few renders,
+// not one per name; it can be a name or two short of the most that fit,
+// since "and N more" shortens as N falls.
 func missedText(by missedBy) string {
 	causes := by.causes()
 	most := 0
@@ -773,7 +774,7 @@ func missedText(by missedBy) string {
 	if fits(most) {
 		return renderMissed(by.post.Room, causes, most)
 	}
-	lo, hi := 0, most-1 // lo: names that fit (0 always does: counts only); hi: the most that might
+	lo, hi := 0, most-1 // lo: a count that fits (0 does: counts only); hi: the most still tried
 	for lo < hi {
 		if mid := (lo + hi + 1) / 2; fits(mid) {
 			lo = mid
