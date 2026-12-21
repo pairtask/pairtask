@@ -62,6 +62,7 @@ type Local struct {
 
 // Clock is this Mac's time style.
 type Clock struct {
+	Zone   string `json:"zone,omitempty"` // IANA time zone of the window
 	H24    bool   `json:"h24"`
 	Locale string `json:"locale,omitempty"`
 }
@@ -74,6 +75,7 @@ type Line struct {
 
 // PeerView is one machine's detail.
 type PeerView struct {
+	ClockZone  string         `json:"clock_zone,omitempty"` // actual zone used, when requested
 	Title      string         `json:"title"`
 	OtherNames []string       `json:"other_names"`
 	Status     Line           `json:"status"`
