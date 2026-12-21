@@ -74,6 +74,9 @@ func emptyView(p peerCtx) PeerView {
 	if p.in.Lent {
 		v.State = ReadLastKnown
 	}
+	if p.local.Clock.Zone != "" {
+		v.ClockZone = p.clock.loc.String()
+	}
 	return v
 }
 
