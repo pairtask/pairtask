@@ -13,11 +13,11 @@ import (
 func richPeerRead(t *testing.T) (PeerInputs, Local) {
 	t.Helper()
 	c := readWindowCase(t, "labels-and-recent")
-	in, err := DecodePeerInputs(c.Key, c.Tools, nil)
-	if err != nil {
-		t.Fatal(err)
+	in := c.inputs(t)
+	if in.Contact == nil {
+		t.Fatal("need a paired peer")
 	}
-	if in.Contact == nil || in.Inbox == nil || len(in.Inbox.Messages) == 0 {
+	if in.Inbox == nil || len(in.Inbox.Messages) == 0 {
 		t.Fatal("need a paired peer with history")
 	}
 	return in, c.Local
@@ -107,7 +107,11 @@ func TestPeerWindowsAreIndependent(t *testing.T) {
 	in, local := richPeerRead(t)
 	Peer(in, local, first)
 	failed := failedDetails(in)
-	if got := Peer(failed, local, second); got.State == ReadLastKnown || len(got.Overview.Recent) > 0 || len(got.Trust.Rows) > 0 {
+	got := Peer(failed, local, second)
+	if got.State == ReadLastKnown {
+		t.Fatal("a second window inherited the first window's read state")
+	}
+	if len(got.Overview.Recent) > 0 || len(got.Trust.Rows) > 0 {
 		t.Fatal("a second window inherited the first window's reads")
 	}
 	if got := Peer(failed, local, first); got.State != ReadLastKnown {

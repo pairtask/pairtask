@@ -46,20 +46,42 @@ func TestPeerFailedMembersDoesNotConfirmSharing(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		failed, _ := rosterRead(t, true, false)
 		got := Peer(failed, local, s).Overview
-		if got.AgentsHead != "Their agents" || len(got.Agents) != len(live.Overview.Agents) {
-			t.Fatalf("read %d lost the unconfirmed team roster: %+v", i, got.Agents)
-		}
-		for n, a := range got.Agents {
-			offersCopy := a.Reachable || a.Copy != "" || a.CopyLabel != ""
-			if offersCopy || a.ID != live.Overview.Agents[n].ID || a.Why != "Sharing unconfirmed since the team space last updated" {
-				t.Errorf("read %d gave the wrong tile: %+v", i, a)
-			}
-		}
+		checkUnconfirmedTeam(t, i, got, live.Overview.Agents)
 	}
 	fresh, _ := rosterRead(t, true, true)
-	agents := Peer(fresh, local, s).Overview.Agents
-	if len(agents) != 1 || agents[0].ID != "helper" || !agents[0].Reachable || agents[0].Copy != "@helper" {
+	checkFreshHelper(t, Peer(fresh, local, s).Overview.Agents)
+}
+
+func checkUnconfirmedTeam(t *testing.T, i int, got Overview, live []Agent) {
+	t.Helper()
+	if got.AgentsHead != "Their agents" || len(got.Agents) != len(live) {
+		t.Fatalf("read %d lost the unconfirmed team roster: %+v", i, got.Agents)
+	}
+	for n, a := range got.Agents {
+		checkUnconfirmedAgent(t, i, a, live[n].ID)
+	}
+}
+
+func checkUnconfirmedAgent(t *testing.T, i int, a Agent, id string) {
+	t.Helper()
+	if a.Reachable || a.ID != id {
+		t.Errorf("read %d should show unreachable agent %q: %+v", i, id, a)
+	}
+	if a.Copy != "" || a.CopyLabel != "" {
+		t.Errorf("read %d allowed copying an unconfirmed agent: %+v", i, a)
+	}
+	if a.Why != "Sharing unconfirmed since the team space last updated" {
+		t.Errorf("read %d gave the wrong tile: %+v", i, a)
+	}
+}
+
+func checkFreshHelper(t *testing.T, agents []Agent) {
+	t.Helper()
+	if len(agents) != 1 || agents[0].ID != "helper" {
 		t.Fatalf("a fresh directory should supersede the retained roster: %+v", agents)
+	}
+	if !agents[0].Reachable || agents[0].Copy != "@helper" {
+		t.Fatalf("want a reachable helper with a copy action, got %+v", agents[0])
 	}
 }
 
@@ -95,36 +117,9 @@ func TestPeerProgramWarning(t *testing.T) {
 	for _, state := range []string{"awaiting_approval", "verified"} {
 		t.Run(state, func(t *testing.T) {
 			in, local := richPeerRead(t)
-			var files map[string][]map[string]any
-			if err := json.Unmarshal(in.Files, &files); err != nil {
-				t.Fatal(err)
-			}
-			if len(files["incoming"]) != 1 {
-				t.Fatal("need a single incoming offer")
-			}
-			offer := files["incoming"][0]
-			offer["state"] = state
-			render := func(exec bool) PeerView {
-				offer["exec"] = exec
-				raw, err := json.Marshal(files)
-				if err != nil {
-					t.Fatal(err)
-				}
-				in.Files = raw
-				return Peer(in, local, &Session{})
-			}
-			plain, program := render(false), render(true)
-			warn := func(v PeerView) bool {
-				if len(v.Files.Rows) != 1 {
-					t.Fatal("expected one incoming file")
-				}
-				raw, err := json.Marshal(v.Files.Rows[0])
-				if err != nil {
-					t.Fatal(err)
-				}
-				return strings.Contains(string(raw), "a program: opening it runs it")
-			}
-			if warn(plain) || !warn(program) {
+			plain := incomingOfferView(t, in, local, incomingOffer{state, false})
+			program := incomingOfferView(t, in, local, incomingOffer{state, true})
+			if hasProgramWarning(t, plain) || !hasProgramWarning(t, program) {
 				t.Fatalf("program warning missing or misplaced: %+v", program.Files.Rows)
 			}
 			epoch := in.Contact.PairingEpoch
@@ -133,4 +128,41 @@ func TestPeerProgramWarning(t *testing.T) {
 			}
 		})
 	}
+}
+
+type incomingOffer struct {
+	state      string
+	executable bool
+}
+
+func incomingOfferView(t *testing.T, in PeerInputs, local Local, offer incomingOffer) PeerView {
+	t.Helper()
+	var files map[string][]map[string]any
+	if err := json.Unmarshal(in.Files, &files); err != nil {
+		t.Fatal(err)
+	}
+	if len(files["incoming"]) != 1 {
+		t.Fatal("need a single incoming offer")
+	}
+	row := files["incoming"][0]
+	row["state"] = offer.state
+	row["exec"] = offer.executable
+	raw, err := json.Marshal(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Files = raw
+	return Peer(in, local, &Session{})
+}
+
+func hasProgramWarning(t *testing.T, v PeerView) bool {
+	t.Helper()
+	if len(v.Files.Rows) != 1 {
+		t.Fatal("expected one incoming file")
+	}
+	raw, err := json.Marshal(v.Files.Rows[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Contains(string(raw), "a program: opening it runs it")
 }
