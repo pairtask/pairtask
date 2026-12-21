@@ -33,7 +33,7 @@ func unreadText(conv *Conversation) string {
 // fullText is the agent's warning that this inbox is nearly full, or full:
 // at the limit its new messages are held.
 func fullText(conv *Conversation, name string) string {
-	if conv.Warning == "" || conv.Load == nil || conv.Load.Limit <= 0 {
+	if !nearlyFull(conv) {
 		return ""
 	}
 	w, limit := strconv.Itoa(conv.Load.Waiting), conv.Load.Limit
@@ -41,6 +41,14 @@ func fullText(conv *Conversation, name string) string {
 		return w + " unread from " + name + ". Its new messages are held until some are read."
 	}
 	return w + " unread from " + name + ". At " + strconv.Itoa(limit) + " new messages are held."
+}
+
+// nearlyFull: the inbox warns, with a limit to say.
+func nearlyFull(conv *Conversation) bool {
+	if conv.Warning == "" || conv.Load == nil {
+		return false
+	}
+	return conv.Load.Limit > 0
 }
 
 // heldText is this Mac's messages waiting on the machine's full inbox.
