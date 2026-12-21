@@ -190,35 +190,45 @@ func (h *Hub) buildSnapshot(ctx context.Context, clients map[string]*Client, ver
 	return fitSnapshot(snap)
 }
 
-// fitSnapshot drops the oldest recent messages until the frame fits.
+// fitSnapshot bounds the optional agent-room names before dropping the
+// oldest recent messages and other lists to fit the frame.
 func fitSnapshot(snap protocol.OperatorSnapshot) (protocol.OperatorSnapshot, error) {
 	for {
 		data, err := json.Marshal(protocol.Message{Type: protocol.TypeOperatorSnapshot, RequestID: string(make([]byte, 128)), Snapshot: &snap})
 		if err != nil {
 			return snap, err
 		}
-		if len(data)+snapshotReserve <= protocol.MaxFrameBytes {
-			return snap, nil
-		}
-		switch {
-		case len(snap.RecentSent) > 0:
-			snap.RecentSent = snap.RecentSent[:len(snap.RecentSent)-1]
-			snap.RecentSentTruncated = true
-		case len(snap.Claims) > 0:
-			// Newest first: drop the oldest message's claims; the total keeps
-			// the omission visible.
-			snap.Claims = snap.Claims[:len(snap.Claims)-1]
-			snap.ClaimsTruncated = true
-		case len(snap.AgentStatus) > 0:
-			snap.AgentStatus = snap.AgentStatus[:len(snap.AgentStatus)-1]
-			snap.AgentStatusTruncated = true
-		case len(snap.Rooms) > 0:
-			snap.Rooms = snap.Rooms[:len(snap.Rooms)-1]
-			snap.RoomsTruncated = true
-		default:
+		excess := len(data) + snapshotReserve - protocol.MaxFrameBytes
+		if excess <= 0 || !reduceSnapshot(&snap, excess) {
 			return snap, nil
 		}
 	}
+}
+
+// reduceSnapshot drops optional rows in priority order. Re-encode after
+// each cut, since the accompanying truncation flags also take space.
+func reduceSnapshot(snap *protocol.OperatorSnapshot, excess int) bool {
+	if trimAgentRooms(snap.MemberRooms, excess) {
+		return true
+	}
+	switch {
+	case len(snap.RecentSent) > 0:
+		snap.RecentSent = snap.RecentSent[:len(snap.RecentSent)-1]
+		snap.RecentSentTruncated = true
+	case len(snap.Claims) > 0:
+		// Newest first: drop the oldest message's claims.
+		snap.Claims = snap.Claims[:len(snap.Claims)-1]
+		snap.ClaimsTruncated = true
+	case len(snap.AgentStatus) > 0:
+		snap.AgentStatus = snap.AgentStatus[:len(snap.AgentStatus)-1]
+		snap.AgentStatusTruncated = true
+	case len(snap.Rooms) > 0:
+		snap.Rooms = snap.Rooms[:len(snap.Rooms)-1]
+		snap.RoomsTruncated = true
+	default:
+		return false
+	}
+	return true
 }
 
 func presence(clients map[string]*Client) ([]protocol.AgentPresence, int) {

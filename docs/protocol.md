@@ -1154,10 +1154,19 @@ host's full `contact_key`. The result's `hosted_rooms` object names the
 has `room`, membership number `gen`, and `since`. Check `total` and `truncated`
 before treating the list as complete.
 
-The list reflects copies received for this person and leaves recorded here.
-It excludes local rooms, agent-only memberships and earlier pairings.
-Reading it sends nothing to the host. A host may have since removed this
-person, and checks membership again when a post arrives.
+Those fields describe the person alone, including memberships learned from
+copies and leaves recorded here. A separate optional `agent_rooms` array
+lists up to 64 rooms for agents here, in name order. Each entry has a
+`room` and an `agents` array of local agent IDs. Check `agent_rooms_total`
+and `agent_rooms_truncated` separately. The broker may shorten these lists
+to fit a frame. A missing agent list on an older broker is unknown.
+
+The operator snapshot's `member_rooms` uses the same lists. Display one
+entry per host, pairing and room, even if it is in both arrays. Only
+`rooms` supplies a personal generation for posting and leaving. Listing
+agent memberships gives no access to their messages. Both arrays exclude
+local rooms and earlier pairings. Reading them sends nothing to the host,
+which checks current membership on every post.
 
 ## Leaving another workspace's room (peer v17) and people in rooms (peer v18)
 

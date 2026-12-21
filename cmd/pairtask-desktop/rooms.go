@@ -70,7 +70,7 @@ var roomsOps = map[string]roomsOp{
 }
 
 // roomsAnswer is what the app gets back: the rooms here as they stand,
-// or for hosted the machine's rooms this side's person is in; or why the
+// or for hosted the machine's rooms this side's person or agents are in; or why the
 // request wasn't carried out. Either list is written as itself, its rooms
 // under "rooms", as person-keys writes its keys.
 type roomsAnswer struct {
@@ -173,7 +173,7 @@ func (f groupsFlags) rooms(in io.Reader) (roomsAnswer, error) {
 }
 
 // roomsResponse is what the answer to m carries: the rooms here, or for
-// hosted the machine's rooms this side's person is in; or why it carries
+// hosted the machine's rooms this side's person or agents are in; or why it carries
 // neither.
 func roomsResponse(m, resp protocol.Message) (roomsAnswer, error) {
 	if resp.Type == protocol.TypeError {

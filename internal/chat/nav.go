@@ -130,7 +130,7 @@ func (b *navBuilder) add(e conversationEntry) {
 	case e.view.All:
 		b.n.all = m.convItem(navAll, e, "*", "All")
 	case e.key.isRoom():
-		b.n.rooms = append(b.n.rooms, m.convItem(navRooms, e, "#", e.key.room))
+		b.n.rooms = append(b.n.rooms, m.localRoomItem(e))
 	case e.key.isHosted(): // a room on a paired machine sits with the rooms (#673)
 		b.n.rooms = append(b.n.rooms, m.hostedItem(e))
 	case e.key.isSpace():

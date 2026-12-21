@@ -17,7 +17,8 @@ func TestRoomsOperatorBoundary(t *testing.T) {
 	s := newOperatorStub(t, func(m protocol.Message) protocol.Message {
 		if m.RoomOp == protocol.RoomOpHostedRooms {
 			return protocol.Message{Type: protocol.TypeOperatorRoomResult, MessageID: m.MessageID, HostedRooms: &protocol.HostedRoomList{Contact: contact, Pairing: 3,
-				Rooms: []protocol.HostedRoom{{Room: "design", Gen: 2, Since: "2026-12-15T03:00:00Z"}}, Total: 1}}
+				Rooms: []protocol.HostedRoom{{Room: "design", Gen: 2, Since: "2026-12-15T03:00:00Z"}}, Total: 1,
+				AgentRooms: []protocol.HostedRoomAgents{{Room: "release", Agents: []string{"worker"}}}, AgentRoomsTotal: 1}}
 		}
 		return protocol.Message{Type: protocol.TypeOperatorRoomResult, MessageID: m.MessageID, RoomList: &protocol.RoomList{Rooms: []protocol.RoomInfo{{ID: "engineering",
 			People: []protocol.RoomPerson{{Contact: contact, Workspace: "studio"}}, PeopleTotal: 1}}, Total: 1}}
@@ -53,14 +54,16 @@ func TestRoomsOperatorBoundary(t *testing.T) {
 // the hosted rooms for hosted, else the rooms here with their people.
 func answered(out, op string) bool {
 	var list struct {
-		Rooms   []json.RawMessage `json:"rooms"`
-		Contact string            `json:"contact"`
+		Rooms   []json.RawMessage           `json:"rooms"`
+		Contact string                      `json:"contact"`
+		Agents  []protocol.HostedRoomAgents `json:"agent_rooms"`
 	}
 	if json.Unmarshal([]byte(out), &list) != nil || len(list.Rooms) != 1 {
 		return false
 	}
 	if op == "hosted" {
-		return list.Contact != "" && strings.Contains(out, `"design"`)
+		return list.Contact != "" && strings.Contains(out, `"design"`) &&
+			len(list.Agents) == 1 && list.Agents[0].Room == "release" && strings.Join(list.Agents[0].Agents, ",") == "worker"
 	}
 	return strings.Contains(out, `"people"`)
 }
