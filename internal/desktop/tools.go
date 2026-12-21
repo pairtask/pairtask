@@ -576,33 +576,56 @@ func noneUnread(page *protocol.ContactMessagePage, marked int) bool {
 }
 
 // markPageRead marks the unread received messages among messages read,
-// in reads of at most ContactReadMax IDs.
+// each in the pairing it came under (a page lists every pairing's, and a
+// read without one marks only the current pairing's), in reads of at most
+// ContactReadMax IDs.
 func (n *Node) markPageRead(ctx context.Context, from string, messages []protocol.ContactMessageView) (int, error) {
 	total := 0
-	for chunk := range slices.Chunk(unreadReceived(messages), protocol.ContactReadMax) {
-		marked, err := n.markRead(ctx, ReadArgs{From: from, IDs: chunk})
-		total += marked
-		if err != nil {
-			return total, err
+	for _, group := range unreadReceived(messages) {
+		for chunk := range slices.Chunk(group.ids, protocol.ContactReadMax) {
+			marked, err := n.markReadIn(ctx, from, group.epoch, chunk)
+			total += marked
+			if err != nil {
+				return total, err
+			}
 		}
 	}
 	return total, nil
 }
 
-// unreadReceived are the IDs of the received messages not yet read.
-func unreadReceived(messages []protocol.ContactMessageView) []string {
-	var ids []string
+// pairingIDs are the IDs of messages that came under one pairing.
+type pairingIDs struct {
+	epoch int64 // 0: the current pairing, for a broker that doesn't tag them
+	ids   []string
+}
+
+// unreadReceived are the IDs of the received messages not yet read, by
+// the pairing each came under, in the order the pairings first appear.
+func unreadReceived(messages []protocol.ContactMessageView) []pairingIDs {
+	var out []pairingIDs
 	for _, m := range messages {
-		if m.Direction == "in" && m.ReadAt == nil {
-			ids = append(ids, m.ID)
+		if m.Direction != "in" || m.ReadAt != nil {
+			continue
 		}
+		i := slices.IndexFunc(out, func(g pairingIDs) bool { return g.epoch == m.PairingEpoch })
+		if i < 0 {
+			out = append(out, pairingIDs{epoch: m.PairingEpoch})
+			i = len(out) - 1
+		}
+		out[i].ids = append(out[i].ids, m.ID)
 	}
-	return ids
+	return out
 }
 
 // markRead marks the received messages read.
 func (n *Node) markRead(ctx context.Context, args ReadArgs) (int, error) {
-	out, err := n.askContact(ctx, args.From, protocol.Message{ContactOp: protocol.ContactOpRead, ContactRead: args.IDs})
+	return n.markReadIn(ctx, args.From, 0, args.IDs)
+}
+
+// markReadIn marks received messages of one pairing read: the current one
+// for epoch 0.
+func (n *Node) markReadIn(ctx context.Context, from string, epoch int64, ids []string) (int, error) {
+	out, err := n.askContact(ctx, from, protocol.Message{ContactOp: protocol.ContactOpRead, ContactRead: ids, ContactEpoch: epoch})
 	if err != nil || out.ContactMarked == nil {
 		return 0, errors.Join(err, missing(out.ContactMarked == nil))
 	}
