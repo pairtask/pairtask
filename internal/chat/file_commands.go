@@ -117,7 +117,7 @@ func (m *Model) fileSend(rest string) tea.Cmd {
 	seal := m.opts.Seal
 	m.status = "sending " + safe(filepath.Base(path)) + "…"
 	return m.fileRun("", func(ctx context.Context, f FileTransfer) fileDoneMsg {
-		o.Path = expandHome(pasted(path)) // reads the disk: off Update
+		o.Path = expandHome(typedPath(path).pasted()) // reads the disk: off Update
 		res, err := f.Offer(ctx, o, seal)
 		return fileDoneMsg{done: "sent " + filepath.Base(path) + offeredState(res), err: err}
 	})
@@ -141,7 +141,7 @@ func splitTagged(rest string) (string, []string) {
 	var to []string
 	for {
 		i := strings.LastIndexAny(path, " \t")
-		agent, ok := tagAt(path, i)
+		agent, ok := typedPath(path).tagAt(i)
 		if !ok {
 			break
 		}
