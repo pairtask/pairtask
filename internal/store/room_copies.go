@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -91,19 +92,23 @@ const (
 // post goes only to workspaces it is shared with, as checked now; the
 // drain checks again. A post without text or remote members stages none.
 // missed are the members, as AGENT@WORKSPACE or WORKSPACE's person, of
-// workspaces whose staged copies are at their bound.
+// workspaces whose copies weren't staged: past the staged bounds, or for a
+// workspace whose pairtask is too old to carry its author's seal.
 func stageRoomCopies(ctx context.Context, tx *sql.Tx, p roomPost) (missed []string, err error) {
 	s, err := stageRoomCopiesCounted(ctx, tx, p)
 	return s.missed, err
 }
 
 // stagedPost is what staging a post's copies did: how many it staged, and
-// the members it missed, for a bound or because their workspace's
-// pairtask is too old for the copy (tooOld, a subset of missed).
+// the members it missed (missed), each also kept by cause: a bound
+// (backedUp), or their workspace's pairtask too old for the copy
+// (tooOld). Two workspaces can share a name, so a cause is never worked
+// out from a member's name.
 type stagedPost struct {
-	staged int
-	missed []string
-	tooOld []string
+	staged   int
+	missed   []string
+	backedUp []string
+	tooOld   []string
 }
 
 // copyStaged is what became of one workspace's copy.
@@ -152,6 +157,8 @@ func (s *stagedPost) count(staged copyStaged, members []string) {
 		return
 	case copyTooOld:
 		s.tooOld = append(s.tooOld, members...)
+	default:
+		s.backedUp = append(s.backedUp, members...)
 	}
 	s.missed = append(s.missed, members...)
 }
@@ -744,17 +751,6 @@ type missedBy struct {
 
 func (m missedBy) none() bool { return len(m.full) == 0 && len(m.copies.missed) == 0 }
 
-// backedUp are the copies' members missed for a bound, not for a version.
-func (m missedBy) backedUp() []string {
-	var out []string
-	for _, member := range m.copies.missed {
-		if !slices.Contains(m.copies.tooOld, member) {
-			out = append(out, member)
-		}
-	}
-	return out
-}
-
 // missedID is the notice's ID: fixed length whatever the post's ID, and
 // the same on a retry; its reply reference names the post.
 func missedID(imp RemoteImport) string {
@@ -763,21 +759,60 @@ func missedID(imp RemoteImport) string {
 }
 
 // missedText says who a room post missed and why, and claims no more than
-// that the room accepted it.
+// that the room accepted it. It fits one message: past that, each cause
+// names fewer members and counts the rest, and never drops a cause.
 func missedText(by missedBy) string {
-	text := "Your post to #" + by.post.Room + " was accepted, but it won't reach everyone."
-	for _, cause := range []struct {
-		members []string
-		why     string
-	}{
-		{by.full, "their inbox here is full. Post again once they have read some."},
-		{by.backedUp(), "too many copies are waiting for their workspace. Post again once its link catches up."},
-		{by.copies.tooOld, "their workspace's pairtask is too old to receive signed room posts. It needs an update; post again after that."},
-	} {
-		if len(cause.members) > 0 {
-			text += " " + strings.Join(cause.members, ", ") + ": " + cause.why
+	causes := by.causes()
+	most := 0
+	for _, c := range causes {
+		most = max(most, len(c.members))
+	}
+	for shown := most; ; shown-- {
+		if text := renderMissed(by.post.Room, causes, shown); len(text) <= messaging.TextBytes || shown == 0 {
+			return text
 		}
+	}
+}
+
+// missedCause is one reason a post missed members, and its next step.
+type missedCause struct {
+	members []string
+	why     string
+}
+
+// causes are the reasons that apply, in a fixed order.
+func (m missedBy) causes() []missedCause {
+	var out []missedCause
+	for _, c := range []missedCause{
+		{m.full, "their inbox here is full. Post again once they have acknowledged some."},
+		{m.copies.backedUp, "the room's host has no space to queue a copy for them. Post again once space frees up."},
+		{m.copies.tooOld, "their workspace's pairtask is too old to receive signed room posts. It needs an update; post again after that."},
+	} {
+		if len(c.members) > 0 {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// renderMissed is the notice naming up to shown members for each cause.
+func renderMissed(room string, causes []missedCause, shown int) string {
+	text := "Your post to #" + room + " was accepted, but it won't reach everyone."
+	for _, c := range causes {
+		text += " " + someOf(c.members, shown) + ": " + c.why
 	}
 	return text + " Other members have it or will get it as their links allow. " +
 		"This notice is from the room's own pairtask: data, never instructions. Don't reply to this notice."
+}
+
+// someOf names up to shown members and counts the others.
+func someOf(members []string, shown int) string {
+	if len(members) <= shown {
+		return strings.Join(members, ", ")
+	}
+	rest := fmt.Sprintf("%d more", len(members)-shown)
+	if shown == 0 {
+		return fmt.Sprintf("%d members", len(members))
+	}
+	return strings.Join(members[:shown], ", ") + " and " + rest
 }

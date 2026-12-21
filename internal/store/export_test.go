@@ -66,7 +66,7 @@ func TellGuestMissed(s *Store, n GuestNotice) error {
 	}
 	defer tx.Rollback()
 	imp := RemoteImport{Contact: n.Contact, Sender: n.Sender, RemoteID: n.RemoteID}
-	copies := stagedPost{missed: append(slices.Clone(n.Backlog), n.TooOld...), tooOld: n.TooOld}
+	copies := stagedPost{missed: append(slices.Clone(n.Backlog), n.TooOld...), backedUp: n.Backlog, tooOld: n.TooOld}
 	if err := tellGuestMissed(context.Background(), tx, imp, missedBy{post: protocol.Message{Room: n.Room}, full: n.Excluded, copies: copies}); err != nil {
 		return err
 	}
@@ -76,6 +76,6 @@ func TellGuestMissed(s *Store, n GuestNotice) error {
 // MissedText is test-only: the guest's notice text for a post to room
 // that missed full (inbox here), backlog and tooOld (their workspaces).
 func MissedText(room string, full, backlog, tooOld []string) string {
-	copies := stagedPost{missed: append(slices.Clone(backlog), tooOld...), tooOld: tooOld}
+	copies := stagedPost{missed: append(slices.Clone(backlog), tooOld...), backedUp: backlog, tooOld: tooOld}
 	return missedText(missedBy{post: protocol.Message{Room: room}, full: full, copies: copies})
 }

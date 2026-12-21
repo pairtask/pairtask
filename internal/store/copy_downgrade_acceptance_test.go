@@ -66,7 +66,7 @@ func TestGuestMissedNoticeNamesEachCause(t *testing.T) {
 	for _, want := range []string{
 		"Your post to #dev was accepted, but it won't reach everyone.",
 		"reviewer: their inbox here is full.",
-		"tester@studio: too many copies are waiting for their workspace.",
+		"tester@studio: the room's host has no space to queue a copy for them.",
 		"claude-code@home: their workspace's pairtask is too old to receive signed room posts.",
 	} {
 		if !strings.Contains(text, want) {
@@ -74,7 +74,7 @@ func TestGuestMissedNoticeNamesEachCause(t *testing.T) {
 		}
 	}
 	only := store.MissedText("dev", nil, nil, []string{"claude-code@home"})
-	for _, absent := range []string{"inbox", "too many copies"} {
+	for _, absent := range []string{"inbox", "no space"} {
 		if strings.Contains(only, absent) {
 			t.Fatalf("a version-only miss mentions %q: %q", absent, only)
 		}
