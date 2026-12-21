@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -482,7 +481,7 @@ func (dir folder) holdsFolder(e os.DirEntry) bool {
 	if e.Type()&os.ModeSymlink == 0 {
 		return e.IsDir()
 	}
-	info, err := os.Stat(filepath.Join(string(dir), e.Name()))
+	info, err := os.Stat(string(dir) + "/" + e.Name()) // as typed: never cleaned through a link's ..
 	return err == nil && info.IsDir()
 }
 
