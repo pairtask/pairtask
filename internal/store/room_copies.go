@@ -760,18 +760,28 @@ func missedID(imp RemoteImport) string {
 
 // missedText says who a room post missed and why, and claims no more than
 // that the room accepted it. It fits one message: past that, each cause
-// names fewer members and counts the rest, and never drops a cause.
+// names fewer members and counts the rest, and never drops a cause. The
+// most names that fit is found by halving, so a long list costs a few
+// renders, not one per name.
 func missedText(by missedBy) string {
 	causes := by.causes()
 	most := 0
 	for _, c := range causes {
 		most = max(most, len(c.members))
 	}
-	for shown := most; ; shown-- {
-		if text := renderMissed(by.post.Room, causes, shown); len(text) <= messaging.TextBytes || shown == 0 {
-			return text
+	fits := func(shown int) bool { return len(renderMissed(by.post.Room, causes, shown)) <= messaging.TextBytes }
+	if fits(most) {
+		return renderMissed(by.post.Room, causes, most)
+	}
+	lo, hi := 0, most-1 // lo: names that fit (0 always does: counts only); hi: the most that might
+	for lo < hi {
+		if mid := (lo + hi + 1) / 2; fits(mid) {
+			lo = mid
+		} else {
+			hi = mid - 1
 		}
 	}
+	return renderMissed(by.post.Room, causes, lo)
 }
 
 // missedCause is one reason a post missed members, and its next step.
