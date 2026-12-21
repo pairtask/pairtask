@@ -655,17 +655,20 @@ func stageGuestPost(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg proto
 	return stageRoomCopies(ctx, tx, roomPost{msg: msg, author: author, origin: origin})
 }
 
-// A room copy addressed to both this person and their agents has one
-// import ID. A stalled agent must not block the person (#460). Preserve
-// the original group for replay and record the actual delivery separately.
-// Direct messages and copies for agents alone keep their existing rules.
+// One hosted room copy can address several members here, with or without
+// the person (#460, #715). Keep the original group for replay and record
+// the actual delivery separately. Other groups still travel together.
 func guestCopyRoute(ctx context.Context, tx *sql.Tx, route routedMessage) (routedMessage, error) {
-	if !slices.Contains(route.msg.Group, protocol.OperatorID) || route.msg.Remote.Room == "" {
+	if len(route.msg.Group) < 2 || route.msg.Remote.Room == "" {
 		return route, nil
 	}
 	audience, err := publicAudience(ctx, tx, route.msg, route.recipients)
+	if err != nil || len(audience.Recipients) == 0 {
+		// With no room anywhere, normal admission keeps the import pending.
+		return route, err
+	}
 	route.recipients, route.excluded = audience.Recipients, audience.Excluded
-	return route, err
+	return route, nil
 }
 
 // importRoute is how an import is kept: as it came, or, for a guest's post
