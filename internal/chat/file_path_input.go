@@ -1,6 +1,8 @@
 package chat
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"strings"
 )
@@ -12,7 +14,7 @@ import (
 // file. Anything else stays as typed, so the send reports it missing
 // rather than choosing another file.
 func pasted(path string) string {
-	if exists(path) {
+	if !missing(path) {
 		return path
 	}
 	for _, other := range []string{unquoted(path), unescaped(path)} {
@@ -26,6 +28,13 @@ func pasted(path string) string {
 func exists(path string) bool {
 	_, err := os.Lstat(expandHome(path))
 	return err == nil
+}
+
+// missing: nothing has that name. One that can't be read is there, so
+// it is sent as typed and the send says why it can't be read.
+func missing(path string) bool {
+	_, err := os.Lstat(expandHome(path))
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // unquoted is the path inside a pair of single or double quotes, or the
@@ -70,10 +79,20 @@ func escapedSpace(path string, i int) bool {
 }
 
 // tagAt is the agent the @word after the space at i tags, when that space
-// ends the path: there is one, and a backslash doesn't escape it.
+// ends the path: there is one, a backslash doesn't escape it, and it isn't
+// inside the quotes the rest of the line is in.
 func tagAt(path string, i int) (string, bool) {
-	if i < 0 || escapedSpace(path, i) {
+	if !endsPath(path, i) {
 		return "", false
 	}
 	return taggedWord(path[i+1:])
+}
+
+// endsPath: the space at i, if any, ends the path before an @agent: it is
+// neither escaped nor inside the quotes the rest of the line is in.
+func endsPath(path string, i int) bool {
+	if i < 0 || inQuotes(path) {
+		return false
+	}
+	return !escapedSpace(path, i)
 }
