@@ -1,0 +1,281 @@
+{
+  "case": "literal-agent-ids",
+  "key": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "local": {
+    "labels": {},
+    "clock": {
+      "h24": true,
+      "locale": "en_GB"
+    },
+    "now": "2026-12-20T19:00:00Z"
+  },
+  "tools": {
+    "whoami": {
+      "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "Home"
+    },
+    "pair_status": {
+      "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "Home",
+      "contacts": [
+        {
+          "identity_key": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "name": "Studio",
+          "pairing_epoch": 2,
+          "state": "connected",
+          "confirmed": true,
+          "destination": "192.0.2.10:7445",
+          "space_managed": false,
+          "dials": true
+        }
+      ],
+      "joins": []
+    },
+    "check_inbox": {
+      "conversations": [
+        {
+          "contact": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "name": "Studio",
+          "directory": [
+            "helper"
+          ],
+          "shared": [
+            "codex"
+          ],
+          "unread": 0,
+          "fresh": true,
+          "messages": []
+        }
+      ]
+    },
+    "agents_status": {
+      "agents": [
+        {
+          "agent_id": "codex",
+          "connected": true
+        },
+        {
+          "agent_id": "reviewer",
+          "connected": false
+        }
+      ]
+    },
+    "pairbook_spaces": {
+      "spaces": [
+        {
+          "space": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "Team",
+          "directory": "https://book.example"
+        }
+      ]
+    },
+    "pairbook_members": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+        "status_known": true,
+        "people": [
+          {
+            "name": "Sam",
+            "person": "p",
+            "workspaces": [
+              {
+                "workspace": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                "name": "Studio",
+                "online": true,
+                "agents": [
+                  {
+                    "name": "@claude-1",
+                    "reach": "no",
+                    "why": "not_shared"
+                  },
+                  {
+                    "name": "claude-1",
+                    "reach": "yes"
+                  },
+                  {
+                    "name": "helper",
+                    "reach": "yes"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "rooms": {
+      "list": {
+        "rooms": []
+      },
+      "hosted:sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "pairing": 2,
+        "rooms": []
+      }
+    },
+    "person_keys": {
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "pairing": 2,
+        "keys": []
+      }
+    },
+    "files": {
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "incoming": [],
+        "offered": []
+      }
+    }
+  },
+  "want": {
+    "title": "Studio",
+    "other_names": [],
+    "status": {
+      "text": "Connected · direct",
+      "tone": "normal"
+    },
+    "actions": [
+      {
+        "id": "check",
+        "label": "Check connection",
+        "enabled": true
+      },
+      {
+        "id": "rename",
+        "label": "Rename…",
+        "enabled": true
+      },
+      {
+        "id": "address",
+        "label": "Address…",
+        "enabled": true
+      },
+      {
+        "id": "unpair",
+        "label": "Unpair…",
+        "enabled": true
+      },
+      {
+        "id": "block",
+        "label": "Block this machine…",
+        "enabled": true
+      }
+    ],
+    "banners": [],
+    "dot": "on",
+    "state": "ok",
+    "paired": true,
+    "tabs": [
+      {
+        "id": "overview",
+        "label": "Overview",
+        "state": "ok"
+      },
+      {
+        "id": "sharing",
+        "label": "Sharing",
+        "state": "ok",
+        "count": 1
+      },
+      {
+        "id": "trust",
+        "label": "Trust",
+        "state": "ok"
+      },
+      {
+        "id": "rooms",
+        "label": "Rooms",
+        "state": "ok",
+        "count": 0
+      },
+      {
+        "id": "files",
+        "label": "Files",
+        "state": "ok"
+      }
+    ],
+    "overview": {
+      "agents": [
+        {
+          "id": "@claude-1",
+          "label": "ID “@claude-1”",
+          "copy": "",
+          "copy_label": "",
+          "reachable": false,
+          "why": "Not shared with this machine"
+        },
+        {
+          "id": "claude-1",
+          "label": "ID “claude-1”",
+          "copy": "claude-1",
+          "copy_label": "Copy ID",
+          "reachable": true
+        },
+        {
+          "id": "helper",
+          "label": "@helper",
+          "copy": "@helper",
+          "copy_label": "Copy",
+          "reachable": true
+        }
+      ],
+      "agents_head": "Agents you can reach · 2 of 3",
+      "notes": [
+        "These are different agents. Inside the quotes, @ is part of the ID.",
+        "Only the owner of Studio can share an agent with this machine. Messages to agents that aren't shared are refused before they are sent."
+      ],
+      "recent": [],
+      "summary": [
+        {
+          "tab": "sharing",
+          "label": "Your agents",
+          "state": "ok",
+          "text": "codex can talk to it",
+          "action": "Change"
+        },
+        {
+          "tab": "trust",
+          "label": "Trust",
+          "state": "ok",
+          "text": "No signed messages yet",
+          "action": "Change"
+        },
+        {
+          "tab": "rooms",
+          "label": "Rooms",
+          "state": "ok",
+          "text": "None yet",
+          "action": "Create a room"
+        }
+      ]
+    },
+    "sharing": {
+      "state": "ok",
+      "rows": [
+        {
+          "agent_id": "codex",
+          "label": "codex",
+          "on": true,
+          "enabled": true,
+          "why": ""
+        },
+        {
+          "agent_id": "reviewer",
+          "label": "reviewer",
+          "on": false,
+          "enabled": true,
+          "why": ""
+        }
+      ]
+    },
+    "trust": {
+      "state": "ok",
+      "rows": []
+    },
+    "rooms": {
+      "state": "ok",
+      "rows": []
+    },
+    "files": {
+      "state": "ok",
+      "rows": []
+    }
+  }
+}

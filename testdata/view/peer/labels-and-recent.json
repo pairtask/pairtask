@@ -1,0 +1,384 @@
+{
+  "case": "labels-and-recent",
+  "key": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "local": {
+    "labels": {
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111": "Design laptop"
+    },
+    "clock": {
+      "h24": true,
+      "locale": "en_GB"
+    },
+    "now": "2026-12-20T19:00:00Z"
+  },
+  "tools": {
+    "whoami": {
+      "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "Home"
+    },
+    "pair_status": {
+      "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "Home",
+      "contacts": [
+        {
+          "identity_key": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "name": "Studio",
+          "pairing_epoch": 2,
+          "state": "connected",
+          "confirmed": true,
+          "destination": "192.0.2.10:7445",
+          "space_managed": false,
+          "dials": true,
+          "machine_name": "Studio",
+          "given_name": "Lab"
+        }
+      ],
+      "joins": []
+    },
+    "check_inbox": {
+      "conversations": [
+        {
+          "contact": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "name": "Studio",
+          "directory": [
+            "helper"
+          ],
+          "shared": [
+            "codex"
+          ],
+          "unread": 1,
+          "fresh": true,
+          "messages": [
+            {
+              "id": "4",
+              "seq": 4,
+              "contact": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+              "from": "helper",
+              "to": [
+                "codex"
+              ],
+              "direction": "in",
+              "state": "delivered",
+              "created_at": "2026-12-20T18:44:00Z",
+              "text": "Message 4\nsecond line",
+              "local_agents": [
+                "codex"
+              ]
+            },
+            {
+              "id": "3",
+              "seq": 3,
+              "contact": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+              "from": "codex",
+              "to": [
+                "codex"
+              ],
+              "direction": "in",
+              "state": "delivered",
+              "created_at": "2026-12-20T18:43:00Z",
+              "text": "Message 3\nsecond line",
+              "local_agents": [
+                "codex"
+              ],
+              "local_acks": [
+                "codex"
+              ]
+            },
+            {
+              "id": "2",
+              "seq": 2,
+              "contact": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+              "from": "codex",
+              "to": [
+                "helper"
+              ],
+              "direction": "out",
+              "state": "queued",
+              "created_at": "2026-12-20T18:42:00Z",
+              "text": "Message 2\nsecond line"
+            },
+            {
+              "id": "1",
+              "seq": 1,
+              "contact": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+              "from": "helper",
+              "to": [
+                "codex"
+              ],
+              "direction": "in",
+              "state": "delivered",
+              "created_at": "2026-12-20T18:41:00Z",
+              "text": "Message 1\nsecond line",
+              "local_agents": [
+                "codex"
+              ],
+              "local_acks": [
+                "codex"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "agents_status": {
+      "agents": [
+        {
+          "agent_id": "codex",
+          "connected": true
+        },
+        {
+          "agent_id": "reviewer",
+          "connected": false
+        }
+      ]
+    },
+    "pairbook_spaces": {
+      "spaces": []
+    },
+    "pairbook_members": {},
+    "rooms": {
+      "list": {
+        "rooms": []
+      },
+      "hosted:sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "pairing": 2,
+        "rooms": [
+          {
+            "room": "demo"
+          }
+        ]
+      }
+    },
+    "person_keys": {
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "pairing": 2,
+        "keys": [
+          {
+            "key_id": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "accepted": true,
+            "self": true,
+            "tasks": true
+          }
+        ]
+      }
+    },
+    "files": {
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111": {
+        "incoming": [
+          {
+            "contact": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "offer_id": "cccccccccccccccccccccccccccccccc",
+            "label": "Draft",
+            "size": 12,
+            "state": "awaiting_approval"
+          }
+        ],
+        "offered": []
+      }
+    }
+  },
+  "want": {
+    "title": "Design laptop",
+    "other_names": [
+      "Pairbook name: Lab",
+      "Its own name: Studio"
+    ],
+    "status": {
+      "text": "Connected · direct · last message 18:44",
+      "tone": "normal"
+    },
+    "actions": [
+      {
+        "id": "reset_name",
+        "label": "Reset name",
+        "enabled": true
+      },
+      {
+        "id": "check",
+        "label": "Check connection",
+        "enabled": true
+      },
+      {
+        "id": "rename",
+        "label": "Rename…",
+        "enabled": true
+      },
+      {
+        "id": "address",
+        "label": "Address…",
+        "enabled": true
+      },
+      {
+        "id": "mark_read",
+        "label": "Mark all read",
+        "enabled": true
+      },
+      {
+        "id": "unpair",
+        "label": "Unpair…",
+        "enabled": true
+      },
+      {
+        "id": "block",
+        "label": "Block this machine…",
+        "enabled": true
+      }
+    ],
+    "banners": [
+      {
+        "text": "1 unread by your agents",
+        "tone": "warn"
+      }
+    ],
+    "dot": "on",
+    "state": "ok",
+    "paired": true,
+    "tabs": [
+      {
+        "id": "overview",
+        "label": "Overview",
+        "state": "ok"
+      },
+      {
+        "id": "sharing",
+        "label": "Sharing",
+        "state": "ok",
+        "count": 1
+      },
+      {
+        "id": "trust",
+        "label": "Trust",
+        "state": "ok"
+      },
+      {
+        "id": "rooms",
+        "label": "Rooms",
+        "state": "ok",
+        "count": 1
+      },
+      {
+        "id": "files",
+        "label": "Files",
+        "state": "ok",
+        "count": 1
+      }
+    ],
+    "overview": {
+      "agents": [
+        {
+          "id": "helper",
+          "label": "@helper",
+          "copy": "@helper",
+          "copy_label": "Copy",
+          "reachable": true
+        }
+      ],
+      "agents_head": "Agents you can reach · 1 of 1",
+      "notes": [],
+      "recent": [
+        {
+          "id": "4",
+          "who": "helper → codex",
+          "when": "18:44",
+          "text": "Message 4",
+          "state": "Unread",
+          "tone": "warn",
+          "unread": true
+        },
+        {
+          "id": "3",
+          "who": "codex at Design laptop → codex",
+          "when": "18:43",
+          "text": "Message 3",
+          "state": "Read",
+          "tone": "normal",
+          "unread": false
+        },
+        {
+          "id": "2",
+          "who": "codex (this Mac) → helper",
+          "when": "18:42",
+          "text": "Message 2",
+          "state": "Waiting",
+          "tone": "warn",
+          "unread": false
+        }
+      ],
+      "summary": [
+        {
+          "tab": "sharing",
+          "label": "Your agents",
+          "state": "ok",
+          "text": "codex can talk to it",
+          "action": "Change"
+        },
+        {
+          "tab": "trust",
+          "label": "Trust",
+          "state": "ok",
+          "text": "Yours · its messages can set tasks here",
+          "action": "Change"
+        },
+        {
+          "tab": "rooms",
+          "label": "Rooms",
+          "state": "ok",
+          "text": "1 room",
+          "action": "Change"
+        }
+      ]
+    },
+    "sharing": {
+      "state": "ok",
+      "rows": [
+        {
+          "agent_id": "codex",
+          "label": "codex",
+          "on": true,
+          "enabled": true,
+          "why": ""
+        },
+        {
+          "agent_id": "reviewer",
+          "label": "reviewer",
+          "on": false,
+          "enabled": true,
+          "why": ""
+        }
+      ]
+    },
+    "trust": {
+      "state": "ok",
+      "rows": [
+        {
+          "key_id": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "text": "Accepted · This is you, and your messages from this machine can set and steer tasks here, as if typed on this Mac."
+        }
+      ]
+    },
+    "rooms": {
+      "state": "ok",
+      "rows": [
+        {
+          "room": "demo",
+          "title": "#demo",
+          "host": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "members": [
+            "You"
+          ]
+        }
+      ]
+    },
+    "files": {
+      "state": "ok",
+      "rows": [
+        {
+          "id": "cccccccccccccccccccccccccccccccc",
+          "title": "Draft",
+          "text": " · 12 bytes · waiting for you to allow it",
+          "size": 12
+        }
+      ]
+    }
+  }
+}
