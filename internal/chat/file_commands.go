@@ -113,6 +113,7 @@ func (m *Model) fileSend(rest string) tea.Cmd {
 		m.status = fileFolderNote
 		return nil
 	}
+	path = pasted(path)
 	o := filexfer.Offer{Contact: key.contact, Path: expandHome(path), To: to}
 	seal := m.opts.Seal
 	m.status = "sending " + safe(filepath.Base(path)) + "…"
