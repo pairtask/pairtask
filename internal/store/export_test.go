@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -50,10 +51,11 @@ func SetIdentityExchange(on bool) (restore func()) {
 }
 
 // GuestNotice is test-only: a room post a guest's agent sent, and whom it
-// missed.
+// missed: Excluded for a full inbox here, Backlog for their workspace's
+// bound, TooOld for their workspace's version.
 type GuestNotice struct {
 	Contact, Sender, RemoteID, Room string
-	Excluded                        []string
+	Excluded, Backlog, TooOld       []string
 }
 
 // TellGuestMissed is test-only: the notice the guest gets for n.
@@ -64,9 +66,16 @@ func TellGuestMissed(s *Store, n GuestNotice) error {
 	}
 	defer tx.Rollback()
 	imp := RemoteImport{Contact: n.Contact, Sender: n.Sender, RemoteID: n.RemoteID}
-	route := routedMessage{msg: protocol.Message{Room: n.Room}, excluded: n.Excluded}
-	if err := tellGuestMissed(context.Background(), tx, imp, route); err != nil {
+	copies := stagedPost{missed: append(slices.Clone(n.Backlog), n.TooOld...), backedUp: n.Backlog, tooOld: n.TooOld}
+	if err := tellGuestMissed(context.Background(), tx, imp, missedBy{post: protocol.Message{Room: n.Room}, full: n.Excluded, copies: copies}); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// MissedText is test-only: the guest's notice text for a post to room
+// that missed full (inbox here), backlog and tooOld (their workspaces).
+func MissedText(room string, full, backlog, tooOld []string) string {
+	copies := stagedPost{missed: append(slices.Clone(backlog), tooOld...), backedUp: backlog, tooOld: tooOld}
+	return missedText(missedBy{post: protocol.Message{Room: room}, full: full, copies: copies})
 }

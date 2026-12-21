@@ -2,10 +2,12 @@ package store_test
 
 import (
 	"encoding/base64"
+	"strings"
 	"testing"
 
 	m "github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/internal/store"
 )
 
 // At the store boundary seals are opaque. Keep the two distinct so a
@@ -55,4 +57,26 @@ func TestCopySessionDowngradeNeverStripsOrigin(t *testing.T) {
 	pairEqual(t, kept[0].State, m.StateRefused)
 	pairEqual(t, kept[0].Refusal.Class, m.Terminal)
 	pairEqual(t, kept[0].Refusal.Reason, "peer_too_old")
+}
+
+// #723: the guest's notice names why each member missed the post, so a
+// workspace too old for signed room posts isn't mistaken for a full inbox.
+func TestGuestMissedNoticeNamesEachCause(t *testing.T) {
+	text := store.MissedText("dev", []string{"reviewer"}, []string{"tester@studio"}, []string{"claude-code@home"})
+	for _, want := range []string{
+		"Your post to #dev was accepted, but it won't reach everyone.",
+		"reviewer: their inbox here is full.",
+		"tester@studio: the room's host has no space to queue a copy for them.",
+		"claude-code@home: their workspace's pairtask is too old to receive signed room posts.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("notice %q lacks %q", text, want)
+		}
+	}
+	only := store.MissedText("dev", nil, nil, []string{"claude-code@home"})
+	for _, absent := range []string{"inbox", "no space"} {
+		if strings.Contains(only, absent) {
+			t.Fatalf("a version-only miss mentions %q: %q", absent, only)
+		}
+	}
 }
