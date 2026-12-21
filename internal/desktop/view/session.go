@@ -207,10 +207,19 @@ func (s *Session) keptKeysFor(in PeerInputs) *keysRead {
 	return nil
 }
 
+// keysFor is a person_keys read, when it is one for that pairing.
+func keysFor(raw json.RawMessage, epoch int64) (keysRead, bool) {
+	var r keysRead
+	if raw == nil || json.Unmarshal(raw, &r) != nil {
+		return r, false
+	}
+	return r, r.Pairing == epoch
+}
+
 // keepKeys keeps a person_keys read made for the pairing shown.
 func (s *Session) keepKeys(in PeerInputs, epoch int64) {
-	var r keysRead
-	if in.Keys == nil || json.Unmarshal(in.Keys, &r) != nil || r.Pairing != epoch {
+	r, ok := keysFor(in.Keys, epoch)
+	if !ok {
 		return
 	}
 	if s.keys == nil {

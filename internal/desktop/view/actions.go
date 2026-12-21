@@ -1,6 +1,7 @@
 package view
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -145,17 +146,21 @@ func relayOf(c protocol.PairingContactView, b Book) *protocol.SpaceRoute {
 	if id == "" {
 		return nil
 	}
-	for _, s := range c.AvailableThrough {
-		if s.Space == id {
-			return &s
-		}
+	if i := slices.IndexFunc(c.AvailableThrough, func(s protocol.SpaceRoute) bool { return s.Space == id }); i >= 0 {
+		route := c.AvailableThrough[i]
+		return &route
 	}
+	return &protocol.SpaceRoute{Space: id, Name: pinnedName(b, id)}
+}
+
+// pinnedName is the name the Pairbook gives the space, "" when none.
+func pinnedName(b Book, id string) string {
 	for _, s := range b.Spaces {
 		if s.Space == id {
-			return &protocol.SpaceRoute{Space: id, Name: s.Name}
+			return s.Name
 		}
 	}
-	return &protocol.SpaceRoute{Space: id}
+	return ""
 }
 
 func spaceTitle(s protocol.SpaceRoute) string {

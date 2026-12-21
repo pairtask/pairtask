@@ -111,30 +111,48 @@ func DecodePeerInputs(key string, tools json.RawMessage, failed []string) (PeerI
 	}
 	in := PeerInputs{Key: key, Failed: slices.Clone(failed)}
 	in.Self, in.Unbound = selfOf(t)
-	if t.PairStatus != nil {
-		in.Contacts = t.PairStatus.Contacts
-		if i := slices.IndexFunc(in.Contacts, func(c protocol.PairingContactView) bool { return c.IdentityKey == key }); i >= 0 {
-			in.Contact = &in.Contacts[i]
-		}
-	}
+	t.contactsInto(&in)
 	in.Book = decodeBook(t, failed)
 	if !slices.Contains(failed, "agents_status") {
 		in.Agents = t.AgentsStatus
 	}
 	in.Clients = t.AgentClients
-	if t.CheckInbox != nil {
-		in.Inboxes = t.CheckInbox.Conversations
-		if i := slices.IndexFunc(t.CheckInbox.Conversations, func(c Conversation) bool { return c.Contact == key }); i >= 0 {
-			in.Inbox = &t.CheckInbox.Conversations[i]
-		}
-	}
-	in.Rooms = t.Rooms["hosted:"+key]
-	if list := t.Rooms["list"]; in.Rooms != nil && list != nil {
-		in.Rooms = joinRooms(list, in.Rooms)
-	}
+	t.inboxesInto(&in)
+	t.roomsInto(&in)
 	in.Keys = t.PersonKeys[key]
 	in.Files = t.Files[key]
 	return in, nil
+}
+
+// contactsInto sets the paired machines read, and the one shown among them.
+func (t toolAnswers) contactsInto(in *PeerInputs) {
+	if t.PairStatus == nil {
+		return
+	}
+	in.Contacts = t.PairStatus.Contacts
+	if i := slices.IndexFunc(in.Contacts, func(c protocol.PairingContactView) bool { return c.IdentityKey == in.Key }); i >= 0 {
+		in.Contact = &in.Contacts[i]
+	}
+}
+
+// inboxesInto sets the conversations read, and the shown machine's.
+func (t toolAnswers) inboxesInto(in *PeerInputs) {
+	if t.CheckInbox == nil {
+		return
+	}
+	in.Inboxes = t.CheckInbox.Conversations
+	if i := slices.IndexFunc(in.Inboxes, func(c Conversation) bool { return c.Contact == in.Key }); i >= 0 {
+		in.Inbox = &in.Inboxes[i]
+	}
+}
+
+// roomsInto sets the machine's hosted rooms read, with this Mac's rooms
+// when both were read.
+func (t toolAnswers) roomsInto(in *PeerInputs) {
+	in.Rooms = t.Rooms["hosted:"+in.Key]
+	if list := t.Rooms["list"]; in.Rooms != nil && list != nil {
+		in.Rooms = joinRooms(list, in.Rooms)
+	}
 }
 
 func decodeBook(t toolAnswers, failed []string) Book {

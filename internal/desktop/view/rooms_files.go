@@ -123,6 +123,18 @@ func roomRows(r roomsRead, in PeerInputs) []RoomRow {
 // each once, by name, with who of this machine is in it. Only a room you
 // are in yourself offers Leave; an agent's membership is the agent's.
 func hostedRows(r roomsRead, key string) []RoomRow {
+	members := hostedMembers(r)
+	names := slices.Sorted(maps.Keys(members))
+	out := make([]RoomRow, 0, len(names))
+	for _, name := range names {
+		out = append(out, hostedRow(name, key, slices.Compact(members[name])))
+	}
+	return out
+}
+
+// hostedMembers is who of this machine is in each of the host's rooms:
+// "You" first, then its agents.
+func hostedMembers(r roomsRead) map[string][]string {
 	members := map[string][]string{}
 	for _, room := range r.Hosted.Rooms {
 		members[room.Room] = append(members[room.Room], "You")
@@ -132,16 +144,15 @@ func hostedRows(r roomsRead, key string) []RoomRow {
 			members[room.Room] = append(members[room.Room], atName(agent))
 		}
 	}
-	names := slices.Sorted(maps.Keys(members))
-	out := make([]RoomRow, 0, len(names))
-	for _, name := range names {
-		row := RoomRow{Room: name, Title: "#" + name, Host: key, Members: slices.Compact(members[name]), Actions: []Action{}}
-		if row.Members[0] == "You" {
-			row.Actions = append(row.Actions, act("leave:"+name, "Leave…"))
-		}
-		out = append(out, row)
+	return members
+}
+
+func hostedRow(name, key string, members []string) RoomRow {
+	row := RoomRow{Room: name, Title: "#" + name, Host: key, Members: members, Actions: []Action{}}
+	if members[0] == "You" {
+		row.Actions = append(row.Actions, act("leave:"+name, "Leave…"))
 	}
-	return out
+	return row
 }
 
 // roomsSummary is Overview's Rooms line.
