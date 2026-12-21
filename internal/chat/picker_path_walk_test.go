@@ -66,7 +66,7 @@ func TestPickerRootHasNoParent(t *testing.T) {
 	c.held(c.enter())
 	c.lineIs("file send /")
 	for _, item := range c.items() {
-		if item == "/../" || item == "../" || item == "/" {
+		if slices.Contains([]string{"/../", "../", "/"}, item) {
 			t.Fatal("root points to itself")
 		}
 	}
