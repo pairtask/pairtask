@@ -60,13 +60,22 @@ func TestWindowZoneChangeRefreshesPeer(t *testing.T) {
 	}
 	first := ask("UTC", "")
 	local := ask("Europe/Berlin", first.Rev)
-	if local.Peer == nil || local.Rev == first.Rev || len(local.Peer.Overview.Recent) == 0 {
+	if !refreshed(first, local) {
 		t.Fatalf("no updated peer on time zone change, error %q", local.Error)
 	}
 	if got := local.Peer.ClockZone; got != "Europe/Berlin" {
 		t.Fatalf("window asked for Europe/Berlin, got %q", got)
 	}
-	if !strings.HasSuffix(local.Peer.Status.Text, "last message 19:44") || local.Peer.Overview.Recent[0].When != "19:44" {
-		t.Fatalf("wrong local time in %q and %q", local.Peer.Status.Text, local.Peer.Overview.Recent[0].When)
+	status, recent := local.Peer.Status.Text, local.Peer.Overview.Recent[0].When
+	if !strings.HasSuffix(status, "last message 19:44") {
+		t.Fatalf("wrong local time in the status %q", status)
 	}
+	if recent != "19:44" {
+		t.Fatalf("wrong local time in Recent %q", recent)
+	}
+}
+
+// refreshed: the second answer is a new peer view with something in Recent.
+func refreshed(first, second Answer) bool {
+	return second.Peer != nil && second.Rev != first.Rev && len(second.Peer.Overview.Recent) > 0
 }
