@@ -14,8 +14,21 @@ type clock struct {
 	loc *time.Location
 }
 
+// Window clocks follow the selected time zone through daylight saving.
+// Older clients omit it and retain the original UTC output.
+func windowZone(name string) *time.Location {
+	if name == "" || name == "Local" {
+		return time.UTC
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
 func clockOf(local Local) clock {
-	c := clock{h24: local.Clock.H24, loc: time.UTC, now: time.Now()}
+	c := clock{h24: local.Clock.H24, loc: windowZone(local.Clock.Zone), now: time.Now()}
 	if t, err := time.Parse(time.RFC3339, local.Now); err == nil {
 		c.now = t
 	}
@@ -66,7 +79,7 @@ func (c clock) at(t *time.Time) string {
 	if c.sameDay(*t) {
 		return c.timeOfDay(*t)
 	}
-	if y := t.AddDate(0, 0, 1); c.sameDay(y) {
+	if y := t.In(c.loc).AddDate(0, 0, 1); c.sameDay(y) {
 		return "yesterday " + c.timeOfDay(*t)
 	}
 	return c.dayOf(*t)
