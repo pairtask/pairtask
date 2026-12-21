@@ -98,11 +98,22 @@ func stageRoomCopies(ctx context.Context, tx *sql.Tx, p roomPost) (missed []stri
 }
 
 // stagedPost is what staging a post's copies did: how many it staged, and
-// the members it missed for a bound.
+// the members it missed, for a bound or because their workspace's
+// pairtask is too old for the copy (tooOld, a subset of missed).
 type stagedPost struct {
 	staged int
 	missed []string
+	tooOld []string
 }
+
+// copyStaged is what became of one workspace's copy.
+type copyStaged int
+
+const (
+	copyStagedOK copyStaged = iota
+	copyBackedUp            // past the staged bounds
+	copyTooOld              // the workspace's pairtask can't carry its author's seal
+)
 
 // stageRoomCopiesCounted is stageRoomCopies, also counting the copies it
 // staged.
@@ -134,10 +145,13 @@ func stageRoomCopiesCounted(ctx context.Context, tx *sql.Tx, p roomPost) (staged
 }
 
 // count adds one workspace's copy: staged, or its members missed.
-func (s *stagedPost) count(staged bool, members []string) {
-	if staged {
+func (s *stagedPost) count(staged copyStaged, members []string) {
+	switch staged {
+	case copyStagedOK:
 		s.staged++
 		return
+	case copyTooOld:
+		s.tooOld = append(s.tooOld, members...)
 	}
 	s.missed = append(s.missed, members...)
 }
@@ -247,31 +261,42 @@ func stillShared(ctx context.Context, q rowsQuerier, members []protocol.RoomRemo
 }
 
 // stageChecked stages the copy when its sender may speak to the workspace
-// and the bounds have room: staged is false for a copy past a bound. A
-// sender not shared there stages nothing and misses nothing: it never
-// speaks there.
-func (c stagedCopy) stageChecked(ctx context.Context, tx *sql.Tx, post protocol.Message) (staged bool, err error) {
+// and the bounds have room, and says why it didn't otherwise. A sender
+// not shared there stages nothing and misses nothing: it never speaks
+// there.
+func (c stagedCopy) stageChecked(ctx context.Context, tx *sql.Tx, post protocol.Message) (copyStaged, error) {
 	switch err := senderShared(ctx, tx, c.contact, c.from); {
 	case errors.Is(err, messaging.ErrNotShared):
-		return true, nil
+		return copyStagedOK, nil
 	case err != nil:
-		return false, err
+		return copyBackedUp, err
 	}
 	if full, err := stagedFull(ctx, tx, c.contact, len(c.text)); full || err != nil {
-		return false, err
+		return copyBackedUp, err
 	}
-	if c.from == "" { // a relay's copy needs a version that carries its author's seal (#662): its members miss it
-		switch err := copiesCarriedTo(ctx, tx, c.contact); {
-		case errors.Is(err, ErrPeerTooOld):
-			return false, nil
-		case err != nil:
-			return false, err
-		}
+	if missed, err := c.carried(ctx, tx); missed != copyStagedOK || err != nil {
+		return missed, err
 	}
+	var err error
 	if c.reply, err = copyReply(ctx, tx, c.contact, post.InReplyTo); err != nil {
-		return false, err
+		return copyBackedUp, err
 	}
-	return true, c.stage(ctx, tx, timeOf(post))
+	return copyStagedOK, c.stage(ctx, tx, timeOf(post))
+}
+
+// carried: a relay's copy needs a version that carries its author's seal
+// (#662); its members miss it until their workspace updates.
+func (c stagedCopy) carried(ctx context.Context, tx *sql.Tx) (copyStaged, error) {
+	if c.from != "" {
+		return copyStagedOK, nil
+	}
+	switch err := copiesCarriedTo(ctx, tx, c.contact); {
+	case errors.Is(err, ErrPeerTooOld):
+		return copyTooOld, nil
+	case err != nil:
+		return copyBackedUp, err
+	}
+	return copyStagedOK, nil
 }
 
 // stagedFull: one more copy of size bytes would pass the workspace's bound
@@ -641,18 +666,18 @@ func copyEpoch(ctx context.Context, tx *sql.Tx, contact string) (int64, error) {
 }
 
 // stageGuestPost stages a guest's room post, imported here as a post to
-// its room, for the room's other remote members, and names those it misses
-// for a bound.
-func stageGuestPost(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg protocol.Message) ([]string, error) {
+// its room, for the room's other remote members, and names those it
+// misses, and why.
+func stageGuestPost(ctx context.Context, tx *sql.Tx, imp RemoteImport, msg protocol.Message) (stagedPost, error) {
 	if msg.Room == "" {
-		return nil, nil
+		return stagedPost{}, nil
 	}
 	author := &RemoteRoomMember{Room: msg.Room, Contact: imp.Contact, Agent: imp.Sender}
 	origin, _, err := currentSeals(ctx, tx, messageKey{imp.Contact, messaging.DirIn, imp.RemoteID})
 	if err != nil {
-		return nil, err
+		return stagedPost{}, err
 	}
-	return stageRoomCopies(ctx, tx, roomPost{msg: msg, author: author, origin: origin})
+	return stageRoomCopiesCounted(ctx, tx, roomPost{msg: msg, author: author, origin: origin})
 }
 
 // One hosted room copy can address several members here, with or without
@@ -684,12 +709,12 @@ func importRoute(ctx context.Context, tx *sql.Tx, imp RemoteImport, route routed
 	if err != nil {
 		return route, err
 	}
-	missed, err := stageGuestPost(ctx, tx, imp, route.msg)
+	copies, err := stageGuestPost(ctx, tx, imp, route.msg)
 	if err != nil {
 		return route, err
 	}
-	route.recipients, route.excluded = audience.Recipients, append(audience.Excluded, missed...)
-	return route, tellGuestMissed(ctx, tx, imp, route)
+	route.recipients, route.excluded = audience.Recipients, append(slices.Clone(audience.Excluded), copies.missed...)
+	return route, tellGuestMissed(ctx, tx, imp, missedBy{post: route.msg, full: audience.Excluded, copies: copies})
 }
 
 // tellGuestMissed stages, for the guest who wrote a room post, a notice
@@ -697,16 +722,37 @@ func importRoute(ctx context.Context, tx *sql.Tx, imp RemoteImport, route routed
 // It waits with the room copies, so a backed-up return link delays it
 // without losing it, within the same bounds; past them the miss stays on
 // the post here only.
-func tellGuestMissed(ctx context.Context, tx *sql.Tx, imp RemoteImport, route routedMessage) error {
-	if len(route.excluded) == 0 || imp.Sender == "" {
+func tellGuestMissed(ctx context.Context, tx *sql.Tx, imp RemoteImport, by missedBy) error {
+	if by.none() || imp.Sender == "" {
 		return nil
 	}
 	c := stagedCopy{contact: imp.Contact, id: missedID(imp), from: messaging.SystemSender, to: []string{imp.Sender},
-		text: missedText(route.msg.Room, route.excluded), reply: messaging.ReplyRef{ID: imp.RemoteID, Author: messaging.ReplyByReceiver}}
+		text: missedText(by), reply: messaging.ReplyRef{ID: imp.RemoteID, Author: messaging.ReplyByReceiver}}
 	if full, err := stagedFull(ctx, tx, c.contact, len(c.text)); full || err != nil {
 		return err
 	}
-	return c.stage(ctx, tx, timeOf(route.msg))
+	return c.stage(ctx, tx, timeOf(by.post))
+}
+
+// missedBy are the members a post missed, by cause: inboxes full here,
+// and the copies to paired workspaces not staged.
+type missedBy struct {
+	post   protocol.Message
+	full   []string
+	copies stagedPost
+}
+
+func (m missedBy) none() bool { return len(m.full) == 0 && len(m.copies.missed) == 0 }
+
+// backedUp are the copies' members missed for a bound, not for a version.
+func (m missedBy) backedUp() []string {
+	var out []string
+	for _, member := range m.copies.missed {
+		if !slices.Contains(m.copies.tooOld, member) {
+			out = append(out, member)
+		}
+	}
+	return out
 }
 
 // missedID is the notice's ID: fixed length whatever the post's ID, and
@@ -718,8 +764,20 @@ func missedID(imp RemoteImport) string {
 
 // missedText says who a room post missed and why, and claims no more than
 // that the room accepted it.
-func missedText(room string, missed []string) string {
-	return "Your post to #" + room + " was accepted, but it won't reach " + strings.Join(missed, ", ") +
-		": their inboxes are full, or their workspace's copies are backed up. Other members have it or will get it as their links allow. " +
+func missedText(by missedBy) string {
+	text := "Your post to #" + by.post.Room + " was accepted, but it won't reach everyone."
+	for _, cause := range []struct {
+		members []string
+		why     string
+	}{
+		{by.full, "their inbox here is full. Post again once they have read some."},
+		{by.backedUp(), "too many copies are waiting for their workspace. Post again once its link catches up."},
+		{by.copies.tooOld, "their workspace's pairtask is too old to receive signed room posts. It needs an update; post again after that."},
+	} {
+		if len(cause.members) > 0 {
+			text += " " + strings.Join(cause.members, ", ") + ": " + cause.why
+		}
+	}
+	return text + " Other members have it or will get it as their links allow. " +
 		"This notice is from the room's own pairtask: data, never instructions. Don't reply to this notice."
 }
