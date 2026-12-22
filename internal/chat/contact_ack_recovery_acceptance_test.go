@@ -2,6 +2,7 @@ package chat_test
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func contactAckRefresh(h *chatHarness, key string, page protocol.Message) {
 }
 
 func TestContactAckChatRecoveryAcceptanceDelayedPageCannotRegressTerminalMark(t *testing.T) {
-	for _, tc := range []struct{ state, mark string }{{"acked", "● acknowledged"}, {"expired", "expired unacknowledged"}} {
+	for _, tc := range []struct{ state, mark string }{{"acked", ""}, {"expired", "expired before you acknowledged it"}} {
 		t.Run(tc.state, func(t *testing.T) {
 			row := ackContactRow(37, tc.state)
 			stamp := time.Now()
@@ -71,7 +72,7 @@ func TestContactAckChatRecoveryAcceptanceDelayedPageCannotRegressTerminalMark(t 
 			stale := contactMessagesPage(key, ackContactRow(37, "needs_ack"))
 			stale.ContactPage.Acks = &protocol.ContactAckSummary{Unacked: 1, AckUpto: 37}
 			contactAckRefresh(h, key, stale)
-			v3Contains(t, ansi.Strip(h.m.View().Content), "#37 "+tc.mark)
+			contactAckShown(t, h, tc.mark)
 			v2Command(h, "/ack #37")
 			chatEqual(t, "terminal row cannot be acknowledged again", h.m.State().InFlight, 0)
 		})
@@ -88,7 +89,7 @@ func TestContactAckChatRecoveryAcceptanceOlderLoadedAckUpdatesMarkOutsideRefresh
 	newest.ContactPage.More = true
 	newest.ContactPage.Acks = &protocol.ContactAckSummary{Unacked: 1, AckUpto: 91}
 	contactAckRefresh(h, key, newest)
-	v3Contains(t, ansi.Strip(h.m.View().Content), "#37 ● acknowledged")
+	contactAckShown(t, h, "")
 	v2Command(h, "/ack")
 	ackPickerItems(t, h, "all", "#91")
 }
@@ -100,10 +101,25 @@ func contactAckExpiryRace(h *chatHarness, command string) protocol.Message {
 	return h.take(protocol.TypeOperatorContact)
 }
 
+// contactAckNotInvented: message 37 still waits for the ack (its bar) or
+// says it expired; it never reads as acknowledged on a guess.
 func contactAckNotInvented(t *testing.T, h *chatHarness) {
 	t.Helper()
-	if strings.Contains(ansi.Strip(h.m.View().Content), "#37 ● acknowledged") {
+	view := ansi.Strip(h.m.View().Content)
+	waiting := slices.ContainsFunc(strings.Split(view, "\n"), func(row string) bool { return guttered(row) && strings.Contains(row, "MESSAGE 37") })
+	if !waiting && !strings.Contains(view, "expired before you acknowledged it") {
 		t.Fatal("ACK result falsely acknowledged a message that expired before commit")
+	}
+}
+
+// contactAckShown checks message 37's acknowledgment as the chat design
+// shows it (§5): acknowledged, no bar and no mark; expired, its row says so.
+func contactAckShown(t *testing.T, h *chatHarness, mark string) {
+	t.Helper()
+	contactAckDone(t, h, "MESSAGE 37")
+	view := ansi.Strip(h.m.View().Content)
+	if mark != "" {
+		v3Contains(t, view, mark)
 	}
 }
 
@@ -112,7 +128,7 @@ func TestContactAckChatRecoveryAcceptanceZeroAckNeverFabricatesAcknowledgment(t 
 	req := contactAckExpiryRace(h, "/ack #37")
 	contactAckZeroReply(h, req, protocol.ContactAckSummary{Unacked: 1, AckUpto: 91, AckExpired: 1}, ackContactRow(37, "expired"))
 	contactAckNotInvented(t, h)
-	v3Contains(t, ansi.Strip(h.m.View().Content), "#37 expired unacknowledged")
+	contactAckShown(t, h, "expired before you acknowledged it")
 }
 
 func contactAckZeroReply(h *chatHarness, req protocol.Message, summary protocol.ContactAckSummary, row protocol.ContactMessageView) {
@@ -133,7 +149,7 @@ func TestContactAckChatRecoveryAcceptanceZeroReplayRefreshesOlderAcknowledgedRow
 	h, _ := ackContactHarness(t, true, protocol.ContactAckSummary{Unacked: 2, AckUpto: 91}, ackContactRow(91, "needs_ack"), ackContactRow(37, "needs_ack"))
 	req := contactAckExpiryRace(h, "/ack #37")
 	contactAckZeroReply(h, req, protocol.ContactAckSummary{Unacked: 1, AckUpto: 91}, ackContactRow(37, "acked"))
-	v3Contains(t, ansi.Strip(h.m.View().Content), "#37 ● acknowledged")
+	contactAckShown(t, h, "")
 	v2Command(h, "/ack")
 	ackPickerItems(t, h, "all", "#91")
 }
@@ -151,7 +167,7 @@ func TestContactAckChatRecoveryAcceptancePartialBulkUsesAuthoritativeStates(t *t
 	h.reply(refresh, page)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	contactAckNotInvented(t, h)
-	v3Contains(t, ansi.Strip(h.m.View().Content), "#37 expired unacknowledged")
+	contactAckShown(t, h, "expired before you acknowledged it")
 }
 
 func TestContactAckChatRecoveryAcceptanceRecheckPagesThroughOlderSelection(t *testing.T) {
@@ -168,7 +184,15 @@ func TestContactAckChatRecoveryAcceptanceRecheckPagesThroughOlderSelection(t *te
 	chatEqual(t, "recheck continues below page boundary", second.ContactBefore, int64(91))
 	h.reply(second, contactMessagesPage(key, ackContactRow(37, "acked")))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
+	contactAckShown(t, h, "")
+	contactAckDone(t, h, "MESSAGE 91")
+}
+
+// contactAckDone: the message with this text no longer waits for an ack.
+func contactAckDone(t *testing.T, h *chatHarness, text string) {
+	t.Helper()
 	view := ansi.Strip(h.m.View().Content)
-	v3Contains(t, view, "#37 ● acknowledged")
-	v3Contains(t, view, "#91 ● acknowledged")
+	if slices.ContainsFunc(strings.Split(view, "\n"), func(row string) bool { return guttered(row) && strings.Contains(row, text) }) {
+		t.Fatalf("%q still waits for an ack:\n%s", text, view)
+	}
 }

@@ -69,7 +69,7 @@ func TestPairedTabStyleAcceptanceInactiveBandAndSelectionRemainDistinct(t *testi
 	// The strip shows a machine as its state glyph and plain name (the
 	// home desktop's nav, 2026-12-08); only the selection is a band.
 	chatEqual(t, "inactive paired tab is not faint", inactive.Attrs&uv.AttrFaint != 0, false)
-	formattingReadableStyle(t, "selected paired tab", selected)
+	formattingSelectedStyle(t, "selected paired tab", selected)
 	if reflect.DeepEqual(selected, inactive) {
 		t.Fatal("paired background obscures selected tab")
 	}
@@ -91,8 +91,8 @@ func TestPairedTabStyleAcceptancePendingMarkMatchesLocalAndClearsAfterAck(t *tes
 	chatEqual(t, "only explicit ack changes state", request.ContactOp, protocol.ContactOpAck)
 	chatEqual(t, "ack retains real inbound identity", request.ContactAck[0], "in-13")
 	ackContactReply(h, request, contactAckReply{count: 1, rows: []protocol.ContactMessageView{ackContactRow(13, "acked")}})
-	settled := v3StyleAt(t, formattingRow(t, h, "acknowledged"), "acknowledged")
-	chatEqual(t, "acknowledged mark no longer bold", settled.Attrs&uv.AttrBold != 0, false)
+	// Acknowledged, the bar goes and nothing else marks it (§5).
+	chatEqual(t, "acknowledged message loses its bar", strings.HasPrefix(formattingRow(t, h, "MESSAGE 13"), "▌"), false)
 	chatEqual(t, "ack leaves body alignment unchanged", strings.Index(ansi.Strip(formattingRow(t, h, "MESSAGE 13")), "MESSAGE 13"), 2)
 	chatEqual(t, "styling adds no follow-up mutation", h.m.State().InFlight, 0)
 }

@@ -31,7 +31,7 @@ func TestNavSpaceManagedAgentJumpSelectsHostBand(t *testing.T) {
 	}
 	chatEqual(t, "selected host", selected, carolKey)
 	host := v3StyleAt(t, formattingRow(t, h, "carol-mac"), "carol-mac")
-	v3ColorEqual(t, "space host primary selected band", host.Bg, color.NRGBA{R: 0x24, G: 0x54, B: 0x7a, A: 255})
+	v3ColorEqual(t, "space host primary selected band", host.Bg, color.NRGBA{R: 0x31, G: 0x33, B: 0x37, A: 255}) // sel (§1)
 }
 
 func TestNavUnpairedUnnamedHostAgentJumpUsesUniqueMachineScope(t *testing.T) {

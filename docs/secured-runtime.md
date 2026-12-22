@@ -144,9 +144,10 @@ as addressed while the message still reaches the whole room or group. An `@` lat
   line; it never touches your draft. `/agents`, `/reply [#n]`, `/ack` (a
   picker of what needs acknowledging; `/ack all`, `/ack from id` in bulk)
   (received, not approval), `/history`, `/stages #n`, `/to`, `/find`,
-  `/copy #n`, `/clear`, `/help`, `/quit`. `#n` is the number shown on each
-  message. Each received message shows one mark for its state: `○ needs ack`,
-  `◐ ack queued`, `● acknowledged`. A reply (`/reply`, Ctrl+R) acknowledges
+  `/copy #n`, `/clear`, `/help`, `/quit`. `#n` is the number a message's
+  header shows while you type one of these commands. A message that waits
+  for your acknowledgment has a gold bar `▌`; one you acknowledged that the
+  broker hasn't confirmed reads `◐ ack queued`. A reply (`/reply`, Ctrl+R) acknowledges
   the message it answers once the broker accepts the reply; `/ack` is for
   "seen, no reply needed".
 - **Keys:** Enter sends. Shift+Enter, Alt+Enter, Ctrl+J, or `\` then Enter

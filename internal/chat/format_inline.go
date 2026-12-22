@@ -259,7 +259,7 @@ func (in inline) spanStyle(s span, base lipgloss.Style) lipgloss.Style {
 		}
 		return base.Underline(true).Hyperlink(target)
 	case spanCode:
-		return base.Foreground(codeStyle.GetForeground())
+		return base.Background(codeStyle.GetBackground()) // the code token: a background, the text stays ink (§1)
 	case spanBold:
 		return base.Bold(true)
 	case spanItalic:

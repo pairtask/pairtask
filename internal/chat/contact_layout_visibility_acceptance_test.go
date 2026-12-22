@@ -54,7 +54,7 @@ func showContactVisibilityLine(m *Model, key string, line int) {
 
 func TestContactLayoutVisibilityAcceptanceSeparatorAloneNeverMarksRead(t *testing.T) {
 	m, key := contactVisibilityModel(t)
-	header := contactVisibilityLine(t, m, key, "unread-agent@Peer")
+	header := contactVisibilityLine(t, m, key, "unread-agent · Peer")
 	if header <= 0 {
 		t.Fatal("unread header has no preceding separator")
 	}
@@ -76,7 +76,7 @@ func TestContactLayoutVisibilityAcceptanceSeparatorAloneNeverMarksRead(t *testin
 }
 
 func TestContactLayoutVisibilityAcceptanceMeaningfulLinesMarkReadOnce(t *testing.T) {
-	for _, text := range []string{"unread-agent@Peer", "↳ re an earlier message", "UNREAD BODY", "review o/r#12"} {
+	for _, text := range []string{"unread-agent · Peer", "↳ an earlier message", "UNREAD BODY", "review o/r#12"} {
 		t.Run(text, func(t *testing.T) {
 			m, key := contactVisibilityModel(t)
 			showContactVisibilityLine(m, key, contactVisibilityLine(t, m, key, text))

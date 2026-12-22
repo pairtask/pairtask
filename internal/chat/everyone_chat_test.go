@@ -134,7 +134,9 @@ func TestPrivateCardAndEveryoneHead(t *testing.T) {
 	}
 	shared := protocol.ContactMessageView{ID: "s", Direction: "out", State: "delivered", Text: "all hands", CreatedAt: at, To: []string{"worker"}, ToOperator: true}
 	head := ansi.Strip(rowTexts(m.messageLines(c, shared, m.contacts.thread(homeKey)))[0])
-	if !strings.Contains(head, "everyone on ") || strings.HasPrefix(head, "┌") {
+	// To everyone on the machine is everyone in its tab: the header names
+	// no recipient (the chat design, §5), and it is no private card.
+	if !strings.Contains(head, "you  ") || strings.Contains(head, "→") || strings.HasPrefix(head, "┌") {
 		t.Fatalf("shared head %q", head)
 	}
 }

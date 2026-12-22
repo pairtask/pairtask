@@ -122,7 +122,7 @@ func TestSpaceTabSendsOneMessagePerTaggedMachine(t *testing.T) {
 		ContactMessage: &protocol.ContactMessageView{ID: second.MessageID, Contact: carolKey, Direction: "out", Text: "please look", To: []string{"reviewer"}, CreatedAt: time.Now()}})
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	chatEqual(t, "draft cleared once both took it", h.m.State().Draft, "")
-	v3Contains(t, ansi.Strip(h.m.View().Content), "you → ⇄ carol-mac · 3333: reviewer")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "you → reviewer · carol-mac")
 }
 
 func TestSpaceTabRefusesWhatItCannotSend(t *testing.T) {
@@ -199,8 +199,9 @@ func TestSpaceTabShowsTheMachinesConversationsMerged(t *testing.T) {
 	if strings.Index(screen, "review please") > strings.Index(screen, "build is green") {
 		t.Fatalf("merged conversation out of order:\n%s", screen)
 	}
-	v3Contains(t, screen, "11:01 you → ⇄ carol-mac · 3333: reviewer")
-	v3Contains(t, screen, "11:02 ⇄ bob-sandbox · 2222 · builder → you")
+	// One header style everywhere (the chat design, §5).
+	v3Contains(t, screen, "you → reviewer · carol-mac  11:01")
+	v3Contains(t, screen, "builder · bob-sandbox  11:02")
 	chatEqual(t, "no read marks sent from the space view", h.m.State().InFlight, 0)
 }
 

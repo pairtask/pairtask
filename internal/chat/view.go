@@ -3,7 +3,6 @@ package chat
 import (
 	"fmt"
 	"github.com/pairtask/pairtask/internal/protocol"
-	"hash/fnv"
 	"strconv"
 	"strings"
 
@@ -26,7 +25,6 @@ var (
 	needStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("179")).Bold(true) // gold
 	queueStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("179"))
 	doneStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("108")) // sage
-	agentHues  = []string{"73", "108", "139", "173", "110", "179", "150", "140", "174", "109"}
 	// The header and footer are slate bands; the audience divider names where
 	// the draft goes, everyone in the warning colour so a broadcast is never a
 	// surprise.
@@ -57,10 +55,10 @@ const (
 	pickerMax = 6
 )
 
-func agentStyle(id string) lipgloss.Style {
-	h := fnv.New32a()
-	h.Write([]byte(id))
-	return lipgloss.NewStyle().Foreground(lipgloss.Color(agentHues[h.Sum32()%uint32(len(agentHues))])).Bold(true)
+// agentStyle is a name in a message header: ink, bold. Names have no hue
+// of their own (§1).
+func agentStyle(string) lipgloss.Style {
+	return titleStyle
 }
 
 func (m *Model) tooSmall() bool {

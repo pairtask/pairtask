@@ -127,7 +127,8 @@ type (
 
 // Model is the chat's Bubble Tea model.
 type Model struct {
-	opts Options
+	askedBackground bool // the terminal was asked for its background colour once
+	opts            Options
 
 	conn      string
 	gen       uint64
@@ -416,11 +417,17 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg)
+		if !m.askedBackground {
+			m.askedBackground = true
+			return tea.RequestBackgroundColor // the palette follows the terminal's background (§1)
+		}
 	case tea.KeyboardEnhancementsMsg:
 		m.keyboard = msg.SupportsKeyDisambiguation()
 	case tea.ColorProfileMsg:
 		m.mono = msg.Profile <= colorprofile.ASCII
 		m.links = !m.mono && terminalLinks()
+	case tea.BackgroundColorMsg:
+		m.themeUpdate(msg)
 	case tea.PasteMsg:
 		return m.paste(msg)
 	case tea.MouseMsg:

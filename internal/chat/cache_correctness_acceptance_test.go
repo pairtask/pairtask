@@ -75,7 +75,7 @@ func TestChatCacheAcceptanceSentClaimsAndStagesRefresh(t *testing.T) {
 	e.applyStage(protocol.RecipientStage{AgentID: "reviewer", Stage: protocol.StageAgentAcknowledged}, protocol.Watermark{Epoch: "e", Revision: 1})
 	m.Update(statusTick{})
 	got := cacheAcceptanceText(m)
-	for _, want := range []string{"✓ reviewer took it", "seen by reviewer"} {
+	for _, want := range []string{"reviewer took it", "seen by reviewer"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("updated sent row missing %q:\n%s", want, got)
 		}
@@ -100,10 +100,10 @@ func TestChatCacheAcceptanceOmittedBodyAndReplyResolve(t *testing.T) {
 	m.timeline.insert(parent)
 	m.Update(statusTick{})
 	cacheAcceptanceTextChecks(t, cacheAcceptanceText(m), map[string]bool{
-		"cache marker":            true,
-		`re you "parent message"`: true,
-		"text not available":      false,
-		`re "parent" (claim)`:     false,
+		"cache marker":          true,
+		"↳ you: parent message": true,
+		"text not available":    false,
+		`re "parent" (claim)`:   false,
 	})
 }
 
@@ -181,7 +181,7 @@ func TestChatCompactSentStatus(t *testing.T) {
 	wm := protocol.Watermark{Epoch: "e", Revision: 1}
 	e.applyStage(protocol.RecipientStage{AgentID: "codex-1", Stage: protocol.StageAgentAcknowledged}, wm)
 	e.applyStage(protocol.RecipientStage{AgentID: "claude-1", Stage: protocol.StageAdapterReceived}, wm)
-	const want = "✓ codex-1 took it · done · seen by codex-1 · claude-1 received"
+	const want = "seen by codex-1 · delivered to claude-1 · codex-1 took it · done" // the chat design (§6)
 	if got := ansi.Strip(m.sentStatus(e)); got != want {
 		t.Fatalf("receipt line %q, want %q", got, want)
 	}

@@ -15,10 +15,11 @@ func TestContactLayoutReplyAcceptanceSameIDParentsRespectAuthorAndDirection(t *t
 	in.From, in.Text, in.CreatedAt = "remote-parent", "REMOTE PARENT", contactLayoutAt.Add(-20*time.Minute)
 	out.Direction, out.From, out.Text, out.CreatedAt = "out", "local-parent", "LOCAL PARENT", contactLayoutAt.Add(-10*time.Minute)
 	cases := []struct{ direction, side, parent string }{
-		{"in", protocol.ReplyBySender, in.CreatedAt.Local().Format("15:04") + " remote-parent@Peer"},
-		{"in", protocol.ReplyByReceiver, out.CreatedAt.Local().Format("15:04") + " local-parent"},
-		{"out", protocol.ReplyBySender, out.CreatedAt.Local().Format("15:04") + " local-parent"},
-		{"out", protocol.ReplyByReceiver, in.CreatedAt.Local().Format("15:04") + " remote-parent@Peer"},
+		// "↳ who: first line" (the chat design, §5).
+		{"in", protocol.ReplyBySender, "remote-parent: REMOTE PARENT"},
+		{"in", protocol.ReplyByReceiver, "local-parent: LOCAL PARENT"},
+		{"out", protocol.ReplyBySender, "local-parent: LOCAL PARENT"},
+		{"out", protocol.ReplyByReceiver, "remote-parent: REMOTE PARENT"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.direction+"-"+tc.side, func(t *testing.T) {
@@ -26,7 +27,7 @@ func TestContactLayoutReplyAcceptanceSameIDParentsRespectAuthorAndDirection(t *t
 			reply.Direction, reply.ReplySide, reply.ReplyID = tc.direction, tc.side, in.ID
 			h := contactLayoutHarness(t, in, out, reply)
 			view := ansi.Strip(h.m.View().Content)
-			want := "↳ re " + tc.parent
+			want := "↳ " + tc.parent
 			at := contactLayoutLine(t, view, want)
 			lines := strings.Split(view, "\n")
 			chatEqual(t, "reply preview is its own line", strings.TrimSpace(lines[at]), want)
@@ -43,7 +44,7 @@ func TestContactLayoutReplyAcceptanceMissingOrWrongSideParentUsesFallback(t *tes
 			reply.ReplyID, reply.ReplySide = "unavailable-parent-id", side
 			h := contactLayoutHarness(t, reply)
 			view := ansi.Strip(h.m.View().Content)
-			v3Contains(t, view, "↳ re an earlier message")
+			v3Contains(t, view, "↳ an earlier message")
 			if strings.Contains(view, reply.ReplyID) {
 				t.Fatal("missing parent became a new displayed reference")
 			}
@@ -57,8 +58,8 @@ func TestContactLayoutReplyAcceptanceWrongDirectionDoesNotUseExistingID(t *testi
 	reply.ReplyID, reply.ReplySide = parent.ID, protocol.ReplyByReceiver
 	h := contactLayoutHarness(t, parent, reply)
 	view := ansi.Strip(h.m.View().Content)
-	v3Contains(t, view, "↳ re an earlier message")
-	if strings.Contains(view, "↳ re "+contactLayoutAt.Local().Format("15:04")) {
+	v3Contains(t, view, "↳ an earlier message")
+	if strings.Contains(view, "↳ remote-parent") || strings.Contains(view, "↳ local-parent") {
 		t.Fatal("opposite-direction parent used for reply preview")
 	}
 }
@@ -72,8 +73,8 @@ func TestContactLayoutReplyAcceptanceUnknownAuthorNeverGuessesParent(t *testing.
 			reply.ReplyID, reply.ReplySide = in.ID, side
 			h := contactLayoutHarness(t, in, out, reply)
 			view := ansi.Strip(h.m.View().Content)
-			v3Contains(t, view, "↳ re an earlier message")
-			if strings.Contains(view, "↳ re "+contactLayoutAt.Local().Format("15:04")) {
+			v3Contains(t, view, "↳ an earlier message")
+			if strings.Contains(view, "↳ remote-parent") || strings.Contains(view, "↳ local-parent") {
 				t.Fatal("unknown author guessed an existing parent")
 			}
 		})
@@ -101,7 +102,7 @@ func TestContactLayoutReplyAcceptanceDoesNotCrossContactBoundary(t *testing.T) {
 	h.reply(other, contactMessagesPage(other.ContactKey, reply))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	view := ansi.Strip(h.m.View().Content)
-	v3Contains(t, view, "↳ re an earlier message")
+	v3Contains(t, view, "↳ an earlier message")
 	if strings.Contains(view, parent.From) {
 		t.Fatal("parent from another workspace leaked into preview")
 	}
@@ -115,5 +116,6 @@ func TestContactLayoutReplyAcceptanceNarrowPreviewWrapsWithoutLoss(t *testing.T)
 	h.input(tea.WindowSizeMsg{Width: 40, Height: 60})
 	v2FrameFits(t, h, 40, 60)
 	flat := strings.Join(strings.Fields(ansi.Strip(h.m.View().Content)), "")
-	v3Contains(t, flat, "↳re"+contactLayoutAt.Local().Format("15:04")+parent.From+"@Peer")
+	// One row, cut with "…" when narrow (§5): the author leads it.
+	v3Contains(t, flat, "↳"+parent.From)
 }

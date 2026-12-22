@@ -219,7 +219,7 @@ draft. `#n` is a message's number.
 | In a `⇄` tab: `/pair accept-key [KEY]`, `/pair require-seals on\|off` | Signed messages. `accept-key` approves that operator's person key after you compared its whole fingerprint with them over another channel: Tab lists the keys waiting and fills one in whole, Enter approves; alone it takes the only waiting key, with several it needs KEY, with none it says so. It is not `/pair accept`, which decides a pairing request, and approving a key says who signs without granting any authority. `require-seals on` refuses that workspace's unsigned messages once it runs a release with signatures; `off` takes them again, marked unsigned ([pairing guide](pairing.md#signed-messages)) |
 | `/pair unpair [NAME\|KEY]`, then `/pair unpair confirm TOKEN`; `/pair invite --repair NAME`, `/pair redeem --repair NAME CODE@HOST:PORT` | End a pairing for good, in its `⇄` tab or by a name or key that names exactly one workspace. A card says what ends; TOKEN is the first 8 characters of its key after `sha256:`, typed, never pasted. A paste, Enter, Esc, another tab, a reconnect or a change to that workspace discards the card unsent; one card sends one unpair, repeated unchanged if the answer was lost. Repair declares which paired workspace a new pairing repairs, when it holds another pairing with this one; an older broker says it can't ([pairing guide](pairing.md#unpair)) |
 | `/reply [#n]`, `/reply cancel` (Ctrl+R) | Reply; acknowledges the answered message once the broker accepts the reply. `/reply` offers the received messages of the open conversation, newest first (a room's own, a 1:1's or group's senders', in All every one); Enter on one binds the reply to that message, and a newer arrival or a view switch never changes it. A reply stays in its parent's room. Esc cancels a bound reply and keeps what you typed, after first ending a recall |
-| `/ack contacts`, and in a `⇄` tab `/ack`, `/ack #n`, `/ack all` | Acknowledge a paired workspace's messages: yours only, nothing is sent to that workspace, and the read it already got when the message was shown doesn't change. Each received message in a `⇄` tab shows its number and `○ needs ack` until you acknowledge it (`● acknowledged`); showing, scrolling or opening the tab never does. `/ack #n` takes the number shown, `/ack all` everything the tab counted (one arriving since stays), `/ack contacts` every `⇄` tab. The tab shows how many wait, and the footer `⇄ N need ack`. Past 1024 waiting from one workspace the oldest expire, shown and counted, never acknowledged. Messages from before this existed show no mark. An older broker says it can't track them yet |
+| `/ack contacts`, and in a `⇄` tab `/ack`, `/ack #n`, `/ack all` | Acknowledge a paired workspace's messages: yours only, nothing is sent to that workspace, and the read it already got when the message was shown doesn't change. Each received message in a `⇄` tab waits with the gold bar `▌` until you acknowledge it, and one that expired first says so; showing, scrolling or opening the tab never acknowledges. `/ack #n` takes the number its header shows while you type the command, `/ack all` everything the tab counted (one arriving since stays), `/ack contacts` every `⇄` tab. The tab shows how many wait, and the footer `⇄ N need ack`. Past 1024 waiting from one workspace the oldest expire, shown and counted, never acknowledged. Messages from before this existed show no mark. An older broker says it can't track them yet |
 | `/ack`, `/ack #n`, `/ack all`, `/ack from id` | Acknowledge messages ("seen, no reply needed"; received, never approval). `/ack` offers `all` (every received message, in all conversations; in a room tab, only that room's, and the band there counts only that room), `from`, then each message still needing it, newest first; after `from`, the agents by name, with their tab number. `from` takes an agent's name, so `/ack from #3` means an agent called `#3`; when there is none, nothing is acknowledged, and it says how to name tab 3's agent (`/ack from NAME`) or message #3 (`/ack #3`). A broker too old to scope a room (no `room_acks`) gets nothing from a room tab's `/ack all`: the band there counts all conversations and points to `/chat all`, then `/ack all`; `/ack #n` still works. A room's count appears once the broker has counted it |
 | In a `⇄` tab, `/file send PATH [@agent …]`. Anywhere, `/file list`, `/file save ID PATH`, `/file allow ID`, `/file deny ID`, `/file share ID @agent` | [Files with paired machines](#files-with-paired-machines) works with v1652 or later on both sides. Type `/file` and a space for the menu. F2 opens the list. |
 | `/claims #n` | Task claims on a message with topics and ages |
@@ -397,10 +397,25 @@ line. PgUp/PgDn scroll. With an empty draft or an open panel, Shift+↑ and
 Shift+↓ do the same without Fn. Paging up at the top loads older history.
 While editing, Shift+↑ and Shift+↓ select text. Press Ctrl+K to page with
 those keys while keeping the draft. Use `/bottom` or Ctrl+End to return to
-the newest message. Tab cycles conversations. Each received message shows one mark:
-`○ needs ack`, `◐ ack queued`, `● acknowledged`. A claim under a message
-(`◇ reply: codex-1 (owner, active)`) tells you who took a task — never an
-approval.
+the newest message. Tab cycles conversations.
+
+Every conversation draws a message the same way: a header with the sender,
+their machine when it isn't this one, the recipient when it isn't everyone
+in the open conversation, and the time (`claude-code · home-mac → codex-1
+18:08`); `↳ who: first line` when it answers another; the text; and under
+your own and your agents' messages one muted state row: `queued: …`,
+`delivered`, `seen by claude-1, codex-1`, or `not sent: the reason` in red.
+`seen by` needs a real read or acknowledgment; `/stages #n` has the exact
+stages. A gold bar `▌` runs down a message that waits for your
+acknowledgment and goes once you acknowledge it; an acknowledgment you sent
+that the broker hasn't confirmed reads `◐ ack queued`. Messages of one sender
+within five minutes share a header; older days sit under `Yesterday` or `18
+Dec`. A message's number (`#30658`) shows at the right of its header while
+the command line holds a command that takes one (`/reply`, `/ack`, `/copy`,
+`/claims`, `/stages`, `/diagram`). A claim under a message (`claude-1 took
+it`) tells you who took a task — never an approval. Colours follow the
+terminal's background, dark or light; without colour the marks and bold
+still carry every state.
 
 Message text supports lists, tables, headings, emphasis, links and code.
 For a link such as `[issue](https://example.org/1)`, chat shows the address
