@@ -72,7 +72,7 @@ const (
 
 var reasonClass = map[string]string{
 	ReasonInvalid: Terminal, ReasonTooLarge: Terminal, ReasonConflict: Terminal, ReasonTooOld: Terminal,
-	ReasonInboxFull: Transient, ReasonBusy: Transient, ReasonNotShared: Terminal, ReasonInvalidSeal: Terminal,
+	ReasonInboxFull: Transient, ReasonBusy: Transient, ReasonNotShared: Terminal, ReasonNotMember: Terminal, ReasonInvalidSeal: Terminal,
 	ReasonUnsigned: Terminal, ReasonRefsUnsupported: Terminal, ReasonOffersUnsupported: Terminal, ReasonPeerTooOld: Terminal,
 }
 
@@ -84,6 +84,23 @@ type Refusal struct {
 // Refuse is the refusal for a reason, with its class.
 func Refuse(reason string) Refusal {
 	return Refusal{Class: reasonClass[reason], Reason: reason}
+}
+
+// Known is the refusal as this side can act on it. An empty class takes
+// the reason's own: a v1777 peer refused not_member with none, which this
+// side then read as a protocol error and stopped every sync on (work Mac,
+// 2026-12-22). A terminal refusal for a reason this side doesn't know is
+// still final: it is kept as invalid, so the message ends and the ones
+// behind it go. A transient one for an unknown reason stays as it is,
+// never made final.
+func (r Refusal) Known() Refusal {
+	if r.Class == "" {
+		r.Class = reasonClass[r.Reason]
+	}
+	if _, ok := reasonClass[r.Reason]; !ok && r.Class == Terminal {
+		return Refuse(ReasonInvalid)
+	}
+	return r
 }
 
 // Valid reports a known reason in its own class.
