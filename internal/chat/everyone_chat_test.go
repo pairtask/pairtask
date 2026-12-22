@@ -121,7 +121,18 @@ func TestPrivateCardAndEveryoneHead(t *testing.T) {
 	}
 	at := time.Date(2026, 12, 16, 9, 13, 0, 0, time.Local)
 	private := protocol.ContactMessageView{ID: "p", Direction: "out", State: "delivered", Text: "Can we talk about the deadline?", CreatedAt: at}
-	lines := rowTexts(m.messageLines(c, private, m.contacts.thread(homeKey)))
+	checkPrivateCard(t, rowTexts(m.messageLines(c, private, m.contacts.thread(homeKey))))
+	shared := protocol.ContactMessageView{ID: "s", Direction: "out", State: "delivered", Text: "all hands", CreatedAt: at, To: []string{"worker"}, ToOperator: true}
+	head := ansi.Strip(rowTexts(m.messageLines(c, shared, m.contacts.thread(homeKey)))[0])
+	// To everyone on the machine is everyone in its tab: the header names
+	// no recipient (the chat design, §5), and it is no private card.
+	if !strings.Contains(head, "you  ") || strings.Contains(head, "→") || strings.HasPrefix(head, "┌") {
+		t.Fatalf("shared head %q", head)
+	}
+}
+
+func checkPrivateCard(t *testing.T, lines []string) {
+	t.Helper()
 	if len(lines) < 3 {
 		t.Fatalf("card %q", lines)
 	}
@@ -131,12 +142,5 @@ func TestPrivateCardAndEveryoneHead(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(strings.Join(lines, "\n")), "│ Can we talk about the deadline?") {
 		t.Fatalf("card body %q", lines)
-	}
-	shared := protocol.ContactMessageView{ID: "s", Direction: "out", State: "delivered", Text: "all hands", CreatedAt: at, To: []string{"worker"}, ToOperator: true}
-	head := ansi.Strip(rowTexts(m.messageLines(c, shared, m.contacts.thread(homeKey)))[0])
-	// To everyone on the machine is everyone in its tab: the header names
-	// no recipient (the chat design, §5), and it is no private card.
-	if !strings.Contains(head, "you  ") || strings.Contains(head, "→") || strings.HasPrefix(head, "┌") {
-		t.Fatalf("shared head %q", head)
 	}
 }
