@@ -83,9 +83,12 @@ func (m *Model) fileCommand(a argument) tea.Cmd {
 	case "send":
 		return m.fileSend(afterWord(string(a)))
 	case "list":
-		return m.fileRun("listing files…", func(ctx context.Context, f FileTransfer) fileDoneMsg {
+		view := &panel{kind: panelFiles}
+		m.panel = view
+		read := m.fileReadID()
+		return m.fileRun("", func(ctx context.Context, f FileTransfer) fileDoneMsg {
 			res, err := f.Do(ctx, protocol.FilesRequest{Op: protocol.FilesList})
-			return fileDoneMsg{list: res, err: err}
+			return fileDoneMsg{list: res, err: err, view: view, read: read}
 		})
 	case "save":
 		return m.fileSave(fields[1], afterWord(afterWord(string(a))))
@@ -181,13 +184,14 @@ func offeredState(res *protocol.FilesResult) string {
 // folder the path names.
 func (m *Model) fileSave(prefix, dest string) tea.Cmd {
 	dest = expandHome(dest)
+	target := listedTarget(m.files, prefix)
 	return m.fileRun("saving…", func(ctx context.Context, f FileTransfer) fileDoneMsg {
-		in, _, err := findOffer(ctx, f, prefix)
+		in, _, err := target.findOffer(ctx, f, prefix)
 		if err != nil {
 			return fileDoneMsg{err: err}
 		}
-		if in == nil {
-			return fileDoneMsg{err: errors.New("that ID names a file you sent; save takes one you received")}
+		if advice := checkAvailable(in, prefix); advice != nil {
+			return fileDoneMsg{advice: advice}
 		}
 		path, _, err := f.Save(ctx, in.OfferID, dest, in.Label)
 		return fileDoneMsg{done: "saved " + path, err: err}
@@ -198,10 +202,16 @@ func (m *Model) fileSave(prefix, dest string) tea.Cmd {
 // agent here: an agent's file waiting to go, or a received one waiting
 // to be fetched.
 func (m *Model) fileDecide(prefix, verb, agent string) tea.Cmd {
+	target := listedTarget(m.files, prefix)
 	return m.fileRun("", func(ctx context.Context, f FileTransfer) fileDoneMsg {
-		in, out, err := findOffer(ctx, f, prefix)
+		in, out, err := target.findOffer(ctx, f, prefix)
 		if err != nil {
 			return fileDoneMsg{err: err}
+		}
+		if verb == "share" && in != nil {
+			if advice := checkAvailable(in, prefix); advice != nil {
+				return fileDoneMsg{advice: advice}
+			}
 		}
 		r, err := filexfer.Decision(verb, in, out)
 		if err != nil {
@@ -209,8 +219,25 @@ func (m *Model) fileDecide(prefix, verb, agent string) tea.Cmd {
 		}
 		r.Agent = agent
 		res, err := f.Do(ctx, r)
-		return fileDoneMsg{done: verb + ": " + decidedState(res), err: err}
+		return fileDoneMsg{done: fileDecisionText(verb, res), err: err}
 	})
+}
+
+func fileDecisionText(verb string, res *protocol.FilesResult) string {
+	if verb == "allow" && hasIncoming(res) {
+		f := res.Incoming[0]
+		if f.State == "fetching" {
+			return "allowed · /file list shows progress"
+		}
+		if verifiedFile(f) {
+			return "ready to save · /file save " + f.OfferID + " PATH"
+		}
+	}
+	return verb + ": " + decidedState(res)
+}
+
+func hasIncoming(res *protocol.FilesResult) bool {
+	return res != nil && len(res.Incoming) > 0
 }
 
 // decidedState is the state the file is in now.
@@ -228,20 +255,30 @@ func decidedState(res *protocol.FilesResult) string {
 
 // findOffer is the one file, received or sent, whose ID starts with
 // prefix, as the broker lists them now.
-func findOffer(ctx context.Context, f FileTransfer, prefix string) (*protocol.IncomingFileView, *protocol.OfferedFileView, error) {
+func (target fileTarget) findOffer(ctx context.Context, f FileTransfer, prefix string) (*protocol.IncomingFileView, *protocol.OfferedFileView, error) {
 	res, err := f.Do(ctx, protocol.FilesRequest{Op: protocol.FilesList})
 	if err != nil {
 		return nil, nil, err
 	}
-	return filexfer.Find(res, prefix)
+	in, out, err := filexfer.Find(res, prefix)
+	if err != nil {
+		return nil, nil, err
+	}
+	if target.id != "" && target != targetOf(in, out) {
+		return nil, nil, errors.New(fileChanged)
+	}
+	return in, out, nil
 }
 
 // fileDoneMsg is a file operation's outcome, done outside Update so disk
 // and socket latency never stall input.
 type fileDoneMsg struct {
-	done string
-	list *protocol.FilesResult
-	err  error
+	advice *fileAdvice
+	view   *panel
+	read   fileRead
+	done   string
+	list   *protocol.FilesResult
+	err    error
 }
 
 // fileRun runs op on the chat's file transfer, saying status meanwhile.
@@ -253,41 +290,56 @@ func (m *Model) fileRun(status string, op func(context.Context, FileTransfer) fi
 	return func() tea.Msg { return op(ctx, f) }
 }
 
-func (m *Model) fileDone(msg fileDoneMsg) {
-	switch {
-	case msg.err != nil:
-		m.status = "/file: " + safe(filexfer.Describe(msg.err))
-	case msg.list != nil:
-		m.files = msg.list
-		m.panel = &panel{kind: panelFiles}
-		m.status = ""
-	default:
-		m.status = safe(msg.done)
+func (m *Model) fileDone(msg fileDoneMsg) tea.Cmd {
+	if msg.advice != nil {
+		m.status = m.trackFileAdvice(msg.advice)
+		return nil
 	}
+	if msg.view != nil {
+		m.acceptFiles(msg.read, msg.list, msg.err)
+		if msg.view == m.panel && msg.err != nil {
+			m.status = "/file: " + safe(filexfer.Describe(msg.err))
+		}
+		return m.scheduleFiles()
+	}
+	if msg.err != nil {
+		m.status = "/file: " + safe(filexfer.Describe(msg.err))
+		return nil
+	}
+	m.status = safe(msg.done)
+	m.fileWatch.applied = m.fileReadID().serial
+	return m.pollFiles()
 }
 
 // fileRows are /file list's panel: files received, then sent, each with
 // the start of its ID that the other verbs take.
 func (m *Model) fileRows() []string {
-	rows := []string{titleStyle.Render("Files") + mutedStyle.Render("  (Esc closes)")}
+	rows := []string{titleStyle.Render("Files") + mutedStyle.Render("  s Save · a Allow · d Deny · h Share · Esc close")}
 	res := m.files
-	if res == nil || len(res.Incoming)+len(res.Offered) == 0 {
+	if m.fileWatch.failed {
+		rows = append(rows, "  could not refresh files · retrying")
+	}
+	if res == nil && !m.fileWatch.failed {
+		return append(rows, "  reading files…")
+	}
+	if res != nil && len(res.Incoming)+len(res.Offered) == 0 {
 		rows = append(rows, "  no files sent or received")
 	}
 	if res != nil {
-		rows = append(rows, m.incomingRows(res.Incoming)...)
-		rows = append(rows, m.offeredRows(res.Offered)...)
+		ids := listedIDs(res)
+		rows = append(rows, m.incomingRows(res.Incoming, ids)...)
+		rows = append(rows, m.offeredRows(res.Offered, ids)...)
 	}
 	return append(rows, mutedStyle.Render("  /file save ID PATH · /file allow ID · /file deny ID · /file share ID @agent · /file send PATH in a machine's tab"))
 }
 
-func (m *Model) incomingRows(files []protocol.IncomingFileView) []string {
+func (m *Model) incomingRows(files []protocol.IncomingFileView, ids []offerID) []string {
 	if len(files) == 0 {
 		return nil
 	}
 	rows := []string{"  Received"}
 	for _, f := range files {
-		rows = append(rows, "    "+offerPrefix(f.OfferID)+"  "+m.incomingWords(f))
+		rows = append(rows, "    "+displayOfferID(f.OfferID, ids)+"  "+m.incomingWords(f))
 	}
 	return rows
 }
@@ -295,12 +347,9 @@ func (m *Model) incomingRows(files []protocol.IncomingFileView) []string {
 // incomingWords describe a received file: its name, size, machine and
 // state, and what was done with it.
 func (m *Model) incomingWords(f protocol.IncomingFileView) string {
-	row := fmt.Sprintf("%s · %s · from %s · %s", safe(f.Label), sizeWords(f.Size), safe(m.contactLabelOf(contactKey(f.Contact))), safe(f.State))
+	row := fmt.Sprintf("%s · %s · from %s", m.fileStage(f), safe(f.Label), safe(m.contactLabelOf(contactKey(f.Contact))))
 	if f.Exec {
 		row += " · executable"
-	}
-	if f.Saved {
-		row += " · saved"
 	}
 	if len(f.Released) > 0 {
 		row += " · shared with " + safe(strings.Join(slices.Sorted(slices.Values(f.Released)), ", "))
@@ -308,13 +357,13 @@ func (m *Model) incomingWords(f protocol.IncomingFileView) string {
 	return row + reasonText(f.Reason)
 }
 
-func (m *Model) offeredRows(files []protocol.OfferedFileView) []string {
+func (m *Model) offeredRows(files []protocol.OfferedFileView, ids []offerID) []string {
 	if len(files) == 0 {
 		return nil
 	}
 	rows := []string{"  Sent"}
 	for _, f := range files {
-		rows = append(rows, "    "+offerPrefix(f.OfferID)+"  "+m.offeredWords(f))
+		rows = append(rows, "    "+displayOfferID(f.OfferID, ids)+"  "+m.offeredWords(f))
 	}
 	return rows
 }
@@ -335,6 +384,3 @@ func reasonText(reason string) string {
 	}
 	return " (" + safe(reason) + ")"
 }
-
-// offerPrefix is the start of an offer ID a list shows.
-func offerPrefix(id string) string { return id[:min(len(id), shownOfferID)] }

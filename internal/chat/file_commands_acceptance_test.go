@@ -40,7 +40,7 @@ func (f *fileRecorder) Do(_ context.Context, r protocol.FilesRequest) (*protocol
 func fileChat() (*Model, *fileRecorder) {
 	m := hostedModel()
 	f := &fileRecorder{}
-	f.list.Incoming = []protocol.IncomingFileView{{OfferID: "abcd12345678", Contact: homeKey, Label: "script\x1b]52;bad\a", Size: 23, Exec: true, Saved: true, Released: []string{"worker"}, State: "ready"}}
+	f.list.Incoming = []protocol.IncomingFileView{{OfferID: "abcd12345678", Contact: homeKey, Label: "script\x1b]52;bad\a", Size: 23, Exec: true, Saved: true, Released: []string{"worker"}, State: protocol.FileVerified}}
 	f.list.Offered = []protocol.OfferedFileView{{OfferID: "abcd98765432", Contact: homeKey, Label: "notes.txt", From: "author", State: "pending"}}
 	m.opts.Files = f
 	m.opts.Seal = func(protocol.Message) string { return "test-seal" }
@@ -119,7 +119,7 @@ func TestFileChatListAndSave(t *testing.T) {
 		t.Fatalf("panel: %v, %q", m.panel, m.status)
 	}
 	rows := strings.Join(m.fileRows(), "\n")
-	for _, want := range []string{"Received", "Sent", "abcd1234", "abcd9876", "script", "23", "ready", "executable", "saved", "shared with worker", "notes.txt", "@author", "pending"} {
+	for _, want := range []string{"Received", "Sent", "abcd1234", "abcd9876", "script", "23", "executable", "saved", "shared with worker", "notes.txt", "@author", "pending"} {
 		if !strings.Contains(rows, want) {
 			t.Errorf("missing %q in %q", want, rows)
 		}

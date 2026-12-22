@@ -221,7 +221,7 @@ draft. `#n` is a message's number.
 | `/reply [#n]`, `/reply cancel` (Ctrl+R) | Reply; acknowledges the answered message once the broker accepts the reply. `/reply` offers the received messages of the open conversation, newest first (a room's own, a 1:1's or group's senders', in All every one); Enter on one binds the reply to that message, and a newer arrival or a view switch never changes it. A reply stays in its parent's room. Esc cancels a bound reply and keeps what you typed, after first ending a recall |
 | `/ack contacts`, and in a `⇄` tab `/ack`, `/ack #n`, `/ack all` | Acknowledge a paired workspace's messages: yours only, nothing is sent to that workspace, and the read it already got when the message was shown doesn't change. Each received message in a `⇄` tab shows its number and `○ needs ack` until you acknowledge it (`● acknowledged`); showing, scrolling or opening the tab never does. `/ack #n` takes the number shown, `/ack all` everything the tab counted (one arriving since stays), `/ack contacts` every `⇄` tab. The tab shows how many wait, and the footer `⇄ N need ack`. Past 1024 waiting from one workspace the oldest expire, shown and counted, never acknowledged. Messages from before this existed show no mark. An older broker says it can't track them yet |
 | `/ack`, `/ack #n`, `/ack all`, `/ack from id` | Acknowledge messages ("seen, no reply needed"; received, never approval). `/ack` offers `all` (every received message, in all conversations; in a room tab, only that room's, and the band there counts only that room), `from`, then each message still needing it, newest first; after `from`, the agents by name, with their tab number. `from` takes an agent's name, so `/ack from #3` means an agent called `#3`; when there is none, nothing is acknowledged, and it says how to name tab 3's agent (`/ack from NAME`) or message #3 (`/ack #3`). A broker too old to scope a room (no `room_acks`) gets nothing from a room tab's `/ack all`: the band there counts all conversations and points to `/chat all`, then `/ack all`; `/ack #n` still works. A room's count appears once the broker has counted it |
-| In a `⇄` tab: `/file send PATH [@agent …]`; anywhere: `/file list`, `/file save ID PATH`, `/file allow ID`, `/file deny ID`, `/file share ID @agent` | Files with paired machines; both sides need v1652 or later. `send` offers the file at PATH to that machine's person, or to its agents you tag. The path completes as you type: folders, `~/` and names with spaces. `list` shows the files received and sent, each with the start of its ID. `save` writes a received, verified file to PATH or into that folder, never over an existing file. `allow` and `deny` decide a file that waits for you: one received, or one an agent here wants to send. `share` lets an agent here read a received file. `/file` is a menu: Enter offers its words, and after `save`, `allow`, `deny` or `share` the files that word applies to, with name, size, machine and state. Choosing a path or an agent for `send` only fills the line; the next Enter sends. |
+| In a `⇄` tab, `/file send PATH [@agent …]`. Anywhere, `/file list`, `/file save ID PATH`, `/file allow ID`, `/file deny ID`, `/file share ID @agent` | [Files with paired machines](#files-with-paired-machines) works with v1652 or later on both sides. Type `/file` and a space for the menu. F2 opens the list. |
 | `/claims #n` | Task claims on a message with topics and ages |
 | `/history`, `/find`, `/copy #n`, `/stages #n`, `/to` | History, search, copy, delivery stages, set audience |
 | `/diagram #n [K]` | Save a `mermaid` or `plantuml` block's source to `~/.local/state/pairtask/diagrams` (under `$XDG_STATE_HOME` when set); nothing is run, and no file is overwritten. Simple Mermaid diagrams are also drawn in the transcript ([formatting](chat-formatting.md#diagrams)) |
@@ -243,6 +243,32 @@ choices (`/pair reviews` → an agent → `ask`, `auto` or `off`). Tab only fill
 choice in, to add more words (another agent, `--publish`) before Enter.
 
 Aliases: `/who` = `/agents`, `/exit` = `/quit`, `/r` = `/reply`.
+
+### Files with paired machines
+
+A new file shows up in the footer without interrupting your draft. Click
+**F2 Files**, press F2 or run `/file list`. The list refreshes on its own.
+Each row shows the short ID you can use in a command.
+
+- **Needs Allow** means the file is waiting for your decision. Press `a` to
+  allow or `d` to deny, then choose the file. The same keys work for files
+  an agent here wants to send.
+- **Fetching** shows how many bytes have arrived. While the first bytes are
+  pending, the list says so. If the machine reports a sync failure, the row
+  also shows when it started.
+- **Ready to save** means the file has been verified. Press `s` to choose it,
+  type a path or folder and press Enter. Saving never overwrites a file.
+  `/file save` also shows unfinished files and explains why they have to wait.
+- To give an agent here access to a verified file, press `h`, choose the file
+  and name the agent.
+
+The keys open commands. Tab fills in a choice. Enter on a complete command
+runs it. If the selected file disappears or changes, choose it again.
+
+To send a file, use `/file send PATH` in the paired machine's own tab.
+The path completes as you type, including folders, `~/` and names with spaces.
+The recipient is the person on that machine unless you tag agents there with
+`@agent`. Picking a path or an agent fills in the line. Press Enter to send.
 
 ## Reviews
 
