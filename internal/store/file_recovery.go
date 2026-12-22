@@ -2,35 +2,46 @@ package store
 
 import (
 	"errors"
-	"fmt"
+	"log"
 	"os"
 
 	"golang.org/x/sys/unix"
 )
 
-// The secured broker's old umask left some directories at 0600. A new
+// Older brokers left some directories at 0600 under the service umask. A new
 // download would repair the ones it uses, but collection and reads can
 // happen first. Visit only directories that already exist, parent first.
-func recoverFileDirs(path string) error {
+func recoverFileDirs(path string) string {
 	dir := filesDirOf(path)
 	if dir == "" {
-		return nil
+		return ""
 	}
 	root, err := openFileDir(unix.AT_FDCWD, dir)
-	if err != nil || root == nil {
-		return err
+	if err != nil {
+		return unavailableFileDir("root")
+	}
+	if root == nil {
+		return dir
 	}
 	defer root.Close()
 	for _, name := range []string{outboxDir, partialDir, inboxDir, stagingDir} {
 		child, err := openFileDir(int(root.Fd()), name)
 		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
+			return unavailableFileDir(name)
 		}
 		if child != nil {
 			child.Close()
 		}
 	}
-	return nil
+	return dir
+}
+
+// Keep messaging available. An empty path disables file access, including
+// the collector, until the broker next opens the store. Only a fixed
+// directory name goes in the log, never a path or a file name.
+func unavailableFileDir(name string) string {
+	log.Printf("store: file storage unavailable (%s). Messaging will continue.", name)
+	return ""
 }
 
 // Open and repair the same directory. Lookup of a child stays relative
@@ -45,8 +56,8 @@ func openFileDir(parent int, name string) (*os.File, error) {
 	}
 	f := os.NewFile(uintptr(fd), name)
 	info, err := f.Stat()
-	if err == nil && info.Mode().Perm() == 0600 {
-		err = f.Chmod(0700)
+	if err == nil && info.Mode().Perm() == 0o600 {
+		err = f.Chmod(0o700)
 	}
 	if err != nil {
 		f.Close()

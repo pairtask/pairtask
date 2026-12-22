@@ -57,8 +57,10 @@ At startup it restores owner access to existing directories that an older
 broker created with mode `0600` under the service umask. It checks the root
 first, then `outbox`, `partial`, `inbox` and `staging`. It sets those
 directories to `0700` without changing the files inside. Missing directories
-stay absent until needed. A symlink in place of one of these directories
-stops startup before file collection.
+stay absent until needed. If a directory cannot be opened safely, including
+when a symlink takes its place, the broker logs which directory failed and
+keeps messaging available. It leaves file storage and file cleanup disabled
+until the store can open safely on a subsequent start.
 
 ## Operator messages
 

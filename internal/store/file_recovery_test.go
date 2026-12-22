@@ -2,6 +2,8 @@ package store
 
 import (
 	"errors"
+	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/protocol"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,6 +75,42 @@ func TestOpenDoesNotCreateFileDirectories(t *testing.T) {
 	}
 }
 
+func checkTransfersIsolated(t *testing.T, db string) {
+	t.Helper()
+	s, err := Open(db)
+	mustOK(t, err)
+	defer s.Close()
+	now := time.Now()
+	msg := protocol.Message{Seq: 1, TS: &now, From: "one", To: "*", Payload: []byte("{}")}
+	mustOK(t, s.InsertMessage(t.Context(), msg))
+	last, err := s.LastSeq(t.Context())
+	mustOK(t, err)
+	if last != 1 {
+		t.Fatalf("message missing after file error: %d", last)
+	}
+	p := s.PeerMessages()
+	mustOK(t, p.Collect(t.Context(), now))
+	if _, err := p.filesDir(stagingDir); !errors.Is(err, ErrNoFilesDir) {
+		t.Fatalf("unusable storage accepted: %v", err)
+	}
+	if _, err := p.readSnapshot("abcd", 0, 1); !errors.Is(err, messaging.ErrOfferBusy) {
+		t.Fatalf("recoverable storage error lost an offer: %v", err)
+	}
+}
+
+func TestOpenFileInPlaceOfDirectoryKeepsMessages(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "broker.db")
+	file := db + ".files"
+	mustOK(t, os.WriteFile(file, []byte("original"), 0600))
+	checkTransfersIsolated(t, db)
+	modeIs(t, file, 0600)
+	body, err := os.ReadFile(file)
+	mustOK(t, err)
+	if string(body) != "original" {
+		t.Fatal("unrelated file modified")
+	}
+}
+
 func TestOpenRefusesLinksInFileDirectories(t *testing.T) {
 	for _, level := range []string{"root", inboxDir, stagingDir, outboxDir, partialDir} {
 		t.Run(level, func(t *testing.T) {
@@ -85,11 +123,7 @@ func TestOpenRefusesLinksInFileDirectories(t *testing.T) {
 			target := t.TempDir()
 			mustOK(t, os.Chmod(target, 0600))
 			mustOK(t, os.Symlink(target, link))
-			s, err := Open(db)
-			if err == nil {
-				s.Close()
-				t.Error("store would use a link for file collection")
-			}
+			checkTransfersIsolated(t, db)
 			modeIs(t, target, 0600)
 		})
 	}

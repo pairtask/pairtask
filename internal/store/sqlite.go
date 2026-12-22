@@ -57,6 +57,7 @@ CREATE INDEX IF NOT EXISTS agents_recent ON agents(connected_at DESC, agent_id, 
 type Store struct {
 	db     *sql.DB
 	path   string
+	files  string       // private transfer directory, empty if unavailable
 	gate   *consentGate // session admission, shared by every PeerMessages (#293)
 	own    *ownPresence // what this node tells contacts it is (#497)
 	roster *joinRoster  // the verified maps' answer for join requests (#628)
@@ -95,11 +96,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply invite schema: %w", err)
 	}
-	if err := recoverFileDirs(path); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("open file storage: %w", err)
-	}
-	return &Store{db: db, path: path, gate: &consentGate{}, own: &ownPresence{}, roster: &joinRoster{}}, nil
+	return &Store{db: db, path: path, files: recoverFileDirs(path), gate: &consentGate{}, own: &ownPresence{}, roster: &joinRoster{}}, nil
 }
 
 // afterTransition runs once the epoch transition has succeeded: tables
