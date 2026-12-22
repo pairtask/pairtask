@@ -87,7 +87,7 @@ func (p *PeerMessages) WithSealer(sealer PeerSealer) *PeerMessages {
 
 // PeerMessages is the messaging store over this database.
 func (s *Store) PeerMessages() *PeerMessages {
-	return &PeerMessages{db: s.db, gate: s.gate, own: s.own, roster: s.roster, files: filesDirOf(s.path)}
+	return &PeerMessages{db: s.db, gate: s.gate, own: s.own, roster: s.roster, files: s.files}
 }
 
 // confirmedContact: a contact row whose pairing wasn't ended since (#276)

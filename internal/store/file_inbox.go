@@ -223,6 +223,9 @@ FROM file_offers_in WHERE state IN ('fetching', 'verified')`, contact).Scan(&min
 func (p *PeerMessages) PendingPulls(ctx context.Context, contact string, max int, now time.Time) ([]messaging.Pull, error) {
 	var out []messaging.Pull
 	err := p.inFence(ctx, contact, func(tx *sql.Tx) error {
+		if p.files == "" {
+			return nil
+		} // Never request a chunk we can't store.
 		var err error
 		out, err = pendingPulls(ctx, tx, pullsDue{contact, max, now})
 		return err
@@ -494,8 +497,8 @@ WHERE offer_id = ?1 AND contact = ?2 AND pairing_epoch = `+currentEpochAt(2)+` A
 
 func (p *PeerMessages) readSnapshot(offerID string, offset int64, n int) ([]byte, error) {
 	if p.files == "" {
-		return nil, os.ErrNotExist
-	}
+		return nil, messaging.ErrOfferBusy
+	} // A retry can still succeed after repair.
 	in, err := os.OpenFile(filepath.Join(p.files, outboxDir, offerID), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, err
