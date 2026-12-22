@@ -13,6 +13,7 @@ import (
 // File metadata uses a separate socket. Keep at most one background read
 // active per connection. A later manual read or decision supersedes it.
 type fileWatch struct {
+	advice        *fileAdvice
 	next, applied uint64
 	poll          *fileRead
 	timer         *fileTick
@@ -46,6 +47,7 @@ func (m *Model) acceptFiles(id fileRead, list *protocol.FilesResult, err error) 
 	if !w.failed {
 		before := m.files
 		m.files = list
+		m.refreshFileAdvice()
 		m.refreshFilePicker(before)
 	}
 }

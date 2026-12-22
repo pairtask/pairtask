@@ -89,6 +89,46 @@ func fileUnavailable(f *protocol.IncomingFileView, id string) string {
 	return "file unavailable (" + safe(f.State) + ") · /file list"
 }
 
+// File advice in the footer follows the same offer as the panel. Keep
+// its exact text so a refresh cannot overwrite a later command's result.
+type fileAdvice struct {
+	target       fileTarget
+	prefix, text string
+}
+
+func checkAvailable(in *protocol.IncomingFileView, prefix string) *fileAdvice {
+	text := fileUnavailable(in, prefix)
+	if text == "" {
+		return nil
+	}
+	return &fileAdvice{targetOf(in, nil), prefix, text}
+}
+
+func (m *Model) trackFileAdvice(a *fileAdvice) string {
+	m.fileWatch.advice = a
+	if a == nil {
+		return ""
+	}
+	return a.text
+}
+
+func (m *Model) refreshFileAdvice() {
+	a := m.fileWatch.advice
+	m.fileWatch.advice = nil
+	if a == nil || a.text != m.status {
+		return
+	}
+	if a.target.id == "" {
+		return
+	}
+	in, _, _ := filexfer.Find(m.files, a.prefix)
+	if a.target != targetOf(in, nil) {
+		m.status = fileChanged
+		return
+	}
+	m.status = m.trackFileAdvice(checkAvailable(in, a.prefix))
+}
+
 // A displayed prefix can be reused between listing and acting. Remember
 // the whole ID, which side offered it and the machine it belongs to.
 type fileTarget struct {
@@ -152,8 +192,8 @@ func (m *Model) holdFilePick(id string) bool {
 		return true
 	}
 	if verb == "save" {
-		if why := fileUnavailable(in, id); why != "" {
-			m.status = why
+		if advice := checkAvailable(in, id); advice != nil {
+			m.status = m.trackFileAdvice(advice)
 			return true
 		}
 	}

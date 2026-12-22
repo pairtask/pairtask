@@ -596,8 +596,8 @@ func (m *Model) fileMissing(arg argument) string {
 func (m *Model) saveDestinationHint(id string) string {
 	in, _, _ := filexfer.Find(m.files, id)
 	if in != nil {
-		if why := fileUnavailable(in, id); why != "" {
-			return why
+		if advice := checkAvailable(in, id); advice != nil {
+			return m.trackFileAdvice(advice)
 		}
 	}
 	return "type a path or folder, then press Enter to save"
