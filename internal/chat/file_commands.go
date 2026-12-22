@@ -190,8 +190,8 @@ func (m *Model) fileSave(prefix, dest string) tea.Cmd {
 		if err != nil {
 			return fileDoneMsg{err: err}
 		}
-		if why := fileUnavailable(in, prefix); why != "" {
-			return fileDoneMsg{err: errors.New(why)}
+		if advice := checkAvailable(in, prefix); advice != nil {
+			return fileDoneMsg{advice: advice}
 		}
 		path, _, err := f.Save(ctx, in.OfferID, dest, in.Label)
 		return fileDoneMsg{done: "saved " + path, err: err}
@@ -209,8 +209,8 @@ func (m *Model) fileDecide(prefix, verb, agent string) tea.Cmd {
 			return fileDoneMsg{err: err}
 		}
 		if verb == "share" && in != nil {
-			if why := fileUnavailable(in, prefix); why != "" {
-				return fileDoneMsg{err: errors.New(why)}
+			if advice := checkAvailable(in, prefix); advice != nil {
+				return fileDoneMsg{advice: advice}
 			}
 		}
 		r, err := filexfer.Decision(verb, in, out)
@@ -273,11 +273,12 @@ func (target fileTarget) findOffer(ctx context.Context, f FileTransfer, prefix s
 // fileDoneMsg is a file operation's outcome, done outside Update so disk
 // and socket latency never stall input.
 type fileDoneMsg struct {
-	view *panel
-	read fileRead
-	done string
-	list *protocol.FilesResult
-	err  error
+	advice *fileAdvice
+	view   *panel
+	read   fileRead
+	done   string
+	list   *protocol.FilesResult
+	err    error
 }
 
 // fileRun runs op on the chat's file transfer, saying status meanwhile.
@@ -290,6 +291,10 @@ func (m *Model) fileRun(status string, op func(context.Context, FileTransfer) fi
 }
 
 func (m *Model) fileDone(msg fileDoneMsg) tea.Cmd {
+	if msg.advice != nil {
+		m.status = m.trackFileAdvice(msg.advice)
+		return nil
+	}
 	if msg.view != nil {
 		m.acceptFiles(msg.read, msg.list, msg.err)
 		if msg.view == m.panel && msg.err != nil {
