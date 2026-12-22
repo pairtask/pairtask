@@ -706,7 +706,7 @@ func (p *PeerMessages) UnreadCount(ctx context.Context, contact string, history 
 	if err := p.localOnly(); err != nil {
 		return 0, err
 	}
-	query := "SELECT COUNT(*) FROM peer_messages WHERE contact = ?1 AND direction = 'in' AND read_at IS NULL"
+	query := "SELECT COUNT(*) FROM peer_messages WHERE contact = ?1 AND direction = 'in' AND " + operatorUnread
 	if !history {
 		query += " AND pairing_epoch = " + historyEpochOf1
 	}
