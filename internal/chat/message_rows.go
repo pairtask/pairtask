@@ -196,26 +196,41 @@ type failedTo struct{ who, why string }
 
 // render is the state row's text, styled: muted, the failure in red.
 func (s msgState) render() string {
-	var parts []string
-	if len(s.seen) > 0 {
-		parts = append(parts, mutedStyle.Render("seen by "+strings.Join(s.seen, ", ")))
-	}
-	switch {
-	case len(s.delivered) > 0 && (s.several || len(s.seen) > 0):
-		parts = append(parts, mutedStyle.Render("delivered to "+strings.Join(s.delivered, ", ")))
-	case len(s.delivered) > 0:
-		parts = append(parts, mutedStyle.Render("delivered"))
-	}
-	if s.queued != "" {
-		parts = append(parts, mutedStyle.Render("queued: "+s.queued))
-	}
-	if s.unknown != "" {
-		parts = append(parts, mutedStyle.Render(s.unknown))
+	words := nonEmpty(s.seenWords(), s.deliveredWords(), prefixed("queued: ", s.queued), s.unknown)
+	parts := make([]string, 0, len(words)+len(s.failed))
+	for _, w := range words {
+		parts = append(parts, mutedStyle.Render(w))
 	}
 	for _, f := range s.failed {
 		parts = append(parts, redStyle.Render(stateFailWords(f, s.several || len(parts) > 0)))
 	}
 	return strings.Join(parts, mutedStyle.Render(" · "))
+}
+
+func (s msgState) seenWords() string {
+	if len(s.seen) == 0 {
+		return ""
+	}
+	return "seen by " + strings.Join(s.seen, ", ")
+}
+
+// deliveredWords name who has it when it went to several or some saw it.
+func (s msgState) deliveredWords() string {
+	if len(s.delivered) == 0 {
+		return ""
+	}
+	if s.several || len(s.seen) > 0 {
+		return "delivered to " + strings.Join(s.delivered, ", ")
+	}
+	return "delivered"
+}
+
+// prefixed is prefix and text, or "" without text.
+func prefixed(prefix, text string) string {
+	if text == "" {
+		return ""
+	}
+	return prefix + text
 }
 
 func stateFailWords(f failedTo, named bool) string {
