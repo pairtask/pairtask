@@ -2,6 +2,7 @@ package chat
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -57,6 +58,38 @@ func wrap(text string, width int) []string {
 		return []string{""}
 	}
 	return strings.Split(ansi.Hardwrap(ansi.Wordwrap(text, width, ""), width, true), "\n")
+}
+
+// wrapStyled wraps text that carries its own colours: a run cut by a
+// break ends where it breaks and starts again on the next row, so a wrapped
+// red or muted state keeps its colour on every row.
+func wrapStyled(text string, width int) []string {
+	lines := wrap(text, width)
+	open := ""
+	for i, line := range lines {
+		lines[i] = open + line
+		if last := lastSGR(line); last != "" {
+			open = last
+		}
+		if open == "\x1b[m" || open == "\x1b[0m" {
+			open = ""
+		}
+		if open != "" {
+			lines[i] += "\x1b[m"
+		}
+	}
+	return lines
+}
+
+var sgrRun = regexp.MustCompile("\x1b\\[[0-9;:]*m")
+
+// lastSGR is the last colour sequence in line, or "".
+func lastSGR(line string) string {
+	all := sgrRun.FindAllString(line, -1)
+	if len(all) == 0 {
+		return ""
+	}
+	return all[len(all)-1]
 }
 
 func stageLabel(stage string) string {

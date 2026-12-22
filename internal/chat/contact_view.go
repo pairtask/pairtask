@@ -294,7 +294,7 @@ func (m *Model) noteRows(note string, style lipgloss.Style) []renderLine {
 // contactDetailRows keep a card fact and its continuation indented, so a
 // full key or its acceptance instruction cannot be cut by the frame.
 func (m *Model) contactDetailRows(text string, style lipgloss.Style) []renderLine {
-	parts := wrap(text, m.transcriptWidth()-len(body))
+	parts := wrapStyled(text, m.transcriptWidth()-len(body)) // a styled state keeps its colour past a break
 	return wrappedRows(text, styled(parts, style), body)
 }
 

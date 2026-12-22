@@ -107,7 +107,17 @@ func theirNames(label string, agents []string) string {
 // before it (§5).
 func (m *Model) contactGroup(c protocol.PairingContactView, v protocol.ContactMessageView) msgGroup {
 	h := m.contactHead(sidesOf(c), v)
-	return msgGroup{sender: h.sender, machine: h.machine, to: h.to, at: h.at, reply: v.ReplyID != "", needsAck: awaitsAck(v)}
+	// What it reads as, and the raw recipients under it: two sends that read
+	// alike but went to different agents, or to the operator too, don't share.
+	to := h.to + "\x00" + strings.Join(v.To, ",")
+	if v.ToOperator {
+		to += "\x00operator"
+	}
+	g := msgGroup{sender: v.Direction + "/" + h.sender, machine: c.IdentityKey, to: to, at: h.at, reply: v.ReplyID != ""}
+	if v.Direction == "in" {
+		g.ack = v.AckState
+	}
+	return g
 }
 
 // senderStyled colors the sender as local chat does: this side's operator
