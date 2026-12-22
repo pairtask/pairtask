@@ -266,6 +266,11 @@ func (m *Model) footer() string {
 		parts = append(parts, bandTitle.Render(ansi.Truncate(status, m.width, "…")))
 	}
 	parts = append(parts, m.footerSections()...)
+	if files := m.fileButton(); files != "" {
+		width := m.width - ansi.StringWidth(files)
+		left, used := fitParts(parts, max(0, width-2))
+		return left + bandStyle.Render(strings.Repeat(" ", max(0, width-used))) + files
+	}
 	left, used := fitParts(parts, m.width)
 	right, used := m.keyHint(status, used)
 	return left + right + bandStyle.Render(strings.Repeat(" ", max(0, m.width-used)))

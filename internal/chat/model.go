@@ -142,7 +142,8 @@ type Model struct {
 	quitArmed bool
 	fatal     string
 	ctx       context.Context       // cancelled on quit, ending any connection attempt
-	files     *protocol.FilesResult // the files /file list last read
+	files     *protocol.FilesResult // most recent list, shared by the panel and picker
+	fileWatch fileWatch
 	cancel    context.CancelFunc
 
 	nextReq int
@@ -428,8 +429,8 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 		return m.key(msg)
 	case diagramSavedMsg:
 		m.diagramSaved(msg)
-	case fileDoneMsg, fileChoicesMsg, fileDirMsg:
-		m.fileUpdate(msg)
+	default:
+		return m.fileUpdate(msg)
 	}
 	return nil
 }

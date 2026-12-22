@@ -550,6 +550,7 @@ var globalKeys = map[string]func(*Model) tea.Cmd{
 	"ctrl+q":   (*Model).quit,
 	"ctrl+c":   (*Model).quit,
 	"f1":       func(m *Model) tea.Cmd { m.toggleHelp(); return nil },
+	"f2":       (*Model).toggleFiles,
 	"ctrl+k":   func(m *Model) tea.Cmd { m.ensureCommandLine(); return nil },
 	"ctrl+r":   (*Model).ctrlR,
 	"pgup":     func(m *Model) tea.Cmd { return m.page(-1) },
@@ -608,6 +609,8 @@ func (m *Model) screenKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.pairPanelKey(msg)
 	case panelAgents:
 		return nil, m.agentsPanelKey(msg)
+	case panelFiles:
+		return m.filesPanelKey(msg)
 	}
 	return nil, false
 }

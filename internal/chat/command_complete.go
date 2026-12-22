@@ -384,6 +384,9 @@ func (m *Model) completeArgument() {
 	value := c.cmd.input.Value()
 	cut := strings.LastIndex(value, " ") + 1
 	picked := p.items[p.selected]
+	if m.holdFilePick(picked) {
+		return
+	}
 	if !m.folderPicked(picked) {
 		picked += " "
 	}

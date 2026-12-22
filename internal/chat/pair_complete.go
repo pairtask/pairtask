@@ -243,6 +243,11 @@ func (m *Model) commandHint() string {
 		return "command · " + keys
 	}
 	usage := c.usage
+	if l, ok := m.fileLineTyped(); ok {
+		if note := m.saveHint(l); note != "" {
+			return "/file save · " + note + " · " + keys
+		}
+	}
 	if l, ok := splitArgLine(m.compose.cmd.input.Value()); ok && c.name == "pair" {
 		usage = pairWordUsage(l, c)
 	}
