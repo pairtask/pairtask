@@ -93,7 +93,12 @@ class BonjourNativeAcceptance(unittest.TestCase):
 
     def test_real_daemon_browse_resolve_address_and_remove(self):
         service, name = self.register()
-        with mock.patch.object(self.engine, "Channel", side_effect=AssertionError("raw socket opened")):
+        # The service is registered LocalOnly, so browse LocalOnly as well:
+        # a hosted Mac without a usable network interface never sees it on
+        # all interfaces. The real daemon, callbacks and assertions stay.
+        local_only = mock.patch.object(self.engine.native, "ALL_INTERFACES", 0xffffffff)
+        raw = mock.patch.object(self.engine, "Channel", side_effect=AssertionError("raw socket opened"))
+        with local_only, raw:
             session = self.engine.Session(None)
             self.addCleanup(session.stop)
             session.update(False, True)
