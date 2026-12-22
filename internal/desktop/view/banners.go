@@ -3,7 +3,7 @@ package view
 import "strconv"
 
 // banners are the lines above the detail: Pairtask paused here, how many
-// of its messages your agents haven't read, this inbox nearly or quite
+// of its messages the operator hasn't read, this inbox nearly or quite
 // full, and this Mac's messages its full inbox holds off (peers-page.js
 // offNotice, unreadLine and inboxBanners; inbox.js).
 func banners(in PeerInputs, name string, cl clock) []Line {
@@ -27,7 +27,7 @@ func unreadText(conv *Conversation) string {
 	if conv.Unread <= 0 {
 		return ""
 	}
-	return strconv.Itoa(conv.Unread) + " unread by your agents"
+	return strconv.Itoa(conv.Unread) + " unread"
 }
 
 // fullText is the agent's warning that this inbox is nearly full, or full:

@@ -341,6 +341,10 @@ func replayFloor(ctx context.Context, q rowQuerier, contact string) (int64, erro
 // receipt.
 const waiting = `state = 'received' AND acked_at IS NULL`
 
+// operatorUnread matches what markOneRead can mark. A message routed only
+// to agents stays in history without a human read, even after they ack it.
+const operatorUnread = `(state = 'received' OR state = 'refused' AND read_at IS NULL)`
+
 // peerInboxFull: the waiting messages of the contact's current pairing,
 // or the remembered identities, are at their bounds.
 func peerInboxFull(ctx context.Context, tx *sql.Tx, contact string, size int) (bool, error) {
@@ -517,7 +521,7 @@ func markOneRead(ctx context.Context, tx *sql.Tx, r readOne) (int, error) {
     receipt = CASE WHEN state = 'received' THEN ?4 ELSE receipt END,
     receipt_at = CASE WHEN state = 'received' THEN ?3 ELSE receipt_at END
 WHERE contact = ?1 AND pairing_epoch = ?2 AND direction = 'in' AND message_id = ?5
-    AND (state = 'received' OR state = 'refused' AND read_at IS NULL)`, r.k.contact, r.k.epoch, msgStamp(r.at), r.receipt, r.id)
+    AND `+operatorUnread, r.k.contact, r.k.epoch, msgStamp(r.at), r.receipt, r.id)
 	if err != nil {
 		return 0, err
 	}
