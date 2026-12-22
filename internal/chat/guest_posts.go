@@ -50,10 +50,10 @@ func pairedGroup(msg protocol.Message) bool {
 // pairedAudience is who a paired machine's message to several here went
 // to: you, then each agent.
 func pairedAudience(msg protocol.Message) string {
-	names := []string{youStyle.Render("you")}
+	names := []string{youStyle.UnsetBold().Render("you")}
 	for _, id := range msg.Group {
 		if id != protocol.OperatorID {
-			names = append(names, agentStyle(id).Render(safe(id)))
+			names = append(names, safe(id))
 		}
 	}
 	return strings.Join(names, ", ")

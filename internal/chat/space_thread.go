@@ -54,6 +54,8 @@ func (m *Model) spaceView(height int) []renderLine {
 	body := m.spaceRowLines(m.spaceRows(machines))
 	if len(body) == 0 {
 		body = []renderLine{{text: mutedStyle.Render("No messages with this space's machines yet. Type @ to pick an agent.")}}
+	} else {
+		body = append(body, renderLine{}) // a row between the last message and the composer, as in All
 	}
 	return append(head, m.spaceWindow(body, max(0, height-len(head)))...)
 }
@@ -114,7 +116,7 @@ func (m *Model) spaceRowLines(rows []spaceRow) []renderLine {
 		if i > 0 {
 			lines = append(lines, renderLine{})
 		}
-		lines = append(lines, withGutter(m.messageLinesGrouped(c, r.msg, thread, prev.continues(next)), contactGutter(r.msg))...)
+		lines = append(lines, withGutter(m.messageLinesGrouped(c, r.msg, thread, m.grouped(prev, next)), contactGutter(r.msg))...)
 		prev = next
 	}
 	return lines

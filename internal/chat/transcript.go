@@ -53,7 +53,7 @@ func (m *Model) transcript() []renderLine {
 			id := e.msg.MessageID
 			lines = append(lines, renderLine{id: id, src: -2}, renderLine{id: id, src: -1, text: string(body) + mutedStyle.Render(day)})
 		}
-		lines = append(lines, m.entryLines(e, prev.continues(next))...)
+		lines = append(lines, m.entryLines(e, m.grouped(prev, next))...)
 		prev = next
 	}
 	for _, text := range m.cardLines(m.conv.selected) {
@@ -383,7 +383,7 @@ func receivedAudience(msg protocol.Message) string {
 	case msg.To == protocol.Broadcast:
 		return roomAudience(msg)
 	}
-	return youStyle.Render("you")
+	return youStyle.UnsetBold().Render("you")
 }
 
 func recipientsLabel(msg protocol.Message) string {
@@ -393,11 +393,11 @@ func recipientsLabel(msg protocol.Message) string {
 	case len(msg.Group) > 0:
 		ids := make([]string, len(msg.Group))
 		for i, id := range msg.Group {
-			ids[i] = agentStyle(id).Render(safe(id))
+			ids[i] = safe(id)
 		}
-		return strings.Join(ids, ", ")
+		return strings.Join(ids, ", ") // a recipient is regular weight; only the sender is bold (§5)
 	}
-	return agentStyle(msg.To).Render(safe(msg.To))
+	return safe(msg.To)
 }
 
 // replyLabel names the message e replies to when it is loaded; the ID is
@@ -430,7 +430,8 @@ func (m *Model) entryAuthor(e *entry) string {
 // It compares the raw fields a header is drawn from, so it costs nothing
 // to draw.
 func (m *Model) entryGroup(e *entry) msgGroup {
-	g := msgGroup{sender: e.direction + "/" + e.msg.From, to: e.msg.To + "/" + e.msg.Room, reply: e.msg.InReplyTo != ""}
+	to := e.msg.To + "/" + e.msg.Room + "/" + strings.Join(e.msg.Group, ",") + "/" + strings.Join(e.msg.Mentions, ",")
+	g := msgGroup{sender: e.direction + "/" + e.msg.From, to: to, reply: e.msg.InReplyTo != ""}
 	if e.msg.TS != nil {
 		g.at = *e.msg.TS
 	}
@@ -441,13 +442,25 @@ func (m *Model) entryGroup(e *entry) msgGroup {
 	return g
 }
 
+// grouped reports whether next drops its header after prev (§5). While a
+// command takes a message number every message keeps its header, where
+// the number shows.
+func (m *Model) grouped(prev, next msgGroup) bool {
+	return !m.numbersShown() && prev.continues(next)
+}
+
 // dayChange is the day row above next: "Yesterday" or "18 Dec" when it is
-// the first message of an earlier day than today.
+// the first message of an earlier day than today, and "Today" when today's
+// messages follow an earlier day's.
 func (m *Model) dayChange(prev, next msgGroup, now time.Time) string {
 	if next.at.IsZero() || (!prev.at.IsZero() && sameDay(prev.at.Local(), next.at.Local())) {
 		return ""
 	}
-	return dayRow(next.at, now)
+	day := dayRow(next.at, now)
+	if day == "" && !prev.at.IsZero() {
+		day = "Today"
+	}
+	return day
 }
 
 // quoteStart is the first line of text, cut near 50 characters, quoted

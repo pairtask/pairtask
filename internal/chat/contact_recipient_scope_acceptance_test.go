@@ -164,7 +164,7 @@ func TestContactRecipientScopeAcceptanceDirectoryRefreshUpdatesDraftScope(t *tes
 
 func TestContactRecipientScopeAcceptanceMessageStatesStayWithRecipients(t *testing.T) {
 	// Each state in the words of the chat design (§6).
-	words := map[string]string{"queued": "queued", "delivered": "delivered", "read": "seen by reviewer", "refused": "not sent", "expired": "not sent: expired"}
+	words := map[string]string{"queued": "queued", "delivered": "delivered", "read": "delivered", "refused": "not sent", "expired": "expired: no longer offered"} // seen by needs the agent's own ack (§6)
 	for _, state := range []string{"queued", "delivered", "read", "refused", "expired"} {
 		t.Run(state, func(t *testing.T) {
 			row := protocol.ContactMessageView{ID: "state-row", Cursor: 1, Direction: "out", State: state, Text: "question", To: []string{"reviewer"}}

@@ -410,8 +410,9 @@ stages. A gold bar `▌` runs down a message that waits for your
 acknowledgment and goes once you acknowledge it; an acknowledgment you sent
 that the broker hasn't confirmed reads `◐ ack queued`. Messages of one sender
 within five minutes share a header; older days sit under `Yesterday` or `18
-Dec`. A message's number (`#30658`) shows at the right of its header while
-the command line holds a command that takes one (`/reply`, `/ack`, `/copy`,
+Dec`, and `Today` follows them. A message's number (`#30658`) shows at the
+right of its header, every message with its own header, while the command
+line holds a command that takes one (`/reply`, `/ack`, `/copy`,
 `/claims`, `/stages`, `/diagram`). A claim under a message (`claude-1 took
 it`) tells you who took a task — never an approval. Colours follow the
 terminal's background, dark or light; without colour the marks and bold

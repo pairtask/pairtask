@@ -101,10 +101,13 @@ func (m *Model) messageTabLines(key viewKey) contactLayout {
 		}
 		l.lines = append(l.lines, renderLine{}) // a separator, which shows no message
 		from := len(l.lines)
-		l.lines = append(l.lines, withGutter(m.messageLinesGrouped(c, v, t, prev.continues(next)), contactGutter(v))...)
+		l.lines = append(l.lines, withGutter(m.messageLinesGrouped(c, v, t, m.grouped(prev, next)), contactGutter(v))...)
 		prev = next
 		l.spans = append(l.spans, contactSpan{id: v.ID, direction: v.Direction, epoch: v.PairingEpoch, cursor: v.Cursor, from: from, upto: len(l.lines),
 			unread: v.Direction == "in" && unreadHere(v)})
+	}
+	if len(thread) > 0 {
+		l.lines = append(l.lines, renderLine{}) // a row between the last message and the composer, as in All
 	}
 	t.render = &contactRenderCache{key: m.contactRenderKey(renderInput{c, t.revision, key}),
 		checkedAt: now, expiresAt: contactSignaturesExpire(thread, now), lines: slices.Clip(l.lines), spans: l.spans}
@@ -145,6 +148,7 @@ type contactRenderKey struct {
 	links    bool
 	pending  bool
 	numbers  bool // headers show message numbers while a command takes one (§5)
+	day      int  // the local day: "Yesterday" and "18 Dec" move at midnight
 }
 
 // renderInput is what a tab's rows are drawn from: the machine, the
@@ -168,7 +172,7 @@ func (c *contactRenderCache) matches(m *Model, in renderInput, now time.Time) bo
 func (m *Model) contactRenderKey(in renderInput) contactRenderKey {
 	c := in.contact
 	return contactRenderKey{tab: in.tab, revision: in.revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
-		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, links: m.links, pending: m.pendingAvailable(), numbers: m.numbersShown()}
+		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, links: m.links, pending: m.pendingAvailable(), numbers: m.numbersShown(), day: localDay(time.Now())}
 }
 
 // contactSignaturesExpire returns the next time a future-dated seal's
@@ -463,12 +467,14 @@ func sentState(v protocol.ContactMessageView) msgState {
 	case v.State == "queued":
 		s.queued = "leaves at the next sync"
 	case v.State == "refused", v.State == protocol.PeerNotSent:
-		s.failed = []failedTo{{why: refusalPlain(v)}}
+		s.failed = []failedTo{{who: strings.Join(notIn(safeAll(v.To), s.seen), ", "), why: refusalPlain(v)}}
 	case v.State == "expired":
-		s.failed = []failedTo{{why: "expired: no longer offered; delivery unconfirmed"}}
+		s.unknown = "expired: no longer offered; delivery unconfirmed" // not "not sent": nobody knows
 	case v.State == "read":
-		s.seen = append(s.seen, notIn(safeAll(v.To), s.seen)...) // read there is seen (§6)
-		if len(s.seen) == 0 {
+		// Read there, by no agent by name: only the agents that acknowledged
+		// are "seen by" by name (§6); the rest have it.
+		s.delivered = notIn(safeAll(v.To), s.seen)
+		if len(s.seen) == 0 && len(s.delivered) == 0 {
 			s.seen = []string{"them"}
 		}
 	case v.State == "delivered":

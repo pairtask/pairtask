@@ -107,9 +107,9 @@ func TestContactLayoutAcceptanceOutboundStatesFollowBody(t *testing.T) {
 		{"queued", "", "queued: leaves at the next sync"},
 		{"queued", protocol.ContactHeldForUpgrade, "queued: leaves once they upgrade pairtask"},
 		{"delivered", "", "delivered"},
-		{"read", "", "seen by them"},
+		{"read", "", "seen by them"}, // to their person, read by them (§6)
 		{"refused", "not_shared", "not sent: not shared with them"},
-		{"expired", "", "not sent: expired: no longer offered; delivery unconfirmed"},
+		{"expired", "", "expired: no longer offered; delivery unconfirmed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.want, func(t *testing.T) {

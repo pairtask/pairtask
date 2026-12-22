@@ -101,7 +101,7 @@ func replyRow(who, text string, known bool, width int) string {
 	line := "↳ an earlier message"
 	if known {
 		first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-		line = "↳ " + who + ": " + plainMarks(ansi.Strip(safe(first)))
+		line = "↳ " + who + ": " + plainMarks(inlineSpans(first, false).plain)
 	}
 	if ansi.StringWidth(line) > width {
 		line = ansi.Truncate(line, max(1, width), "…")
@@ -109,9 +109,10 @@ func replyRow(who, text string, known bool, width int) string {
 	return mutedStyle.Render(line)
 }
 
-var markRun = regexp.MustCompile("\\*\\*|__|`|^#{1,6}\\s+|^>\\s?|^\\s*[-*•]\\s+")
+var markRun = regexp.MustCompile("^#{1,6}\\s+|^>\\s?|^\\s*[-*•]\\s+")
 
-// plainMarks is a line without its Markdown marks.
+// plainMarks is a line without the block marks the inline parser leaves:
+// a heading's #, a quote's >, a list's bullet.
 func plainMarks(line string) string {
 	return markRun.ReplaceAllString(line, "")
 }
@@ -129,6 +130,12 @@ func dayRow(at, now time.Time) string {
 		return "Yesterday"
 	}
 	return at.Format("2 Jan")
+}
+
+// localDay numbers today, so a cache can tell midnight passed.
+func localDay(t time.Time) int {
+	t = t.Local()
+	return t.Year()*1000 + t.YearDay()
 }
 
 func sameDay(a, b time.Time) bool {
@@ -166,6 +173,7 @@ func (prev msgGroup) continues(next msgGroup) bool {
 // msgState is a message's delivery state in the words of §6.
 type msgState struct {
 	queued    string   // "" or why it waits, e.g. "leaves at the next sync"
+	unknown   string   // "" or an outcome nobody confirmed, said as such
 	delivered []string // who has it, not yet seen
 	seen      []string // who read or acknowledged it
 	failed    []failedTo
@@ -189,6 +197,9 @@ func (s msgState) render() string {
 	}
 	if s.queued != "" {
 		parts = append(parts, mutedStyle.Render("queued: "+s.queued))
+	}
+	if s.unknown != "" {
+		parts = append(parts, mutedStyle.Render(s.unknown))
 	}
 	for _, f := range s.failed {
 		parts = append(parts, redStyle.Render(stateFailWords(f, s.several || len(parts) > 0)))
