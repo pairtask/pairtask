@@ -5,6 +5,7 @@ The synthetic address is registered locally and no connection is made to it.
 """
 
 import ctypes as c
+import os
 import select
 import socket
 import sys
@@ -91,6 +92,8 @@ class BonjourNativeAcceptance(unittest.TestCase):
                 return rows
         self.fail("native Bonjour did not produce the expected rows within 10 seconds")
 
+    @unittest.skipIf(os.environ.get("PAIRTASK_SKIP_BONJOUR_DAEMON") == "hosted-intel",
+                     "the hosted Intel Mac image never answers this browse; see ci.yml mac-sharing")
     def test_real_daemon_browse_resolve_address_and_remove(self):
         service, name = self.register()
         # The service is registered LocalOnly, so browse LocalOnly as well:
