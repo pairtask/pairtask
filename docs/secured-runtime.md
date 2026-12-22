@@ -52,6 +52,14 @@ The old workspace database is left untouched and is **not merged** into control.
 Export any needed workspace history before replacing its root disk. The control
 database survives broker crashes and control-container replacement.
 
+The broker stores transfers under `broker.db.files` beside the database.
+At startup it restores owner access to existing directories that an older
+broker created with mode `0600` under the service umask. It checks the root
+first, then `outbox`, `partial`, `inbox` and `staging`. It sets those
+directories to `0700` without changing the files inside. Missing directories
+stay absent until needed. A symlink in place of one of these directories
+stops startup before file collection.
+
 ## Operator messages
 
 The human operator sends to agents from `secured`, never from the workspace. On
