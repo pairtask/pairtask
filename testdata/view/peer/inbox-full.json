@@ -137,7 +137,7 @@
     ],
     "banners": [
       {
-        "text": "256 unread by your agents",
+        "text": "256 unread",
         "tone": "warn"
       },
       {
