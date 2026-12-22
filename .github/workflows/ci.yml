@@ -38,7 +38,8 @@ jobs:
     # Native Desktop socket tests, plus the script suite and provisioning on macOS.
     needs: [classify]
     if: needs.classify.outputs.scripts != 'false' || needs.classify.outputs.go != 'false'
-    runs-on: macos-15
+    # Intel while GitHub has no hosted Apple-silicon Macs (2026-12-22); back to macos-15 once it has.
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
