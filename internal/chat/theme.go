@@ -80,13 +80,32 @@ func (m *Model) themeUpdate(msg tea.BackgroundColorMsg) {
 	}
 	applyTheme(p)
 	m.restyleInputs()
+	m.dropRenderCaches()
+}
+
+// dropRenderCaches forgets every row drawn in the old palette, so nothing
+// on screen keeps its colours after a switch.
+func (m *Model) dropRenderCaches() {
+	for _, e := range m.timeline.entries {
+		e.header, e.body, e.status = nil, nil, nil
+	}
+	for _, t := range m.contacts.threads {
+		t.render, t.bodies = nil, nil
+	}
 }
 
 // restyleInputs gives the composer and an open command line the styles of
 // the palette now in use.
 func (m *Model) restyleInputs() {
-	m.compose.editor.SetStyles(editorStyles())
-	if m.compose.cmd != nil {
-		m.compose.cmd.input.SetStyles(commandStyles())
+	m.compose.restyle()
+	for _, v := range m.conv.saved { // each conversation keeps its own draft
+		v.compose.restyle()
+	}
+}
+
+func (c *composer) restyle() {
+	c.editor.SetStyles(editorStyles())
+	if c.cmd != nil {
+		c.cmd.input.SetStyles(commandStyles())
 	}
 }

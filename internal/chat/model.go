@@ -226,6 +226,7 @@ type pendingRequest struct {
 
 // New builds a chat model; it connects when the program starts.
 func New(opts Options) *Model {
+	applyTheme(darkPalette) // a new chat starts dark until its terminal says otherwise (§1)
 	if !opts.Bounds.sized() {
 		resolve, check := opts.Bounds.ResolveChange, opts.Bounds.CheckPins
 		opts.Bounds = DefaultBounds()
