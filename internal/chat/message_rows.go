@@ -150,7 +150,8 @@ func sameDay(a, b time.Time) bool {
 type msgGroup struct {
 	sender, machine, to string
 	at                  time.Time
-	reply, needsAck     bool
+	ack                 string // the ack state of a received message, "" for a sent one
+	reply               bool
 }
 
 // groupWindow is how close two messages of one sender are to share a header.
@@ -161,7 +162,7 @@ func (prev msgGroup) continues(next msgGroup) bool {
 	switch {
 	case next.reply, prev.at.IsZero(), next.at.IsZero():
 		return false
-	case prev.sender != next.sender, prev.machine != next.machine, prev.to != next.to, prev.needsAck != next.needsAck:
+	case prev.sender != next.sender, prev.machine != next.machine, prev.to != next.to, prev.ack != next.ack:
 		return false
 	case !sameDay(prev.at.Local(), next.at.Local()):
 		return false

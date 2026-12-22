@@ -265,7 +265,7 @@ func (m *Model) statusText(e *entry) string {
 
 // statusLines wraps the delivery state; a sent message's is muted.
 func statusLines(e *entry, text string, width int) []renderLine {
-	return wrappedRows(text, wrap(text, width-len(body)), body) // the text comes styled
+	return wrappedRows(text, wrapStyled(text, width-len(body)), body) // the text comes styled
 }
 
 func styled(parts []string, style lipgloss.Style) []string {
@@ -438,7 +438,9 @@ func (m *Model) entryGroup(e *entry) msgGroup {
 	if r := cameFrom(e.msg); r != nil {
 		g.machine = r.Contact + "/" + r.Author
 	}
-	g.needsAck = e.direction == "received" && m.ackState(e) == AckNeeded
+	if e.direction == "received" {
+		g.ack = m.ackState(e)
+	}
 	return g
 }
 
