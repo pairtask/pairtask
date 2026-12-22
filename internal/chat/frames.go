@@ -268,7 +268,7 @@ func (m *Model) snapshotLoaded(resp protocol.Message) tea.Cmd {
 	m.pairing.listed = false // a /pair picker reads again after a reconnection
 	m.cancelLookup()         // a new baseline: the contacts it was for may have changed
 	return tea.Batch(m.setReviewCounts(snap), m.sectionsBaseline(), m.bumpCardReads(), m.startDrain(), m.startCatchup(), m.resendUnknown(), m.refreshUsage(snap.InboxPending > 0), m.statusTicker(),
-		m.refreshContacts(), m.reviewsReconnected(), m.contactsReconnected(), m.spaceTabsBaseline())
+		m.refreshContacts(), m.reviewsReconnected(), m.contactsReconnected(), m.spaceTabsBaseline(), m.pollFiles())
 }
 
 func validSnapshot(resp protocol.Message) bool {
