@@ -38,23 +38,45 @@ var fixedProtocolPhrase = regexp.MustCompile(`Errorf\("%w: ([^"%]*)", *(?:messag
 // Every fixed phrase a protocol error is raised with is in protocolDetails,
 // so a new one is logged as soon as it exists.
 func TestEveryFixedProtocolPhraseIsKnown(t *testing.T) {
-	root := filepath.Join("..", "..")
-	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return err
-		}
-		src, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		for _, m := range fixedProtocolPhrase.FindAllSubmatch(src, -1) {
-			if !protocolDetails[string(m[1])] {
-				t.Errorf("%s: %q is not in protocolDetails", path, m[1])
+	for _, path := range goSources(t, filepath.Join("..", "..", "internal")) {
+		for _, phrase := range fixedPhrases(t, path) {
+			if !protocolDetails[phrase] {
+				t.Errorf("%s: %q is not in protocolDetails", path, phrase)
 			}
 		}
-		return nil
+	}
+}
+
+// goSources are the Go files under dir, tests left out.
+func goSources(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && isSource(path, d) {
+			out = append(out, path)
+		}
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return out
+}
+
+func isSource(path string, d fs.DirEntry) bool {
+	return !d.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go")
+}
+
+// fixedPhrases are the fixed protocol error phrases in one file.
+func fixedPhrases(t *testing.T, path string) []string {
+	t.Helper()
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range fixedProtocolPhrase.FindAllSubmatch(src, -1) {
+		out = append(out, string(m[1]))
+	}
+	return out
 }
