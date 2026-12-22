@@ -41,6 +41,11 @@ jobs:
     # Intel while GitHub has no hosted Apple-silicon Macs (2026-12-22); back to macos-15 once it has.
     runs-on: macos-15-intel
     timeout-minutes: 20 # Intel Macs run the script suite slower
+    env:
+      # The hosted Intel image never answers the real-daemon browse in
+      # test_discovery_bonjour_native (Apple-silicon runners pass it in
+      # under 100 ms). Drop this with the switch back to macos-15.
+      PAIRTASK_SKIP_BONJOUR_DAEMON: hosted-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
