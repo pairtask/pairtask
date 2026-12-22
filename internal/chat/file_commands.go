@@ -190,10 +190,7 @@ func (m *Model) fileSave(prefix, dest string) tea.Cmd {
 		if err != nil {
 			return fileDoneMsg{err: err}
 		}
-		if in == nil {
-			return fileDoneMsg{err: errors.New("that ID names a file you sent; save takes one you received")}
-		}
-		if why := fileUnavailable(*in, prefix); why != "" {
+		if why := fileUnavailable(in, prefix); why != "" {
 			return fileDoneMsg{err: errors.New(why)}
 		}
 		path, _, err := f.Save(ctx, in.OfferID, dest, in.Label)
@@ -211,8 +208,10 @@ func (m *Model) fileDecide(prefix, verb, agent string) tea.Cmd {
 		if err != nil {
 			return fileDoneMsg{err: err}
 		}
-		if verb == "share" && in != nil && !verifiedFile(*in) {
-			return fileDoneMsg{err: errors.New(fileUnavailable(*in, prefix))}
+		if verb == "share" && in != nil {
+			if why := fileUnavailable(in, prefix); why != "" {
+				return fileDoneMsg{err: errors.New(why)}
+			}
 		}
 		r, err := filexfer.Decision(verb, in, out)
 		if err != nil {
@@ -225,7 +224,7 @@ func (m *Model) fileDecide(prefix, verb, agent string) tea.Cmd {
 }
 
 func fileDecisionText(verb string, res *protocol.FilesResult) string {
-	if verb == "allow" && res != nil && len(res.Incoming) > 0 {
+	if verb == "allow" && hasIncoming(res) {
 		f := res.Incoming[0]
 		if f.State == "fetching" {
 			return "allowed · /file list shows progress"
@@ -235,6 +234,10 @@ func fileDecisionText(verb string, res *protocol.FilesResult) string {
 		}
 	}
 	return verb + ": " + decidedState(res)
+}
+
+func hasIncoming(res *protocol.FilesResult) bool {
+	return res != nil && len(res.Incoming) > 0
 }
 
 // decidedState is the state the file is in now.
@@ -258,10 +261,13 @@ func (target fileTarget) findOffer(ctx context.Context, f FileTransfer, prefix s
 		return nil, nil, err
 	}
 	in, out, err := filexfer.Find(res, prefix)
-	if err == nil && target.id != "" && target != targetOf(in, out) {
+	if err != nil {
+		return nil, nil, err
+	}
+	if target.id != "" && target != targetOf(in, out) {
 		return nil, nil, errors.New(fileChanged)
 	}
-	return in, out, err
+	return in, out, nil
 }
 
 // fileDoneMsg is a file operation's outcome, done outside Update so disk

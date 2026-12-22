@@ -470,6 +470,10 @@ func (dir folder) holdsFolder(e os.DirEntry) bool {
 // fileUpdate takes what a file operation or a /file line's read answered.
 func (m *Model) fileUpdate(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
+	case *fileTick:
+		return m.fileWake(msg)
+	case filePolled:
+		return m.filesPolled(msg)
 	case fileDoneMsg:
 		return m.fileDone(msg)
 	case fileChoicesMsg:
@@ -576,10 +580,7 @@ func (m *Model) fileMissing(arg argument) string {
 	case folderArg(fields):
 		return fileFolderNote
 	case len(fields) == 2 && fields[0] == "save":
-		if in, _, err := filexfer.Find(m.files, fields[1]); err == nil && in != nil && !verifiedFile(*in) {
-			return fileUnavailable(*in, fields[1])
-		}
-		return "type a path or folder, then press Enter to save"
+		return m.saveDestinationHint(fields[1])
 	case len(fields) != 1:
 		return ""
 	case fields[0] == "send":
@@ -590,6 +591,16 @@ func (m *Model) fileMissing(arg argument) string {
 		return fileReading
 	}
 	return fileNone[fields[0]]
+}
+
+func (m *Model) saveDestinationHint(id string) string {
+	in, _, _ := filexfer.Find(m.files, id)
+	if in != nil {
+		if why := fileUnavailable(in, id); why != "" {
+			return why
+		}
+	}
+	return "type a path or folder, then press Enter to save"
 }
 
 // sendMissing says what a bare send lacks: its path, or the tab it runs
