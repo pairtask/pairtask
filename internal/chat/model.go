@@ -382,10 +382,6 @@ func (m *Model) connectionUpdate(msg tea.Msg) (tea.Cmd, bool) {
 // tickUpdate handles the chat's own timers.
 func (m *Model) tickUpdate(msg tea.Msg) (tea.Cmd, bool) {
 	switch msg := msg.(type) {
-	case *fileTick:
-		return m.fileWake(msg), true
-	case filePolled:
-		return m.filesPolled(msg), true
 	case statusTick:
 		return m.onStatusTick(), true
 	case SpaceTabsTick:
@@ -433,7 +429,7 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 		return m.key(msg)
 	case diagramSavedMsg:
 		m.diagramSaved(msg)
-	case fileDoneMsg, fileChoicesMsg, fileDirMsg:
+	default:
 		return m.fileUpdate(msg)
 	}
 	return nil

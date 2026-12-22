@@ -50,9 +50,16 @@ func (m *Model) acceptFiles(id fileRead, list *protocol.FilesResult, err error) 
 	}
 }
 
+func (m *Model) filesReady() bool {
+	return m.ready() && m.hasFiles()
+}
+
 func (m *Model) pollFiles() tea.Cmd {
 	w := &m.fileWatch
-	if !m.ready() || !m.hasFiles() || w.poll != nil && w.poll.gen == m.gen {
+	if !m.filesReady() {
+		return nil
+	}
+	if w.poll != nil && w.poll.gen == m.gen {
 		return nil
 	}
 	id := m.fileReadID()
@@ -69,14 +76,17 @@ func (m *Model) pollFiles() tea.Cmd {
 // Only the active timer can start a read. Opening the files panel
 // supersedes a slower timer, as does a new connection.
 func (m *Model) fileWake(tick *fileTick) tea.Cmd {
-	if tick != m.fileWatch.timer || tick.gen != m.gen {
+	if tick == nil || tick != m.fileWatch.timer {
+		return nil
+	}
+	if tick.gen != m.gen {
 		return nil
 	}
 	return m.pollFiles()
 }
 
 func (m *Model) scheduleFiles() tea.Cmd {
-	if !m.ready() || !m.hasFiles() {
+	if !m.filesReady() {
 		return nil
 	}
 	tick := &fileTick{m.gen}
@@ -100,11 +110,14 @@ func (m *Model) watchingTransfer() bool {
 
 func (m *Model) filesPolled(msg filePolled) tea.Cmd {
 	w := &m.fileWatch
-	if msg.read != w.poll || msg.read.gen != m.gen {
+	if msg.read == nil || msg.read != w.poll {
+		return nil
+	}
+	if msg.read.gen != m.gen {
 		return nil
 	}
 	w.poll = nil
-	if !m.ready() || !m.hasFiles() {
+	if !m.filesReady() {
 		return nil
 	}
 	m.acceptFiles(*msg.read, msg.list, msg.err)
@@ -114,27 +127,35 @@ func (m *Model) filesPolled(msg filePolled) tea.Cmd {
 // Preserve the highlighted file across reordering. Losing a choice must
 // never silently select a different file for Allow, Deny, Save or Share.
 func (m *Model) refreshFilePicker(before *protocol.FilesResult) {
-	l, ok := m.fileLineTyped()
-	if !ok || len(l.words) != 1 || !namesFile(l.words[0]) || m.pickerDismissed() {
+	if m.pickingFile() == "" || m.pickerDismissed() {
 		return
 	}
-	p := m.compose.openPicker(PickerArgument)
 	var selected string
-	if p != nil {
+	if p := m.compose.openPicker(PickerArgument); p != nil {
 		selected = p.items[p.selected]
 	}
 	m.refreshCommandPicker()
-	if selected == "" {
+	if selected == "" || m.restoreFilePick(before, selected) {
 		return
-	}
-	target := listedTarget(before, selected)
-	if p = m.compose.openPicker(PickerArgument); p != nil && target.id != "" && target == listedTarget(m.files, selected) {
-		p.selected = slices.Index(p.items, selected)
-		if p.selected >= 0 {
-			return
-		}
 	}
 	value := m.compose.cmd.input.Value()
 	m.compose.picker, m.compose.cmd.dismissed = nil, &value
 	m.status = "file choices changed · press Enter to check the list"
+}
+
+func (m *Model) restoreFilePick(before *protocol.FilesResult, prefix string) bool {
+	target := listedTarget(before, prefix)
+	if target.id == "" || target != listedTarget(m.files, prefix) {
+		return false
+	}
+	p := m.compose.openPicker(PickerArgument)
+	if p == nil {
+		return false
+	}
+	i := slices.Index(p.items, prefix)
+	if i < 0 {
+		return false
+	}
+	p.selected = i
+	return true
 }

@@ -74,14 +74,17 @@ func (m *Model) fileStage(f protocol.IncomingFileView) string {
 
 // A completed command always checks a freshly resolved offer. A picker
 // only needs the snapshot the operator is looking at.
-func fileUnavailable(f protocol.IncomingFileView, id string) string {
+func fileUnavailable(f *protocol.IncomingFileView, id string) string {
+	if f == nil {
+		return "that ID names a file you sent. Choose a received file to save"
+	}
 	switch f.State {
 	case protocol.FileVerified:
 		return ""
 	case protocol.FileAwaiting:
 		return "allow this file first · /file allow " + id
 	case "fetching":
-		return fileProgress(f) + " · /file list shows progress"
+		return fileProgress(*f) + " · /file list shows progress"
 	}
 	return "file unavailable (" + safe(f.State) + ") · /file list"
 }
@@ -116,25 +119,40 @@ func (m *Model) fileSelection(arg argument) error {
 		return nil
 	}
 	fields := strings.Fields(string(arg))
-	pick := m.compose.cmd.files
-	if len(fields) >= 2 && namesFile(fields[0]) && fields[1] == pick.prefix && listedTarget(m.files, pick.prefix) != pick.target {
+	if len(fields) < 2 || !namesFile(fields[0]) {
+		return nil
+	}
+	pick := &m.compose.cmd.files
+	if fields[1] == pick.prefix && listedTarget(m.files, pick.prefix) != pick.target {
 		return errors.New(fileChanged)
 	}
 	return nil
 }
 
-func (m *Model) holdFilePick(id string) bool {
+// pickingFile returns the verb only while a file ID is being completed.
+func (m *Model) pickingFile() string {
 	l, ok := m.fileLineTyped()
-	if !ok || len(l.words) != 1 || !namesFile(l.words[0]) {
+	if !ok || len(l.words) != 1 {
+		return ""
+	}
+	if namesFile(l.words[0]) {
+		return l.words[0]
+	}
+	return ""
+}
+
+func (m *Model) holdFilePick(id string) bool {
+	verb := m.pickingFile()
+	if verb == "" {
 		return false
 	}
 	in, out, err := filexfer.Find(m.files, id)
-	if err != nil || l.words[0] == "save" && in == nil {
+	if err != nil {
 		m.status = "check this file again with /file list"
 		return true
 	}
-	if l.words[0] == "save" {
-		if why := fileUnavailable(*in, id); why != "" {
+	if verb == "save" {
+		if why := fileUnavailable(in, id); why != "" {
 			m.status = why
 			return true
 		}
@@ -166,36 +184,65 @@ func displayOfferID(id string, ids []offerID) string {
 	return "invalid ID"
 }
 
+func incomingNotice(f protocol.IncomingFileView) string {
+	if f.Saved || !offerID(f.OfferID).hex() {
+		return ""
+	}
+	switch f.State {
+	case protocol.FileAwaiting:
+		return "needs Allow"
+	case protocol.FileVerified:
+		return "ready to save"
+	case "fetching":
+		return "fetching"
+	}
+	return ""
+}
+
 // The footer is a single notice, independent of the draft and command
 // result. The list is the place to see each file and decide what to do.
 func (m *Model) fileReminder() string {
-	if !m.hasFiles() || m.files == nil || !m.ready() || m.filesPanelOpen() {
+	if !hasIncoming(m.files) || m.filesPanelOpen() {
 		return ""
 	}
 	var one protocol.IncomingFileView
+	var state string
 	count := 0
 	for _, f := range m.files.Incoming {
-		if !f.Saved && offerID(f.OfferID).hex() && (awaitingFile(f) || verifiedFile(f) || f.State == "fetching") {
-			one = f
+		if notice := incomingNotice(f); notice != "" {
+			one, state = f, notice
 			count++
 		}
 	}
-	if count == 0 {
+	switch count {
+	case 0:
 		return ""
+	case 1:
+		from := safe(m.contactLabelOf(contactKey(one.Contact)))
+		return state + " · from " + from + " · " + safe(one.Label) + " · /file list"
 	}
-	msg := fmt.Sprintf("%d files waiting", count)
-	if count == 1 {
-		what := map[string]string{protocol.FileAwaiting: "needs Allow", protocol.FileVerified: "ready to save", "fetching": "fetching"}[one.State]
-		msg = what + " · from " + safe(m.contactLabelOf(contactKey(one.Contact))) + " · " + safe(one.Label)
+	return fmt.Sprintf("%d files waiting · /file list", count)
+}
+
+// The shortcut never takes over a command or a pending decision.
+func (m *Model) fileShortcutAvailable() bool {
+	if !m.filesReady() || m.compose.cmd != nil {
+		return false
 	}
-	return msg + " · /file list"
+	if m.consent != nil || m.consentOpening != "" {
+		return false
+	}
+	return !m.confirming() && m.unpair.card == nil
 }
 
 // The last columns stay a visible, clickable shortcut even if a long
 // message or filename would otherwise push the notice out of the footer.
 func (m *Model) fileButton() string {
+	if !m.fileShortcutAvailable() {
+		return ""
+	}
 	notice := m.fileReminder()
-	if notice == "" || m.compose.cmd != nil || m.consent != nil || m.confirming() || m.consentOpening != "" {
+	if notice == "" {
 		return ""
 	}
 	label := "F2 Files"
@@ -208,14 +255,17 @@ func (m *Model) fileButton() string {
 }
 
 func (m *Model) fileButtonAt(x, y int) bool {
-	if y != m.height-1 || x < 0 || x >= m.termWidth || m.tooSmall() {
+	if y != m.height-1 || m.tooSmall() {
+		return false
+	}
+	if x < 0 || x >= m.termWidth {
 		return false
 	}
 	return x >= m.termWidth-ansi.StringWidth(m.fileButton())
 }
 
 func (m *Model) toggleFiles() tea.Cmd {
-	if !m.hasFiles() || !m.ready() || m.compose.cmd != nil || m.consent != nil || m.consentOpening != "" || m.confirming() {
+	if !m.fileShortcutAvailable() {
 		return nil
 	}
 	if m.filesPanelOpen() {
@@ -225,16 +275,24 @@ func (m *Model) toggleFiles() tea.Cmd {
 	return m.fileCommand("list")
 }
 
-func (m *Model) saveHint(l argLine) string {
-	if len(l.words) != 1 || l.words[0] != "save" || m.files == nil {
-		return ""
-	}
-	pending := 0
-	for _, f := range m.files.Incoming {
+func fetchingCount(files []protocol.IncomingFileView) int {
+	count := 0
+	for _, f := range files {
 		if f.State == "fetching" && offerID(f.OfferID).hex() {
-			pending++
+			count++
 		}
 	}
+	return count
+}
+
+func (m *Model) saveHint(l argLine) string {
+	if len(l.words) != 1 || l.words[0] != "save" {
+		return ""
+	}
+	if !hasIncoming(m.files) {
+		return ""
+	}
+	pending := fetchingCount(m.files.Incoming)
 	switch pending {
 	case 0:
 		return ""
