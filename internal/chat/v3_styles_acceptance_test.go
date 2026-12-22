@@ -82,7 +82,10 @@ func TestChatV3StylesDirectAndReplyMatchSenderColor(t *testing.T) {
 			}
 			v2Command(h, command)
 			actual := v3StyleAt(t, v3AudienceRow(t, h), "codex-1")
-			v3ColorEqual(t, "audience matches sender", actual.Fg, sender)
+			// Names have no hue of their own (the chat design, §1): ink in
+			// the header and in the audience alike.
+			chatEqual(t, "sender is ink", sender == nil, true)
+			chatEqual(t, "audience is ink", actual.Fg == nil, true)
 		})
 	}
 }

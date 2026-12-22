@@ -33,7 +33,7 @@ var stateLabels = map[string]string{
 
 // notSentReasons say why a tagged agent's reply stayed here (#278).
 var notSentReasons = map[string]string{
-	protocol.PeerNotShared:      "the agent isn't shared with them",
+	protocol.PeerNotShared:      "not shared with them",
 	protocol.PeerPaused:         "the workspace is paused",
 	protocol.PeerContactRemoved: "the workspace was removed",
 }
@@ -89,13 +89,20 @@ func (m *Model) messageTabLines(key viewKey) contactLayout {
 	}
 	thread := m.tabRows(key, t)
 	breaks := epochBreaks(thread)
+	var prev msgGroup
 	for i, v := range thread {
+		next := m.contactGroup(c, v)
 		if breaks && newEpoch(thread, i) {
 			l.lines = append(l.lines, renderLine{}, renderLine{text: mutedStyle.Render("── " + epochLabel(v.PairingEpoch) + " ──")})
+			prev = msgGroup{} // a notice between brings the header back
+		}
+		if day := m.dayChange(prev, next, now); day != "" {
+			l.lines = append(l.lines, renderLine{}, renderLine{text: string(body) + mutedStyle.Render(day)})
 		}
 		l.lines = append(l.lines, renderLine{}) // a separator, which shows no message
 		from := len(l.lines)
-		l.lines = append(l.lines, withGutter(m.messageLines(c, v, t), contactGutter(v))...)
+		l.lines = append(l.lines, withGutter(m.messageLinesGrouped(c, v, t, prev.continues(next)), contactGutter(v))...)
+		prev = next
 		l.spans = append(l.spans, contactSpan{id: v.ID, direction: v.Direction, epoch: v.PairingEpoch, cursor: v.Cursor, from: from, upto: len(l.lines),
 			unread: v.Direction == "in" && unreadHere(v)})
 	}
@@ -137,6 +144,7 @@ type contactRenderKey struct {
 	mono     bool
 	links    bool
 	pending  bool
+	numbers  bool // headers show message numbers while a command takes one (§5)
 }
 
 // renderInput is what a tab's rows are drawn from: the machine, the
@@ -160,7 +168,7 @@ func (c *contactRenderCache) matches(m *Model, in renderInput, now time.Time) bo
 func (m *Model) contactRenderKey(in renderInput) contactRenderKey {
 	c := in.contact
 	return contactRenderKey{tab: in.tab, revision: in.revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
-		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, links: m.links, pending: m.pendingAvailable()}
+		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, links: m.links, pending: m.pendingAvailable(), numbers: m.numbersShown()}
 }
 
 // contactSignaturesExpire returns the next time a future-dated seal's
@@ -367,11 +375,21 @@ func dialedAt(c protocol.PairingContactView) string {
 // escaped. A contact's text only styles: a diagram in it gets no /diagram
 // command and is never drawn.
 func (m *Model) messageLines(c protocol.PairingContactView, v protocol.ContactMessageView, thread *contactThread) []renderLine {
+	return m.messageLinesGrouped(c, v, thread, false)
+}
+
+// messageLinesGrouped is messageLines without the head when the message
+// follows one of the same sender (§5).
+func (m *Model) messageLinesGrouped(c protocol.PairingContactView, v protocol.ContactMessageView, thread *contactThread, grouped bool) []renderLine {
 	s := sidesOf(c)
 	if m.privateRow(v) {
 		return m.privateCard(s, v, m.messageBody(s, v, thread, m.replyRows(s, v, thread.rows)))
 	}
-	return m.messageBody(s, v, thread, append(m.messageHead(s, v), m.replyRows(s, v, thread.rows)...))
+	var head []renderLine
+	if !grouped {
+		head = m.messageHead(s, v)
+	}
+	return m.messageBody(s, v, thread, append(head, m.replyRows(s, v, thread.rows)...))
 }
 
 // messageBody is a message's lines after lines: its text, its cards and
@@ -426,18 +444,70 @@ func (t *contactThread) bodyRows(m *Model, v protocol.ContactMessageView, text s
 	return b.lines
 }
 
+// outboundState is a sent message's state in the words of §6: who has
+// it, who saw it (an acknowledgment, never a delivery), or why it wasn't
+// sent.
 func (m *Model) outboundState(v protocol.ContactMessageView) string {
-	label := stateLabels[v.State]
-	if label == "" {
-		label = safe(v.State)
+	return sentState(v).render()
+}
+
+// sentState is v's state: queued, delivered, seen by the agents that
+// acknowledged it, or not sent and why.
+func sentState(v protocol.ContactMessageView) msgState {
+	s := msgState{several: len(v.To) > 1, seen: safeAll(v.AgentAcks)}
+	switch {
+	case heldForUpgrade(v):
+		s.queued = "leaves once they upgrade pairtask"
+	case expiredUnpaired(v):
+		s.failed = []failedTo{{why: "the workspace was unpaired first"}}
+	case v.State == "queued":
+		s.queued = "leaves at the next sync"
+	case v.State == "refused", v.State == protocol.PeerNotSent:
+		s.failed = []failedTo{{why: refusalPlain(v)}}
+	case v.State == "expired":
+		s.failed = []failedTo{{why: "expired: no longer offered; delivery unconfirmed"}}
+	case v.State == "read":
+		s.seen = append(s.seen, notIn(safeAll(v.To), s.seen)...) // read there is seen (§6)
+		if len(s.seen) == 0 {
+			s.seen = []string{"them"}
+		}
+	case v.State == "delivered":
+		s.delivered = notIn(safeAll(v.To), s.seen)
+		if len(s.delivered) == 0 && len(s.seen) == 0 {
+			s.delivered = []string{"them"} // delivered, to no agent by name
+		}
 	}
-	if heldForUpgrade(v) {
-		return "queued: leaves once they upgrade pairtask"
+	return s
+}
+
+// refusalPlain says why a message wasn't sent, in plain words.
+func refusalPlain(v protocol.ContactMessageView) string {
+	if words := notSentReasons[v.RefusalReason]; words != "" {
+		return words
 	}
-	if expiredUnpaired(v) {
-		return "not sent: the workspace was unpaired first"
+	if v.RefusalReason == "" {
+		return "refused there"
 	}
-	return label + refusalNote(v)
+	return strings.ReplaceAll(safe(v.RefusalReason), "_", " ")
+}
+
+func safeAll(ids []string) []string {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, safe(id))
+	}
+	return out
+}
+
+// notIn is ids without those in drop.
+func notIn(ids, drop []string) []string {
+	var out []string
+	for _, id := range ids {
+		if !slices.Contains(drop, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // refusalNote is why a message was refused there, or stayed here.

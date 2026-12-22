@@ -13,8 +13,9 @@ import (
 func TestPublicBroadcastAcceptanceReceivedHeaderNamesAudience(t *testing.T) {
 	for _, source := range []string{"inbox", "history", "history-and-inbox"} {
 		for _, audience := range []struct{ name, to, want, absent string }{
-			{"public", protocol.Broadcast, "author → everyone agent", "author → you"},
-			{"direct", protocol.OperatorID, "author → you agent", "author → everyone"},
+			// No origin word after the audience (the chat design, §5).
+			{"public", protocol.Broadcast, "author → everyone", "author → you"},
+			{"direct", protocol.OperatorID, "author → you", "author → everyone"},
 		} {
 			t.Run(source+"/"+audience.name, func(t *testing.T) {
 				h := headerAudienceHarness(t, source, audience.to)

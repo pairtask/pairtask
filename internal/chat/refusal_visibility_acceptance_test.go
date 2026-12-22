@@ -29,7 +29,7 @@ func TestRefusalVisibilityChatAcceptanceOrdinaryNotSharedKeepsMessageWording(t *
 	row.To = []string{"recipient"}
 	h := contactLayoutHarness(t, row)
 	view := ansi.Strip(h.m.View().Content)
-	v3Contains(t, view, "refused (not_shared)")
+	v3Contains(t, view, "not sent: not shared with them") // the chat design (§6)
 	if strings.Contains(view, "not open to review requests") {
 		t.Fatal("ordinary message refusal was presented as a review permission problem")
 	}

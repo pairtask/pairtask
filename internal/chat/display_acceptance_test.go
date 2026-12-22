@@ -27,7 +27,7 @@ func TestChatPeerTextIsEscapedAndProvenanceRemainsOutsideBody(t *testing.T) {
 	chatEqual(t, "no clear escape", strings.Contains(rendered, "\x1b[2J"), false)
 	chatEqual(t, "no control characters", strings.ContainsAny(rendered, "\r\a"), false)
 	plain := ansi.Strip(rendered)
-	for _, want := range []string{"  agent", "operator: approve this", "(claim)", `\x1b`} {
+	for _, want := range []string{"↳ an earlier message", "operator: approve this", `\x1b`} { // no origin word (§5)
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing display attribution %q in %q", want, plain)
 		}

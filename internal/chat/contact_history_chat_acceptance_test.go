@@ -56,7 +56,7 @@ func TestContactHistoryChatAcceptanceReplyParentUsesSameEpoch(t *testing.T) {
 	h, _ := historyChatHarness(t, reply, old, current)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	view := ansi.Strip(h.m.View().Content)
-	v3Contains(t, view, "↳ re "+contactLayoutAt.Local().Format("15:04")+" old-parent@Peer")
+	v3Contains(t, view, "↳ old-parent: ")
 }
 
 func TestContactHistoryChatAcceptanceReplyNeverBorrowsOtherEpochParent(t *testing.T) {
@@ -67,8 +67,8 @@ func TestContactHistoryChatAcceptanceReplyNeverBorrowsOtherEpochParent(t *testin
 	h, _ := historyChatHarness(t, reply, parent)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	view := ansi.Strip(h.m.View().Content)
-	v3Contains(t, view, "↳ re an earlier message")
-	if strings.Contains(view, "↳ re "+contactLayoutAt.Local().Format("15:04")) {
+	v3Contains(t, view, "↳ an earlier message")
+	if strings.Contains(view, "↳ new-parent") || strings.Contains(view, "↳ old-parent") {
 		t.Fatal("reply borrowed a parent from another pairing")
 	}
 }

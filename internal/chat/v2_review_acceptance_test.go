@@ -80,6 +80,9 @@ func TestChatV2ReviewNarrowHeaderKeepsCommandTargetVisible(t *testing.T) {
 	msg.From = strings.Repeat("long-agent-", 6)
 	v2History(h, msg)
 	h.input(tea.WindowSizeMsg{Width: 32, Height: 20})
+	// The number shows while a command that takes one is typed (§5).
+	h.input(chatKey('k', tea.ModCtrl))
+	v2Type(h, "reply ")
 	var seen strings.Builder
 	for range 20 {
 		v2FrameFits(t, h, 32, 20)
