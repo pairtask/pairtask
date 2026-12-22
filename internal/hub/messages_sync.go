@@ -156,7 +156,7 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	h.afterRoomRound(contact, result)
 	h.ConsentConflicts(contact, result.ConsentConflicts)
 	if err != nil {
-		h.log.Info("message sync failed", "class", classifySync(err))
+		h.log.Info("message sync failed", "class", classifySync(err), "detail", SyncDetail(err))
 		if h.recordDial(contact, syncOutcome{token: token, failure: classifySync(err)}) {
 			h.retryLive(ctx, contact)
 		}

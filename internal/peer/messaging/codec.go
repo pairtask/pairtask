@@ -303,7 +303,7 @@ func DecodeRefused(frame []byte) (Refused, error) {
 	if err != nil {
 		return Refused{}, err
 	}
-	r := Refused{ID: string(f[0]), Refusal: Refusal{Class: string(f[1]), Reason: string(f[2])}}
+	r := Refused{ID: string(f[0]), Refusal: Refusal{Class: string(f[1]), Reason: string(f[2])}.Known()}
 	if !r.Valid() {
 		return Refused{}, fmt.Errorf("%w: refusal class or reason", ErrProtocol)
 	}
