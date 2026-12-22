@@ -95,6 +95,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply invite schema: %w", err)
 	}
+	if err := recoverFileDirs(path); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open file storage: %w", err)
+	}
 	return &Store{db: db, path: path, gate: &consentGate{}, own: &ownPresence{}, roster: &joinRoster{}}, nil
 }
 
