@@ -27,26 +27,14 @@ type msgHead struct {
 // long, the machine is cut first, then the recipient; never the sender or
 // the time. numbers adds the message's number, muted, at the right.
 func (h msgHead) render(width int, numbers bool) string {
-	name := titleStyle.Render(safe(h.sender))
-	if h.you {
-		name = youStyle.Render("you")
-	}
-	when := ""
-	if !h.at.IsZero() {
-		when = "  " + mutedStyle.Render(h.at.Local().Format("15:04"))
-	}
-	num := ""
-	if numbers && h.seq > 0 {
-		num = mutedStyle.Render(fmt.Sprintf("#%d", h.seq))
-	}
-	machine, to := h.machinePart(), h.toPart()
-	room := width - ansi.StringWidth(name) - ansi.StringWidth(when)
+	name, when, num := h.namePart(), h.whenPart(), h.numberPart(numbers)
+	limit := width // what the left side may use: all, less the number and its gap
 	if num != "" {
-		room -= ansi.StringWidth(num) + 2
+		limit -= ansi.StringWidth(num) + 2
 	}
-	machine, to = fitHeadParts(machine, to, room)
+	machine, to := fitHeadParts(h.machinePart(), h.toPart(), limit-ansi.StringWidth(name)-ansi.StringWidth(when))
 	left := name + machine + to + when
-	if limit := width - ansi.StringWidth(num) - 2*min(1, len(num)); ansi.StringWidth(left) > limit {
+	if ansi.StringWidth(left) > limit {
 		left = ansi.Truncate(left, max(1, limit), "…") // a sender longer than the pane: the last resort
 	}
 	if num == "" {
@@ -54,6 +42,28 @@ func (h msgHead) render(width int, numbers bool) string {
 	}
 	gap := width - ansi.StringWidth(left) - ansi.StringWidth(num)
 	return left + strings.Repeat(" ", max(2, gap)) + num
+}
+
+func (h msgHead) namePart() string {
+	if h.you {
+		return youStyle.Render("you")
+	}
+	return titleStyle.Render(safe(h.sender))
+}
+
+func (h msgHead) whenPart() string {
+	if h.at.IsZero() {
+		return ""
+	}
+	return "  " + mutedStyle.Render(h.at.Local().Format("15:04"))
+}
+
+// numberPart is the muted "#n" while a command takes one, else "".
+func (h msgHead) numberPart(numbers bool) string {
+	if !numbers || h.seq == 0 {
+		return ""
+	}
+	return mutedStyle.Render(fmt.Sprintf("#%d", h.seq))
 }
 
 func (h msgHead) machinePart() string {

@@ -96,51 +96,74 @@ func TestChatDesignEquivalentMessageRows(t *testing.T) {
 	var roomBodies []string
 	for _, v := range makeViews {
 		t.Run(v.name, func(t *testing.T) {
-			h := v.open(t)
-			h.input(tea.WindowSizeMsg{Width: 80, Height: 34})
-			raw := h.m.View().Content
-			frame := ansi.Strip(raw)
-			lines := strings.Split(frame, "\n")
-			first := contactLayoutLine(t, frame, "STYLESTART")
-			last := contactLayoutLine(t, frame, "STYLEROW")
-			if first == 0 || last <= first {
-				t.Fatalf("message rows missing or out of order:\n%s", frame)
-			}
-			head := strings.TrimSpace(strings.TrimPrefix(lines[first-1], "▌"))
-			if !strings.HasPrefix(head, "builder · bob-sandbox") || !strings.HasSuffix(head, "12:34") ||
-				strings.Contains(head, "[remote]") || strings.Contains(head, "⇄") {
-				t.Errorf("header = %q, want sender, machine and final timestamp", head)
-			}
-			var body []string
-			for i := first - 1; i <= last; i++ {
-				content := strings.TrimSpace(strings.TrimPrefix(lines[i], "▌"))
-				if content != "" && !strings.HasPrefix(lines[i], "▌ ") {
-					t.Errorf("awaiting operator ack but gutter missing on %q", lines[i])
-				}
-				if i >= first {
-					body = append(body, content)
-				}
-			}
-			if strings.Contains(body[0], "**") {
-				t.Errorf("body shows Markdown delimiters: %q", body[0])
-			}
+			body := designRenderedBody(t, v.open(t))
 			if v.name == "room" {
 				roomBodies = body
 			} else if !slices.Equal(body, roomBodies) {
 				t.Errorf("body rows differ from room:\n got %q\nwant %q", body, roomBodies)
 			}
-			if designHasFaint(raw) {
-				t.Error("visible frame uses SGR faint")
-			}
-			if h.m.State().InFlight != 0 {
-				t.Error("render initiated a request")
-			}
-			for _, width := range []int{80, 100, 110, 160} {
-				h.input(tea.WindowSizeMsg{Width: width, Height: 34})
-				v2FrameFits(t, h, width, 34)
-			}
 		})
 	}
+}
+
+func designRenderedBody(t *testing.T, h *chatHarness) []string {
+	t.Helper()
+	h.input(tea.WindowSizeMsg{Width: 80, Height: 34})
+	raw := h.m.View().Content
+	if designHasFaint(raw) {
+		t.Error("visible frame uses SGR faint")
+	}
+	if h.m.State().InFlight != 0 {
+		t.Error("render initiated a request")
+	}
+	body := designReadMessageRows(t, ansi.Strip(raw))
+	for _, width := range []int{80, 100, 110, 160} {
+		h.input(tea.WindowSizeMsg{Width: width, Height: 34})
+		v2FrameFits(t, h, width, 34)
+	}
+	return body
+}
+
+func designReadMessageRows(t *testing.T, frame string) []string {
+	t.Helper()
+	lines := strings.Split(frame, "\n")
+	first := contactLayoutLine(t, frame, "STYLESTART")
+	last := contactLayoutLine(t, frame, "STYLEROW")
+	if first == 0 || last <= first {
+		t.Fatalf("message rows missing or out of order:\n%s", frame)
+	}
+	designCheckMessageHead(t, lines[first-1])
+	designCheckMessageGutter(t, lines[first-1:last+1])
+	body := make([]string, 0, last-first+1)
+	for _, line := range lines[first : last+1] {
+		body = append(body, designStripGutter(line))
+	}
+	if strings.Contains(body[0], "**") {
+		t.Errorf("body shows Markdown delimiters: %q", body[0])
+	}
+	return body
+}
+
+func designCheckMessageHead(t *testing.T, row string) {
+	t.Helper()
+	head := designStripGutter(row)
+	if !strings.HasPrefix(head, "builder · bob-sandbox") || !strings.HasSuffix(head, "12:34") ||
+		strings.Contains(head, "[remote]") || strings.Contains(head, "⇄") {
+		t.Errorf("header = %q, want sender, machine and final timestamp", head)
+	}
+}
+
+func designCheckMessageGutter(t *testing.T, lines []string) {
+	t.Helper()
+	for _, line := range lines {
+		if designStripGutter(line) != "" && !strings.HasPrefix(line, "▌ ") {
+			t.Errorf("awaiting operator ack but gutter missing on %q", line)
+		}
+	}
+}
+
+func designStripGutter(line string) string {
+	return strings.TrimSpace(strings.TrimPrefix(line, "▌"))
 }
 
 var designSGR = regexp.MustCompile("\x1b\\[([0-9;:]*)m")

@@ -181,26 +181,46 @@ func (m *Model) replyRows(s contactSides, v protocol.ContactMessageView, thread 
 // state, each acknowledgment and the review's IDs on either side: one muted
 // line each, in that order.
 func (m *Model) messageStatusRows(s contactSides, v protocol.ContactMessageView, withState bool) []renderLine {
-	var first, rows []string
-	if review := strings.TrimPrefix(reviewHead(s.ws, v, m.look(m.reviewSig.dotOff)), " · "); review != "" {
-		first = append(first, review)
+	out := m.mutedRows(nonEmpty(strings.TrimPrefix(reviewHead(s.ws, v, m.look(m.reviewSig.dotOff)), " · "),
+		consentSummary(v.Consent, v.ConsentReason)))
+	if withState {
+		out = append(out, m.stateRows(v)...)
 	}
-	if consent := consentSummary(v.Consent, v.ConsentReason); consent != "" {
-		first = append(first, consent)
-	}
-	out := m.mutedRows(first)
-	if state := m.outboundState(v); v.Direction == "out" && withState && state != "" {
-		out = append(out, m.contactDetailRows(state, lipgloss.NewStyle())...) // styled already: muted, a failure red
-	}
-	if v.Direction == "in" && v.AckState == protocol.AckExpired {
-		rows = append(rows, "expired before you acknowledged it")
-	}
-	if signed := m.signedRow(v); signed != "" {
-		rows = append(rows, signed)
-	}
+	rows := nonEmpty(expiredNote(v), m.signedRow(v))
 	rows = append(rows, contactClaimRows(s, v)...)
 	rows = append(rows, fileRefRows(v.Files)...)
 	return append(out, m.mutedRows(append(rows, reviewIDRows(v)...))...)
+}
+
+// stateRows are a sent message's state in the words of §6, styled already:
+// muted, a failure red; none for a received one.
+func (m *Model) stateRows(v protocol.ContactMessageView) []renderLine {
+	if v.Direction != "out" {
+		return nil
+	}
+	if state := m.outboundState(v); state != "" {
+		return m.contactDetailRows(state, lipgloss.NewStyle())
+	}
+	return nil
+}
+
+// expiredNote says a received message expired before its acknowledgment.
+func expiredNote(v protocol.ContactMessageView) string {
+	if v.Direction == "in" && v.AckState == protocol.AckExpired {
+		return "expired before you acknowledged it"
+	}
+	return ""
+}
+
+// nonEmpty is the given rows without the empty ones.
+func nonEmpty(rows ...string) []string {
+	var out []string
+	for _, r := range rows {
+		if r != "" {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func contactClaimRows(s contactSides, v protocol.ContactMessageView) []string {
