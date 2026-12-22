@@ -142,7 +142,8 @@ type Model struct {
 	quitArmed bool
 	fatal     string
 	ctx       context.Context       // cancelled on quit, ending any connection attempt
-	files     *protocol.FilesResult // the files /file list last read
+	files     *protocol.FilesResult // most recent list, shared by the panel and picker
+	fileWatch fileWatch
 	cancel    context.CancelFunc
 
 	nextReq int
@@ -381,6 +382,10 @@ func (m *Model) connectionUpdate(msg tea.Msg) (tea.Cmd, bool) {
 // tickUpdate handles the chat's own timers.
 func (m *Model) tickUpdate(msg tea.Msg) (tea.Cmd, bool) {
 	switch msg := msg.(type) {
+	case *fileTick:
+		return m.fileWake(msg), true
+	case filePolled:
+		return m.filesPolled(msg), true
 	case statusTick:
 		return m.onStatusTick(), true
 	case SpaceTabsTick:
@@ -429,7 +434,7 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 	case diagramSavedMsg:
 		m.diagramSaved(msg)
 	case fileDoneMsg, fileChoicesMsg, fileDirMsg:
-		m.fileUpdate(msg)
+		return m.fileUpdate(msg)
 	}
 	return nil
 }

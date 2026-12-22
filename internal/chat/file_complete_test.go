@@ -231,7 +231,7 @@ func TestFileMenuNeedsATransport(t *testing.T) {
 
 func TestFileWordsOfferTheFilesTheyApplyTo(t *testing.T) {
 	for word, want := range map[string][]string{
-		"save":  {fileVerified},
+		"save":  {fileVerified, fileAwaiting},
 		"share": {fileVerified},
 		"allow": {fileAwaiting, filePending},
 		"deny":  {fileAwaiting, filePending},
@@ -254,7 +254,7 @@ func TestFileChoicesShowWhatTheyAre(t *testing.T) {
 	c := newFileTyping(t)
 	c.line("file allow ")
 	for item, want := range map[string][]string{
-		fileAwaiting: {"tool.sh", "5 bytes", "from home", protocol.FileAwaiting, "executable"},
+		fileAwaiting: {"tool.sh", "5 bytes", "from home", "needs Allow", "executable"},
 		filePending:  {"notes.txt", "to home", "@author", protocol.FilePending},
 	} {
 		row := c.m.argumentLabel(item)

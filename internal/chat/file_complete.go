@@ -56,7 +56,9 @@ const dirEntriesMax = 4096
 
 // fileLine is what a /file command line has read for its choices.
 type fileLine struct {
-	asked, read bool               // the list of files: asked for, answered
+	asked, read bool // the list of files: asked for, answered
+	prefix      string
+	target      fileTarget
 	dirs        map[folder]dirRead // the folders asked for
 	paths       map[string]string  // each path choice's row: the entry's own name
 }
@@ -127,9 +129,8 @@ func (m *Model) offerChoices(l argLine) []string {
 	return out
 }
 
-// fileChoices are the files word applies to: verified ones received for
-// save and share, and for allow and deny those waiting, received or an
-// agent's waiting to go.
+// Save also explains why an incoming file isn't ready. Share only lists
+// verified files. Allow and deny list both kinds of pending decisions.
 func (m *Model) fileChoices(word string) []fileChoice {
 	res := m.files
 	if res == nil {
@@ -137,7 +138,10 @@ func (m *Model) fileChoices(word string) []fileChoice {
 	}
 	ids := listedIDs(res)
 	switch word {
-	case "save", "share":
+	case "save":
+		ready := m.receivedChoices(res, ids, verifiedFile)
+		return append(ready, m.receivedChoices(res, ids, func(f protocol.IncomingFileView) bool { return !verifiedFile(f) })...)
+	case "share":
 		return m.receivedChoices(res, ids, verifiedFile)
 	case "allow", "deny":
 		return append(m.receivedChoices(res, ids, awaitingFile), m.pendingChoices(res, ids)...)
@@ -365,6 +369,7 @@ func (p sendPath) entries(entries []dirEntry, starts func(dirEntry) bool) []dirE
 
 // fileChoicesMsg is the list of files a /file line asked for.
 type fileChoicesMsg struct {
+	read fileRead
 	line *commandLine
 	list *protocol.FilesResult
 	err  error
@@ -412,10 +417,11 @@ func (m *Model) readFileList(line *commandLine) tea.Cmd {
 		return nil
 	}
 	line.files.asked = true
+	read := m.fileReadID()
 	ctx, f := m.ctx, m.opts.Files
 	return func() tea.Msg {
 		res, err := f.Do(ctx, protocol.FilesRequest{Op: protocol.FilesList})
-		return fileChoicesMsg{line: line, list: res, err: err}
+		return fileChoicesMsg{read: read, line: line, list: res, err: err}
 	}
 }
 
@@ -462,23 +468,22 @@ func (dir folder) holdsFolder(e os.DirEntry) bool {
 }
 
 // fileUpdate takes what a file operation or a /file line's read answered.
-func (m *Model) fileUpdate(msg tea.Msg) {
+func (m *Model) fileUpdate(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case fileDoneMsg:
-		m.fileDone(msg)
+		return m.fileDone(msg)
 	case fileChoicesMsg:
 		m.fileChoicesRead(msg)
 	case fileDirMsg:
 		m.fileDirRead(msg)
 	}
+	return nil
 }
 
 // fileChoicesRead takes the list a /file line asked for. The line still
 // open gets its choices; an Enter that was waiting for them is answered.
 func (m *Model) fileChoicesRead(msg fileChoicesMsg) {
-	if msg.err == nil {
-		m.files = msg.list
-	}
+	m.acceptFiles(msg.read, msg.list, msg.err)
 	line := m.compose.cmd
 	if line == nil || line != msg.line {
 		return
@@ -491,8 +496,6 @@ func (m *Model) fileChoicesRead(msg fileChoicesMsg) {
 	case waited:
 		m.status = ""
 		m.offerFileWord()
-	case !m.pickerDismissed():
-		m.refreshCommandPicker()
 	}
 }
 
@@ -572,6 +575,11 @@ func (m *Model) fileMissing(arg argument) string {
 	switch {
 	case folderArg(fields):
 		return fileFolderNote
+	case len(fields) == 2 && fields[0] == "save":
+		if in, _, err := filexfer.Find(m.files, fields[1]); err == nil && in != nil && !verifiedFile(*in) {
+			return fileUnavailable(*in, fields[1])
+		}
+		return "type a path or folder, then press Enter to save"
 	case len(fields) != 1:
 		return ""
 	case fields[0] == "send":
