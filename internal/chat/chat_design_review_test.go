@@ -147,9 +147,13 @@ func designReadMessageRows(t *testing.T, frame string) []string {
 func designCheckMessageHead(t *testing.T, row string) {
 	t.Helper()
 	head := designStripGutter(row)
-	if !strings.HasPrefix(head, "builder · bob-sandbox") || !strings.HasSuffix(head, "12:34") ||
-		strings.Contains(head, "[remote]") || strings.Contains(head, "⇄") {
+	if !strings.HasPrefix(head, "builder · bob-sandbox") || !strings.HasSuffix(head, "12:34") {
 		t.Errorf("header = %q, want sender, machine and final timestamp", head)
+	}
+	for _, mark := range []string{"[remote]", "⇄"} {
+		if strings.Contains(head, mark) {
+			t.Errorf("header = %q, includes old marker %q", head, mark)
+		}
 	}
 }
 
@@ -170,24 +174,47 @@ var designSGR = regexp.MustCompile("\x1b\\[([0-9;:]*)m")
 
 func designHasFaint(s string) bool {
 	for _, match := range designSGR.FindAllStringSubmatch(s, -1) {
-		fields := strings.Split(match[1], ";")
-		for i := 0; i < len(fields); i++ {
-			code, _ := strconv.Atoi(fields[i])
-			switch code {
-			case 2:
-				return true
-			case 38, 48, 58:
-				// Skip a semicolon-form RGB or indexed colour. In colon
-				// form the complete colour was already one field.
-				if i+1 < len(fields) && fields[i+1] == "2" {
-					i += 4
-				} else if i+1 < len(fields) && fields[i+1] == "5" {
-					i += 2
-				}
-			}
+		if designFaintParameter(strings.Split(match[1], ";")) {
+			return true
 		}
 	}
 	return false
+}
+
+func designFaintParameter(fields []string) bool {
+	for i := 0; i < len(fields); i++ {
+		code, _ := strconv.Atoi(fields[i])
+		if code == 2 {
+			return true
+		}
+		i += designColourOperands(code, fields[i+1:])
+	}
+	return false
+}
+
+// A semicolon-form colour consumes additional parameters. A colon-form
+// colour stays in one field, where strconv.Atoi ignores it.
+func designColourOperands(code int, rest []string) int {
+	if len(rest) == 0 {
+		return 0
+	}
+	switch code {
+	case 38, 48, 58:
+		return designColourModeOperands(rest[0])
+	default:
+		return 0
+	}
+}
+
+func designColourModeOperands(mode string) int {
+	switch mode {
+	case "2":
+		return 4
+	case "5":
+		return 2
+	default:
+		return 0
+	}
 }
 
 func designSent(seq uint64, text string, stages ...protocol.RecipientStage) protocol.HistoryEntry {
@@ -241,7 +268,7 @@ func TestChatDesignDeliveryDoesNotImplySeen(t *testing.T) {
 	delivered := protocol.RecipientStage{AgentID: "reviewer", Stage: protocol.StageAdapterReceived}
 	const marker = "STYLESTATE delivered only"
 	h := designRoom(t, designSent(61703, marker, delivered))
-	if got := designAfter(t, h, marker); (got != "delivered" && got != "delivered to reviewer") || strings.Contains(got, "seen") {
+	if got := designAfter(t, h, marker); got != "delivered" && got != "delivered to reviewer" {
 		t.Errorf("delivery-only state = %q", got)
 	}
 	row := designContactRow()
@@ -255,9 +282,12 @@ func TestChatDesignDeliveryDoesNotImplySeen(t *testing.T) {
 		{"space", func(t *testing.T) *chatHarness { return designSpace(t, row) }},
 	} {
 		t.Run(view.name, func(t *testing.T) {
-			if got := designAfter(t, view.open(t), row.Text); !strings.HasPrefix(got, "not sent") ||
-				strings.Contains(got, "seen by") || !strings.Contains(strings.ReplaceAll(got, "_", " "), "not shared") {
-				t.Errorf("refused state = %q, want refusal with reason", got)
+			got := designAfter(t, view.open(t), row.Text)
+			if !strings.HasPrefix(got, "not sent") || strings.Contains(got, "seen by") {
+				t.Errorf("refused state = %q, want refusal without a read receipt", got)
+			}
+			if !strings.Contains(strings.ReplaceAll(got, "_", " "), "not shared") {
+				t.Errorf("refused state = %q, want the refusal reason", got)
 			}
 		})
 	}
