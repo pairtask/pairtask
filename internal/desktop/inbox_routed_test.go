@@ -16,10 +16,10 @@ func TestOperatorUnreadMatchesMarkAllAcrossRoutedHistory(t *testing.T) {
 	f := newIncrementalFixture(t)
 	ctx := context.Background()
 	f.incoming(t, 1)
-	inboxToAgent(t, f, "old-agent", 2, false)
+	f.incomingToAgent(t, messaging.Message{ID: "old-agent", N: 2})
 	pairAgain(t, f)
-	inboxToAgent(t, f, "current-agent", 3, false)
-	inboxToAgent(t, f, "both", 4, true)
+	f.incomingToAgent(t, messaging.Message{ID: "current-agent", N: 3})
+	f.incomingToAgent(t, messaging.Message{ID: "both", N: 4, Operator: true})
 	conv := inboxConversation(t, f, InboxArgs{})
 	desktopSpaceCheck(t, conv.Unread == 2 && !conv.UnreadIncomplete, "operator unread: %d", conv.Unread)
 	pm := f.node.own.st.PeerMessages()
@@ -40,7 +40,7 @@ func TestOperatorUnreadMatchesMarkAllAcrossRoutedHistory(t *testing.T) {
 	desktopSpaceCheck(t, routed == 2, "agent-only rows kept without a human read: %d", routed)
 }
 
-func inboxToAgent(t *testing.T, f *incrementalFixture, id string, n uint64, operator bool) {
+func (f *incrementalFixture) incomingToAgent(t *testing.T, msg messaging.Message) {
 	t.Helper()
 	ctx, db := context.Background(), f.node.own.st
 	_, err := db.ClaimPendingFor(ctx, protocol.Recipient{AgentID: "target", SessionID: "fixture"}, 12)
@@ -48,10 +48,13 @@ func inboxToAgent(t *testing.T, f *incrementalFixture, id string, n uint64, oper
 	pm := db.PeerMessages()
 	_, err = pm.Share(ctx, f.contact, []string{"target"}, f.at)
 	incrementalOK(t, err)
-	msg := messaging.Message{ID: id, N: n, CreatedAt: f.at, Text: "test", From: "author", To: []string{"target"}, Operator: operator}
+	msg.CreatedAt = f.at
+	msg.Text = "test"
+	msg.From = "author"
+	msg.To = []string{"target"}
 	result, err := pm.Accept(ctx, f.contact, msg, f.at)
 	incrementalOK(t, err)
-	desktopSpaceCheck(t, result.Stored, "incoming %s: %+v", id, result)
+	desktopSpaceCheck(t, result.Stored, "incoming %s: %+v", msg.ID, result)
 }
 
 // A broker without an unread total leaves the window to count the rows.
