@@ -17,26 +17,102 @@ func SyncClass(err error) string {
 	return classifySync(err)
 }
 
-// syncDetailMax bounds a protocol error's detail in a log line.
-const syncDetailMax = 64
+// protocolDetails are the fixed phrases a protocol error is raised with
+// ("refusal class or reason"). Only these are ever logged: a phrase built
+// from data (an ID, a name, a number) is not in the set and logs as "".
+// TestEveryFixedProtocolPhraseIsKnown keeps the set complete.
+var protocolDetails = map[string]bool{
+	"a chunk for a file not being fetched":     true,
+	"an answer for another pairing":            true,
+	"answer for another agent acknowledgment":  true,
+	"answer for another claim":                 true,
+	"answer for another consent outcome":       true,
+	"answer for another identity statement":    true,
+	"answer for another message":               true,
+	"answer for another notice":                true,
+	"answer for another outcome":               true,
+	"answer for another receipt":               true,
+	"answer for another room join":             true,
+	"answer for another room leave":            true,
+	"answer for another room membership":       true,
+	"chunk":                                    true,
+	"chunk for another range":                  true,
+	"consent outcome for a message never held": true,
+	"contact notice generation or state":       true,
+	"copy frame":                               true,
+	"copy seals":                               true,
+	"created_at":                               true,
+	"field too long":                           true,
+	"file offer flags":                         true,
+	"file offers":                              true,
+	"file reference":                           true,
+	"file reference count":                     true,
+	"file references":                          true,
+	"file reference size":                      true,
+	"file references trailing bytes":           true,
+	"finding":                                  true,
+	"findings":                                 true,
+	"findings count":                           true,
+	"findings not canonical":                   true,
+	"findings size":                            true,
+	"frame size":                               true,
+	"frame too long":                           true,
+	"held a message never sent":                true,
+	"identity statement size":                  true,
+	"list":                                     true,
+	"list item":                                true,
+	"list trailing bytes":                      true,
+	"live flag":                                true,
+	"more agent acknowledgments than a session carries":              true,
+	"more claim notices than a session carries":                      true,
+	"more consent outcomes than a session carries":                   true,
+	"more identity statements than a session carries":                true,
+	"more outcomes than a session carries":                           true,
+	"more pulls than a round carries":                                true,
+	"more receipts than a session carries":                           true,
+	"more room joins, leaves and memberships than a session carries": true,
+	"more than a session carries":                                    true,
+	"operator field":                                                 true,
+	"operator without agents":                                        true,
+	"outcome numbers":                                                true,
+	"outcome review ID":                                              true,
+	"outcome seq":                                                    true,
+	"presence kind":                                                  true,
+	"pull":                                                           true,
+	"pull refusal":                                                   true,
+	"reader name":                                                    true,
+	"readers":                                                        true,
+	"readers trailing bytes":                                         true,
+	"refusal class or reason":                                        true,
+	"refusal of another offer":                                       true,
+	"reply author":                                                   true,
+	"reply reference":                                                true,
+	"review flags":                                                   true,
+	"room":                                                           true,
+	"room author trailing bytes":                                     true,
+	"room person":                                                    true,
+	"sealed frame":                                                   true,
+	"seal too long":                                                  true,
+	"sequence":                                                       true,
+	"trailing bytes":                                                 true,
+	"truncated field":                                                true,
+	"truncated file reference":                                       true,
+	"truncated frame":                                                true,
+	"unknown frame version or type":                                  true,
+	"versions":                                                       true,
+}
 
 // SyncDetail is why a session broke the protocol, for a log line beside
-// its class: the fixed phrase after "protocol error: " ("refusal class
-// or reason"), and only while it is lower-case words; anything else is
-// "". The class alone ("protocol") couldn't tell a work Mac's stuck sync
-// apart from any other (2026-12-22).
+// its class: one of protocolDetails, else "". The class alone
+// ("protocol") couldn't tell a work Mac's stuck sync apart from any other
+// (2026-12-22).
 func SyncDetail(err error) string {
 	if err == nil || !errors.Is(err, messaging.ErrProtocol) {
 		return ""
 	}
-	_, phrase, ok := strings.Cut(err.Error(), "protocol error: ")
-	if !ok || phrase == "" || len(phrase) > syncDetailMax {
+	_, phrase, _ := strings.Cut(err.Error(), "protocol error: ")
+	if !protocolDetails[phrase] {
 		return ""
-	}
-	for _, r := range phrase {
-		if (r < 'a' || r > 'z') && r != ' ' {
-			return ""
-		}
 	}
 	return phrase
 }
