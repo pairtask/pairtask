@@ -170,8 +170,7 @@ type ReadArgs struct {
 }
 
 // ReadResult is mark_read's answer: how many it marked, and with all, how
-// many are still unread (ones newer than upto, or ones that arrived
-// meanwhile); RemainingUnknown when that couldn't be counted.
+// many are still unread. RemainingUnknown means that count is unavailable.
 type ReadResult struct {
 	Marked           int  `json:"marked"`
 	Remaining        int  `json:"remaining,omitempty"`
@@ -497,11 +496,17 @@ func (n *Node) conversation(ctx context.Context, c protocol.PairingContactView, 
 	return conv, page.Sync, nil
 }
 
+// unreadForOperator excludes agent-only deliveries from both the fallback
+// count and mark_read. Older brokers may omit the state.
+func unreadForOperator(m protocol.ContactMessageView) bool {
+	return m.Direction == "in" && m.ReadAt == nil && m.State != "routed"
+}
+
 // unread counts the received messages not yet read here.
 func unread(messages []protocol.ContactMessageView) int {
 	count := 0
 	for _, m := range messages {
-		if m.Direction == "in" && m.ReadAt == nil {
+		if unreadForOperator(m) {
 			count++
 		}
 	}
@@ -604,7 +609,7 @@ type pairingIDs struct {
 func unreadReceived(messages []protocol.ContactMessageView) []pairingIDs {
 	var out []pairingIDs
 	for _, m := range messages {
-		if m.Direction != "in" || m.ReadAt != nil {
+		if !unreadForOperator(m) {
 			continue
 		}
 		i := slices.IndexFunc(out, func(g pairingIDs) bool { return g.epoch == m.PairingEpoch })
