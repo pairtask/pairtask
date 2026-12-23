@@ -34,6 +34,24 @@ func formattingReadableStyle(t *testing.T, label string, style uv.Style) {
 	}
 }
 
+// formattingOnTerminal: text on the terminal's own background (§1, §4,
+// §7): no band, never faint, and an explicit colour reads at 4.5:1 or more
+// on the dark palette's black.
+func formattingOnTerminal(t *testing.T, label string, style uv.Style) {
+	t.Helper()
+	if style.Bg != nil {
+		t.Fatalf("%s paints a background", label)
+	}
+	chatEqual(t, label+" must not be faint", style.Attrs&uv.AttrFaint != 0, false)
+	if style.Fg == nil {
+		return // the terminal's own ink
+	}
+	fg := formattingLuminance(style.Fg)
+	if contrast := (fg + 0.05) / 0.05; contrast < 4.5 {
+		t.Fatalf("%s contrast %.2f on black, want at least 4.5", label, contrast)
+	}
+}
+
 // formattingSelectedStyle: a selection is the sel band of the chat
 // design (§1) under the terminal's own ink, never faint.
 func formattingSelectedStyle(t *testing.T, label string, style uv.Style) {
@@ -46,7 +64,10 @@ func formattingSelectedStyle(t *testing.T, label string, style uv.Style) {
 
 func formattingWarningStyle(t *testing.T, style uv.Style) {
 	t.Helper()
-	formattingReadableStyle(t, "warning", style)
+	formattingOnTerminal(t, "warning", style)
+	if style.Fg == nil {
+		t.Fatal("warning has no colour")
+	}
 	c := color.NRGBAModel.Convert(style.Fg).(color.NRGBA)
 	chatEqual(t, "warning retains a warm distinct colour", c.R >= c.G && c.G > c.B, true)
 	chatEqual(t, "warning remains bold", style.Attrs&uv.AttrBold != 0, true)
@@ -68,10 +89,10 @@ func TestChatFormattingHighlightedCommandExplanationHasReadableContrast(t *testi
 
 func TestChatFormattingHeaderAndFooterHaveReadableContrast(t *testing.T) {
 	h := v3DisplayHarness(t, false)
-	band := formattingRow(t, h, "every room and direct message")
-	formattingReadableStyle(t, "title band", v3StyleAt(t, band, "All"))
-	formattingReadableStyle(t, "title band words", v3StyleAt(t, band, "every room"))
-	formattingReadableStyle(t, "footer band", v3StyleAt(t, formattingRow(t, h, "connected"), "connected"))
+	top := formattingRow(t, h, "every room and direct message")
+	formattingOnTerminal(t, "top line name", v3StyleAt(t, top, "All"))
+	formattingOnTerminal(t, "top line facts", v3StyleAt(t, top, "every room"))
+	formattingOnTerminal(t, "footer", v3StyleAt(t, footerRow(h), "agents online"))
 }
 
 func TestChatFormattingSelectedConversationUsesReadableBand(t *testing.T) {

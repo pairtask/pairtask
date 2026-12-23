@@ -67,7 +67,7 @@ func TestFileRefsChatAcceptanceRowWithoutReferencesIsUnchanged(t *testing.T) {
 	if !found {
 		t.Fatalf("fixture row not shown: %q", without)
 	}
-	message, _, _ := strings.Cut(after, "╭")
+	message, _, _ := strings.Cut(after, "───") // up to the composer's rule (§7)
 	if fileRefsChatAny(message, "MiB", " B ", "…") {
 		t.Fatalf("a row without references shows one: %q", message)
 	}

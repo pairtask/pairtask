@@ -401,7 +401,7 @@ func (m *Model) emptySpaceHint() string {
 	if _, problem := m.currentSpaceMachines(); problem != "" {
 		return "✗ " + problem
 	}
-	return "type @ to pick agents in " + safe(m.spaceTitle(m.conv.selected.spaceID))
+	return "to nobody yet: type @ to pick an agent" // §7
 }
 
 // who is whom the target gets the message to there.

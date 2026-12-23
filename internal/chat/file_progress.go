@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pairtask/pairtask/internal/filexfer"
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -285,23 +284,17 @@ func (m *Model) fileButton() string {
 	if notice == "" {
 		return ""
 	}
-	label := "F2 Files"
-	reserve := max(18, ansi.StringWidth(m.statusLine())+3)
-	limit := m.width - reserve
-	if limit <= len(label)+3 {
-		return bandCmd.Render(label)
-	}
-	return bandCmd.Render(ansi.Truncate(label+" · "+notice, limit, "…"))
+	return needStyle.Render("F2 Files") + bandMuted.Render(" · "+notice) // what waits for you, as the ack reminder is (§7)
 }
 
 func (m *Model) fileButtonAt(x, y int) bool {
 	if y != m.height-1 || m.tooSmall() {
 		return false
 	}
-	if x < 0 || x >= m.termWidth {
-		return false
+	if m.sidebarShown() {
+		x -= m.termWidth - m.width // the footer sits in the pane, right of the sidebar
 	}
-	return x >= m.termWidth-ansi.StringWidth(m.fileButton())
+	return m.filesAt[1] > 0 && x >= m.filesAt[0] && x < m.filesAt[1]
 }
 
 func (m *Model) toggleFiles() tea.Cmd {

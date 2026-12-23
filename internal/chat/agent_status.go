@@ -2,11 +2,11 @@ package chat
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -123,7 +123,7 @@ func (m *Model) selectedStatus() (protocol.AgentStatus, bool) {
 // statusRow is the one-line status under the bar in an agent's conversation.
 func (m *Model) statusRow() string {
 	st, _ := m.selectedStatus()
-	parts := []string{safe(st.AgentID) + " ▸ " + st.State}
+	parts := []string{st.State} // the top line names the agent (the design review)
 	for _, p := range []string{st.Task, st.Step} {
 		if p != "" {
 			parts = append(parts, safe(p))
@@ -139,7 +139,8 @@ func (m *Model) statusRow() string {
 	if !st.Connected {
 		parts = append(parts, "previous session")
 	}
-	return agentStyle(st.AgentID).Render(parts[0]) + mutedStyle.Render(" · "+strings.Join(parts[1:], " · "))
+	row := parts[0] + " · " + strings.Join(parts[1:], " · ")
+	return mutedStyle.Render(ansi.Truncate(row, m.innerWidth(), "…")) // muted, under the top line (the design review)
 }
 
 // missingStatus says what an online agent's absent status means: only a
@@ -206,24 +207,3 @@ func age(t time.Time) string {
 
 // footerStatuses bounds the agents the footer summarises.
 const footerStatuses = 3
-
-// statusSummary is the footer's compact view: current declarations only, as
-// "id ▸ state age", at most footerStatuses agents and a count of the rest.
-func (m *Model) statusSummary() string {
-	var ids []string
-	for id, st := range m.statuses.byAgent {
-		if st.Connected {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
-	var parts []string
-	for _, id := range ids[:min(len(ids), footerStatuses)] {
-		st := m.statuses.byAgent[id]
-		parts = append(parts, safe(id)+" ▸ "+st.State+" "+age(st.DeclaredAt))
-	}
-	if more := len(ids) - footerStatuses; more > 0 {
-		parts = append(parts, fmt.Sprintf("+%d", more))
-	}
-	return strings.Join(parts, " · ")
-}

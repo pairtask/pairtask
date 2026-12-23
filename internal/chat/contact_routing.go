@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/google/uuid"
 
+	"charm.land/lipgloss/v2"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -232,21 +233,20 @@ func (m *Model) recipientSegments(key viewKey) []hintSegment {
 	ws := safe(m.contactTitle(key))
 	a := m.resolveAddress(contactAddress(m.compose.editor.Value()))
 	if problem := m.heldProblem(a); problem != "" {
-		return []hintSegment{{"✗ " + problem, errStyle}}
+		return []hintSegment{{"✗ " + problem, blockedStyle}}
 	}
-	to := safe(m.contactLabelOf(key)) + "'s operator" // shown; ws stays the address in agent@ws
-	if len(a.to) > 0 {
+	segs := []hintSegment{{"→ " + safe(m.contactLabelOf(key)) + "'s operator", lipgloss.NewStyle()}}
+	if len(a.to) > 0 { // "to claude-code · Office" (§7); ws stays the address in agent@ws
 		named := make([]string, len(a.to))
 		for i, name := range a.to {
-			named[i] = safe(name) + "@" + ws
+			named[i] = safe(name)
 		}
-		to = strings.Join(named, ", ")
+		segs = []hintSegment{{"→ " + strings.Join(named, ", "), lipgloss.NewStyle()}, {" · " + ws, mutedStyle}}
 	}
-	segs := []hintSegment{{"→ " + to, everyoneStyle}}
 	if a.homeTagged() {
 		return append(segs, hintSegment{" · ", mutedStyle}, hintSegment{homeScope(a), everyoneStyle})
 	}
-	return append(segs, hintSegment{" · your agents here won't get it", mutedStyle})
+	return segs // that your agents here won't get it is /info's (the design review)
 }
 
 // heldProblem is why the resolved draft is held, or "".

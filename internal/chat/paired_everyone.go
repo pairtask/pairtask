@@ -226,16 +226,13 @@ func (m *Model) privateSegments(key viewKey) []hintSegment {
 func (m *Model) everyoneSegments(key viewKey) []hintSegment {
 	a, problem := m.everyoneAddress(key)
 	if problem != "" {
-		return []hintSegment{{"✗ " + problem, errStyle}}
+		return []hintSegment{{"✗ " + problem, blockedStyle}}
 	}
 	ws := safe(m.contactLabelOf(key))
-	to := "everyone on " + ws + ": their operator"
-	if len(a.to) > 0 {
-		to += ", " + agentNames(a.to, "")
-	} else {
-		to = ws + "'s operator (they share no agents)"
+	segs := []hintSegment{{"→ everyone on " + ws, everyoneStyle}, {" · " + plural(len(a.to), "agent") + " and their operator", mutedStyle}}
+	if len(a.to) == 0 {
+		segs = []hintSegment{{"→ " + ws + "'s operator", lipgloss.NewStyle()}}
 	}
-	segs := []hintSegment{{"→ " + to, everyoneStyle}}
 	if t := m.contacts.threads[key.contact]; t != nil && t.audienceMoved {
 		segs = append(segs, hintSegment{" · changed since you wrote", errStyle})
 	}
@@ -429,7 +426,7 @@ func (m *Model) slotNote(key viewKey) string {
 // one; ok false for any other.
 func (m *Model) modeSegments(key viewKey) ([]hintSegment, bool) {
 	if key.isHosted() {
-		return []hintSegment{{"→ everyone in #" + safe(key.room) + " on " + safe(m.contactLabelOf(key)), everyoneStyle}}, true
+		return []hintSegment{{"→ everyone in #" + safe(key.room), everyoneStyle}, {" · " + safe(m.contactLabelOf(key)), mutedStyle}}, true
 	}
 	if note := m.slotNote(key); note != "" {
 		return []hintSegment{{note, errStyle}}, true

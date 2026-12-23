@@ -23,11 +23,13 @@ func TestIncomingFooterOpensListWithoutLosingDraft(t *testing.T) {
 			c.m.status = "draft kept"
 			c.refreshFiles()
 			line := c.m.footer()
-			fileShows(t, line, "draft kept", "F2 Files")
-			if strings.Contains(line, "\x1b]52;") || ansi.StringWidth(line) != c.m.width {
+			fileShows(t, line, "F2 Files")
+			fileShows(t, c.m.noticeRow(), "draft kept") // the chat's own notice sits under the messages (§5)
+			if strings.Contains(line, "\x1b]52;") || ansi.StringWidth(line) != c.m.innerWidth() {
 				t.Fatalf("unsafe or overflowing notice %q", line)
 			}
-			c.settle(c.m.mouseDown(tea.Mouse{X: width - 2, Y: 22, Button: tea.MouseLeft}))
+			x := c.m.termWidth - c.m.width + c.m.filesAt[0] + 1 // on the notice, wherever the footer put it (§7)
+			c.settle(c.m.mouseDown(tea.Mouse{X: x, Y: 22, Button: tea.MouseLeft}))
 			if !c.m.filesPanelOpen() {
 				t.Fatal("the file notice did not open the panel")
 			}
