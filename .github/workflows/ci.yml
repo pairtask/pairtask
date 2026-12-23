@@ -30,10 +30,34 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Preserve main releases; stale PR revisions can still be cancelled.
+  # Main runs queue, one after another, so each numbers its release from the
+  # last one published (scripts/release_number.py); stale PR revisions can
+  # still be cancelled. GitHub refuses queue max with cancel-in-progress.
+  queue: ${{ github.event_name == 'pull_request' && 'single' || 'max' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  release-number:
+    # The one allocation of a main run's release: the last published vN plus
+    # one, always (designs/release-numbering-sequential.md). Empty when this
+    # commit can't publish: it doesn't come after the latest release.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      n: ${{ steps.allocate.outputs.n }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: allocate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n="$(python3 scripts/release_number.py allocate)"
+          echo "release number: ${n:-none, this commit doesn't follow the latest release}"
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+
   mac-sharing:
     # Native Desktop socket tests, plus the script suite and provisioning on macOS.
     needs: [classify]
@@ -213,12 +237,17 @@ jobs:
   desktop-extensions:
     # Claude Desktop extensions (docs/desktop.md): pairtask-desktop for each
     # platform, bundled as MCPB, versioned as this run's release.
-    needs: [classify]
-    if: needs.classify.outputs.go != 'false' || needs.classify.outputs.scripts != 'false'
+    needs: [classify, release-number]
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      (needs.classify.outputs.go != 'false' || needs.classify.outputs.scripts != 'false')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
+      RELEASE_N: ${{ needs.release-number.outputs.n }}
+      # A main commit that can't publish still builds, with no release stamp.
+      RELEASE_UNVERSIONED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release-number.outputs.n == '' && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -235,7 +264,7 @@ jobs:
           elif [[ "$GITHUB_REF_NAME" =~ ^v([1-9][0-9]{0,8})(\.([1-9][0-9]{0,3}))?$ && "$GITHUB_REF" == refs/tags/* ]]; then
             VERSION="1.${BASH_REMATCH[1]}.${BASH_REMATCH[3]:-0}"
           else
-            VERSION="1.${GITHUB_RUN_NUMBER}.0"
+            VERSION="1.${RELEASE_N:-0}.0"
           fi
           # The release this run publishes, if any (scripts/release-tag.sh).
           TAG="$(bash scripts/release-tag.sh)"
@@ -336,10 +365,11 @@ jobs:
     # A failed classify job stops this job, so no image proof turns green.
     # A successful classify with a missing or unexpected output builds: only
     # an explicit images=false skips the steps.
-    needs: [checks, base-mirror, classify]
+    needs: [checks, base-mirror, classify, release-number]
     if: >-
       !cancelled() && needs.checks.result == 'success' && needs.classify.result == 'success' &&
-      (needs.base-mirror.result == 'success' || needs.base-mirror.result == 'skipped')
+      (needs.base-mirror.result == 'success' || needs.base-mirror.result == 'skipped') &&
+      (needs.release-number.result == 'success' || needs.release-number.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
@@ -384,6 +414,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           APP_REF: ${{ inputs.collab_ref || github.sha }}
           PUSH_BASE: ${{ github.event.before }}
+          RELEASE_N: ${{ needs.release-number.outputs.n }}
+          RELEASE_UNVERSIONED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release-number.outputs.n == '' && '1' || '' }}
           CODEX_VERSION: ${{ inputs.codex_version }}
           CLAUDE_VERSION: ${{ inputs.claude_version }}
           GO_VERSION: ${{ inputs.go_version }}
@@ -564,10 +596,17 @@ jobs:
           python3 scripts/bundle-release.py publish --repo "$GITHUB_REPOSITORY" --dir artifacts/workspace-linux-amd64 --architecture x86_64
 
   release:
+    # Every proof must have passed: a skipped one blocks. A main push also
+    # needs its allocated number; a hotfix tag carries its own.
     if: >-
-      github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/workspace-v') || startsWith(github.ref, 'refs/tags/v')) &&
-      needs.classify.outputs.images == 'true'
-    needs: [checks, go-arm64, pake-vectors, classify, images, mac-sharing, base-mirror, bundle-publish, desktop-extensions]
+      !cancelled() && github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/workspace-v') || startsWith(github.ref, 'refs/tags/v')) &&
+      needs.classify.outputs.images == 'true' &&
+      needs.checks.result == 'success' && needs.go-arm64.result == 'success' && needs.pake-vectors.result == 'success' &&
+      needs.classify.result == 'success' && needs.images.result == 'success' && needs.mac-sharing.result == 'success' &&
+      needs.base-mirror.result == 'success' && needs.bundle-publish.result == 'success' && needs.desktop-extensions.result == 'success' &&
+      (github.ref != 'refs/heads/main' || (needs.release-number.result == 'success' && needs.release-number.outputs.n != ''))
+    needs: [checks, go-arm64, pake-vectors, classify, images, mac-sharing, base-mirror, bundle-publish, desktop-extensions, release-number]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # One release at a time across main and hotfix tags: each reads and
@@ -594,4 +633,5 @@ jobs:
       - name: Publish a versioned workspace release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_N: ${{ needs.release-number.outputs.n }}
         run: src/scripts/publish-release.sh
