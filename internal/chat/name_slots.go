@@ -16,10 +16,11 @@ import (
 // open conversation no two senders share a slot while one is free: its
 // members resolve in member-list order, then the senders of its messages
 // who aren't members, sorted; each takes its preferred slot when free,
-// else the next free one. The nav's other agents follow in its order, by
-// the same rule, so the sidebar and Go to are a legend that agrees with
-// the messages on screen and repeats no colour while one is free. Past
-// six agents the slots repeat.
+// else the next free one, and past six senders the slots repeat. The
+// sidebar and Go to are the legend: a row of an agent in the open
+// conversation has its colour there, and the nav's other agents take, in
+// its order, their preferred slot or the next one no row holds, so the
+// rows repeat no colour while one is free.
 
 // nameSlots is how many colours names take.
 const nameSlots = 6
@@ -50,27 +51,91 @@ func hashSlot(id sender) int {
 	return int(h.Sum32() % nameSlots)
 }
 
+// slotPool is the slots a resolution has handed out.
+type slotPool struct {
+	taken [nameSlots]bool
+	used  int
+}
+
+// take is the wanted slot when it is free, else the next free one after
+// it; when all six are taken they are all free again.
+func (p *slotPool) take(want int) int {
+	if p.used == nameSlots {
+		*p = slotPool{}
+	}
+	s := want
+	for p.taken[s] {
+		s = (s + 1) % nameSlots
+	}
+	p.hold(s)
+	return s
+}
+
+// hold marks a slot as taken.
+func (p *slotPool) hold(s int) {
+	if !p.taken[s] {
+		p.taken[s] = true
+		p.used++
+	}
+}
+
 // resolveSlots gives each of ids, in order, its preferred slot or the
-// next free one after it; when all six are taken they are all free again.
+// next free one after it.
 func resolveSlots(ids []sender) map[sender]int {
 	by := make(map[sender]int, len(ids))
-	var taken [nameSlots]bool
-	used := 0
+	var pool slotPool
 	for _, id := range ids {
-		if _, done := by[id]; done {
-			continue
+		if _, done := by[id]; !done {
+			by[id] = pool.take(hashSlot(id))
 		}
-		if used == nameSlots {
-			taken, used = [nameSlots]bool{}, 0
-		}
-		s := hashSlot(id)
-		for taken[s] {
-			s = (s + 1) % nameSlots
-		}
-		taken[s], by[id] = true, s
-		used++
 	}
 	return by
+}
+
+// legend places the nav's rows in their order. A row of an agent in the
+// open conversation has its colour there. Any other agent takes its
+// preferred slot, or the next after it, among those that neither the
+// conversation nor a row placed so far holds; with none left, the slot
+// the rows placed so far use least, its preferred one on a tie, then the
+// lowest. So the rows repeat a colour only once all six show in them,
+// whatever senders without a row hold.
+type legend struct {
+	by   map[sender]int  // the conversation's resolution, which the rows are added to
+	held [nameSlots]bool // by the conversation
+	rows [nameSlots]int  // how many rows placed so far have each slot
+}
+
+// resolveLegend adds the nav's agents that the conversation didn't
+// resolve.
+func resolveLegend(by map[sender]int, nav []sender) {
+	l := legend{by: by}
+	for _, s := range by {
+		l.held[s] = true
+	}
+	for _, id := range nav {
+		s, resolved := by[id]
+		if !resolved {
+			s = l.place(hashSlot(id))
+			by[id] = s
+		}
+		l.rows[s]++
+	}
+}
+
+// place is the slot of a row whose agent the conversation didn't resolve.
+func (l *legend) place(want int) int {
+	for i := range nameSlots {
+		if s := (want + i) % nameSlots; !l.held[s] && l.rows[s] == 0 {
+			return s
+		}
+	}
+	least := want
+	for s := range nameSlots {
+		if l.rows[s] < l.rows[least] {
+			least = s
+		}
+	}
+	return least
 }
 
 // of is id's slot: the one resolved for it, or, for a sender in neither
@@ -93,13 +158,13 @@ func (m *Model) nameBook() *slotBook {
 // syncNames resolves again when the open conversation's senders or the
 // nav's agents changed.
 func (m *Model) syncNames() {
-	ids := append(m.memberIDs(), m.openSenders()...)
-	ids = append(ids, m.navAgents()...)
-	sig := signature(ids)
+	ids, nav := append(m.memberIDs(), m.openSenders()...), m.navAgents()
+	sig := signature(ids) + "\x02" + signature(nav)
 	if m.names != nil && m.names.sig == sig {
 		return
 	}
 	b := &slotBook{sig: sig, by: resolveSlots(ids)}
+	resolveLegend(b.by, nav)
 	if m.names != nil {
 		b.version = m.names.version + 1
 	}

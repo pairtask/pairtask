@@ -53,3 +53,27 @@ func TestNameSlotsPreferTheHashAndTellMachinesApart(t *testing.T) {
 		t.Fatalf("a sender outside the conversation has slot %d, prefers %d", got, hashSlot(there))
 	}
 }
+
+// The legend's rule for an agent the open conversation didn't resolve:
+// a slot that neither the conversation nor a row placed so far holds; with
+// none left, the slot the placed rows use least, the preferred one on a
+// tie, then the lowest.
+func TestNameSlotsLegendPlacesRowsAgainstRowsOnly(t *testing.T) {
+	want := 2
+	l := legend{held: [nameSlots]bool{true, true, false, true, true, true}}
+	if got := l.place(want); got != 2 {
+		t.Fatalf("the one slot nobody holds is 2, got %d", got)
+	}
+	l.rows[2]++ // a row took it; the conversation's five senders have no rows
+	if got := l.place(want); got != 0 {
+		t.Fatalf("no slot is free: the least used among the rows, lowest first, is 0, got %d", got)
+	}
+	l.rows = [nameSlots]int{1, 1, 1, 1, 1, 1}
+	if got := l.place(want); got != want {
+		t.Fatalf("every slot shows once in the rows: a tie goes to the preferred slot %d, got %d", want, got)
+	}
+	l.rows = [nameSlots]int{2, 1, 2, 2, 1, 2}
+	if got := l.place(want); got != 1 {
+		t.Fatalf("the preferred slot isn't among the least used: the lowest of those is 1, got %d", got)
+	}
+}

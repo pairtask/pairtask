@@ -472,7 +472,8 @@ Each agent's name has its own colour, one of six, in a message's header
 and, in regular weight, in the sidebar's Agents rows and in Go to. In the
 open conversation no two senders share a colour while one is free. The
 sidebar and Go to are the legend: they show the colours of the conversation
-on screen, and the other agents take the colours still free. `you`, and the
+on screen, and the other agents take the colours still free, so two rows
+share a colour only once all six show in the rows. `you`, and the
 person of another machine, are blue. With 16 colours or fewer, or
 `NO_COLOR`, names are bold without a colour. Everything under a header
 starts two columns right of the name, so only a sender's name starts at
