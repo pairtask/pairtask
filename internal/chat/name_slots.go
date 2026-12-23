@@ -3,7 +3,6 @@ package chat
 import (
 	"cmp"
 	"hash/fnv"
-	"maps"
 	"slices"
 	"strings"
 
@@ -128,29 +127,60 @@ func (m *Model) memberIDs() []string {
 // sorted and each once.
 func (m *Model) openSenders() []string {
 	sel := m.conv.selected
-	seen := map[string]bool{}
+	var ids []string
 	switch {
 	case sel.isSpace():
-		if machines, problem := m.spaceMachines(); problem == "" {
-			for _, r := range m.spaceRows(machines) {
-				seen[contactSenderID(r.key, r.msg)] = true
-			}
-		}
+		ids = m.spaceSenders()
 	case sel.isContact():
-		if t := m.contacts.threads[sel.contact]; t != nil {
-			for _, v := range m.tabRows(sel, t) {
-				seen[contactSenderID(sel.contact, v)] = true
-			}
-		}
+		ids = m.tabSenders(sel)
 	default:
-		for _, e := range m.timeline.order {
-			if e.msg.Seq > m.cutoff && e.direction != "sent" && m.inView(e, sel) {
-				seen[entrySenderID(e.msg)] = true
-			}
+		ids = m.timelineSenders(sel)
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	return slices.DeleteFunc(ids, func(id string) bool { return id == "" }) // a person has no slot
+}
+
+// spaceSenders wrote the open space's messages.
+func (m *Model) spaceSenders() []string {
+	machines, problem := m.spaceMachines()
+	if problem != "" {
+		return nil
+	}
+	var ids []string
+	for _, r := range m.spaceRows(machines) {
+		ids = append(ids, contactSenderID(r.key, r.msg))
+	}
+	return ids
+}
+
+// tabSenders wrote the messages of a machine's tab, or of a room on it.
+func (m *Model) tabSenders(key viewKey) []string {
+	t := m.contacts.threads[key.contact]
+	if t == nil {
+		return nil
+	}
+	var ids []string
+	for _, v := range m.tabRows(key, t) {
+		ids = append(ids, contactSenderID(key.contact, v))
+	}
+	return ids
+}
+
+// timelineSenders wrote the messages received in a conversation here.
+func (m *Model) timelineSenders(key viewKey) []string {
+	var ids []string
+	for _, e := range m.timeline.order {
+		if m.receivedIn(e, key) {
+			ids = append(ids, entrySenderID(e.msg))
 		}
 	}
-	delete(seen, "")
-	return slices.Sorted(maps.Keys(seen))
+	return ids
+}
+
+// receivedIn: e shows in the conversation and someone else wrote it.
+func (m *Model) receivedIn(e *entry, key viewKey) bool {
+	return e.direction != "sent" && e.msg.Seq > m.cutoff && m.inView(e, key)
 }
 
 // entrySenderID is the agent who wrote a received message; "" for a

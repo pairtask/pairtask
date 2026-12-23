@@ -18,50 +18,53 @@ func TestChatSenderHueIdentityAcrossRoomsAndPicker(t *testing.T) {
 	names := []string{"builder", "designer", "reporter", "reviewer", "tester", "writer"}
 	otherAgents := []string{"alpha-admin", "coordinator", "observer", "zz-publisher"}
 	agents := append(slices.Clone(names), otherAgents...)
-	var baseline map[string]color.Color
-	for _, bg := range []color.Color{color.Black, color.White} {
-		h := senderColorFixture(t, bg, names, agents)
-		roomChatOpen(h, "alpha")
-		seen := map[color.Color]string{}
-		colors := map[string]color.Color{}
-		for _, name := range names {
-			style := senderStyleIn(t, h, "alpha-body-"+name, name)
-			if style.Fg == nil || style.Attrs&uv.AttrBold == 0 {
-				t.Fatalf("sender %q needs a bold hue, got %+v", name, style)
-			}
-			if prior := seen[style.Fg]; prior != "" {
-				t.Errorf("%q and %q share a hue while a palette slot is free", name, prior)
-			}
-			seen[style.Fg], colors[name] = name, style.Fg
-		}
-		for _, name := range names {
-			checkSenderLegend(t, h, name, colors[name])
-		}
-		h.input(chatKey('g', tea.ModCtrl))
-		for _, name := range names {
-			checkSenderLegend(t, h, name, colors[name])
-		}
-		h.input(chatKey(tea.KeyEscape, 0))
-		roomChatOpen(h, "beta")
-		checkSenderLegend(t, h, "writer", senderStyleIn(t, h, "beta-body-writer", "writer").Fg)
-		roomChatOpen(h, "alpha")
-		v3ColorEqual(t, "return to alpha restores writer's slot", senderStyleIn(t, h, "alpha-body-writer", "writer").Fg, colors["writer"])
-		if baseline != nil {
-			for _, name := range names {
-				if colors[name] == baseline[name] {
-					t.Errorf("sender %q did not adopt the light palette", name)
-				}
-			}
-		}
-		baseline = colors
-		reversed := slices.Clone(agents)
-		slices.Reverse(reversed)
-		reopened := senderColorFixture(t, bg, names, reversed)
-		roomChatOpen(reopened, "alpha")
-		for _, name := range names {
-			v3ColorEqual(t, "reopen "+name, senderStyleIn(t, reopened, "alpha-body-"+name, name).Fg, colors[name])
-		}
+	dark := checkSenderHueIdentity(t, color.Black, names, agents)
+	light := checkSenderHueIdentity(t, color.White, names, agents)
+	for _, name := range names {
+		chatEqual(t, name+" adopts the light palette", light[name] == dark[name], false)
 	}
+}
+
+func checkSenderHueIdentity(t *testing.T, bg color.Color, names, agents []string) map[string]color.Color {
+	t.Helper()
+	h := senderColorFixture(t, bg, names, agents)
+	roomChatOpen(h, "alpha")
+	colors := distinctRoomSenderColors(t, h, names)
+	for _, name := range names {
+		checkSenderLegend(t, h, name, colors[name])
+	}
+	h.input(chatKey('g', tea.ModCtrl))
+	for _, name := range names {
+		checkSenderLegend(t, h, name, colors[name])
+	}
+	h.input(chatKey(tea.KeyEscape, 0))
+	roomChatOpen(h, "beta")
+	checkSenderLegend(t, h, "writer", senderStyleIn(t, h, "beta-body-writer", "writer").Fg)
+	roomChatOpen(h, "alpha")
+	v3ColorEqual(t, "return to alpha restores writer's slot", senderStyleIn(t, h, "alpha-body-writer", "writer").Fg, colors["writer"])
+
+	reversed := slices.Clone(agents)
+	slices.Reverse(reversed)
+	reopened := senderColorFixture(t, bg, names, reversed)
+	roomChatOpen(reopened, "alpha")
+	for _, name := range names {
+		v3ColorEqual(t, "reopen "+name, senderStyleIn(t, reopened, "alpha-body-"+name, name).Fg, colors[name])
+	}
+	return colors
+}
+
+func distinctRoomSenderColors(t *testing.T, h *chatHarness, names []string) map[string]color.Color {
+	t.Helper()
+	seen := map[color.Color]string{}
+	colors := map[string]color.Color{}
+	for _, name := range names {
+		style := senderStyleIn(t, h, "alpha-body-"+name, name)
+		chatEqual(t, name+" has a hue", style.Fg != nil, true)
+		chatEqual(t, name+" is bold", style.Attrs&uv.AttrBold != 0, true)
+		chatEqual(t, name+" shares its hue with", seen[style.Fg], "")
+		seen[style.Fg], colors[name] = name, style.Fg
+	}
+	return colors
 }
 
 func senderColorFixture(t *testing.T, bg color.Color, names, roster []string) *chatHarness {
