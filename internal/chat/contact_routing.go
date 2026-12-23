@@ -246,7 +246,7 @@ func (m *Model) recipientSegments(key viewKey) []hintSegment {
 	if a.homeTagged() {
 		return append(segs, hintSegment{" · ", mutedStyle}, hintSegment{homeScope(a), everyoneStyle})
 	}
-	return append(segs, hintSegment{" · your agents here won't get it", mutedStyle})
+	return segs // that your agents here won't get it is /info's (the design review)
 }
 
 // heldProblem is why the resolved draft is held, or "".

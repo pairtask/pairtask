@@ -39,7 +39,7 @@ func audienceIndex(rows []string) int {
 		}
 	}
 	for i, r := range rows {
-		if strings.HasPrefix(r, "› ") && i > 0 {
+		if strings.HasPrefix(strings.TrimSpace(r), "› ") && i > 0 {
 			return i - 1
 		}
 	}
@@ -94,7 +94,7 @@ func TestChatV3DisplayAudienceLabelsPreserveScope(t *testing.T) {
 		{name: "group", draft: "body", command: `/to ["codex-1","claude-1"]`, want: "to claude-1, codex-1"},
 		{name: "unknown", draft: "body", command: `/to ["unseen"]`, want: "to unseen (not seen: unseen)"},
 		{name: "literal", command: `/to ["agent with spaces"]`, want: "to agent with spaces (not seen: agent with spaces)"},
-		{name: "reply", command: "/reply #7", want: "to codex-1 · replying to codex-1 #7 · Esc cancels"},
+		{name: "reply", command: "/reply #7", want: "to codex-1 · replying to #7 · Esc cancels"},
 		{name: "invalid", draft: "@all @codex-1 body", want: "✗ @all can't be combined with other mentions"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -264,7 +264,8 @@ func (m *Model) infoLines(c protocol.PairingContactView) []string {
 		lines = append(lines, ansi.Strip(m.syncWords(c)), m.departureNote(key))
 	}
 	t := m.contacts.threads[c.IdentityKey]
-	return append(lines, nonEmpty(sharingLine(t, stateOf(c).word == wordSyncCut), reviewGrantsLine(t))...)
+	lines = append(lines, nonEmpty(sharingLine(t, stateOf(c).word == wordSyncCut), reviewGrantsLine(t))...)
+	return append(lines, "this tab writes to "+safe(m.contactLabelOf(key))+" only: your agents here won't get it")
 }
 
 // syncWords is how the machine syncs, as the card said it.

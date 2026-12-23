@@ -7,7 +7,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"charm.land/lipgloss/v2"
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -191,7 +190,7 @@ func (m *Model) contactSegments(key viewKey) []hintSegment {
 	}
 	segs := m.recipientSegments(key)
 	if strings.HasPrefix(segs[0].text, "→ ") { // a recipient, not a reason: the line reads "to …" (§7)
-		segs = append([]hintSegment{{"to ", lipgloss.NewStyle()}, {strings.TrimPrefix(segs[0].text, "→ "), segs[0].style}}, segs[1:]...)
+		segs = append([]hintSegment{{"to ", mutedStyle}, {strings.TrimPrefix(segs[0].text, "→ "), segs[0].style}}, segs[1:]...)
 	}
 	return append(segs, m.departureSegment(key))
 }

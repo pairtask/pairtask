@@ -23,7 +23,7 @@ func (m *Model) hintSegments() []hintSegment {
 	key := m.conv.selected
 	switch {
 	case m.compose.cmd != nil:
-		return []hintSegment{{m.commandHint(), titleStyle}}
+		return commandSegments(m.commandHint(), m.innerWidth())
 	case key.isContact():
 		return m.contactSegments(key)
 	case key.isSpace():
@@ -34,6 +34,23 @@ func (m *Model) hintSegments() []hintSegment {
 		return []hintSegment{{"✗ " + a.err, blockedStyle}}
 	}
 	return append(m.audienceSegments(a), hintSegment{m.audienceNotes(a), mutedStyle})
+}
+
+// commandSegments is the command line's hint (§7): the command and its
+// arguments in ink, the keys muted, whole parts dropped from the right
+// until it fits.
+func commandSegments(hint string, width int) []hintSegment {
+	parts := strings.Split(hint, " · ")
+	segs := []hintSegment{{parts[0], lipgloss.NewStyle()}}
+	used := ansi.StringWidth(parts[0])
+	for _, p := range parts[1:] {
+		if used+3+ansi.StringWidth(p) > width {
+			break
+		}
+		segs = append(segs, hintSegment{" · " + p, mutedStyle})
+		used += 3 + ansi.StringWidth(p)
+	}
+	return segs
 }
 
 // blockedStyle is why a draft can't be sent, in place of the to line (§7).

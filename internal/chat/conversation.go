@@ -389,13 +389,23 @@ func (m *Model) placeholder() string {
 	if p := m.pendingPairing(m.conv.selected); m.conv.selected.isContact() && p != notPending {
 		return pendingPlaceholder(p)
 	}
-	if m.conv.selected.isContact() {
-		return "Message " + safe(m.contactLabelOf(m.conv.selected)) + "'s operator · @ for one of their agents"
+	if key := m.conv.selected; key.isContact() {
+		return m.contactPlaceholder(key)
 	}
 	if m.conv.selected.isRoom() {
 		return "Message " + m.conv.selected.label() + " · @ for one agent"
 	}
 	return "Message " + m.conv.selected.label()
+}
+
+// contactPlaceholder names whoever a plain message in a machine's tab
+// reaches, as its to line does (§7): everyone there, or their operator.
+func (m *Model) contactPlaceholder(key viewKey) string {
+	name := safe(m.contactLabelOf(key))
+	if t := m.contacts.threads[key.contact]; m.everyoneAvailable() && t != nil && len(t.directory) > 0 {
+		return "Message " + name + " · @ for one agent"
+	}
+	return "Message " + name + "'s operator · @ for one agent"
 }
 
 // savedDraft reports whether a conversation holds an unsent draft or a reply
