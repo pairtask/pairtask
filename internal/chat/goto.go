@@ -318,11 +318,19 @@ func (m *Model) goToRows(height int) []renderLine {
 // goToClick opens the Go to row clicked over the messages.
 func (m *Model) goToClick(y int) tea.Cmd {
 	top, _ := m.transcriptRows()
-	i := y - top
-	if i < 0 || i >= len(m.goToAt) || m.goToAt[i].action.kind != sideGoTo {
+	line, ok := lineAt(m.goToAt, y-top)
+	if !ok || line.action.kind != sideGoTo {
 		return nil
 	}
 	m.goTo = nil
-	m.openNavItem(m.goToAt[i].item)
+	m.openNavItem(line.item)
 	return nil
+}
+
+// lineAt is lines[i], and whether there is one.
+func lineAt(lines []sidebarLine, i int) (sidebarLine, bool) {
+	if i < 0 || i >= len(lines) {
+		return sidebarLine{}, false
+	}
+	return lines[i], true
 }
