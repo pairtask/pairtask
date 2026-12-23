@@ -120,15 +120,26 @@ def verify(api, repo, n, sha, run_id):
     """Raises unless this run may publish vN now: N is the latest plus one,
     the commit descends from it, and nothing called vN exists but this run's
     own draft, on this commit."""
+    _next_after_latest(api, repo, n, sha)
+    tag = "v%d" % n
+    for r in api.releases(repo):
+        if r.get("tag_name") == tag:
+            _own_draft(r, tag, sha, run_id)
+    _tag_free_or_ours(api, repo, tag, sha)
+
+
+def _next_after_latest(api, repo, n, sha):
+    """Raises unless n is the latest published number plus one and sha
+    comes after that release."""
     latest, base = _published_base(api, repo)
     if n != latest + 1:
         raise ApiError("v%d isn't next: the latest release is v%d" % (n, latest))
     if api.compare(repo, base, sha) != "ahead":
         raise ApiError("%s doesn't descend from v%d" % (sha, latest))
-    tag = "v%d" % n
-    for r in api.releases(repo):
-        if r.get("tag_name") == tag:
-            _own_draft(r, tag, sha, run_id)
+
+
+def _tag_free_or_ours(api, repo, tag, sha):
+    """Raises when tag exists on another commit."""
     at = api.tag_commit(repo, tag)
     if at is not None and at != sha:
         raise ApiError("the tag %s names %s, not %s" % (tag, at, sha))
@@ -154,25 +165,45 @@ def _own_view(tag, answer, sha, run_id):
     _own_draft(dict(draft=view.get("isDraft"), prerelease=view.get("isPrerelease"), body=view.get("body")), tag, sha, run_id)
 
 
+class Run:
+    """This workflow run: its repository, commit and ID."""
+
+    def __init__(self, env):
+        self.repo, self.sha, self.id = env["GITHUB_REPOSITORY"], env["GITHUB_SHA"], env["GITHUB_RUN_ID"]
+
+    def allocate(self):
+        n = allocate(Api(), self.repo, self.sha)
+        if n is not None:
+            print(n)
+
+    def verify(self, number):
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", number):
+            raise UsageError()
+        verify(Api(), self.repo, int(number), self.sha, self.id)
+
+    def draft(self, tag):
+        _own_view(tag, sys.stdin.read(), self.sha, self.id)
+
+
+class UsageError(Exception):
+    """The command line names no command this script has."""
+
+
 def main(argv):
-    repo, sha, run_id = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"]
+    run = Run(os.environ)
+    commands = {("allocate", 0): run.allocate, ("verify", 1): run.verify, ("draft", 1): run.draft}
     try:
-        if len(argv) == 3 and argv[1] == "draft":
-            _own_view(argv[2], sys.stdin.read(), sha, run_id)
-            return 0
-        if argv[1:] == ["allocate"]:
-            n = allocate(Api(), repo, sha)
-            if n is not None:
-                print(n)
-            return 0
-        if len(argv) == 3 and argv[1] == "verify" and re.fullmatch(r"[1-9][0-9]{0,8}", argv[2]):
-            verify(Api(), repo, int(argv[2]), sha, run_id)
-            return 0
+        command = commands.get((argv[1], len(argv) - 2)) if len(argv) > 1 else None
+        if command is None:
+            raise UsageError()
+        command(*argv[2:])
+        return 0
     except ApiError as e:
         print("release_number: %s" % e, file=sys.stderr)
         return 1
-    print("usage: release_number.py allocate | verify N", file=sys.stderr)
-    return 2
+    except UsageError:
+        print("usage: release_number.py allocate | verify N | draft TAG", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
