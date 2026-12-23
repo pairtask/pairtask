@@ -49,7 +49,8 @@ FAKE_GH = textwrap.dedent('''\
         answer("notes", "Generated notes", "")
     elif args[:2] == ["release", "view"]:
         release = state["releases"].get(args[2])
-        answer("release", None if release is None else ("true" if release["draft"] else "false"), "release not found")
+        answer("release", None if release is None else release, "release not found",
+               lambda r: {"isDraft": r["draft"], "isPrerelease": False, "body": r.get("body")})
     elif args[0] == "api" and "/git/ref/tags/" in args[1]:
         answer("tag", tag_sha(args[1].rsplit("/", 1)[1]), "gh: Not Found (HTTP 404)", lambda v: {"object": {"sha": v}})
     elif args[0] == "api" and "/commits/refs/tags/" in args[1]:
