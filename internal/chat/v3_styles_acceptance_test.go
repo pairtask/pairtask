@@ -39,35 +39,29 @@ func v3ColorEqual(t *testing.T, label string, got, want color.Color) {
 	chatEqual(t, label, color.NRGBAModel.Convert(got), color.NRGBAModel.Convert(want))
 }
 
+// The top line is text on the terminal's own background, no band (§4).
 func TestChatV3StylesHeaderBandSpansEveryCell(t *testing.T) {
 	h := v3DisplayHarness(t, false)
 	row := strings.Split(h.m.View().Content, "\n")[0]
 	cells := v3StyledRow(row).Lines[0]
-	chatEqual(t, "header band width", len(cells), 120)
-	first := cells[0].Style
-	if first.Bg == nil {
-		t.Fatal("header has no background band")
-	}
+	chatEqual(t, "top line width", len(cells), 120)
+	first := cells[1].Style // a cell in from the pane's edge (§4)
 	chatEqual(t, "title is bold", first.Attrs&uv.AttrBold != 0, true)
-	formattingReadableStyle(t, "header", first)
 	for _, cell := range cells {
-		v3ColorEqual(t, "continuous header background", cell.Style.Bg, first.Bg) // words on it may be dim (#673)
+		formattingOnTerminal(t, "top line", cell.Style)
 	}
 }
 
 func TestChatV3StylesAudienceUsesBroadcastAndErrorColors(t *testing.T) {
 	h := v3DisplayHarness(t, false)
-	warning := v3StyleAt(t, v3AudienceRow(t, h), "to everyone")
+	warning := v3StyleAt(t, v3AudienceRow(t, h), "everyone")
 	ack := v3StyleAt(t, gutterRow(t, h), gutterBar)
 	v3ColorEqual(t, "broadcast uses warning colour", warning.Fg, ack.Fg)
 	chatEqual(t, "broadcast warning is bold", warning.Attrs&uv.AttrBold != 0, true)
 	v2Type(h, "@all @codex-1 body")
 	invalid := v3StyleAt(t, v3AudienceRow(t, h), "✗")
-	if invalid.Fg == nil {
-		t.Fatal("blocking reason has no error colour")
-	}
-	errorColor := color.NRGBAModel.Convert(invalid.Fg).(color.NRGBA)
-	chatEqual(t, "blocking reason remains red", errorColor.R > errorColor.G && errorColor.R > errorColor.B, true)
+	// Why a draft can't be sent takes the to line's place, in gold (§7).
+	v3ColorEqual(t, "blocking reason is gold", invalid.Fg, ack.Fg)
 }
 
 func TestChatV3StylesDirectAndReplyMatchSenderColor(t *testing.T) {
@@ -94,6 +88,10 @@ func TestChatV3StylesCommandLabelIsDistinctFromAudience(t *testing.T) {
 	h := v3DisplayHarness(t, false)
 	h.input(chatKey('k', tea.ModCtrl))
 	style := v3StyleAt(t, v3AudienceRow(t, h), "command")
-	chatEqual(t, "command label is bold", style.Attrs&uv.AttrBold != 0, true)
+	// The command in ink, its keys muted (the design review of #736).
 	chatEqual(t, "command uses default foreground", style.Fg == nil, true)
+	keys := v3StyleAt(t, v3AudienceRow(t, h), "Enter runs")
+	if keys.Fg == nil {
+		t.Fatal("the command line's keys aren't muted")
+	}
 }

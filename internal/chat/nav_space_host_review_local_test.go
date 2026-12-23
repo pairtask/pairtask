@@ -4,6 +4,8 @@ import (
 	"image/color"
 	"strconv"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 	"testing"
 	"time"
 
@@ -30,7 +32,14 @@ func TestNavSpaceManagedAgentJumpSelectsHostBand(t *testing.T) {
 		}
 	}
 	chatEqual(t, "selected host", selected, carolKey)
-	host := v3StyleAt(t, formattingRow(t, h, "carol-mac"), "carol-mac")
+	var row string
+	for _, r := range strings.Split(h.m.View().Content, "\n")[1:] { // the sidebar's row, not the top line (§4)
+		if strings.Contains(ansi.Strip(r), "carol-mac") {
+			row = r
+			break
+		}
+	}
+	host := v3StyleAt(t, row, "carol-mac")
 	v3ColorEqual(t, "space host primary selected band", host.Bg, color.NRGBA{R: 0x31, G: 0x33, B: 0x37, A: 255}) // sel (§1)
 }
 

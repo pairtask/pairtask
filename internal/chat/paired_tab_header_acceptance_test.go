@@ -23,7 +23,7 @@ func TestPairedTabHeaderAcceptanceChoosingOrDelimiterCommitsPreview(t *testing.T
 			} else {
 				v2Type(h, " ")
 			}
-			v3Contains(t, h.m.State().Hint, "remote-a@Office")
+			v3Contains(t, h.m.State().Hint, "to remote-a · Office")
 			if strings.Contains(strings.ToLower(h.m.State().Hint), "editing") {
 				t.Fatal("committed mention still described as editing")
 			}
@@ -50,7 +50,7 @@ func TestPairedTabHeaderAcceptancePasteKeepsExistingRoutingAndValidation(t *test
 	h, _ := pairedTabHarness(t)
 	h.input(tea.PasteMsg{Content: "@remote-a literal text"})
 	chatEqual(t, "paste never opens a recipient picker", h.m.State().Picker == nil, true)
-	v3Contains(t, h.m.State().Hint, "remote-a@Office")
+	v3Contains(t, h.m.State().Hint, "to remote-a · Office")
 	h.input(chatKey(tea.KeyEnter, 0)) // existing pasted-draft confirmation
 	if h.m.State().InFlight == 0 {
 		h.input(chatKey('y', tea.ModCtrl))

@@ -83,7 +83,7 @@ func TestRoomTagKeepsTheRoomsAudience(t *testing.T) {
 // The hint line reads the tag by the machine's name, never its key.
 func TestRoomTagHintReadsByMachineName(t *testing.T) {
 	m := tagModel(worker("home"))
-	text := m.audienceText(sent(t, m, "@worker@home please look"))
+	text := plainSegments(m.audienceSegments(sent(t, m, "@worker@home please look")))
 	if !strings.HasSuffix(text, " · addressed @worker@home") {
 		t.Fatalf("hint %q", text)
 	}

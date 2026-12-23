@@ -371,7 +371,7 @@ func (v *view) protected() bool {
 // freshComposer is a new draft sized to the window, with the view's placeholder.
 func (m *Model) freshComposer() composer {
 	c := newComposer()
-	c.setWidth(m.editorWidth(m.width >= boxMinWidth))
+	c.setWidth(m.editorWidth())
 	c.editor.Placeholder = m.placeholder()
 	return c
 }
@@ -381,21 +381,31 @@ func (m *Model) placeholder() string {
 		return "Agents only · /rooms to see your rooms"
 	}
 	if m.conv.selected.common() {
-		return "Message everyone · @agent for one · / for commands"
+		return "Message everyone · @ for one agent" // §7: the footer has the commands
 	}
 	if m.conv.selected.isSpace() {
-		return "Message agents in this space: type @ to pick · /agents lists them · / for commands"
+		return "Message agents in this space · @ to pick one"
 	}
 	if p := m.pendingPairing(m.conv.selected); m.conv.selected.isContact() && p != notPending {
 		return pendingPlaceholder(p)
 	}
-	if m.conv.selected.isContact() {
-		return "Message " + safe(m.contactLabelOf(m.conv.selected)) + "'s operator · @agent for theirs · / for commands"
+	if key := m.conv.selected; key.isContact() {
+		return m.contactPlaceholder(key)
 	}
 	if m.conv.selected.isRoom() {
-		return "Message " + m.conv.selected.label() + " · / for commands · @ to tag"
+		return "Message " + m.conv.selected.label() + " · @ to mention an agent" // it goes to the room either way
 	}
-	return "Message " + m.conv.selected.label() + " · / for commands"
+	return "Message " + m.conv.selected.label()
+}
+
+// contactPlaceholder names whoever a plain message in a machine's tab
+// reaches, as its to line does (§7): everyone there, or their operator.
+func (m *Model) contactPlaceholder(key viewKey) string {
+	name := safe(m.contactLabelOf(key))
+	if t := m.contacts.threads[key.contact]; m.everyoneAvailable() && t != nil && len(t.directory) > 0 {
+		return "Message " + name + " · @ to mention an agent" // everyone there gets it either way
+	}
+	return "Message " + name + "'s operator · @ for one agent"
 }
 
 // savedDraft reports whether a conversation holds an unsent draft or a reply

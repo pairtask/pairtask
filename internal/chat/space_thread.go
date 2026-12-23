@@ -2,7 +2,6 @@ package chat
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -45,19 +44,13 @@ func (m *Model) spaceView(height int) []renderLine {
 	if problem != "" {
 		return plainRows(m.spaceCard(height))
 	}
-	id := m.conv.selected.spaceID
-	t, _ := m.spaceTab(id)
-	head := []renderLine{
-		{text: titleStyle.Render(safe(m.spaceTitle(id))) + mutedStyle.Render(" · "+spaceStateLine(t.status)+" · "+plural(len(machines), "other machine")+" · /agents lists who's here")},
-		{text: ruleStyle.Render(strings.Repeat(rule, m.transcriptWidth()))},
-	}
-	body := m.spaceRowLines(m.spaceRows(machines))
+	body := m.spaceRowLines(m.spaceRows(machines)) // its name and machines are the top line's (§4)
 	if len(body) == 0 {
 		body = []renderLine{{text: mutedStyle.Render("No messages with this space's machines yet. Type @ to pick an agent.")}}
 	} else {
 		body = append(body, renderLine{}) // a row between the last message and the composer, as in All
 	}
-	return append(head, m.spaceWindow(body, max(0, height-len(head)))...)
+	return m.spaceWindow(body, height)
 }
 
 // spaceWindow is room lines of the conversation, scrolled up by the tab's

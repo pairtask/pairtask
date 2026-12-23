@@ -80,7 +80,7 @@ func boolInt(b bool) int {
 
 func TestRoomAckAllInARoomTabAcknowledgesOnlyThatRoom(t *testing.T) {
 	h := roomAckHarness(t, true)
-	v3Contains(t, ansi.Strip(h.m.View().Content), "!2 to ack here · /ack all")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "!2 wait for your ack here · /ack all")
 	v2Command(h, "/ack all")
 	status := h.take(protocol.TypeOperatorInboxStatus)
 	usage := roomAckStatus()
@@ -138,9 +138,9 @@ func TestRoomAckPickerSaysOnlyThisRoom(t *testing.T) {
 // shows waiting (#673), never the whole inbox.
 func TestRoomAckBandCountsTheTabBeforeTheBrokerCountedTheRoom(t *testing.T) {
 	h := roomAckChat(t, true, false)
-	v3Contains(t, ansi.Strip(h.m.View().Content), "!2 to ack here · /ack all")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "!2 wait for your ack here · /ack all")
 	roomChatOpen(h, "beta")
-	v3Contains(t, ansi.Strip(h.m.View().Content), "!1 to ack here · /ack all")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "!1 wait for your ack here · /ack all")
 }
 
 func TestRoomAckPickerOnAnOlderBrokerSaysAllIsNotAvailableHere(t *testing.T) {
