@@ -84,6 +84,18 @@ func (m *Model) screen() string {
 		return fitLines("terminal too small", m.width)
 	}
 	l := m.layout()
+	rows := append(m.topRows(l), rowTexts(m.mainArea(l))...)
+	rows = append(rows, m.bottomRows(l)...)
+	screen := fitLines(strings.Join(rows, "\n"), m.width)
+	if !m.sidebarShown() {
+		return m.withSelection(screen)
+	}
+	return m.withSelection(strings.Join(m.withSidebar(strings.Split(screen, "\n")), "\n"))
+}
+
+// topRows are the top line, the bar, the agent's status row and the rule,
+// as the layout gave them rows.
+func (m *Model) topRows(l frameLayout) []string {
 	var rows []string
 	if l.header {
 		rows = append(rows, m.inset(m.titleBand()))
@@ -97,8 +109,13 @@ func (m *Model) screen() string {
 	if l.divider {
 		rows = append(rows, m.rule())
 	}
-	rows = append(rows, rowTexts(m.mainArea(l))...)
-	rows = append(rows, m.noticeRows(l.noticeOver + l.notice)[l.noticeOver:]...)
+	return rows
+}
+
+// bottomRows are the notice's own rows, the composer's rule, the to line,
+// the text, the picker and the footer.
+func (m *Model) bottomRows(l frameLayout) []string {
+	rows := m.noticeRows(l.noticeOver + l.notice)[l.noticeOver:]
 	if l.composerRule {
 		rows = append(rows, m.rule())
 	}
@@ -107,12 +124,7 @@ func (m *Model) screen() string {
 		rows = append(rows, m.inset(row))
 	}
 	rows = append(rows, m.pickerRows(l)...)
-	rows = append(rows, m.inset(m.footer()))
-	screen := fitLines(strings.Join(rows, "\n"), m.width)
-	if !m.sidebarShown() {
-		return m.withSelection(screen)
-	}
-	return m.withSelection(strings.Join(m.withSidebar(strings.Split(screen, "\n")), "\n"))
+	return append(rows, m.inset(m.footer()))
 }
 
 // inset is a row of the frame one cell in from the pane's edge (§4, §7);
@@ -154,22 +166,16 @@ func (m *Model) layout() frameLayout {
 	return l
 }
 
-// withNotice puts the notice's rows at the bottom of the main area: over
-// blank rows, so nothing moves when it comes or goes, else pushing the
-// area up, so nothing it shows is hidden.
-// The rows are the ones a selection reads too, so a copy takes what is shown.
+// withNotice puts the notice's row over the main area's last row, the
+// blank one the layout found under the newest messages, so nothing moves
+// when it comes or goes. The rows are the ones a selection reads too, so a
+// copy takes what is shown.
 func withNotice(main []renderLine, notice []string) []renderLine {
 	n := len(notice)
 	if n == 0 || len(main) < n {
 		return main
 	}
-	rows := plainRows(notice)
-	for _, row := range main[len(main)-n:] {
-		if strings.TrimSpace(ansi.Strip(row.text)) != "" {
-			return append(slices.Clip(main[n:]), rows...)
-		}
-	}
-	return append(slices.Clip(main[:len(main)-n]), rows...)
+	return append(slices.Clip(main[:len(main)-n]), plainRows(notice)...)
 }
 
 // layoutNotice places the chat's notice (§5). With room to spare it sits
@@ -181,8 +187,8 @@ func (m *Model) layoutNotice(l *frameLayout) {
 		return
 	}
 	n := min(noticeMax, len(m.noticeLines(text)))
-	if l.transcript >= roomyTranscript && m.atNewest() {
-		l.noticeOver, n = 1, n-1 // its first row over the blank one under the messages; the rest take rows
+	if l.transcript-(n-1) >= roomyTranscript && m.atNewest() {
+		l.noticeOver, n = 1, n-1 // its first row over the blank one under the messages, which stays there; the rest take rows
 	}
 	l.notice = min(n, max(0, l.transcript-entryRows))
 	l.transcript -= l.notice
@@ -201,9 +207,11 @@ func (m *Model) atNewest() bool {
 		return false
 	case key.isContact():
 		t := m.contacts.threads[key.contact]
-		return (t == nil || t.offset == 0) && len(m.cardLines(key)) == 0 // an action card sits under the blank row
+		lines := m.tabLines(key).lines // with its action cards
+		return t != nil && t.offset == 0 && len(lines) > 0 && lines[len(lines)-1].text == ""
 	case key.isSpace():
-		return m.spaceTabs.offset == 0
+		machines, problem := m.spaceMachines()
+		return m.spaceTabs.offset == 0 && problem == "" && len(m.spaceRows(machines)) > 0 // a card has no blank row under it
 	}
 	return m.view.following
 }
