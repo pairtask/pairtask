@@ -184,10 +184,12 @@ func (m *Model) windowSidebar(list []sidebarLine, height int) []sidebarLine {
 	return append(slices.Clone(list[start:start+shown]), more)
 }
 
-// openLine is the open conversation's row in list, or 0.
+// openLine is the open conversation's own row in list, or 0: the row drawn
+// as open, not another that opens the same conversation (a roster machine
+// opens its space).
 func (m *Model) openLine(list []sidebarLine) int {
 	for i, l := range list {
-		if l.action.kind == sideOpen && l.action.key == m.conv.selected {
+		if l.action.kind == sideOpen && l.item.view.Selected {
 			return i
 		}
 	}

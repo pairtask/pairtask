@@ -46,13 +46,19 @@ func TestChatDesignTopLineNamesOpenConversation(t *testing.T) {
 	}
 }
 
+// designChromeHasAction: the command ends the top line, or, without the
+// sidebar, comes before Go to's cue at the right (§8).
+func designChromeHasAction(head, action string) bool {
+	return strings.HasSuffix(head, action) || strings.Contains(head, action+"   ")
+}
+
 func designChromeCheckTitle(t *testing.T, rows []string, title, action string) {
 	t.Helper()
 	head := strings.TrimSpace(rows[0])
 	if !strings.HasPrefix(head, title) {
 		t.Errorf("top line = %q, want title %q", head, title)
 	}
-	if action != "" && !strings.HasSuffix(head, action) && !strings.Contains(head, action+"   ") { // narrow: Go to's cue is at the right (§8)
+	if action != "" && !designChromeHasAction(head, action) {
 		t.Errorf("top line = %q, want action %q", head, action)
 	}
 	if strings.Contains(strings.Join(rows, "\n"), "pairtask operator chat") {
