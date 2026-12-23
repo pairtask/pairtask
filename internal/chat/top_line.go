@@ -1,0 +1,168 @@
+package chat
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+// The top line (the chat design of 2026-12-22, §4): one line at the top of
+// the pane for every kind of conversation. Its name bold, three spaces, its
+// facts muted, a command muted at the right. Something that needs action
+// replaces the facts, in gold. No band: the terminal's own background.
+
+// topLine is what the top line says.
+type topLine struct {
+	name, facts, cmd string
+	alert            bool // the facts are something to act on
+}
+
+// titleBand is the open conversation's top line.
+func (m *Model) titleBand() string {
+	return m.topLine().render(m.width)
+}
+
+// render fits the line to width: the facts are cut with "…" first, then
+// the command goes, never the name.
+func (t topLine) render(width int) string {
+	name := ansi.Truncate(titleStyle.Render(t.name), width, "…")
+	rest := width - ansi.StringWidth(name)
+	cmd := mutedStyle.Render(t.cmd)
+	if t.cmd == "" || rest-ansi.StringWidth(cmd)-2 < min(8, ansi.StringWidth(t.facts)+3) {
+		cmd = "" // too narrow for it beside the facts
+	}
+	room := rest - ansi.StringWidth(cmd)
+	if cmd != "" {
+		room -= 2
+	}
+	facts := t.factsPart(room)
+	gap := width - ansi.StringWidth(name) - ansi.StringWidth(facts) - ansi.StringWidth(cmd)
+	return name + facts + strings.Repeat(" ", max(0, gap)) + cmd
+}
+
+// factsPart is "   facts" in its colour, cut to room cells.
+func (t topLine) factsPart(room int) string {
+	if t.facts == "" || room < 5 {
+		return ""
+	}
+	style := mutedStyle
+	if t.alert {
+		style = goldStyle
+	}
+	return ansi.Truncate("   "+style.Render(t.facts), room, "…")
+}
+
+// topLine is the open conversation's name, facts and command (§4).
+func (m *Model) topLine() topLine {
+	key := m.conv.selected
+	switch {
+	case key.common():
+		return topLine{name: "All", facts: "every room and direct message"}
+	case key.isHosted():
+		return m.hostedTop(key)
+	case key.isRoom():
+		return m.roomTop(key)
+	case key.isContact():
+		return m.machineTop(key)
+	case key.isSpace():
+		return m.spaceTop(key)
+	case key.agent() != "":
+		return topLine{name: safe(key.agent()), cmd: "/agents"} // its declared status is the row under the line
+	}
+	name := m.conversationView(key).Label
+	if name == "" {
+		name = viewID(key)
+	}
+	return topLine{name: safe(name)}
+}
+
+// roomTop is a room's: its members, one elsewhere as "agent · machine".
+func (m *Model) roomTop(key viewKey) topLine {
+	return topLine{name: "# " + safe(key.room), facts: strings.Join(m.roomMemberNames(m.roomInfo(key.room)), ", "), cmd: "/rooms"}
+}
+
+// hostedTop is a room on a paired machine's: that machine, gold while its
+// sync is cut.
+func (m *Model) hostedTop(key viewKey) topLine {
+	host, cut := m.roomHost(key)
+	t := topLine{name: "# " + safe(key.room), facts: strings.TrimPrefix(host, "@")}
+	if cut {
+		t.facts, t.alert = t.facts+" · sync cut", true
+	}
+	return t
+}
+
+// machineTop is a paired machine's: connected, who shares what, or the one
+// thing to act on.
+func (m *Model) machineTop(key viewKey) topLine {
+	t := topLine{name: safe(m.contactLabelOf(key)), cmd: "/info"}
+	c, ok := m.contact(key.contact)
+	if !ok {
+		return t
+	}
+	if alert := machineAlert(c); alert != "" {
+		t.facts, t.alert = alert, true
+		return t
+	}
+	t.facts = m.linkWords(c)
+	if th := m.contacts.threads[key.contact]; th != nil && th.loaded {
+		t.facts += " · they share " + agentNames(th.directory, "no agents") + " · you share " + agentNames(th.shared, "none")
+	}
+	return t
+}
+
+// machineAlert is what needs action on a paired machine, or "".
+func machineAlert(c protocol.PairingContactView) string {
+	switch {
+	case unpairedHere(c):
+		return "unpaired"
+	case pauseNoteOf(c) != "":
+		return pauseNoteOf(c)
+	case stateOf(c).word == wordSyncCut:
+		return cutSince(c)
+	}
+	return ""
+}
+
+// cutSince is "sync cut since 14:20", or "sync cut" when it isn't known.
+func cutSince(c protocol.PairingContactView) string {
+	if s := c.Summary; s != nil && s.Sync.FailingSince != nil {
+		return "sync cut since " + s.Sync.FailingSince.Local().Format("15:04")
+	}
+	return "sync cut"
+}
+
+// linkWords is how messages travel now: at once over a live link, or at
+// a sync, as this tab's last read of the thread says.
+func (m *Model) linkWords(c protocol.PairingContactView) string {
+	t := m.contacts.threads[c.IdentityKey]
+	switch {
+	case !c.Confirmed:
+		return "confirming: they haven't confirmed yet"
+	case t != nil && t.loaded && t.sync.Live:
+		return "connected"
+	case t != nil && t.loaded && t.sync.Dials:
+		return "this side dials"
+	}
+	return "messages leave at the next sync"
+}
+
+// spaceTop is a space's: how many other machines, how many connected.
+func (m *Model) spaceTop(key viewKey) topLine {
+	t := topLine{name: strings.TrimPrefix(m.spaceTitle(key.spaceID), "Team space · "), cmd: "/agents"}
+	machines, problem := m.spaceMachines()
+	if problem != "" {
+		t.facts, t.alert = problem, true
+		return t
+	}
+	online := 0
+	for _, s := range machines {
+		if s.online {
+			online++
+		}
+	}
+	t.facts = plural(len(machines), "other machine") + ", " + strconv.Itoa(online) + " connected"
+	return t
+}

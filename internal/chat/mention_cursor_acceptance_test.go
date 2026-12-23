@@ -181,8 +181,7 @@ func TestMentionCursorEditsEarlierTagWithoutOfferingOtherRecipients(t *testing.T
 	if strings.Contains(h.m.State().Hint, "editing") {
 		t.Fatal("completed recipient is still marked as being edited")
 	}
-	v3Contains(t, h.m.State().Hint, "remote-a@Office")
-	v3Contains(t, h.m.State().Hint, "home-a@Office")
+	v3Contains(t, h.m.State().Hint, "to remote-a, home-a · Office") // §7
 }
 
 func TestMentionCursorLiteralIDCannotDiscardTheSuffix(t *testing.T) {

@@ -19,7 +19,9 @@ func TestContactLiveAcceptanceNonDialingContactUpdatesOnLinkEvents(t *testing.T)
 	page.ContactPage.Sync.Live = false
 	h.reply(req, page)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
-	v3Contains(t, h.m.State().Hint, "leaves when they next sync")
+	// How messages leave is the top line's (the chat design, §4).
+	top := func() string { return strings.Split(ansi.Strip(h.m.View().Content), "\n")[0] }
+	v3Contains(t, top(), "messages leave at the next sync")
 	for i, live := range []bool{true, false} {
 		h.wire.in <- protocol.Message{Type: protocol.TypeEvent, Event: &protocol.SessionEvent{
 			Kind: protocol.EventContactMessagesChanged, ContactKey: key, Watermark: protocol.Watermark{Epoch: "epoch", Revision: uint64(i + 2)},
@@ -30,13 +32,12 @@ func TestContactLiveAcceptanceNonDialingContactUpdatesOnLinkEvents(t *testing.T)
 		page.ContactPage.Sync.Live = live
 		h.reply(req, page)
 		h.await(func() bool { return h.m.State().InFlight == 0 })
-		view := ansi.Strip(h.m.View().Content)
 		if live {
-			v3Contains(t, h.m.State().Hint, "sent at once")
-			v3Contains(t, view, "connected: messages leave at once, both ways")
+			v3Contains(t, top(), "Home Mac   connected")
+			v3Contains(t, contactInfo(h), "sent at once")
 		} else {
-			v3Contains(t, h.m.State().Hint, "leaves when they next sync")
-			if strings.Contains(view, "connected: messages leave at once") {
+			v3Contains(t, top(), "messages leave at the next sync")
+			if strings.Contains(top(), "connected") {
 				t.Fatal("closed link still shown as connected")
 			}
 		}

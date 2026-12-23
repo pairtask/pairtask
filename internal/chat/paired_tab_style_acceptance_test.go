@@ -23,16 +23,14 @@ func TestPairedTabStyleAcceptanceRecipientsMatchLocalAudienceEmphasis(t *testing
 			row := v3AudienceRow(t, h)
 			who := "Office's operator"
 			if draft != "" {
-				who = "reviewer@Office"
+				who = "reviewer"
 			}
+			// Gold is only for everyone (§7): one recipient is ink.
 			recipient := v3StyleAt(t, row, who)
-			v3ColorEqual(t, "paired recipient uses local audience colour", recipient.Fg, warning.Fg)
-			chatEqual(t, "paired audience remains bold", recipient.Attrs&uv.AttrBold != 0, true)
-			departure := "leaves when they next sync"
-			if strings.Contains(h.m.State().Hint, "sent at once") {
-				departure = "sent at once"
+			if recipient.Fg != nil && reflect.DeepEqual(recipient.Fg, warning.Fg) {
+				t.Fatal("a single recipient reads as everyone")
 			}
-			for _, text := range []string{"your agents here won't get it", departure} {
+			for _, text := range []string{"your agents here won't get it"} {
 				quiet := v3StyleAt(t, row, text)
 				if reflect.DeepEqual(quiet, recipient) {
 					t.Fatalf("guidance %q has the same emphasis as the recipient", text)
@@ -106,7 +104,7 @@ func TestPairedTabStyleAcceptanceMonochromeAndNarrowKeepMeaningWithoutMutation(t
 		h.input(tea.WindowSizeMsg{Width: width, Height: 36})
 		v2FrameFits(t, h, width, 36)
 		view := ansi.Strip(h.m.View().Content)
-		v3Contains(t, view, "⇄ remote")
+		v3Contains(t, view, "remote")
 		v3Contains(t, view, gutterBar) // the bar means it without colour
 		v3Contains(t, view, "MESSAGE 13")
 		chatEqual(t, "render never queues human acknowledgment", len(h.m.State().QueuedAcks), 0)

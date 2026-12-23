@@ -22,8 +22,8 @@ func TestContactDestinationAcceptanceNamedTabShowsDialAddress(t *testing.T) {
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	view := ansi.Strip(h.m.View().Content)
 	v3Contains(t, view, "My host")
-	v3Contains(t, view, "192.168.1.32:7445")
-	if strings.Contains(view, "connected: messages leave at once") {
+	if strings.Contains(view, "connected") {
 		t.Fatal("a dialable address alone was shown as a live connection")
 	}
+	v3Contains(t, contactInfo(h), "192.168.1.32:7445")
 }

@@ -29,18 +29,34 @@ func v3DisplayHarness(t *testing.T, partial bool) *chatHarness {
 	return h
 }
 
-func isAudienceRow(row string) bool {
-	return strings.HasPrefix(row, "── ") || strings.HasPrefix(row, "╭─ ")
+// audienceIndex is the to line's row among the stripped rows (§7): the row
+// under the composer's rule, or, in a frame too small for the rule, the
+// row above the prompt; -1 when there is neither.
+func audienceIndex(rows []string) int {
+	for i := len(rows) - 1; i > 0; i-- {
+		if r := strings.TrimSpace(rows[i-1]); r != "" && strings.Trim(r, "─") == "" {
+			return i
+		}
+	}
+	for i, r := range rows {
+		if strings.HasPrefix(r, "› ") && i > 0 {
+			return i - 1
+		}
+	}
+	return -1
 }
 
 func v3AudienceRow(t *testing.T, h *chatHarness) string {
 	t.Helper()
-	for _, row := range strings.Split(h.m.View().Content, "\n") {
-		if isAudienceRow(ansi.Strip(row)) {
-			return row
-		}
+	rows := strings.Split(h.m.View().Content, "\n")
+	stripped := make([]string, len(rows))
+	for i, row := range rows {
+		stripped[i] = ansi.Strip(row)
 	}
-	t.Fatalf("audience divider missing: %q", h.m.View().Content)
+	if i := audienceIndex(stripped); i >= 0 {
+		return rows[i]
+	}
+	t.Fatalf("audience line missing: %q", h.m.View().Content)
 	return ""
 }
 
@@ -55,17 +71,17 @@ func TestChatV3DisplayHeaderAndDividersFrameTranscriptAndDraft(t *testing.T) {
 	h := v3DisplayHarness(t, false)
 	v2Type(h, "draft remains here")
 	rows := strings.Split(ansi.Strip(h.m.View().Content), "\n")
-	v3Contains(t, rows[0], "All   every room and direct message") // the band names the tab (#673)
-	v3Contains(t, rows[len(rows)-1], "connected")
-	v3Contains(t, rows[len(rows)-1], "2 online")
+	v3Contains(t, rows[0], "All   every room and direct message") // the top line names the tab (§4)
+	v3Contains(t, rows[len(rows)-1], "2 agents online")
 	v3Contains(t, rows[len(rows)-1], "Enter send · / commands · F1 help")
 	v3Contains(t, rows[1], "1 All")
 	v3Contains(t, rows[1], "claude-1")
 	v3Contains(t, rows[1], "codex-1")
 	chatEqual(t, "conversation bar divider", rows[2], strings.Repeat("─", 120))
 	v3Contains(t, strings.Join(rows[3:len(rows)-4], "\n"), "body target")
-	v3Contains(t, rows[len(rows)-4], "╭─ to everyone (2 online) ─")
-	v3Contains(t, rows[len(rows)-3], "draft remains here")
+	chatEqual(t, "composer rule", rows[len(rows)-4], strings.Repeat("─", 120)) // §7: a rule, the to line, the text
+	v3Contains(t, rows[len(rows)-3], "to everyone · 2 agents online")
+	v3Contains(t, rows[len(rows)-2], "draft remains here")
 	chatEqual(t, "draft untouched by rendering", h.m.State().Draft, "draft remains here")
 	chatEqual(t, "rendering makes no requests", h.m.State().InFlight, 0)
 	v2FrameFits(t, h, 120, 24)
@@ -73,12 +89,12 @@ func TestChatV3DisplayHeaderAndDividersFrameTranscriptAndDraft(t *testing.T) {
 
 func TestChatV3DisplayAudienceLabelsPreserveScope(t *testing.T) {
 	for _, tc := range []struct{ name, draft, command, want string }{
-		{name: "everyone", want: "to everyone (2 online)"},
+		{name: "everyone", want: "to everyone · 2 agents online"},
 		{name: "direct", draft: "body", command: `/to ["codex-1"]`, want: "to codex-1"},
 		{name: "group", draft: "body", command: `/to ["codex-1","claude-1"]`, want: "to claude-1, codex-1"},
 		{name: "unknown", draft: "body", command: `/to ["unseen"]`, want: "to unseen (not seen: unseen)"},
 		{name: "literal", command: `/to ["agent with spaces"]`, want: "to agent with spaces (not seen: agent with spaces)"},
-		{name: "reply", command: "/reply #7", want: "reply to #7 → codex-1 · Esc cancels"},
+		{name: "reply", command: "/reply #7", want: "to codex-1 · replying to codex-1 #7 · Esc cancels"},
 		{name: "invalid", draft: "@all @codex-1 body", want: "✗ @all can't be combined with other mentions"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -90,7 +106,9 @@ func TestChatV3DisplayAudienceLabelsPreserveScope(t *testing.T) {
 			chatEqual(t, "audience hint", h.m.State().Hint, tc.want)
 			row := ansi.Strip(v3AudienceRow(t, h))
 			v3Contains(t, row, tc.want)
-			chatEqual(t, "divider fills terminal width", ansi.StringWidth(row), 120)
+			if ansi.StringWidth(row) > 120 {
+				t.Fatalf("to line wider than the terminal: %q", row)
+			}
 			chatEqual(t, "display does not send", h.m.State().Intent, nil)
 			chatEqual(t, "display does not acknowledge", len(h.m.State().QueuedAcks), 0)
 		})
@@ -99,7 +117,7 @@ func TestChatV3DisplayAudienceLabelsPreserveScope(t *testing.T) {
 
 func TestChatV3DisplayKeepsPartialPresenceAndPasteWarnings(t *testing.T) {
 	h := v3DisplayHarness(t, true)
-	v3Contains(t, ansi.Strip(v3AudienceRow(t, h)), "to everyone (2 online, partial list)")
+	v3Contains(t, ansi.Strip(v3AudienceRow(t, h)), "to everyone · 2 agents online, partial list")
 	h.input(tea.PasteMsg{Content: "@codex-1 literal text"})
 	v3Contains(t, ansi.Strip(v3AudienceRow(t, h)), "pasted text, mentions ignored")
 	req := v2Send(h)

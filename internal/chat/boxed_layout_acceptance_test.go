@@ -17,6 +17,14 @@ func footerRow(h *chatHarness) string {
 	return rows[len(rows)-1]
 }
 
+// noticeShown checks the chat's own notice is on screen, under the
+// messages (§5): wrapped or not, its words in order.
+func noticeShown(h *chatHarness, notice string) {
+	h.t.Helper()
+	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	v3Contains(h.t, flat(ansi.Strip(h.m.View().Content)), flat(notice))
+}
+
 func TestChatBoxFooterFramesDraftAtNormalSizes(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {40, 12}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
@@ -25,16 +33,15 @@ func TestChatBoxFooterFramesDraftAtNormalSizes(t *testing.T) {
 			v2Type(h, "kept draft")
 			rows := strings.Split(ansi.Strip(h.m.View().Content), "\n")
 			chatEqual(t, "full frame height", len(rows), size[1])
-			v3Contains(t, rows[len(rows)-1], "connected")
-			if !strings.HasPrefix(rows[len(rows)-2], "╰") {
-				t.Fatalf("box bottom is not directly above footer: %q", rows)
+			// §7: a rule, the to line, the text, then the footer; no box.
+			v3Contains(t, rows[len(rows)-1], "agents online")
+			v3Contains(t, rows[len(rows)-2], "› kept draft")
+			v3Contains(t, rows[len(rows)-3], "to everyone")
+			if strings.Trim(strings.TrimSpace(rows[len(rows)-4]), "─") != "" {
+				t.Fatalf("no rule above the to line: %q", rows)
 			}
-			v3Contains(t, rows[len(rows)-3], "│ ")
-			v3Contains(t, rows[len(rows)-3], "kept draft")
-			v3Contains(t, rows[len(rows)-4], "to everyone")
-			v3Contains(t, rows[len(rows)-4], "╭")
-			if strings.Contains(rows[0], "connected") {
-				t.Fatal("connection facts remained in title instead of footer")
+			if strings.Contains(rows[0], "agents online") {
+				t.Fatal("agent count in the top line instead of the footer")
 			}
 			v2FrameFits(t, h, size[0], size[1])
 		})
@@ -46,19 +53,16 @@ func TestChatBoxFooterShowsRefusalInsteadOfKeyHints(t *testing.T) {
 	h.input(tea.WindowSizeMsg{Width: 80, Height: 24})
 	v2Command(h, "/ack #999")
 	h.input(chatKey(tea.KeyEscape, 0))
-	footer := ansi.Strip(footerRow(h))
-	v3Contains(t, footer, h.m.State().Status)
-	if strings.Contains(footer, "Enter send") {
-		t.Fatal("key hints displaced the refusal")
-	}
+	// §5: the refusal is a notice under the messages, the footer keeps its keys.
+	noticeShown(h, h.m.State().Status)
+	v3Contains(t, ansi.Strip(footerRow(h)), "Enter send")
 	v3Contains(t, ansi.Strip(h.m.View().Content), "to everyone")
 	v2FrameFits(t, h, 80, 24)
 
 	h.input(tea.WindowSizeMsg{Width: 160, Height: 24})
-	wideFooter := ansi.Strip(footerRow(h))
-	v3Contains(t, wideFooter, h.m.State().Status)
-	if strings.Contains(wideFooter, "Enter send") {
-		t.Fatal("active status must replace hints even when the footer has room")
+	noticeShown(h, h.m.State().Status)
+	if strings.Contains(ansi.Strip(footerRow(h)), h.m.State().Status) {
+		t.Fatal("the refusal is in the footer, not under the messages")
 	}
 }
 
@@ -79,9 +83,10 @@ func TestChatBoxFooterKeepsAckWarningAndShortStatusVisible(t *testing.T) {
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	v2Command(h, "/reply cancel")
 	footer := footerRow(h)
-	for _, text := range []string{"12 need ack", "/ack all", "12/16", "reply cancelled"} {
+	for _, text := range []string{"12 need ack", "/ack all", "12/16"} {
 		v3Contains(t, ansi.Strip(footer), text)
 	}
+	noticeShown(h, "reply cancelled") // §5: under the messages
 	formattingWarningStyle(t, v3StyleAt(t, footer, "12/16"))
 	chatEqual(t, "rendering cannot acknowledge", len(h.m.State().QueuedAcks), 0)
 	v2FrameFits(t, h, 80, 24)
@@ -96,7 +101,7 @@ func TestChatBoxTinyFramesKeepTranscriptAudienceDraftAndFooter(t *testing.T) {
 		for _, text := range []string{gutterBar, "to everyone", "DRAFT"} {
 			v3Contains(t, frame, text)
 		}
-		v3Contains(t, ansi.Strip(footerRow(h)), "connected")
+		v3Contains(t, ansi.Strip(footerRow(h)), "online")
 		v2FrameFits(t, h, size[0], size[1])
 	}
 }
@@ -107,20 +112,20 @@ func TestChatBoxPickerIsBelowInputAndAboveFooter(t *testing.T) {
 	rows := strings.Split(ansi.Strip(h.m.View().Content), "\n")
 	bottom, picker := -1, -1
 	for i, row := range rows {
-		if strings.HasPrefix(row, "╰") {
-			bottom = i
+		if strings.HasPrefix(row, "/") && bottom < 0 && i > 0 && strings.Contains(rows[i-1], "Enter runs") {
+			bottom = i // the command line under its to line (§7)
 		}
 		if strings.Contains(row, "/agents") && strings.Contains(row, "list agents") {
 			picker = i
 		}
 	}
 	if bottom < 0 {
-		t.Fatal("input box bottom is missing")
+		t.Fatalf("command line is missing: %q", rows)
 	}
 	if picker <= bottom || picker >= len(rows)-1 {
 		t.Fatalf("input, picker and footer order is wrong: %q", rows)
 	}
-	v3Contains(t, rows[len(rows)-1], "connected")
+	v3Contains(t, rows[len(rows)-1], "online")
 	v2FrameFits(t, h, 120, 24)
 }
 

@@ -5,6 +5,7 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -96,12 +97,13 @@ func (m *Model) screen() string {
 	if l.divider {
 		rows = append(rows, m.rule())
 	}
-	rows = append(rows, rowTexts(m.mainArea(l))...)
-	rows = append(rows, m.audienceDivider(l.boxed))
-	rows = append(rows, m.composerRows(l)...)
-	if l.boxed {
-		rows = append(rows, m.boxBottom())
+	rows = append(rows, withNotice(rowTexts(m.mainArea(l)), m.noticeRows(l.noticeOver))...)
+	rows = append(rows, m.noticeRows(l.notice)...)
+	if l.composerRule {
+		rows = append(rows, m.rule())
 	}
+	rows = append(rows, m.audienceDivider())
+	rows = append(rows, m.composerRows(l)...)
 	rows = append(rows, m.pickerRows(l)...)
 	rows = append(rows, m.footer())
 	screen := fitLines(strings.Join(rows, "\n"), m.width)
@@ -121,11 +123,13 @@ const entryRows = 3
 // rule under it, the box's bottom edge, more composer rows and the picker;
 // the transcript takes the rest.
 type frameLayout struct {
-	header, divider, boxed bool
-	bar                    int  // conversation bar rows, at most barMaxRows
-	agentStatus            bool // the open conversation's agent status row
-	transcript             int
-	picker, composer       int
+	header, divider, composerRule bool // composerRule: the line above the to line (§7)
+	bar                           int  // conversation bar rows, at most barMaxRows
+	agentStatus                   bool // the open conversation's agent status row
+	notice                        int  // the chat's own notice under the messages (§5), at most noticeMax rows
+	noticeOver                    int  // the notice's rows when it sits over the messages' last rows instead
+	transcript                    int
+	picker, composer              int
 }
 
 func (m *Model) layout() frameLayout {
@@ -136,7 +140,44 @@ func (m *Model) layout() frameLayout {
 	rest = m.layoutTop(&l, rest)
 	rest = m.layoutBottom(&l, rest)
 	l.transcript += max(0, rest)
+	m.layoutNotice(&l)
+	if l.notice > 0 && l.composerRule && l.transcript < roomyTranscript/2 {
+		l.composerRule, l.transcript = false, l.transcript+1 // short of rows, the notice sets the composer apart
+	}
 	return l
+}
+
+// withNotice puts the notice's rows at the bottom of the main area: over
+// blank rows, so nothing moves when it comes or goes, else pushing the
+// area up, so nothing it shows is hidden.
+func withNotice(main, notice []string) []string {
+	n := len(notice)
+	if n == 0 || len(main) < n {
+		return main
+	}
+	for _, row := range main[len(main)-n:] {
+		if strings.TrimSpace(ansi.Strip(row)) != "" {
+			return append(main[n:], notice...)
+		}
+	}
+	return append(main[:len(main)-n], notice...)
+}
+
+// layoutNotice places the chat's notice (§5). With room to spare it sits
+// over the blank row under the messages, so nothing on screen moves when it
+// comes or goes; short of rows it takes its own, from the messages.
+func (m *Model) layoutNotice(l *frameLayout) {
+	text := m.noticeText()
+	if text == "" {
+		return
+	}
+	n := min(noticeMax, len(m.noticeLines(text)))
+	if l.transcript >= roomyTranscript && m.panel == nil && m.consent == nil { // a panel sizes itself to its rows
+		l.noticeOver = n
+		return
+	}
+	l.notice = min(n, max(0, l.transcript-entryRows))
+	l.transcript -= l.notice
 }
 
 // layoutTop allocates the title band, the conversation bar and the rule
@@ -165,8 +206,8 @@ func (m *Model) layoutTop(l *frameLayout, rest int) int {
 // layoutBottom allocates the box's bottom edge, the extra composer rows and
 // the picker. The box needs the width for its edges too.
 func (m *Model) layoutBottom(l *frameLayout, rest int) int {
-	if rest > 0 && m.width >= boxMinWidth {
-		l.boxed, rest = true, rest-1
+	if rest > 0 {
+		l.composerRule, rest = true, rest-1
 	}
 	want := m.compose.editor.Height() - 1
 	if m.compose.cmd != nil {
@@ -182,59 +223,6 @@ func (m *Model) layoutBottom(l *frameLayout, rest int) int {
 	return rest
 }
 
-// titleBand is one colour band across the width with the title alone; the
-// facts live in the footer, where the eye is while typing.
-func (m *Model) titleBand() string {
-	if m.conv.selected.isRoom() {
-		return m.roomBar()
-	}
-	if m.conv.selected.isHosted() {
-		return m.hostedBar()
-	}
-	if m.conv.selected.common() {
-		return m.allBar()
-	}
-	title := chatTitle
-	if m.width < 52 {
-		title = "operator chat"
-	}
-	return bandTitle.Render(title) + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(title))))
-}
-
-// allBar is the All tab's band, shaped as a room's (#673): its name, then
-// dim what it holds, cut to the width.
-func (m *Model) allBar() string {
-	text := bandTitle.Render("All") + bandMuted.Render("   every room and direct message")
-	text = ansi.Truncate(text, m.width, "…")
-	return text + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(text))))
-}
-
-// roomBar is a room tab's top band (#673): the room, who is in it, and at
-// the right the command that lists every member, all cut to the width.
-func (m *Model) roomBar() string {
-	r := m.roomInfo(m.conv.selected.room)
-	left := bandTitle.Render("# "+safe(m.conv.selected.room)) + bandMuted.Render("   "+strings.Join(m.roomMemberNames(r), " · "))
-	hint := bandCmd.Render("/rooms")
-	used := ansi.StringWidth(left)
-	if gap := m.width - used - ansi.StringWidth(hint); gap >= 2 {
-		return left + bandStyle.Render(strings.Repeat(" ", gap)) + hint
-	}
-	left = ansi.Truncate(left, m.width, "…")
-	return left + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(left))))
-}
-
-// hostedBar is a room on a paired machine's band: its name, then its
-// machine, yellow with the reason while that machine's sync is cut (#673).
-func (m *Model) hostedBar() string {
-	host, cut := m.roomHost(m.conv.selected)
-	left := bandTitle.Render("# "+safe(m.conv.selected.room)) + bandMuted.Render("   "+host)
-	if cut {
-		left = bandTitle.Render("# "+safe(m.conv.selected.room)) + bandCut.Render("   "+host+" · sync cut")
-	}
-	left = ansi.Truncate(left, m.width, "…")
-	return left + bandStyle.Render(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(left))))
-}
-
 // roomMemberNames are a room's members as its bar names them: agents here,
 // paired machines' agents as agent@machine, people, then you.
 func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
@@ -248,7 +236,7 @@ func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
 	agents := remoteAgents(r.RemoteMembers)
 	owners := labelOwners(agents)
 	for _, a := range agents {
-		names = append(names, safe(a.agent+"@"+a.barLabel(owners)))
+		names = append(names, safe(a.agent)+" · "+safe(a.barLabel(owners))) // a member elsewhere (§4)
 	}
 	return append(append(names, m.peopleNames(r)...), "you")
 }
@@ -258,38 +246,72 @@ func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
 // reminder with its bound warning, the connection facts, then the key
 // reminder on the right unless a status replaced it.
 func (m *Model) footer() string {
-	status := m.statusLine()
-	var parts []string
-	if status != "" {
-		parts = append(parts, bandTitle.Render(ansi.Truncate(status, m.width, "…")))
-	}
-	parts = append(parts, m.footerSections()...)
+	parts := m.footerSections()
+	m.filesAt = [2]int{}
+	left, used := "", 0
 	if files := m.fileButton(); files != "" {
-		width := m.width - ansi.StringWidth(files)
-		left, used := fitParts(parts, max(0, width-2))
-		return left + bandStyle.Render(strings.Repeat(" ", max(0, width-used))) + files
+		left, used = m.withFiles(m.actionParts(parts), files) // the files notice is the call, not the agents count
+	} else {
+		left, used = fitParts(parts, m.width)
 	}
-	left, used := fitParts(parts, m.width)
-	right, used := m.keyHint(status, used)
-	return left + right + bandStyle.Render(strings.Repeat(" ", max(0, m.width-used)))
+	right, used := m.keyHint("", used)
+	return left + right + strings.Repeat(" ", max(0, m.width-used))
 }
 
-// footerSections are the reminders, the facts and the agents' summary; with
-// /agents open, its counts and the connection instead (#673).
+// withFiles is the footer's left side with the files notice last: what
+// comes before it keeps room for "F2 Files", and the notice is cut to what
+// is left. It remembers the notice's cells for a click.
+func (m *Model) withFiles(parts []string, files string) (string, int) {
+	const shortcut = len("F2 Files")
+	left, used := fitParts(parts, max(0, m.width-shortcut-3))
+	if used > 0 {
+		left, used = left+bandMuted.Render(" · "), used+3
+	}
+	files = ansi.Truncate(files, max(0, m.width-used), "…")
+	m.filesAt = [2]int{used, used + ansi.StringWidth(files)}
+	return left + files, used + ansi.StringWidth(files)
+}
+
+// footerSections are the footer's left side (§7), the first that applies
+// first: a problem, what waits for you, else how many agents are online.
+// With /agents open, its counts and the connection instead (#673).
 func (m *Model) footerSections() []string {
 	if m.panel != nil && m.panel.kind == panelAgents {
 		return m.agentsFooter()
 	}
-	reminders := m.reminders()
-	facts := bandStyle.Render(m.facts())
-	if len(reminders) > 0 {
-		facts = sectionBreak + facts // what to act on, apart from the connection (#673)
+	var parts []string
+	if problem := m.problem(); problem != "" {
+		parts = append(parts, bandCut.Render(problem))
 	}
-	parts := append(reminders, facts)
+	parts = append(parts, m.reminders()...)
+	parts = append(parts, bandMuted.Render(m.facts()))
 	if summary := m.statusSummary(); summary != "" {
-		parts = append(parts, bandStyle.Render(summary)) // lowest priority: dropped first
+		parts = append(parts, bandMuted.Render(summary)) // the agents' declared status: dropped first
 	}
 	return parts
+}
+
+// actionParts are the footer parts that ask for something: the problem
+// and the reminders, without the agents count and status after them.
+func (m *Model) actionParts(parts []string) []string {
+	n := 1
+	if m.statusSummary() != "" {
+		n = 2
+	}
+	return parts[:max(0, len(parts)-n)]
+}
+
+// problem is what keeps the chat from working as it should, or "".
+func (m *Model) problem() string {
+	switch {
+	case m.conn != Connected:
+		return m.conn + "…"
+	case !m.baseline:
+		return "syncing…"
+	case m.timeline.paused:
+		return "capacity reached: receiving paused"
+	}
+	return ""
 }
 
 // reminders are the footer's non-empty reminders, in priority order.
@@ -343,23 +365,16 @@ func fitParts(parts []string, width int) (string, int) {
 // sectionBreak starts a footer part that a rule, not a dot, sets apart.
 const sectionBreak = "\x00"
 
-// facts is the connection state and the counts, shorter on narrow terminals.
+// facts is how many agents are online (§7); under /agents, its own facts.
 func (m *Model) facts() string {
-	conn := m.conn
-	if m.conn == Connected && !m.baseline {
-		conn = "syncing"
-	}
-	online, unread := len(m.agents.list), m.unreadIn(allKey)
 	if m.panel != nil && m.panel.kind == panelAgents { // its counts precede the facts (#673)
+		conn := m.conn
+		if m.conn == Connected && !m.baseline {
+			conn = "syncing"
+		}
 		return m.agentsFacts(conn)
 	}
-	switch {
-	case m.width >= 76:
-		return fmt.Sprintf("%s · %d online · unread %d · inbox %d", conn, online, unread, m.inbox.pending)
-	case m.width >= 52:
-		return fmt.Sprintf("%s · %d online · %d unread", conn, online, unread)
-	}
-	return fmt.Sprintf("%s · %d on · %d new", conn, online, unread)
+	return plural(len(m.agents.list), "agent") + " online"
 }
 
 // agentsFacts are the facts under /agents, whose counts say who is online.
@@ -441,18 +456,10 @@ func (m *Model) pickerLabel(p *picker, item string) string {
 }
 
 // composerRows renders the editor at the rows the layout gave it; on a small
-// terminal that is fewer than it sized itself to. Inside the box each row
-// gets the side edges and a cell of padding.
+// terminal that is fewer than it sized itself to.
 func (m *Model) composerRows(l frameLayout) []string {
-	m.compose.setWidth(m.editorWidth(l.boxed))
-	rows := m.inputRows(l.composer)
-	if !l.boxed {
-		return rows
-	}
-	for i, row := range rows {
-		rows[i] = m.boxRow(row)
-	}
-	return rows
+	m.compose.setWidth(m.editorWidth())
+	return m.inputRows(l.composer)
 }
 
 // inputRows is the command line, or the editor at the given height.
@@ -483,44 +490,9 @@ func (m *Model) commandLineRow() string {
 	return in.View()
 }
 
-// boxMinWidth is the narrowest terminal that gets the input box; below it
-// the edges would cost too much of the line.
-const boxMinWidth = 24
-
-// editorWidth is the outer width the editor renders at: the window, less the
-// box edges and padding when boxed.
-func (m *Model) editorWidth(boxed bool) int {
-	if boxed {
-		return max(10, m.width-4)
-	}
+// editorWidth is the width the editor renders at: the whole pane (§7).
+func (m *Model) editorWidth() int {
 	return max(10, m.width)
-}
-
-// boxRow is one composer row between the box's side edges.
-func (m *Model) boxRow(row string) string {
-	inner := m.width - 4
-	row = ansi.Truncate(row, inner, "")
-	pad := strings.Repeat(" ", max(0, inner-ansi.StringWidth(row)))
-	return ruleStyle.Render("│ ") + row + pad + ruleStyle.Render(" │")
-}
-
-// boxBottom closes the input box.
-func (m *Model) boxBottom() string {
-	return ruleStyle.Render("╰" + strings.Repeat(rule, max(0, m.width-2)) + "╯")
-}
-
-func (m *Model) statusLine() string {
-	var parts []string
-	if in := m.send.intent; in != nil && in.State != IntentAccepted {
-		parts = append(parts, intentLine(in))
-	}
-	if m.timeline.paused {
-		parts = append(parts, "capacity reached: receiving paused")
-	}
-	if m.status != "" {
-		parts = append(parts, safe(m.status))
-	}
-	return strings.Join(parts, " · ")
 }
 
 func intentLine(in *intent) string {
@@ -545,23 +517,44 @@ func shortID(id string) string {
 	return id
 }
 
-// hintText is the audience line as plain text: who the draft goes to, or why
-// it can't be sent.
+// hintText is the to line as plain text: who the draft goes to, or why it
+// can't be sent.
 func (m *Model) hintText() string {
-	if m.compose.cmd != nil {
-		return m.commandHint()
+	return plainSegments(m.hintSegments())
+}
+
+// audienceSegments is the to line for a resolved audience (§7): "to", whom
+// in ink (a room bold, everyone gold), then the facts muted.
+func (m *Model) audienceSegments(a audience) []hintSegment {
+	segs := []hintSegment{{"to ", lipgloss.NewStyle()}}
+	switch {
+	case a.source == SourceReply && a.room != "":
+		segs = append(segs, hintSegment{"#" + safe(a.room), titleStyle})
+	case a.source == SourceReply:
+		segs = append(segs, hintSegment{safe(m.compose.reply.sender), lipgloss.NewStyle()})
+	case a.room != "":
+		segs = append(segs, hintSegment{"#" + safe(a.room), titleStyle},
+			hintSegment{" · " + memberCount(m.roomInfo(a.room)) + m.addressedIn(roomKey(a.room), a.mentions), mutedStyle})
+	case a.everyone:
+		segs = append(segs, hintSegment{"everyone", everyoneStyle},
+			hintSegment{" · " + plural(len(m.agents.list), "agent") + " online" + m.partialNote(), mutedStyle})
+	default:
+		ids := make([]string, len(a.ids))
+		for i, id := range a.ids {
+			ids[i] = safe(id)
+		}
+		segs = append(segs, hintSegment{strings.Join(ids, ", "), lipgloss.NewStyle()}, hintSegment{addressedNote(a.mentions), mutedStyle})
 	}
-	if key := m.conv.selected; key.isContact() {
-		return m.contactHint(key)
+	if a.source == SourceReply {
+		segs = append(segs, hintSegment{" · replying to " + safe(m.compose.reply.sender) + fmt.Sprintf(" #%d", m.compose.reply.seq) + " · Esc cancels", mutedStyle})
 	}
-	if m.conv.selected.isSpace() {
-		return m.spaceHint()
-	}
-	a := m.resolveAudience()
-	if a.err != "" {
-		return "✗ " + a.err
-	}
-	text := m.audienceText(a) + m.collisionNote(a.mentions)
+	return segs
+}
+
+// audienceNotes are the notes after the audience: a name that is also
+// another machine's agent, who wasn't seen, a paste's ignored mentions.
+func (m *Model) audienceNotes(a audience) string {
+	text := m.collisionNote(a.mentions)
 	if len(a.notSeen) > 0 {
 		text += " (not seen: " + safe(strings.Join(a.notSeen, ", ")) + ")"
 	}
@@ -571,25 +564,6 @@ func (m *Model) hintText() string {
 	return text
 }
 
-func (m *Model) audienceText(a audience) string {
-	switch {
-	case a.source == SourceReply && a.room != "":
-		return fmt.Sprintf("reply to #%d → #%s · Esc cancels", m.compose.reply.seq, safe(a.room))
-	case a.source == SourceReply:
-		r := m.compose.reply
-		return fmt.Sprintf("reply to #%d → %s · Esc cancels", r.seq, safe(r.sender))
-	case a.room != "":
-		return fmt.Sprintf("to #%s  %s", safe(a.room), memberCount(m.roomInfo(a.room))) + m.addressedIn(roomKey(a.room), a.mentions)
-	case a.everyone:
-		return fmt.Sprintf("to everyone (%d online%s)", len(m.agents.list), m.partialNote())
-	}
-	ids := make([]string, len(a.ids))
-	for i, id := range a.ids {
-		ids[i] = safe(id)
-	}
-	return "to " + strings.Join(ids, ", ") + addressedNote(a.mentions)
-}
-
 func (m *Model) partialNote() string {
 	if m.agents.partial {
 		return ", partial list"
@@ -597,49 +571,69 @@ func (m *Model) partialNote() string {
 	return ""
 }
 
-// audienceDivider is the rule above the composer that names where the draft
-// goes: "── to codex-1 ────" in that agent's colour, everyone in the warning
-// colour, a blocking reason in the error colour. Boxed, it is the top edge:
-// "╭─ to codex-1 ────╮".
-func (m *Model) audienceDivider(boxed bool) string {
-	segs := m.hintSegments()
-	text := plainSegments(segs)
-	limit := ansi.StringWidth(text)
-	if boxed {
-		limit = min(limit, max(0, m.width-6))
-		text = ansi.Truncate(text, limit, "…")
-	}
-	label := renderSegments(segs, limit)
-	if !boxed {
-		fill := max(0, m.width-ansi.StringWidth(text)-4)
-		return ruleStyle.Render(rule+rule+" ") + label + ruleStyle.Render(" "+strings.Repeat(rule, fill))
-	}
-	fill := max(0, m.width-ansi.StringWidth(text)-5)
-	return ruleStyle.Render("╭"+rule+" ") + label + ruleStyle.Render(" "+strings.Repeat(rule, fill)+"╮")
-}
-
-// audienceStyle colours the audience label by what the draft would do.
-func (m *Model) audienceStyle(text string) lipgloss.Style {
-	if strings.HasPrefix(text, "✗") {
-		return errStyle
-	}
-	if m.compose.cmd != nil {
-		return titleStyle
-	}
-	a := m.resolveAudience()
-	switch {
-	case a.source == SourceReply:
-		return agentStyle(m.compose.reply.sender)
-	case a.everyone:
-		return everyoneStyle
-	case len(a.ids) > 0:
-		return agentStyle(a.ids[0])
-	}
-	return titleStyle
+// audienceDivider is the to line above the text (§7): who the draft goes
+// to, or why it can't go, cut to the width.
+func (m *Model) audienceDivider() string {
+	return renderSegments(m.hintSegments(), m.width)
 }
 
 // topPanel: the open panel is a screen that starts under the bar, as /pair
 // and /agents do (#673), not one rising from the composer.
 func (m *Model) topPanel() bool {
 	return m.panel != nil && (m.panel.kind == panelPairing || m.panel.kind == panelAgents)
+}
+
+// notice is the chat's own word on what just happened (a command's result,
+// a refusal, a send's progress), shown as one muted row under the messages
+// with the time it came (§5), never in the footer.
+type notice struct {
+	text string
+	at   time.Time
+}
+
+// noticeText is what the notice row says now, or "".
+func (m *Model) noticeText() string {
+	parts := []string{}
+	if in := m.send.intent; in != nil && in.State != IntentAccepted {
+		parts = append(parts, intentLine(in))
+	}
+	if m.status != "" {
+		parts = append(parts, safe(m.status))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// noticeMax is the most rows a notice takes; a longer one is cut.
+const noticeMax = 3
+
+// noticeRows are the notice with its time, muted, wrapped to at most n
+// rows, the last cut with "…" when it runs over.
+func (m *Model) noticeRows(n int) []string {
+	if n <= 0 {
+		return nil
+	}
+	lines := m.noticeLines(m.noticeText())
+	if len(lines) > n {
+		lines = lines[:n]
+		lines[n-1] = ansi.Truncate(lines[n-1]+" …", max(1, m.transcriptWidth()-len(body)), "…")
+	}
+	rows := make([]string, len(lines))
+	for i, line := range lines {
+		rows[i] = string(body) + mutedStyle.Render(line)
+	}
+	return rows
+}
+
+// noticeRow is the notice's rows as one string, for a test or a check.
+func (m *Model) noticeRow() string {
+	return strings.Join(m.noticeRows(noticeMax), "\n")
+}
+
+// noticeLines is text after its time, wrapped to the pane. The time is when
+// this text first showed.
+func (m *Model) noticeLines(text string) []string {
+	if text != m.notice.text {
+		m.notice = notice{text: text, at: time.Now()}
+	}
+	return wrap(m.notice.at.Format("15:04")+"  "+text, max(1, m.transcriptWidth()-len(body)))
 }

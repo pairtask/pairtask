@@ -121,12 +121,13 @@ func TestPairUXAcceptanceContactLabelsKeepStableIdentities(t *testing.T) {
 			page.ContactPage.Sync.Dials = tc.destination != ""
 			h.reply(req, page)
 			h.await(func() bool { return h.m.State().InFlight == 0 })
-			v3Contains(t, ansi.Strip(h.m.View().Content), "⇄ "+tc.label)
-			v3Contains(t, h.m.State().Hint, "to ⇄ "+tc.label)
+			top := strings.Split(ansi.Strip(h.m.View().Content), "\n")[0]
+			v3Contains(t, top, tc.label) // the top line (§4)
+			v3Contains(t, h.m.State().Hint, "to "+tc.label+"'s operator")
 			if tc.destination != "" {
-				v3Contains(t, h.m.State().Hint, "sent at once")
+				v3Contains(t, top, "this side dials")
 			} else {
-				v3Contains(t, h.m.State().Hint, "leaves when they next sync")
+				v3Contains(t, top, "messages leave at the next sync")
 			}
 			v2Type(h, "hello")
 			h.input(chatKey(tea.KeyEnter, 0))
@@ -227,8 +228,7 @@ func TestPairUXAcceptanceLocalRenameWinsHereAndKeepsTheOriginal(t *testing.T) {
 	h.reply(req, contactMessagesPage(key))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	hint := h.m.State().Hint
-	v3Contains(t, hint, "to ⇄ my-name · ")
-	v3Contains(t, hint, "→ my-name's operator")
+	v3Contains(t, hint, "to my-name's operator") // §7
 	if strings.Contains(hint, "old-name") {
 		t.Fatalf("hint shows the old pairing name: %s", hint)
 	}

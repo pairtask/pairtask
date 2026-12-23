@@ -13,24 +13,17 @@ import (
 func growthComposerRows(t *testing.T, h *chatHarness) []string {
 	t.Helper()
 	rows := strings.Split(ansi.Strip(h.m.View().Content), "\n")
-	for i, row := range rows {
-		if isAudienceRow(row) {
-			return composerBody(rows, i+1)
-		}
+	if i := audienceIndex(rows); i >= 0 {
+		return composerBody(rows, i+1)
 	}
 	t.Fatalf("composer audience line missing: %q", rows)
 	return nil
 }
 
+// composerBody is the composer's rows: from start to the footer, which
+// stays below the input (§7).
 func composerBody(rows []string, start int) []string {
-	end := len(rows) - 1 // Footer stays below the input and picker.
-	for i := start; i < end; i++ {
-		if strings.HasPrefix(rows[i], "╰") {
-			end = i
-			break
-		}
-	}
-	return rows[start:end]
+	return rows[start : len(rows)-1]
 }
 
 func growthVisibleMarkers(t *testing.T, rows []string, markers ...string) {

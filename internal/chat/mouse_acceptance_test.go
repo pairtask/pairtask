@@ -160,9 +160,10 @@ func TestChatMouseWheelOverSoftWrappedComposerDoesNotMoveTranscript(t *testing.T
 
 func TestChatMouseWheelOwnsComposerAtExactWrapBoundary(t *testing.T) {
 	h := mouseHarness(t)
-	// At 80 columns, the prompt leaves 74 cells. The editor needs a cursor
-	// row after six exactly full rows even though plain word wrapping does not.
-	draft := "START" + strings.Repeat("x", 436) + "END"
+	// At 80 columns, with no box (§7), the prompt leaves 78 cells. The editor
+	// needs a cursor row after six exactly full rows even though plain word
+	// wrapping does not.
+	draft := "START" + strings.Repeat("x", 460) + "END"
 	h.input(tea.PasteMsg{Content: draft})
 	before := strings.Join(growthComposerRows(t, h), "\n")
 	if strings.Contains(before, "START") {

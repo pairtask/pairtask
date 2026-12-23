@@ -74,7 +74,7 @@ func newComposer() composer {
 	editor.SetStyles(editorStyles())
 	editor.ShowLineNumbers = false
 	editor.Prompt = "› "
-	editor.Placeholder = "Message everyone · @agent for one · / for commands"
+	editor.Placeholder = "Message everyone · @ for one agent"
 	editor.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("shift+enter", "alt+enter", "ctrl+j"))
 	editor.DynamicHeight, editor.MinHeight, editor.MaxHeight = true, 1, composerMaxLines
 	editor.MaxContentHeight = composerMaxContentLines
@@ -650,9 +650,9 @@ func (m *Model) manualRetry() tea.Cmd {
 func (m *Model) resize(size tea.WindowSizeMsg) {
 	m.termWidth, m.height = size.Width, size.Height
 	m.width = m.contentWidth()
-	m.compose.setWidth(m.editorWidth(m.width >= boxMinWidth))
+	m.compose.setWidth(m.editorWidth())
 	for _, v := range m.conv.saved {
-		v.compose.setWidth(m.editorWidth(m.width >= boxMinWidth))
+		v.compose.setWidth(m.editorWidth())
 	}
 }
 

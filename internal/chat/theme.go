@@ -47,6 +47,15 @@ func applyTheme(p palette) {
 	pickStyle = lipgloss.NewStyle().Background(lipgloss.Color(p.sel))
 	neededGutter = needStyle.Render("▌") + " "
 	applyNavTheme(p)
+	blockedStyle = fg(p.gold).Bold(true)
+	// No bands (§4, §7): the top line and the footer are text on the
+	// terminal's own background, in either palette.
+	bandStyle = lipgloss.NewStyle()
+	bandTitle = lipgloss.NewStyle().Bold(true)
+	bandMuted = fg(p.muted)
+	bandCmd = fg(p.muted)
+	bandWarn = fg(p.gold).Bold(true)
+	bandCut = fg(p.gold)
 }
 
 // applyNavTheme gives the sidebar the same tokens: green only for the

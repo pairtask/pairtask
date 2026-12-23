@@ -175,7 +175,7 @@ func TestAgentStatusChatAcceptanceFooterShowsCompactStatus(t *testing.T) {
 	h.input(tea.WindowSizeMsg{Width: 80, Height: 24})
 	v2Command(h, "/ack #999")
 	h.input(chatKey(tea.KeyEscape, 0))
-	v3Contains(t, ansi.Strip(footerRow(h)), h.m.State().Status)
+	noticeShown(h, h.m.State().Status)
 	v2FrameFits(t, h, 80, 24)
 }
 

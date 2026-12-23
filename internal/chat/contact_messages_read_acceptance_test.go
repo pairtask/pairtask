@@ -91,7 +91,10 @@ func TestContactMessagesReadAcceptanceReconnectRetriesExactSet(t *testing.T) {
 func TestContactMessagesReadAcceptanceCardOnlyMarksNothing(t *testing.T) {
 	key := "sha256:" + strings.Repeat("a", 64)
 	h := contactChatHarness(t, contactChatRow(key, "remote", true))
-	h.input(tea.WindowSizeMsg{Width: 120, Height: 6})
+	// The card is the top line now (the chat design, §4): the frame that
+	// shows no message line is the shortest, its one row the blank under
+	// the messages.
+	h.input(tea.WindowSizeMsg{Width: 120, Height: 4})
 	h.input(chatKey(tea.KeyTab, 0))
 	req := h.take(protocol.TypeOperatorContact)
 	h.reply(req, contactMessagesPage(key, contactUnreadRows(1)...))
