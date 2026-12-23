@@ -77,8 +77,7 @@ func TestContactsChatAcceptanceDeduplicatesIdentityAndRebuildsAfterReconnect(t *
 		v3Contains(t, view, want)
 	}
 	// The full identity is behind /info (the home desktop, 2026-12-08).
-	v2Command(h, "/info")
-	v3Contains(t, h.m.State().Status, key)
+	v3Contains(t, contactInfo(h), key)
 	h.input(chatKey(tea.KeyTab, tea.ModShift))
 	h.reconnectTo(newChatScript(), "epoch")
 	row.Confirmed = true
@@ -91,8 +90,7 @@ func TestContactsChatAcceptanceDeduplicatesIdentityAndRebuildsAfterReconnect(t *
 	if strings.Contains(ansi.Strip(h.m.View().Content), "waiting for them to accept") {
 		t.Fatal("a confirmed contact still reads as waiting") // confirmed now: the card's note is gone (§4)
 	}
-	v2Command(h, "/info")
-	v3Contains(t, h.m.State().Status, "confirmed on both sides")
+	v3Contains(t, contactInfo(h), "confirmed on both sides")
 	for _, size := range []tea.WindowSizeMsg{{Width: 45, Height: 16}, {Width: 120, Height: 30}} {
 		h.input(size)
 		v2FrameFits(t, h, size.Width, size.Height)
@@ -218,9 +216,9 @@ func TestContactsChatAcceptanceLiveEventsCoalesceAndKeepDraftAndIdentity(t *test
 	chatEqual(t, "quiet refresh creates no messages", len(h.m.State().Entries), 0)
 	h.input(chatKey(tea.KeyTab, 0))
 	v3Contains(t, strings.Split(ansi.Strip(h.m.View().Content), "\n")[0], "colleague") // the top line (§4)
-	v2Command(h, "/info")
-	v3Contains(t, h.m.State().Status, "confirmed on both sides")
-	v3Contains(t, h.m.State().Status, key)
+	info := contactInfo(h)
+	v3Contains(t, info, "confirmed on both sides")
+	v3Contains(t, info, key)
 }
 
 func TestContactsChatAcceptanceQuietRefreshNeverRevealsInvitationCode(t *testing.T) {

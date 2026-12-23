@@ -123,7 +123,7 @@ func (m *Model) selectedStatus() (protocol.AgentStatus, bool) {
 // statusRow is the one-line status under the bar in an agent's conversation.
 func (m *Model) statusRow() string {
 	st, _ := m.selectedStatus()
-	parts := []string{safe(st.AgentID) + " ▸ " + st.State}
+	parts := []string{st.State} // the top line names the agent (the design review)
 	for _, p := range []string{st.Task, st.Step} {
 		if p != "" {
 			parts = append(parts, safe(p))

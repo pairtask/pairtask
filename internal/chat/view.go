@@ -201,7 +201,7 @@ func (m *Model) atNewest() bool {
 		return false
 	case key.isContact():
 		t := m.contacts.threads[key.contact]
-		return t == nil || t.offset == 0
+		return (t == nil || t.offset == 0) && len(m.cardLines(key)) == 0 // an action card sits under the blank row
 	case key.isSpace():
 		return m.spaceTabs.offset == 0
 	}
@@ -267,106 +267,6 @@ func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
 		names = append(names, safe(a.agent)+" · "+safe(a.barLabel(owners))) // a member elsewhere (§4)
 	}
 	return append(append(names, m.peopleNames(r)...), "you")
-}
-
-// footer is the colour band under the input. Its parts come in priority
-// order while they fit: a status (a command's result or a refusal), the ack
-// reminder with its bound warning, the connection facts, then the key
-// reminder on the right unless a status replaced it.
-func (m *Model) footer() string {
-	w := m.innerWidth()
-	actions, facts := m.footerSections()
-	files := m.fileButton()
-	for drop := 0; ; drop++ {
-		left, filesAt, used := footerLeft(actions, facts, files, drop, w)
-		right := footerKeys(drop)
-		if used+2+ansi.StringWidth(right) <= w || drop == 3 {
-			m.filesAt = [2]int{}
-			if filesAt[1] > 0 {
-				m.filesAt = [2]int{filesAt[0] + 1, filesAt[1] + 1} // the footer sits a cell in
-			}
-			gap := max(2, w-used-ansi.StringWidth(right))
-			return ansi.Truncate(left+strings.Repeat(" ", gap)+right, w, "")
-		}
-	}
-}
-
-// footerHints are the keys at the footer's right, dropped from the left
-// as room runs out; F1 help always stays (§7).
-var footerHints = []string{"Enter send", "/ commands", "F1 help"}
-
-// footerKeys are the hints left after drop steps: the first step drops
-// the agents count, the next the hints one at a time.
-func footerKeys(drop int) string {
-	return bandMuted.Render(strings.Join(footerHints[max(0, min(drop-1, 2)):], " · "))
-}
-
-// footerLeft is the left side after drop steps: what asks for something,
-// the files notice, then the agents count unless it was dropped. When
-// even that is too wide, it is cut to leave F1 help its room. It returns
-// where the files notice sits, for a click, and the cells it uses.
-func footerLeft(actions []string, facts, files string, drop, width int) (string, [2]int, int) {
-	parts := slices.Clone(actions)
-	if files != "" {
-		parts = append(parts, files)
-	}
-	if drop == 0 && facts != "" {
-		parts = append(parts, facts)
-	}
-	room := width
-	if drop == 3 {
-		room = width - ansi.StringWidth(footerKeys(3)) - 2
-	}
-	left, used, at := "", 0, [2]int{}
-	for _, part := range parts {
-		joiner := " · "
-		if rest, ok := strings.CutPrefix(part, sectionBreak); ok {
-			part, joiner = rest, "  │  " // set apart by a rule, not a dot (#673)
-		}
-		if left == "" {
-			joiner = ""
-		}
-		start := used + ansi.StringWidth(joiner)
-		if part == files {
-			at = [2]int{start, start + ansi.StringWidth(part)}
-		}
-		left, used = left+bandMuted.Render(joiner)+part, start+ansi.StringWidth(part)
-	}
-	if used > room && files != "" {
-		return footerShortFiles(left, at, room)
-	}
-	if used > room {
-		left, used = ansi.Truncate(left, max(0, room), "…"), max(0, room)
-	}
-	return left, at, used
-}
-
-// footerShortFiles keeps "F2 Files" whole at the end, the parts before it
-// cut to what is left: the shortcut is the way to the files.
-func footerShortFiles(left string, at [2]int, room int) (string, [2]int, int) {
-	short := needStyle.Render("F2 Files")
-	before := ansi.Truncate(left, at[0], "")
-	keep := max(0, room-ansi.StringWidth(short))
-	if ansi.StringWidth(before) > keep {
-		before = ansi.Truncate(before, max(0, keep-1), "…") + " "
-	}
-	start := ansi.StringWidth(before)
-	return before + short, [2]int{start, start + ansi.StringWidth(short)}, start + ansi.StringWidth(short)
-}
-
-// footerSections are the footer's left side (§7): what asks for something
-// (a problem, then the reminders) and how many agents are online. With
-// /agents open, its counts and the connection instead (#673).
-func (m *Model) footerSections() ([]string, string) {
-	if m.panel != nil && m.panel.kind == panelAgents {
-		return m.agentsFooter(), ""
-	}
-	var parts []string
-	if problem := m.problem(); problem != "" {
-		parts = append(parts, bandCut.Render(problem))
-	}
-	parts = append(parts, m.reminders()...)
-	return parts, bandMuted.Render(m.facts())
 }
 
 // problem is what keeps the chat from working as it should, or "".
@@ -622,7 +522,13 @@ func (m *Model) partialNote() string {
 // audienceDivider is the to line above the text (§7): who the draft goes
 // to, or why it can't go, cut to the width.
 func (m *Model) audienceDivider() string {
-	return renderSegments(m.hintSegments(), m.innerWidth())
+	segs := m.hintSegments()
+	if ansi.StringWidth(plainSegments(segs)) > m.innerWidth() {
+		for i := range segs {
+			segs[i].text = strings.Replace(segs[i].text, " and their operator", ", operator", 1) // the short form (the design review)
+		}
+	}
+	return renderSegments(segs, m.innerWidth())
 }
 
 // topPanel: the open panel is a screen that starts under the bar, as /pair

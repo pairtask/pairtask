@@ -11,7 +11,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/google/uuid"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -255,26 +254,6 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []renderLine {
 	return m.remadeCardRows(c)
 }
 
-// infoLines are a paired machine's details for /info: its identity, how
-// it syncs, who shares what and who may ask for reviews.
-func (m *Model) infoLines(c protocol.PairingContactView) []string {
-	key := contactKey(c.IdentityKey)
-	lines := []string{safe(m.contactLabelOf(key)) + " · " + m.cardState(c) + " · identity " + safe(c.IdentityKey)}
-	if c.Confirmed && !unpairedHere(c) {
-		lines = append(lines, ansi.Strip(m.syncWords(c)), m.departureNote(key))
-	}
-	t := m.contacts.threads[c.IdentityKey]
-	lines = append(lines, nonEmpty(sharingLine(t, stateOf(c).word == wordSyncCut), reviewGrantsLine(t))...)
-	return append(lines, "this tab writes to "+safe(m.contactLabelOf(key))+" only: your agents here won't get it")
-}
-
-// syncWords is how the machine syncs, as the card said it.
-func (m *Model) syncWords(c protocol.PairingContactView) string {
-	if stateOf(c).word == wordSyncCut {
-		return cutWords(c)
-	}
-	return m.syncLine(c.IdentityKey)
-}
 
 // cardState is how the card's title says the contact stands: what a
 // pending pairing waits on, else standsAs.

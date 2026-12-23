@@ -393,7 +393,7 @@ func (m *Model) placeholder() string {
 		return m.contactPlaceholder(key)
 	}
 	if m.conv.selected.isRoom() {
-		return "Message " + m.conv.selected.label() + " · @ for one agent"
+		return "Message " + m.conv.selected.label() + " · @ to mention an agent" // it goes to the room either way
 	}
 	return "Message " + m.conv.selected.label()
 }
@@ -403,7 +403,7 @@ func (m *Model) placeholder() string {
 func (m *Model) contactPlaceholder(key viewKey) string {
 	name := safe(m.contactLabelOf(key))
 	if t := m.contacts.threads[key.contact]; m.everyoneAvailable() && t != nil && len(t.directory) > 0 {
-		return "Message " + name + " · @ for one agent"
+		return "Message " + name + " · @ to mention an agent" // everyone there gets it either way
 	}
 	return "Message " + name + "'s operator · @ for one agent"
 }
