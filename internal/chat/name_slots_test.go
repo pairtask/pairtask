@@ -16,19 +16,25 @@ func TestNameSlotsRepeatPastSixSenders(t *testing.T) {
 	}
 	by := resolveSlots(ids)
 	for round := 0; round < len(ids); round += nameSlots {
-		seen := map[int]string{}
-		for _, id := range ids[round:min(round+nameSlots, len(ids))] {
-			if other, taken := seen[by[id]]; taken {
-				t.Fatalf("%s and %s share slot %d within one round of six", other, id, by[id])
-			}
-			seen[by[id]] = id
-		}
+		requireOwnSlots(t, by, ids[round:min(round+nameSlots, len(ids))])
 	}
 	again := resolveSlots(ids)
 	for _, id := range ids {
 		if again[id] != by[id] {
 			t.Fatalf("%s resolved to slot %d, then to %d", id, by[id], again[id])
 		}
+	}
+}
+
+// requireOwnSlots fails when two of ids share a slot.
+func requireOwnSlots(t *testing.T, by map[string]int, ids []string) {
+	t.Helper()
+	seen := map[int]string{}
+	for _, id := range ids {
+		if other, taken := seen[by[id]]; taken {
+			t.Fatalf("%s and %s share slot %d within one round of six", other, id, by[id])
+		}
+		seen[by[id]] = id
 	}
 }
 
