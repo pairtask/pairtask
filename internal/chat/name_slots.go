@@ -16,10 +16,10 @@ import (
 // open conversation no two senders share a slot while one is free: its
 // members resolve in member-list order, then the senders of its messages
 // who aren't members, sorted; each takes its preferred slot when free,
-// else the next free one. Past six senders the slots repeat. The sidebar
-// and Go to show the open conversation's result for the agents in it and
-// the preferred slot for the others, so they agree with the messages on
-// screen.
+// else the next free one. The nav's other agents follow in its order, by
+// the same rule, so the sidebar and Go to are a legend that agrees with
+// the messages on screen and repeats no colour while one is free. Past
+// six agents the slots repeat.
 
 // nameSlots is how many colours names take.
 const nameSlots = 6
@@ -73,7 +73,8 @@ func resolveSlots(ids []sender) map[sender]int {
 	return by
 }
 
-// of is id's slot: the open conversation's, or the one it prefers.
+// of is id's slot: the one resolved for it, or, for a sender in neither
+// the open conversation nor the nav, the one it prefers.
 func (b *slotBook) of(id sender) int {
 	if s, ok := b.by[id]; ok {
 		return s
@@ -89,9 +90,11 @@ func (m *Model) nameBook() *slotBook {
 	return m.names
 }
 
-// syncNames resolves again when the open conversation's senders changed.
+// syncNames resolves again when the open conversation's senders or the
+// nav's agents changed.
 func (m *Model) syncNames() {
 	ids := append(m.memberIDs(), m.openSenders()...)
+	ids = append(ids, m.navAgents()...)
 	sig := signature(ids)
 	if m.names != nil && m.names.sig == sig {
 		return
@@ -121,6 +124,18 @@ func (m *Model) memberIDs() []sender {
 		return []sender{senderID(sel.agent(), "")}
 	}
 	return nil
+}
+
+// navAgents are the agents with a row in the nav, in its order: this
+// machine's, then those on other machines.
+func (m *Model) navAgents() []sender {
+	var ids []sender
+	for _, it := range m.navItems() {
+		if id := navAgentID(it); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // localSenders are agents of this machine.
