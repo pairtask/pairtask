@@ -39,7 +39,9 @@ func formattingRowsBetween(t *testing.T, h *chatHarness, first, last string) []s
 	t.Helper()
 	rows := strings.Split(ansi.Strip(h.m.View().Content), "\n")
 	for i := range rows {
-		rows[i] = ungutter(rows[i])
+		// A body row without its gutter and without the two cells it
+		// starts right of its header (the chat design of 2026-12-23, §2).
+		rows[i] = strings.TrimPrefix(ungutter(rows[i]), "  ")
 	}
 	start := -1
 	for i, row := range rows {
@@ -136,8 +138,8 @@ func TestChatFormattingListPrefixesCannotInjectControlsOrHideText(t *testing.T) 
 func TestChatFormattingFencedCodePreservesIndentAndLiteralMarkers(t *testing.T) {
 	for _, closeFence := range []string{"\n```", ""} {
 		h := formattingHarness(t, "```go\n    **literal** <u>tag</u> `ticks`\n\t- item"+closeFence, 100, 25)
-		chatEqual(t, "code indentation and markers", ansi.Strip(formattingRow(t, h, "**literal**")), "      **literal** <u>tag</u> `ticks`")
-		chatEqual(t, "tab expanded in code", ansi.Strip(formattingRow(t, h, "- item")), "      - item")
+		chatEqual(t, "code indentation and markers", ansi.Strip(formattingRow(t, h, "**literal**")), "        **literal** <u>tag</u> `ticks`")
+		chatEqual(t, "tab expanded in code", ansi.Strip(formattingRow(t, h, "- item")), "        - item")
 		chatEqual(t, "fence hidden", strings.Contains(ansi.Strip(h.m.View().Content), "```"), false)
 		chatEqual(t, "code is not bold", v3StyleAt(t, formattingRow(t, h, "**literal**"), "literal").Attrs&uv.AttrBold != 0, false)
 	}

@@ -39,7 +39,7 @@ func upgradeNotice(v protocol.ContactMessageView) bool {
 // cardRows is a card in its red frame: the title in its style, then each
 // line, all wrapped at the tab's width and indented as a body.
 func (m *Model) cardRows(style lipgloss.Style, title string, lines ...string) []string {
-	width := m.transcriptWidth() - len(body) - 2
+	width := m.transcriptWidth() - len(body) - 2 - bodyInset // under its message's header
 	var rows []string
 	for i, part := range wrap(title, width) {
 		rows = append(rows, m.cardRow(i == 0, len(lines) == 0, style.Render(part)))

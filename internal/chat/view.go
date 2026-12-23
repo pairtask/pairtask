@@ -70,6 +70,7 @@ func (m *Model) tooSmall() bool {
 // so frames never scroll into the terminal's own history.
 func (m *Model) View() tea.View {
 	m.markShown()
+	m.syncNames()
 	view := tea.NewView(m.screen())
 	view.AltScreen = true
 	// Wheel events scroll the transcript; terminals then need Shift (Option
@@ -439,7 +440,11 @@ func (m *Model) inputRows(height int) []string {
 	if c.editor.Height() != height {
 		c.editor.SetHeight(height)
 	}
-	return strings.Split(c.editor.View(), "\n")
+	rows := strings.Split(c.editor.View(), "\n")
+	if c.draftEmpty() { // the cursor's cell under an empty draft is empty (§3b)
+		rows[0] = strings.Replace(rows[0], cursorSeat, " ", 1)
+	}
+	return rows
 }
 
 // commandLineRow renders the command line at the composer's width less the

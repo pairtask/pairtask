@@ -7,18 +7,17 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
+// canvasJumpTo opens the place Go to numbers n: Ctrl+G, the number, Enter.
+// It is the one way by number since /jump and Alt+N went (2026-12-23).
 func canvasJumpTo(h *chatHarness, n int) {
-	// The fixture selected All with an Alt+digit; separate this key sequence.
-	time.Sleep(510 * time.Millisecond)
-	for _, d := range strconv.Itoa(n) {
-		h.input(chatKey(d, tea.ModAlt))
-	}
+	h.input(chatKey('g', tea.ModCtrl))
+	v2Type(h, strconv.Itoa(n))
+	h.input(chatKey(tea.KeyEnter, 0))
 }
 
 func TestNavSpaceManagedAgentJumpSelectsHostBand(t *testing.T) {
@@ -53,11 +52,11 @@ func TestNavUnpairedUnnamedHostAgentJumpUsesUniqueMachineScope(t *testing.T) {
 	chatEqual(t, "no send", h.m.State().Intent, nil)
 }
 
-func TestNavAltTenIsAnActualJump(t *testing.T) {
+func TestNavGoToTenOpensTheTenth(t *testing.T) {
 	var changed []bool
 	agents := []string{"local-01", "local-02", "local-03", "local-04", "local-05", "local-06", "local-07", "local-08", "local-09", "local-10"}
 	h := sidebarChatWith(t, 160, &changed, agents)
 	chatEqual(t, "fixture number", canvasJumpNumber(t, canvasGoTo(h), "local-09"), 10)
 	canvasJumpTo(h, 10)
-	chatEqual(t, "Alt+1 then Alt+0 opens 10", h.m.State().Selected, "local-09")
+	chatEqual(t, "Go to 10 opens the tenth", h.m.State().Selected, "local-09")
 }

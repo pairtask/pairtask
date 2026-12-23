@@ -254,7 +254,7 @@ func TestActionCardsAcceptanceClearOnlyAffectsInvokingConversation(t *testing.T)
 	chatEqual(t, "one finished card", len(state.Cards), 1)
 	chatEqual(t, "card belongs to command conversation", state.Cards[0].Conversation, selected)
 	time.Sleep(600 * time.Millisecond) // past any earlier Alt digit
-	h.input(chatKey('1', tea.ModAlt))  // All is nav number 1
+	canvasJumpTo(h, 1)                 // All is Go to's number 1
 	chatEqual(t, "navigated to All", h.m.State().SelectedAll, true)
 	v2Command(h, "/cards clear")
 	chatEqual(t, "clearing All preserves contact card", len(h.m.State().Cards), 1)

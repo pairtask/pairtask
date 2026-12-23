@@ -1,7 +1,6 @@
 package chat_test
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -56,8 +55,8 @@ func TestChatDesignGoToSharedAgentAndJumpAgree(t *testing.T) {
 	checkGoToSharedAgent(t, h, "direct search")
 
 	byNumber := canvasNavChat(t, 160, []string{"claude-1", "codex-1"})
-	v2Command(byNumber, fmt.Sprintf("/jump %d", number))
-	checkGoToSharedAgent(t, byNumber, "/jump")
+	canvasJumpTo(byNumber, number)
+	checkGoToSharedAgent(t, byNumber, "by number")
 }
 
 func checkGoToSharedAgent(t *testing.T, h *chatHarness, path string) {

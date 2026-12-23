@@ -74,7 +74,7 @@ func TestHostedAgentsInPanelAndSidebar(t *testing.T) {
 	if len(jumps) != 1 {
 		t.Fatalf("want exactly one hosted studio entry, got %v", jumps)
 	}
-	m.jumpNav(jumps[0])
+	m.openNumbered(jumps[0])
 	tab := m.conv.selected
 	hostedEqual(t, "agent room", tab.agentsOnly, true)
 	hostedEqual(t, "current tab", m.current(tab), true)

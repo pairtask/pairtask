@@ -75,6 +75,7 @@ func (m *Model) contactHead(s contactSides, v protocol.ContactMessageView) msgHe
 	h := msgHead{at: v.CreatedAt, seq: uint64(v.Cursor)}
 	if v.Direction == "in" {
 		h.sender = cmp.Or(v.From, "their person")
+		h.person, h.slot = v.From == "", m.idSlot(contactSenderID(s.c.IdentityKey, v))
 		h.machine = m.contactLabelOf(contactKey(s.c.IdentityKey)) // its name; the key only when two share it
 		h.to = agentNames(v.To, "") + roomNote(v)
 		return h
@@ -82,7 +83,7 @@ func (m *Model) contactHead(s contactSides, v protocol.ContactMessageView) msgHe
 	if v.From == "" {
 		h.sender, h.you = "you", true
 	} else {
-		h.sender = v.From
+		h.sender, h.slot = v.From, m.idSlot(contactSenderID(s.c.IdentityKey, v))
 	}
 	if !v.ToOperator {
 		h.to = theirNames(m.contactLabelOf(contactKey(s.c.IdentityKey)), v.To)
@@ -168,7 +169,7 @@ func (m *Model) replyRows(s contactSides, v protocol.ContactMessageView, thread 
 	if v.ReplyID == "" {
 		return nil
 	}
-	width := m.contactWidth() - len(body)
+	width := m.contactWidth() - len(body) - bodyInset
 	p, ok := replyParent(v, thread)
 	if !ok {
 		return []renderLine{{text: string(body) + replyRow("", "", false, width)}}
@@ -199,7 +200,7 @@ func (m *Model) stateRows(v protocol.ContactMessageView) []renderLine {
 		return nil
 	}
 	if state := m.outboundState(v); state != "" {
-		return m.contactDetailRows(state, lipgloss.NewStyle())
+		return m.detailRowsAt(state, lipgloss.NewStyle(), m.underWidth())
 	}
 	return nil
 }
@@ -245,11 +246,16 @@ func contactClaimRows(s contactSides, v protocol.ContactMessageView) []string {
 	return rows
 }
 
-// mutedRows indents texts as a body, each wrapped at the tab's width.
+// mutedRows indents texts as a body, each wrapped at what a message's
+// lines under its header have.
 func (m *Model) mutedRows(texts []string) []renderLine {
 	var out []renderLine
 	for _, text := range texts {
-		out = append(out, m.contactDetailRows(text, mutedStyle)...)
+		out = append(out, m.detailRowsAt(text, mutedStyle, m.underWidth())...)
 	}
 	return out
 }
+
+// underWidth is the text width of a ⇄ message's line under its header:
+// the pane less the gutter, the body's indent and bodyInset.
+func (m *Model) underWidth() int { return m.contactWidth() - len(body) - bodyInset + gutterWidth }

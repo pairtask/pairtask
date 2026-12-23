@@ -148,6 +148,7 @@ type contactRenderKey struct {
 	links    bool
 	pending  bool
 	numbers  bool // headers show message numbers while a command takes one (§5)
+	names    int  // the name colours' version (name_slots.go)
 	day      int  // the local day: "Yesterday" and "18 Dec" move at midnight
 }
 
@@ -172,7 +173,7 @@ func (c *contactRenderCache) matches(m *Model, in renderInput, now time.Time) bo
 func (m *Model) contactRenderKey(in renderInput) contactRenderKey {
 	c := in.contact
 	return contactRenderKey{tab: in.tab, revision: in.revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
-		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, links: m.links, pending: m.pendingAvailable(), numbers: m.numbersShown(), day: localDay(time.Now())}
+		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, links: m.links, pending: m.pendingAvailable(), numbers: m.numbersShown(), names: m.namesVersion(), day: localDay(time.Now())}
 }
 
 // contactSignaturesExpire returns the next time a future-dated seal's
@@ -274,7 +275,12 @@ func (m *Model) noteRows(note string, style lipgloss.Style) []renderLine {
 // contactDetailRows keep a card fact and its continuation indented, so a
 // full key or its acceptance instruction cannot be cut by the frame.
 func (m *Model) contactDetailRows(text string, style lipgloss.Style) []renderLine {
-	parts := wrapStyled(text, m.transcriptWidth()-len(body)) // a styled state keeps its colour past a break
+	return m.detailRowsAt(text, style, m.transcriptWidth()-len(body))
+}
+
+// detailRowsAt are contactDetailRows at a width of their own.
+func (m *Model) detailRowsAt(text string, style lipgloss.Style, width int) []renderLine {
+	parts := wrapStyled(text, width) // a styled state keeps its colour past a break
 	return wrappedRows(text, styled(parts, style), body)
 }
 
@@ -364,7 +370,8 @@ func (m *Model) messageLinesGrouped(c protocol.PairingContactView, v protocol.Co
 	if !grouped {
 		head = m.messageHead(s, v)
 	}
-	return m.messageBody(s, v, thread, append(head, m.replyRows(s, v, thread.rows)...))
+	// Everything under the header starts bodyInset cells right of it.
+	return append(head, inset(m.messageBody(s, v, thread, m.replyRows(s, v, thread.rows)))...)
 }
 
 // messageBody is a message's lines after lines: its text, its cards and
