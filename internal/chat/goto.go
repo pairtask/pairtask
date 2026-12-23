@@ -176,9 +176,17 @@ func (m *Model) goToLines(width, height int) []sidebarLine {
 	matches := m.goToMatches()
 	if len(matches) == 0 {
 		lines = append(lines, sidebarLine{text: " " + mutedStyle.Render(fitName(`Nothing called "`+m.goTo.text+`"`, width-2))})
-		return append(lines, foot...)
+		return pinFoot(lines, foot, height)
 	}
 	lines = append(lines, m.goToMatchLines(matches, width, max(1, height-len(lines)-len(foot)))...)
+	return pinFoot(lines, foot, height)
+}
+
+// pinFoot puts the foot on the last rows, so it doesn't move while you type.
+func pinFoot(lines, foot []sidebarLine, height int) []sidebarLine {
+	for len(lines)+len(foot) < height {
+		lines = append(lines, sidebarLine{})
+	}
 	return append(lines, foot...)
 }
 
@@ -196,7 +204,7 @@ func (m *Model) goToMatchLines(matches []navItem, width, room int) []sidebarLine
 		lines = append(lines, b...)
 	}
 	if hidden := len(matches) - (end - start); hidden > 0 {
-		lines = append(lines, sidebarLine{text: " " + mutedStyle.Render("+ "+strconv.Itoa(hidden)+" more: type to find")})
+		lines = append(lines, sidebarLine{text: "      " + mutedStyle.Render("+ "+strconv.Itoa(hidden)+" more: type to find")}) // in the names' column
 	}
 	return lines
 }
