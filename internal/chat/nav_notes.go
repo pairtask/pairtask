@@ -120,3 +120,15 @@ type navNote struct {
 	depth int
 	text  string
 }
+
+// contactNeeds is how many of a paired machine's messages wait for your
+// acknowledgment: its "!N" in the sidebar (§2).
+func (m *Model) contactNeeds(key viewKey) int {
+	if !key.isContact() {
+		return 0
+	}
+	if c, ok := m.contact(key.contact); !m.contactAcksAvailable() && (!ok || c.Acks == nil) {
+		return 0 // a broker that counts no acks
+	}
+	return m.ackSummary(key.contact).Unacked
+}

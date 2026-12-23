@@ -250,8 +250,8 @@ func (m *Model) protectedViews() []viewKey {
 // senderView is a received entry's sender's 1:1, which stays reachable even
 // when the entry itself is public and so belongs to All alone.
 func senderView(e *entry) []viewKey {
-	if e.direction != "received" {
-		return nil
+	if e.direction != "received" || cameFrom(e.msg) != nil {
+		return nil // an agent on another machine is no conversation of this one's (the design review)
 	}
 	return []viewKey{agentKey(e.msg.From)}
 }

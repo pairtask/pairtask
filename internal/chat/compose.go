@@ -506,6 +506,13 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if cmd, handled := m.pendingKey(msg); handled {
 		return cmd
 	}
+	if m.goTo != nil { // Go to takes every key while it is open (§3)
+		return m.goToKey(msg)
+	}
+	if msg.Code == 'g' && msg.Mod == tea.ModCtrl {
+		m.openGoTo()
+		return nil
+	}
 	if cmd, handled := m.globalKey(msg); handled {
 		return cmd
 	}

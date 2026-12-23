@@ -34,13 +34,16 @@ func v3DisplayHarness(t *testing.T, partial bool) *chatHarness {
 // row above the prompt; -1 when there is neither.
 func audienceIndex(rows []string) int {
 	for i := len(rows) - 1; i > 0; i-- {
-		if r := strings.TrimSpace(rows[i-1]); r != "" && strings.Trim(r, "─") == "" {
-			return i
+		if strings.HasPrefix(strings.TrimSpace(rows[i]), "› ") {
+			for i > 0 && strings.HasPrefix(strings.TrimSpace(rows[i-1]), "› ") {
+				i-- // a draft of several rows
+			}
+			return i - 1 // the to line is right above the text (§7)
 		}
 	}
-	for i, r := range rows {
-		if strings.HasPrefix(strings.TrimSpace(r), "› ") && i > 0 {
-			return i - 1
+	for i := len(rows) - 1; i > 0; i-- {
+		if r := strings.TrimSpace(rows[i-1]); r != "" && strings.Trim(r, "─") == "" {
+			return i
 		}
 	}
 	return -1
@@ -74,11 +77,9 @@ func TestChatV3DisplayHeaderAndDividersFrameTranscriptAndDraft(t *testing.T) {
 	v3Contains(t, rows[0], "All   every room and direct message") // the top line names the tab (§4)
 	v3Contains(t, rows[len(rows)-1], "2 agents online")
 	v3Contains(t, rows[len(rows)-1], "Enter send · / commands · F1 help")
-	v3Contains(t, rows[1], "1 All")
-	v3Contains(t, rows[1], "claude-1")
-	v3Contains(t, rows[1], "codex-1")
-	chatEqual(t, "conversation bar divider", rows[2], strings.Repeat("─", 120))
-	v3Contains(t, strings.Join(rows[3:len(rows)-4], "\n"), "body target")
+	v3Contains(t, rows[0], "Ctrl+G go to") // no strip without the sidebar (§8): the top line points to Go to
+	chatEqual(t, "top line rule", rows[1], strings.Repeat("─", 120))
+	v3Contains(t, strings.Join(rows[2:len(rows)-4], "\n"), "body target")
 	chatEqual(t, "composer rule", rows[len(rows)-4], strings.Repeat("─", 120)) // §7: a rule, the to line, the text
 	v3Contains(t, rows[len(rows)-3], "to everyone · 2 agents online")
 	v3Contains(t, rows[len(rows)-2], "draft remains here")

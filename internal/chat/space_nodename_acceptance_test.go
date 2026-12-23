@@ -50,7 +50,7 @@ func TestSpaceNodeNameNormalizedClashCannotMisroute(t *testing.T) {
 func TestSpaceNodeNameNavUsesScopeForRosterOnlyHost(t *testing.T) {
 	h := spaceChat(t, nil, []protocol.SpaceWorkspace{{Workspace: twinAKey, Name: "ChunFan's Mac", Online: true, Agents: []protocol.SpaceAgent{{Name: "space-builder"}}}}, nil)
 	wideSpaceNav(h)
-	canvasJumpTo(h, canvasJumpNumber(t, canvasSidebar(h), "space-builder"))
+	canvasJumpTo(h, canvasJumpNumber(t, canvasGoTo(h), "space-builder"))
 	chatEqual(t, "readable space address in draft", h.m.State().Draft, "@space-builder@ChunFans-Mac ")
 	chatEqual(t, "jump does not send", h.m.State().Intent, nil)
 }

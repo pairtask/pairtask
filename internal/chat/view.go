@@ -203,7 +203,7 @@ func (m *Model) layoutNotice(l *frameLayout) {
 func (m *Model) atNewest() bool {
 	key := m.conv.selected
 	switch {
-	case m.panel != nil, m.consent != nil:
+	case m.panel != nil, m.consent != nil, m.goTo != nil && !m.sidebarShown(): // Go to over the messages has no blank row
 		return false
 	case key.isContact():
 		return m.contactBlankTail(key)
@@ -235,9 +235,6 @@ func (m *Model) spaceBlankTail() bool {
 func (m *Model) layoutTop(l *frameLayout, rest int) int {
 	if rest > 0 {
 		l.header, rest = true, rest-1
-	}
-	if rest > 0 && !m.sidebarShown() {
-		l.bar, rest = 1, rest-1 // the sidebar lists the conversations instead
 	}
 	if rest > 0 {
 		l.divider, rest = true, rest-1
@@ -360,6 +357,8 @@ func (m *Model) mainRows(l frameLayout) []renderLine {
 	}
 	var lines []renderLine
 	switch {
+	case m.goTo != nil && !m.sidebarShown(): // Go to covers the messages when there is no sidebar (§3)
+		return m.goToRows(l.transcript)
 	case m.panel != nil:
 		lines = plainRows(m.panelRows(l.transcript))
 	case m.conv.selected.isSpace():

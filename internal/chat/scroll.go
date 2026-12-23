@@ -311,7 +311,8 @@ func (m *Model) helpRows() []string {
 		"Keys      Enter send · Shift+Enter, Alt+Enter, Ctrl+J, \\ then Enter: new line",
 		"          PgUp/PgDn scroll · Shift+↑ and Shift+↓ page in panels or an empty draft",
 		"          /bottom or Ctrl+End newest · Ctrl+K commands · Ctrl+R reply · Ctrl+Q quit",
-		"          Ctrl+B conversations in a sidebar or the tab bar (the sidebar needs 100 columns)",
+		"          Ctrl+G go to: type a name or a number · Tab ⇧Tab next and previous · Alt+N or /jump N by number",
+		"          Ctrl+B the sidebar on or off (it needs 100 columns)",
 		"          mouse wheel scrolls (Shift, Option on macOS, selects text) · Up in an empty input recalls your last message",
 		"Commands",
 	}

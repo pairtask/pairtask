@@ -48,7 +48,7 @@ func TestRoomDeleteChatAcceptanceRefusalDoesNotHideOrLoseDraft(t *testing.T) {
 	h.reply(h.take(protocol.TypeOperatorRoom), protocol.Message{Type: protocol.TypeError, Code: protocol.ErrInvalidRoom, Detail: "no such room"})
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	v3Contains(t, h.m.State().Status, "no such room")
-	v3Contains(t, closeConversationBar(t, h), "#alpha")
+	v3Contains(t, closeConversationBar(t, h), "# alpha")
 	chatEqual(t, "refusal retains draft", h.m.State().Draft, "keep this")
 }
 
@@ -133,7 +133,7 @@ func TestForgetChatAcceptanceRefusesAllAndRoomsAndExplainsLiteralIDReopen(t *tes
 	roomChatOpen(h, "alpha")
 	v2Command(h, "/forget")
 	v3Contains(t, h.m.State().Status, "/rooms delete")
-	v3Contains(t, closeConversationBar(t, h), "#alpha")
+	v3Contains(t, closeConversationBar(t, h), "# alpha")
 	literal := conversationHarness(t, "worker with spaces")
 	conversationOpen(literal, "worker with spaces")
 	chatEqual(t, "literal agent selected before forget", literal.m.State().Selected, "worker with spaces")

@@ -33,22 +33,33 @@ func spaceChatSharing(t *testing.T, contacts []protocol.PairingContactView, mach
 	return h
 }
 
-// agentsUnder is the agent rows listed under a host in the sidebar, up to
-// the next host.
-func agentsUnder(t *testing.T, sidebar, host string) string {
+// agentsUnder is the agent rows Go to lists right after a host, each
+// with that host at its right (the chat design, §3).
+func agentsUnder(t *testing.T, h *chatHarness, host string) string {
 	t.Helper()
-	_, after, found := strings.Cut(sidebar, host)
-	if !found {
-		t.Fatalf("no host %q:\n%s", host, sidebar)
-	}
+	h.input(chatKey('g', tea.ModCtrl))
 	var rows []string
-	for _, line := range strings.Split(after, "\n")[1:] {
-		if !strings.Contains(line, "·") {
-			break
+	for _, line := range strings.Split(canvasSidebar(h), "\n") {
+		if strings.HasPrefix(line, "      ") && len(rows) > 0 { // what didn't fit beside the name
+			rows[len(rows)-1] += " " + strings.TrimSpace(line)
+			continue
 		}
 		rows = append(rows, line)
 	}
-	return strings.Join(rows, "\n")
+	list := strings.Join(rows, "\n")
+	h.input(chatKey(tea.KeyEscape, 0))
+	_, after, found := strings.Cut(list, " "+host)
+	if !found {
+		t.Fatalf("no host %q:\n%s", host, list)
+	}
+	var agents []string
+	for _, line := range strings.Split(after, "\n")[1:] {
+		if !strings.HasSuffix(strings.TrimSpace(line), host) {
+			break
+		}
+		agents = append(agents, line)
+	}
+	return strings.Join(agents, "\n")
 }
 
 // A machine reached through a team space shows the agents it shares over
@@ -58,10 +69,10 @@ func TestNavShowsASpaceHostsSharedAgents(t *testing.T) {
 	contacts := []protocol.PairingContactView{spaceContact(bobKey, "home-desktop", true)}
 	machines := []protocol.SpaceWorkspace{{Workspace: bobKey, Name: "home-desktop", Online: true}}
 	h := spaceChatSharing(t, contacts, machines, map[string][]string{bobKey: {"claude-code", "codex"}})
-	under := agentsUnder(t, canvasSidebar(h), "home-desktop")
+	under := agentsUnder(t, h, "home-desktop")
 	for _, agent := range []string{"claude-code", "codex"} {
 		if !strings.Contains(under, agent) {
-			t.Errorf("shared agent %s isn't listed under its machine:\n%s", agent, canvasSidebar(h))
+			t.Errorf("shared agent %s isn't listed under its machine:\n%s", agent, under)
 		}
 	}
 }
@@ -72,7 +83,7 @@ func TestNavListsAnAdvertisedAndSharedAgentOnce(t *testing.T) {
 	contacts := []protocol.PairingContactView{spaceContact(bobKey, "bob-sandbox", true)}
 	machines := []protocol.SpaceWorkspace{{Workspace: bobKey, Name: "bob-sandbox", Online: true, Agents: []protocol.SpaceAgent{{Name: "builder"}}}}
 	h := spaceChatSharing(t, contacts, machines, map[string][]string{bobKey: {"builder", "tester"}})
-	under := agentsUnder(t, canvasSidebar(h), "bob-sandbox")
+	under := agentsUnder(t, h, "bob-sandbox")
 	if n := strings.Count(under, "builder"); n != 1 {
 		t.Errorf("builder is listed %d times:\n%s", n, under)
 	}
@@ -86,7 +97,7 @@ func TestNavListsAnAdvertisedAndSharedAgentOnce(t *testing.T) {
 func TestNavShowsNoSharedAgentsForAnUnpairedHost(t *testing.T) {
 	machines := []protocol.SpaceWorkspace{{Workspace: carolKey, Name: "carol-mac", Agents: []protocol.SpaceAgent{{Name: "reviewer"}}}}
 	h := spaceChatSharing(t, nil, machines, nil)
-	under := agentsUnder(t, canvasSidebar(h), "carol-mac")
+	under := agentsUnder(t, h, "carol-mac")
 	if !strings.Contains(under, "reviewer") || strings.Count(under, "\n") != 0 {
 		t.Errorf("an unpaired host's agents:\n%s", under)
 	}
