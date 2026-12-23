@@ -207,4 +207,3 @@ func age(t time.Time) string {
 
 // footerStatuses bounds the agents the footer summarises.
 const footerStatuses = 3
-

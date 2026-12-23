@@ -45,8 +45,8 @@ var (
 )
 
 const (
-	chatTitle   = "pairtask operator chat"
-	rule        = "─"
+	chatTitle = "pairtask operator chat"
+	rule      = "─"
 )
 
 // Minimum terminal size; below it the chat shows a notice and won't send.
