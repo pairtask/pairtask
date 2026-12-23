@@ -203,7 +203,7 @@ func (m *Model) layoutNotice(l *frameLayout) {
 func (m *Model) atNewest() bool {
 	key := m.conv.selected
 	switch {
-	case m.panel != nil, m.consent != nil, m.goTo != nil && !m.sidebarShown(): // Go to over the messages has no blank row
+	case m.panel != nil, m.consent != nil, m.goToCovers(): // Go to over the messages has no blank row
 		return false
 	case key.isContact():
 		return m.contactBlankTail(key)
@@ -425,6 +425,10 @@ func (m *Model) inputRows(height int) []string {
 	c := &m.compose
 	if c.cmd != nil {
 		return []string{m.commandLineRow()}
+	}
+	if m.goTo != nil { // one cursor: Go to's; the draft keeps its text
+		c.editor.Blur()
+		defer c.editor.Focus()
 	}
 	if c.editor.Height() != height {
 		c.editor.SetHeight(height)

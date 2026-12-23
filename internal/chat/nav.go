@@ -252,7 +252,7 @@ func (m *Model) spaceItems(key viewKey, managed []protocol.PairingContactView) [
 			hosts = append(hosts, m.managedHost(c)...)
 		}
 	}
-	space.needs = m.needsAckIn(key)
+	space.needs = m.needsAckIn(key) // its machines' own, shown again on the space's row
 	return append([]navItem{space}, hosts...)
 }
 

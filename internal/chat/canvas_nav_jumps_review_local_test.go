@@ -26,6 +26,15 @@ func canvasGoTo(h *chatHarness) string {
 	return strings.Join(strings.Fields(shown), " ") // a row's notes wrap under it
 }
 
+// wideGoTo is Go to over the messages, where a row's notes have the
+// pane's width: the sidebar is turned off for it and back on.
+func wideGoTo(h *chatHarness) string {
+	h.t.Helper()
+	h.input(chatKey('b', tea.ModCtrl))
+	defer h.input(chatKey('b', tea.ModCtrl))
+	return canvasGoTo(h)
+}
+
 // goToPart is Go to over the messages: from its first line to the
 // composer's rule.
 func goToPart(frame string) string {

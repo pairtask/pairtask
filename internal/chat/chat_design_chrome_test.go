@@ -52,7 +52,7 @@ func designChromeCheckTitle(t *testing.T, rows []string, title, action string) {
 	if !strings.HasPrefix(head, title) {
 		t.Errorf("top line = %q, want title %q", head, title)
 	}
-	if action != "" && !strings.HasSuffix(head, action) {
+	if action != "" && !strings.HasSuffix(head, action) && !strings.Contains(head, action+"   ") { // narrow: Go to's cue is at the right (§8)
 		t.Errorf("top line = %q, want action %q", head, action)
 	}
 	if strings.Contains(strings.Join(rows, "\n"), "pairtask operator chat") {

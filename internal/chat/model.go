@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -438,6 +439,10 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 	case tea.BackgroundColorMsg:
 		m.themeUpdate(msg)
 	case tea.PasteMsg:
+		if m.goTo != nil { // Go to takes what is pasted while it is open (§3)
+			m.goTo.text, m.goTo.sel, m.goTo.offset = m.goTo.text+strings.Join(strings.Fields(msg.Content), " "), 0, 0
+			return nil
+		}
 		return m.paste(msg)
 	case tea.MouseMsg:
 		return m.mouse(msg)

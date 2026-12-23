@@ -17,8 +17,14 @@ import (
 
 // goTo is Go to while it is open.
 type goTo struct {
-	text string // what is typed
-	sel  int    // the highlighted match
+	text   string // what is typed
+	sel    int    // the highlighted match
+	offset int    // the first match shown, so the highlighted one stays in view
+}
+
+// goToCovers: Go to is open over the messages, so none of them is shown.
+func (m *Model) goToCovers() bool {
+	return m.goTo != nil && !m.sidebarShown()
 }
 
 // openGoTo opens Go to, empty, the open conversation highlighted.
@@ -45,9 +51,9 @@ func (m *Model) goToKey(msg tea.KeyPressMsg) tea.Cmd {
 	case msg.Code == tea.KeyDown:
 		g.sel = min(max(0, len(m.goToMatches())-1), g.sel+1)
 	case msg.Code == tea.KeyBackspace:
-		g.text, g.sel = dropLastRune(g.text), 0
+		g.text, g.sel, g.offset = dropLastRune(g.text), 0, 0
 	case msg.Text != "" && msg.Mod&^tea.ModShift == 0:
-		g.text, g.sel = g.text+msg.Text, 0
+		g.text, g.sel, g.offset = g.text+msg.Text, 0, 0
 	}
 	return nil
 }
@@ -112,22 +118,20 @@ func numbered(items []navItem, digits string) []navItem {
 // goToWhere is what Go to shows muted at a row's right: an agent's machine,
 // a machine's owner, a hosted room's machine.
 func (m *Model) goToWhere(it navItem) string {
-	var parts []string
+	if it.kind == navAgent {
+		return strings.Join(nonEmpty(m.agentMachine(it), it.right), " · ") // its machine, then why it can't be reached
+	}
+	parts := []string{it.right} // a machine's state first: sync cut, unpaired, not seen
 	switch {
-	case it.kind == navAgent:
-		parts = append(parts, m.agentMachine(it))
 	case it.owner != "":
 		parts = append(parts, it.owner)
 	case it.aside != "" && it.aside != noNameSet:
 		parts = append(parts, strings.TrimSpace(strings.TrimPrefix(it.aside, "@")))
 	}
-	for _, n := range it.notes {
-		if it.group == navPeers {
+	if it.group == navPeers {
+		for _, n := range it.notes {
 			parts = append(parts, n.text) // "1 agent not shared": what the column folds away; a room's members are its top line's
 		}
-	}
-	if it.right != "" {
-		parts = append(parts, it.right) // "last known", why an agent can't be reached, "unpaired"
 	}
 	return strings.Join(nonEmpty(parts...), " · ")
 }
@@ -143,55 +147,117 @@ func (m *Model) agentMachine(it navItem) string {
 }
 
 // goToLines are Go to's rows at width, height rows tall: the line being
-// typed, then the matches, the highlighted one on the sel band.
+// typed, the matches from the one that keeps the highlighted one in view,
+// "+ N more: type to find" when some don't fit, and the foot.
 func (m *Model) goToLines(width, height int) []sidebarLine {
 	head := sidebarLine{text: " " + mutedStyle.Render("Go to ") + m.goTo.text + "█"}
 	lines := []sidebarLine{head, {}}
+	foot := m.goToFoot(width)
 	matches := m.goToMatches()
 	if len(matches) == 0 {
-		return append(lines, sidebarLine{text: " " + mutedStyle.Render(fitName(`Nothing called "`+m.goTo.text+`"`, width-2))})
+		lines = append(lines, sidebarLine{text: " " + mutedStyle.Render(fitName(`Nothing called "`+m.goTo.text+`"`, width-2))})
+		return append(lines, foot...)
 	}
-	room := max(1, height-len(lines))
-	if hidden, _ := m.hiddenCounts(); hidden > 0 {
-		room = max(1, room-1) // the closed conversations' summary keeps its row
+	m.goTo.sel = min(m.goTo.sel, len(matches)-1)
+	blocks := make([][]sidebarLine, len(matches))
+	for i, it := range matches {
+		blocks[i] = m.goToBlock(it, width, i == m.goTo.sel)
 	}
-	shown := matches
-	if len(matches) > room {
-		shown = matches[:max(0, room-1)]
+	room := max(1, height-len(lines)-len(foot))
+	start, end := m.goToWindow(blocks, room)
+	for _, b := range blocks[start:end] {
+		lines = append(lines, b...)
 	}
-	sel := min(m.goTo.sel, len(matches)-1)
-	for i, it := range shown {
-		row, more := m.goToRow(it, width, i == sel)
-		line := sidebarLine{text: row, action: sideAction{sideGoTo, it.key}, item: it}
-		lines = append(lines, line)
-		for _, part := range wrapNonEmpty(more, width-7) { // what didn't fit at the right, on rows of its own
-			line.text = "      " + mutedStyle.Render(part)
-			lines = append(lines, line)
-		}
+	if hidden := len(matches) - (end - start); hidden > 0 {
+		lines = append(lines, sidebarLine{text: " " + mutedStyle.Render("+ "+strconv.Itoa(hidden)+" more: type to find")})
 	}
-	if len(shown) < len(matches) {
-		lines = append(lines, sidebarLine{text: " " + mutedStyle.Render("+ "+strconv.Itoa(len(matches)-len(shown))+" more: type to find")})
+	return append(lines, foot...)
+}
+
+// goToFoot is the keys, and the closed conversations' summary when any.
+func (m *Model) goToFoot(width int) []sidebarLine {
+	foot := []sidebarLine{{}, {text: " " + mutedStyle.Render(fitName("Enter open · Esc close", width-2))}}
+	if hidden, unread := m.hiddenCounts(); hidden > 0 {
+		foot = append([]sidebarLine{{text: " " + mutedStyle.Render(strconv.Itoa(hidden)+" hidden · "+strconv.Itoa(unread)+" unread")}}, foot...)
 	}
-	if hidden, unread := m.hiddenCounts(); hidden > 0 && len(lines) < height {
-		lines = append(lines, sidebarLine{text: " " + mutedStyle.Render(strconv.Itoa(hidden)+" hidden · "+strconv.Itoa(unread)+" unread")})
+	return foot
+}
+
+// goToWindow is which matches show in room rows, [start, end): from the
+// remembered first one, moved so the highlighted one is in view, one row
+// kept for "+ N more" when they don't all fit.
+func (m *Model) goToWindow(blocks [][]sidebarLine, room int) (int, int) {
+	total := 0
+	for _, b := range blocks {
+		total += len(b)
 	}
-	return lines
+	if total <= room {
+		return 0, len(blocks)
+	}
+	room = max(1, room-1)
+	g := m.goTo
+	g.offset = min(g.offset, g.sel)
+	for g.offset < g.sel && rowsOf(blocks[g.offset:g.sel+1]) > room {
+		g.offset++
+	}
+	end, used := g.offset, 0
+	for end < len(blocks) && used+len(blocks[end]) <= room {
+		used += len(blocks[end])
+		end++
+	}
+	return g.offset, max(end, g.offset+1)
+}
+
+func rowsOf(blocks [][]sidebarLine) int {
+	n := 0
+	for _, b := range blocks {
+		n += len(b)
+	}
+	return n
+}
+
+// goToBlock is a match's row, and at most one more under it for what
+// doesn't fit at the right, cut with "…".
+func (m *Model) goToBlock(it navItem, width int, sel bool) []sidebarLine {
+	row, more := m.goToRow(it, width, sel)
+	line := sidebarLine{text: row, action: sideAction{sideGoTo, it.key}, item: it}
+	block := []sidebarLine{line}
+	if more != "" {
+		line.text = "      " + mutedStyle.Render(fitName(more, width-7))
+		block = append(block, line)
+	}
+	return block
 }
 
 // goToRow is a match: its number in a two-cell muted column, its glyph,
-// its name, where it is at the right.
-// When where doesn't fit beside the name it is returned to go on a row of
-// its own; the name is never the one cut short for it.
+// its name, and at the right its count (!N or unread) or, without one,
+// where it is. What doesn't fit there is returned for the row under it; the
+// name is never what is cut short for it.
 func (m *Model) goToRow(it navItem, width int, sel bool) (string, string) {
 	num := padLeft(strconv.Itoa(it.num), 2)
-	name, where, more := rowName(it), m.goToWhere(it), ""
-	room := width - 7 // the number, the glyph, their cells and the last cell
-	if ansi.StringWidth(name)+2+ansi.StringWidth(where) > room {
-		where, more = "", where
+	name, where := rowName(it), m.goToWhere(it)
+	right, more := m.goToCount(it), where // a count first; where it is goes under it
+	if right.text == "" {
+		right, more = styledPart{where, &mutedStyle}, ""
 	}
-	name = ansi.Truncate(name, max(1, room-ansi.StringWidth(where)-min(2, len(where))), "…")
-	gap := strings.Repeat(" ", max(1, width-6-ansi.StringWidth(name)-ansi.StringWidth(where)-1))
-	return renderParts([]styledPart{{" " + num, &mutedStyle}, {" ", nil}, m.sideGlyph(it), {" " + name + gap, nil}, {where, &mutedStyle}, {" ", nil}}, sel), more
+	room := width - 7 // the number, the glyph, their cells and the last cell
+	if ansi.StringWidth(name)+2+ansi.StringWidth(right.text) > room && right.style == &mutedStyle {
+		right, more = styledPart{}, where
+	}
+	name = ansi.Truncate(name, max(1, room-ansi.StringWidth(right.text)-min(2, len(right.text))), "…")
+	gap := strings.Repeat(" ", max(1, width-6-ansi.StringWidth(name)-ansi.StringWidth(right.text)-1))
+	return renderParts([]styledPart{{" " + num, &mutedStyle}, {" ", nil}, m.sideGlyph(it), {" " + name + gap, nil}, right, {" ", nil}}, sel), more
+}
+
+// goToCount is a match's waiting or unread count, as the sidebar shows it.
+func (m *Model) goToCount(it navItem) styledPart {
+	switch {
+	case it.needs > 0:
+		return styledPart{"!" + thousands(it.needs), &needStyle}
+	case it.unread > 0:
+		return styledPart{thousands(it.unread), nil}
+	}
+	return styledPart{}
 }
 
 // goToRows are Go to over the messages, height rows tall, a cell in.
@@ -214,12 +280,4 @@ func (m *Model) goToClick(y int) tea.Cmd {
 		m.openNavItem(it)
 	}
 	return nil
-}
-
-// wrapNonEmpty is text wrapped to width, none for no text.
-func wrapNonEmpty(text string, width int) []string {
-	if text == "" {
-		return nil
-	}
-	return wrap(text, max(4, width))
 }

@@ -35,11 +35,12 @@ func (m *Model) titleBand() string {
 // key.
 func (m *Model) elsewhere() string {
 	needs, unread := 0, 0
-	for _, it := range m.navItems() {
-		if it.kind == navAgent || it.view.Selected {
-			continue
+	if !m.conv.selected.common() { // All shows every one already
+		for _, it := range m.navItems() {
+			if countsOnce(it) && !it.view.Selected {
+				needs, unread = needs+it.needs, unread+it.unread
+			}
 		}
-		needs, unread = needs+it.needs, unread+it.unread
 	}
 	key := mutedStyle.Render("Ctrl+G go to")
 	switch {
@@ -57,10 +58,10 @@ func (t topLine) render(width int) string {
 	name := ansi.Truncate(titleStyle.Render(t.name), width, "…")
 	rest := width - ansi.StringWidth(name)
 	cmd := mutedStyle.Render(t.cmd)
-	if t.right != "" && ansi.StringWidth(name)+ansi.StringWidth(t.right)+ansi.StringWidth(cmd)+5 <= width {
-		cmd = t.right + "   " + cmd // what waits elsewhere, then the conversation's own command
+	if t.right != "" && ansi.StringWidth(name)+3+ansi.StringWidth(t.facts)+2+ansi.StringWidth(t.right)+3+ansi.StringWidth(cmd) <= width {
+		cmd = cmd + "   " + t.right // the conversation's own command, then Go to's cue at the right edge (§8), when the facts still fit
 	} else if t.right != "" {
-		cmd = t.right
+		cmd = t.right // narrow: the facts keep their room (the design review)
 	}
 	if cmd == "" || rest-ansi.StringWidth(cmd)-2 < min(8, ansi.StringWidth(t.facts)+3) {
 		cmd = "" // too narrow for it beside the facts
@@ -177,6 +178,12 @@ func (m *Model) linkWords(c protocol.PairingContactView) string {
 		return "connected"
 	}
 	return "sends at next sync" // where this side dials is /info's
+}
+
+// countsOnce: a row whose waiting messages are its own. All sums the
+// others, and a space's are its machines', so they'd count twice.
+func countsOnce(it navItem) bool {
+	return it.kind != navAgent && it.group != navAll && it.group != navSpaces
 }
 
 // spaceTop is a space's: how many other machines, how many connected.

@@ -124,7 +124,7 @@ func (m *Model) mustShow(it navItem) bool {
 // rollupLines are "N not connected", muted, and when it is open, the
 // machines it holds under it, muted, with their state at the right.
 func (m *Model) rollupLines(folded []sidebarLine) []sidebarLine {
-	head := sidebarLine{text: " " + mutedStyle.Render(strconv.Itoa(len(folded))+" not connected"), action: sideAction{kind: sideRollup}}
+	head := sidebarLine{text: "   " + mutedStyle.Render(strconv.Itoa(len(folded))+" not connected"), action: sideAction{kind: sideRollup}} // in the names' column
 	if !m.navRollup {
 		return []sidebarLine{head}
 	}
@@ -160,7 +160,7 @@ func (m *Model) fitSidebar(list []sidebarLine, height int) []sidebarLine {
 	}
 	out := list
 	if dropped > 0 {
-		more := sidebarLine{text: " " + mutedStyle.Render("+ "+strconv.Itoa(dropped)+" more connected"), action: sideAction{kind: sideMore}}
+		more := sidebarLine{text: "   " + mutedStyle.Render("+ "+strconv.Itoa(dropped)+" more connected"), action: sideAction{kind: sideMore}}
 		out = append(append(append([]sidebarLine{}, list[:start]...), kept...), more)
 		out = append(out, list[end:]...)
 	}
