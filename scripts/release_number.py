@@ -24,6 +24,7 @@ import sys
 
 BASE = re.compile(r"v([1-9][0-9]{0,8})")
 TOP = 999999999
+STATES = ("ahead", "behind", "identical", "diverged")  # GitHub's compare states
 
 
 class ApiError(Exception):
@@ -36,16 +37,26 @@ class Api:
     def _get(self, path):
         done = subprocess.run(["gh", "api", path], capture_output=True, text=True)
         if done.returncode == 0:
-            return json.loads(done.stdout)
+            try:
+                return json.loads(done.stdout)
+            except ValueError:
+                raise ApiError("gh api %s answered something that isn't JSON" % path)
         if "HTTP 404" in done.stderr or "Not Found" in done.stderr:
             return None
         raise ApiError("gh api %s: %s" % (path, done.stderr.strip() or "failed"))
+
+    def _object(self, path, what):
+        """An answer that must be a JSON object, or None for not found."""
+        answer = self._get(path)
+        if answer is not None and not isinstance(answer, dict):
+            raise ApiError("%s isn't an object" % what)
+        return answer
 
     def releases(self, repo):
         out, page = [], 1
         while True:
             batch = self._get("repos/%s/releases?per_page=100&page=%d" % (repo, page))
-            if batch is None:
+            if not isinstance(batch, list) or not all(isinstance(r, dict) for r in batch):
                 raise ApiError("the releases of %s aren't readable" % repo)
             out.extend(dict(tag_name=r.get("tag_name"), draft=r.get("draft"), prerelease=r.get("prerelease"), body=r.get("body")) for r in batch)
             if len(batch) < 100:
@@ -53,14 +64,22 @@ class Api:
             page += 1
 
     def tag_commit(self, repo, tag):
-        commit = self._get("repos/%s/commits/refs/tags/%s" % (repo, tag)) if self._get("repos/%s/git/ref/tags/%s" % (repo, tag)) else None
-        return None if commit is None else commit.get("sha")
+        """The commit tag names, or None when there's no such tag. A tag
+        that is there but can't be read back as a commit is an error."""
+        if self._object("repos/%s/git/ref/tags/%s" % (repo, tag), "the ref of " + tag) is None:
+            return None
+        commit = self._object("repos/%s/commits/refs/tags/%s" % (repo, tag), "the commit of " + tag)
+        sha = None if commit is None else commit.get("sha")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ApiError("the tag %s is there but doesn't read back as a commit" % tag)
+        return sha
 
     def compare(self, repo, base, head):
-        answer = self._get("repos/%s/compare/%s...%s" % (repo, base, head))
-        if answer is None:
-            raise ApiError("can't compare %s with %s" % (base, head))
-        return answer.get("status")
+        answer = self._object("repos/%s/compare/%s...%s" % (repo, base, head), "the comparison")
+        status = None if answer is None else answer.get("status")
+        if status not in STATES:
+            raise ApiError("can't compare %s with %s: %r" % (base, head, status))
+        return status
 
 
 def marker(run_id, sha):
