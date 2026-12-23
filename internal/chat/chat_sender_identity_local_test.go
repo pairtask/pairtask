@@ -17,17 +17,18 @@ import (
 func TestChatSenderHueIdentityAcrossRoomsAndPicker(t *testing.T) {
 	names := []string{"builder", "designer", "reporter", "reviewer", "tester", "writer"}
 	otherAgents := []string{"alpha-admin", "coordinator", "observer", "zz-publisher"}
-	agents := append(slices.Clone(names), otherAgents...)
-	dark := checkSenderHueIdentity(t, color.Black, names, agents)
-	light := checkSenderHueIdentity(t, color.White, names, agents)
+	fixture := roomSenderFixture{senders: names, roster: append(slices.Clone(names), otherAgents...)}
+	dark := checkSenderHueIdentity(t, color.Black, fixture)
+	light := checkSenderHueIdentity(t, color.White, fixture)
 	for _, name := range names {
 		chatEqual(t, name+" adopts the light palette", light[name] == dark[name], false)
 	}
 }
 
-func checkSenderHueIdentity(t *testing.T, bg color.Color, names, agents []string) map[string]color.Color {
+func checkSenderHueIdentity(t *testing.T, bg color.Color, fixture roomSenderFixture) map[string]color.Color {
 	t.Helper()
-	h := senderColorFixture(t, bg, names, agents)
+	names := fixture.senders
+	h := fixture.open(t, bg)
 	roomChatOpen(h, "alpha")
 	colors := distinctRoomSenderColors(t, h, names)
 	for _, name := range names {
@@ -43,9 +44,9 @@ func checkSenderHueIdentity(t *testing.T, bg color.Color, names, agents []string
 	roomChatOpen(h, "alpha")
 	v3ColorEqual(t, "return to alpha restores writer's slot", senderStyleIn(t, h, "alpha-body-writer", "writer").Fg, colors["writer"])
 
-	reversed := slices.Clone(agents)
-	slices.Reverse(reversed)
-	reopened := senderColorFixture(t, bg, names, reversed)
+	fixture.roster = slices.Clone(fixture.roster)
+	slices.Reverse(fixture.roster)
+	reopened := fixture.open(t, bg)
 	roomChatOpen(reopened, "alpha")
 	for _, name := range names {
 		v3ColorEqual(t, "reopen "+name, senderStyleIn(t, reopened, "alpha-body-"+name, name).Fg, colors[name])
@@ -67,14 +68,20 @@ func distinctRoomSenderColors(t *testing.T, h *chatHarness, names []string) map[
 	return colors
 }
 
-func senderColorFixture(t *testing.T, bg color.Color, names, roster []string) *chatHarness {
+type roomSenderFixture struct {
+	senders []string
+	roster  []string
+}
+
+func (fixture roomSenderFixture) open(t *testing.T, bg color.Color) *chatHarness {
 	t.Helper()
+	names := fixture.senders
 	h := newChatHarnessWith(t, chat.DefaultBounds(), protocol.SessionCapabilities, func(o *chat.Options) { o.Sidebar = true })
 	h.input(tea.WindowSizeMsg{Width: 150, Height: 45})
 	h.input(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 	h.input(tea.BackgroundColorMsg{Color: bg})
-	agents := make([]protocol.AgentPresence, 0, len(roster))
-	for _, name := range roster {
+	agents := make([]protocol.AgentPresence, 0, len(fixture.roster))
+	for _, name := range fixture.roster {
 		agents = append(agents, protocol.AgentPresence{AgentID: name, ProtocolVersion: protocol.Version})
 	}
 	// Writer is still in the transcript after leaving alpha.

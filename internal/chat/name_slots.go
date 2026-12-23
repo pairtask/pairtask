@@ -24,24 +24,27 @@ import (
 // nameSlots is how many colours names take.
 const nameSlots = 6
 
-// senderID is who a name is: the agent and its machine's key, "" for this
-// machine.
-func senderID(agent, machine string) string {
+// sender is who a name is: an agent on a machine. The zero sender is no
+// agent: a person.
+type sender string
+
+// senderID is the agent on the machine with that key, "" for this machine.
+func senderID(agent, machine string) sender {
 	if machine == "" {
-		return agent
+		return sender(agent)
 	}
-	return agent + "\x00" + machine
+	return sender(agent + "\x00" + machine)
 }
 
 // slotBook is the open conversation's resolution.
 type slotBook struct {
 	version int // changes whenever the slots do, so cached rows redraw
 	sig     string
-	by      map[string]int
+	by      map[sender]int
 }
 
 // hashSlot is the slot a sender prefers.
-func hashSlot(id string) int {
+func hashSlot(id sender) int {
 	h := fnv.New32a()
 	h.Write([]byte(id))
 	return int(h.Sum32() % nameSlots)
@@ -49,8 +52,8 @@ func hashSlot(id string) int {
 
 // resolveSlots gives each of ids, in order, its preferred slot or the
 // next free one after it; when all six are taken they are all free again.
-func resolveSlots(ids []string) map[string]int {
-	by := make(map[string]int, len(ids))
+func resolveSlots(ids []sender) map[sender]int {
+	by := make(map[sender]int, len(ids))
 	var taken [nameSlots]bool
 	used := 0
 	for _, id := range ids {
@@ -71,7 +74,7 @@ func resolveSlots(ids []string) map[string]int {
 }
 
 // of is id's slot: the open conversation's, or the one it prefers.
-func (b *slotBook) of(id string) int {
+func (b *slotBook) of(id sender) int {
 	if s, ok := b.by[id]; ok {
 		return s
 	}
@@ -89,7 +92,7 @@ func (m *Model) nameBook() *slotBook {
 // syncNames resolves again when the open conversation's senders changed.
 func (m *Model) syncNames() {
 	ids := append(m.memberIDs(), m.openSenders()...)
-	sig := strings.Join(ids, "\x01")
+	sig := signature(ids)
 	if m.names != nil && m.names.sig == sig {
 		return
 	}
@@ -102,32 +105,48 @@ func (m *Model) syncNames() {
 
 // memberIDs are the open conversation's agents in member-list order: a
 // room's, here then elsewhere, a group's, or the one agent of a 1:1.
-func (m *Model) memberIDs() []string {
+func (m *Model) memberIDs() []sender {
 	sel := m.conv.selected
 	switch {
 	case sel.isRoom():
 		r := m.roomInfo(sel.room)
-		ids := make([]string, 0, len(r.Members)+len(r.RemoteMembers))
-		for _, id := range r.Members {
-			ids = append(ids, senderID(id, ""))
-		}
+		ids := localSenders(r.Members)
 		for _, a := range r.RemoteMembers {
 			ids = append(ids, senderID(a.Agent, a.Contact))
 		}
 		return ids
 	case sel.isGroup():
-		return sel.group()
+		return localSenders(sel.group())
 	case sel.agent() != "":
-		return []string{sel.agent()}
+		return []sender{senderID(sel.agent(), "")}
 	}
 	return nil
 }
 
+// localSenders are agents of this machine.
+func localSenders(agents []string) []sender {
+	ids := make([]sender, len(agents))
+	for i, agent := range agents {
+		ids[i] = senderID(agent, "")
+	}
+	return ids
+}
+
+// signature is what a resolution was made from, to tell when it is stale.
+func signature(ids []sender) string {
+	var b strings.Builder
+	for _, id := range ids {
+		b.WriteString(string(id))
+		b.WriteByte(1)
+	}
+	return b.String()
+}
+
 // openSenders are the agents who wrote the open conversation's messages,
 // sorted and each once.
-func (m *Model) openSenders() []string {
+func (m *Model) openSenders() []sender {
 	sel := m.conv.selected
-	var ids []string
+	var ids []sender
 	switch {
 	case sel.isSpace():
 		ids = m.spaceSenders()
@@ -138,16 +157,16 @@ func (m *Model) openSenders() []string {
 	}
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
-	return slices.DeleteFunc(ids, func(id string) bool { return id == "" }) // a person has no slot
+	return slices.DeleteFunc(ids, func(id sender) bool { return id == "" }) // a person has no slot
 }
 
 // spaceSenders wrote the open space's messages.
-func (m *Model) spaceSenders() []string {
+func (m *Model) spaceSenders() []sender {
 	machines, problem := m.spaceMachines()
 	if problem != "" {
 		return nil
 	}
-	var ids []string
+	var ids []sender
 	for _, r := range m.spaceRows(machines) {
 		ids = append(ids, contactSenderID(r.key, r.msg))
 	}
@@ -155,12 +174,12 @@ func (m *Model) spaceSenders() []string {
 }
 
 // tabSenders wrote the messages of a machine's tab, or of a room on it.
-func (m *Model) tabSenders(key viewKey) []string {
+func (m *Model) tabSenders(key viewKey) []sender {
 	t := m.contacts.threads[key.contact]
 	if t == nil {
 		return nil
 	}
-	var ids []string
+	var ids []sender
 	for _, v := range m.tabRows(key, t) {
 		ids = append(ids, contactSenderID(key.contact, v))
 	}
@@ -168,8 +187,8 @@ func (m *Model) tabSenders(key viewKey) []string {
 }
 
 // timelineSenders wrote the messages received in a conversation here.
-func (m *Model) timelineSenders(key viewKey) []string {
-	var ids []string
+func (m *Model) timelineSenders(key viewKey) []sender {
+	var ids []sender
 	for _, e := range m.timeline.order {
 		if m.receivedIn(e, key) {
 			ids = append(ids, entrySenderID(e.msg))
@@ -185,7 +204,7 @@ func (m *Model) receivedIn(e *entry, key viewKey) bool {
 
 // entrySenderID is the agent who wrote a received message; "" for a
 // person on another machine.
-func entrySenderID(msg protocol.Message) string {
+func entrySenderID(msg protocol.Message) sender {
 	r := cameFrom(msg)
 	switch {
 	case r == nil:
@@ -198,7 +217,7 @@ func entrySenderID(msg protocol.Message) string {
 
 // contactSenderID is the agent who wrote a ⇄ message, theirs or one of
 // this machine's; "" for either side's person.
-func contactSenderID(contact string, v protocol.ContactMessageView) string {
+func contactSenderID(contact string, v protocol.ContactMessageView) sender {
 	switch {
 	case v.From == "":
 		return ""
@@ -211,7 +230,7 @@ func contactSenderID(contact string, v protocol.ContactMessageView) string {
 // navAgentID is who a nav row's name is when the row is an agent's: one
 // here, whose row is its conversation, or one on another machine; "" for
 // any other row.
-func navAgentID(it navItem) string {
+func navAgentID(it navItem) sender {
 	switch {
 	case it.kind == navAgent:
 		return senderID(it.agent, it.key.contact)
@@ -227,7 +246,7 @@ func slotStyle(slot int) lipgloss.Style { return fg(theme.names[slot]) }
 // idSlot is what a header's slot field takes for the agent id: its slot
 // plus one, or 0, ink, for no agent and where names can't have their own
 // colours (16 colours or fewer, NO_COLOR).
-func (m *Model) idSlot(id string) int {
+func (m *Model) idSlot(id sender) int {
 	if id == "" || m.plainNames {
 		return 0
 	}
