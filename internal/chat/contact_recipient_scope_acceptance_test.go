@@ -37,7 +37,7 @@ func recipientScopeNoLocalCopy(t *testing.T, h *chatHarness) {
 
 func TestContactRecipientScopeAcceptanceOperatorHintNamesWorkspace(t *testing.T) {
 	h, _ := recipientScopeHarness(t)
-	for _, want := range []string{"to Office's operator", "your agents here won't get it"} {
+	for _, want := range []string{"to Office's operator"} { // that your agents here won't get it is /info's
 		v3Contains(t, h.m.State().Hint, want)
 	}
 	v2Type(h, "plain message")
@@ -63,7 +63,7 @@ func TestContactRecipientScopeAcceptancePlaceholderNamesWorkspace(t *testing.T) 
 func TestContactRecipientScopeAcceptanceLeadingAgentHintIsRemote(t *testing.T) {
 	h, _ := recipientScopeHarness(t)
 	v2Type(h, "@reviewer please review")
-	for _, want := range []string{"to reviewer · Office", "your agents here won't get it"} {
+	for _, want := range []string{"to reviewer · Office"} {
 		v3Contains(t, h.m.State().Hint, want)
 	}
 	chatEqual(t, "guidance preserves addressed draft", h.m.State().Draft, "@reviewer please review")

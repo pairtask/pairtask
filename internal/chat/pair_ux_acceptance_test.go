@@ -124,10 +124,9 @@ func TestPairUXAcceptanceContactLabelsKeepStableIdentities(t *testing.T) {
 			top := strings.Split(ansi.Strip(h.m.View().Content), "\n")[0]
 			v3Contains(t, top, tc.label) // the top line (§4)
 			v3Contains(t, h.m.State().Hint, "to "+tc.label+"'s operator")
+			v3Contains(t, top, "sends at next sync")
 			if tc.destination != "" {
-				v3Contains(t, top, "this side dials")
-			} else {
-				v3Contains(t, top, "messages leave at the next sync")
+				v3Contains(t, contactInfo(h), "this side dials")
 			}
 			v2Type(h, "hello")
 			h.input(chatKey(tea.KeyEnter, 0))

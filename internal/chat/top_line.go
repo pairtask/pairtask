@@ -21,7 +21,7 @@ type topLine struct {
 
 // titleBand is the open conversation's top line.
 func (m *Model) titleBand() string {
-	return m.topLine().render(m.width)
+	return m.topLine().render(m.innerWidth())
 }
 
 // render fits the line to width: the facts are cut with "…" first, then
@@ -108,7 +108,7 @@ func (m *Model) machineTop(key viewKey) topLine {
 	}
 	t.facts = m.linkWords(c)
 	if th := m.contacts.threads[key.contact]; th != nil && th.loaded {
-		t.facts += " · they share " + agentNames(th.directory, "no agents") + " · you share " + agentNames(th.shared, "none")
+		t.facts += " · they share " + agentNames(th.directory, "no agents") + " · you share " + agentNames(th.shared, "no agents")
 	}
 	return t
 }
@@ -143,10 +143,8 @@ func (m *Model) linkWords(c protocol.PairingContactView) string {
 		return "confirming: they haven't confirmed yet"
 	case t != nil && t.loaded && t.sync.Live:
 		return "connected"
-	case t != nil && t.loaded && t.sync.Dials:
-		return "this side dials"
 	}
-	return "messages leave at the next sync"
+	return "sends at next sync" // where this side dials is /info's
 }
 
 // spaceTop is a space's: how many other machines, how many connected.

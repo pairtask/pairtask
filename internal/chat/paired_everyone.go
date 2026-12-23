@@ -229,9 +229,9 @@ func (m *Model) everyoneSegments(key viewKey) []hintSegment {
 		return []hintSegment{{"✗ " + problem, blockedStyle}}
 	}
 	ws := safe(m.contactLabelOf(key))
-	segs := []hintSegment{{"→ everyone on " + ws, everyoneStyle}, {" · their operator and " + agentNames(a.to, ""), mutedStyle}}
+	segs := []hintSegment{{"→ everyone on " + ws, everyoneStyle}, {" · " + plural(len(a.to), "agent") + " and their operator", mutedStyle}}
 	if len(a.to) == 0 {
-		segs = []hintSegment{{"→ " + ws + "'s operator", lipgloss.NewStyle()}, {" · they share no agents", mutedStyle}}
+		segs = []hintSegment{{"→ " + ws + "'s operator", lipgloss.NewStyle()}}
 	}
 	if t := m.contacts.threads[key.contact]; t != nil && t.audienceMoved {
 		segs = append(segs, hintSegment{" · changed since you wrote", errStyle})

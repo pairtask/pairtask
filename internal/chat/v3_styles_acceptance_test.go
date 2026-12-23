@@ -45,7 +45,7 @@ func TestChatV3StylesHeaderBandSpansEveryCell(t *testing.T) {
 	row := strings.Split(h.m.View().Content, "\n")[0]
 	cells := v3StyledRow(row).Lines[0]
 	chatEqual(t, "top line width", len(cells), 120)
-	first := cells[0].Style
+	first := cells[1].Style // a cell in from the pane's edge (§4)
 	chatEqual(t, "title is bold", first.Attrs&uv.AttrBold != 0, true)
 	for _, cell := range cells {
 		formattingOnTerminal(t, "top line", cell.Style)
@@ -88,6 +88,10 @@ func TestChatV3StylesCommandLabelIsDistinctFromAudience(t *testing.T) {
 	h := v3DisplayHarness(t, false)
 	h.input(chatKey('k', tea.ModCtrl))
 	style := v3StyleAt(t, v3AudienceRow(t, h), "command")
-	chatEqual(t, "command label is bold", style.Attrs&uv.AttrBold != 0, true)
+	// The command in ink, its keys muted (the design review of #736).
 	chatEqual(t, "command uses default foreground", style.Fg == nil, true)
+	keys := v3StyleAt(t, v3AudienceRow(t, h), "Enter runs")
+	if keys.Fg == nil {
+		t.Fatal("the command line's keys aren't muted")
+	}
 }

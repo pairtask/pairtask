@@ -161,16 +161,17 @@ func TestAgentStatusChatAcceptancePresenceInvalidatesOldSession(t *testing.T) {
 	}
 }
 
+// The declared status is the agent tab's own row, muted, and no longer in
+// the footer (the design review of #736).
 func TestAgentStatusChatAcceptanceFooterShowsCompactStatus(t *testing.T) {
 	h := agentStatusHarness(t, agentStatusDeclaration("active"))
-	footer := ansi.Strip(footerRow(h))
-	for _, text := range []string{"alice", "active", "12m"} {
-		v3Contains(t, footer, text)
+	if strings.Contains(ansi.Strip(footerRow(h)), "alice") {
+		t.Fatal("the footer still shows declared status")
 	}
 	conversationOpen(h, "alice")
-	footer = ansi.Strip(footerRow(h))
+	view := ansi.Strip(h.m.View().Content)
 	for _, text := range []string{"alice", "active", "12m"} {
-		v3Contains(t, footer, text)
+		v3Contains(t, view, text)
 	}
 	h.input(tea.WindowSizeMsg{Width: 80, Height: 24})
 	v2Command(h, "/ack #999")
@@ -200,9 +201,8 @@ func TestAgentStatusChatAcceptanceFooterKeepsAckWarningPriority(t *testing.T) {
 		for _, text := range []string{"12 need ack", "/ack all", "12/16"} {
 			v3Contains(t, footer, text)
 		}
-		if width == 160 {
-			v3Contains(t, footer, "alice")
-			v3Contains(t, footer, "active")
+		if strings.Contains(footer, "alice") {
+			t.Fatal("the footer still shows declared status")
 		}
 		v2FrameFits(t, h, width, 24)
 	}

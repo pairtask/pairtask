@@ -21,7 +21,7 @@ func TestContactLiveAcceptanceNonDialingContactUpdatesOnLinkEvents(t *testing.T)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	// How messages leave is the top line's (the chat design, §4).
 	top := func() string { return strings.Split(ansi.Strip(h.m.View().Content), "\n")[0] }
-	v3Contains(t, top(), "messages leave at the next sync")
+	v3Contains(t, top(), "sends at next sync")
 	for i, live := range []bool{true, false} {
 		h.wire.in <- protocol.Message{Type: protocol.TypeEvent, Event: &protocol.SessionEvent{
 			Kind: protocol.EventContactMessagesChanged, ContactKey: key, Watermark: protocol.Watermark{Epoch: "epoch", Revision: uint64(i + 2)},
@@ -36,7 +36,7 @@ func TestContactLiveAcceptanceNonDialingContactUpdatesOnLinkEvents(t *testing.T)
 			v3Contains(t, top(), "Home Mac   connected")
 			v3Contains(t, contactInfo(h), "sent at once")
 		} else {
-			v3Contains(t, top(), "messages leave at the next sync")
+			v3Contains(t, top(), "sends at next sync")
 			if strings.Contains(top(), "connected") {
 				t.Fatal("closed link still shown as connected")
 			}

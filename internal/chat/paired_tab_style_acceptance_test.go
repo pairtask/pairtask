@@ -30,11 +30,9 @@ func TestPairedTabStyleAcceptanceRecipientsMatchLocalAudienceEmphasis(t *testing
 			if recipient.Fg != nil && reflect.DeepEqual(recipient.Fg, warning.Fg) {
 				t.Fatal("a single recipient reads as everyone")
 			}
-			for _, text := range []string{"your agents here won't get it"} {
-				quiet := v3StyleAt(t, row, text)
-				if reflect.DeepEqual(quiet, recipient) {
-					t.Fatalf("guidance %q has the same emphasis as the recipient", text)
-				}
+			quiet := v3StyleAt(t, row, "to ")
+			if reflect.DeepEqual(quiet, recipient) {
+				t.Fatal("\"to\" has the same emphasis as the recipient")
 			}
 			chatEqual(t, "styling never sends draft", h.m.State().InFlight, 0)
 		})

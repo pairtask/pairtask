@@ -1,6 +1,7 @@
 package chat_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,7 +24,11 @@ func growthComposerRows(t *testing.T, h *chatHarness) []string {
 // composerBody is the composer's rows: from start to the footer, which
 // stays below the input (§7).
 func composerBody(rows []string, start int) []string {
-	return rows[start : len(rows)-1]
+	body := slices.Clone(rows[start : len(rows)-1])
+	for i, r := range body {
+		body[i] = strings.TrimPrefix(r, " ") // a cell in (§7)
+	}
+	return body
 }
 
 func growthVisibleMarkers(t *testing.T, rows []string, markers ...string) {
