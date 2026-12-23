@@ -37,11 +37,11 @@ func recipientScopeNoLocalCopy(t *testing.T, h *chatHarness) {
 
 func TestContactRecipientScopeAcceptanceOperatorHintNamesWorkspace(t *testing.T) {
 	h, _ := recipientScopeHarness(t)
-	for _, want := range []string{"→ Office's operator", "your agents here won't get it"} {
+	for _, want := range []string{"to Office's operator", "your agents here won't get it"} {
 		v3Contains(t, h.m.State().Hint, want)
 	}
 	v2Type(h, "plain message")
-	v3Contains(t, h.m.State().Hint, "→ Office's operator")
+	v3Contains(t, h.m.State().Hint, "to Office's operator")
 	chatEqual(t, "guidance sends nothing", h.m.State().InFlight, 0)
 }
 
@@ -63,7 +63,7 @@ func TestContactRecipientScopeAcceptancePlaceholderNamesWorkspace(t *testing.T) 
 func TestContactRecipientScopeAcceptanceLeadingAgentHintIsRemote(t *testing.T) {
 	h, _ := recipientScopeHarness(t)
 	v2Type(h, "@reviewer please review")
-	for _, want := range []string{"→ reviewer@Office", "your agents here won't get it"} {
+	for _, want := range []string{"to reviewer · Office", "your agents here won't get it"} {
 		v3Contains(t, h.m.State().Hint, want)
 	}
 	chatEqual(t, "guidance preserves addressed draft", h.m.State().Draft, "@reviewer please review")
@@ -155,7 +155,7 @@ func TestContactRecipientScopeAcceptanceDirectoryRefreshUpdatesDraftScope(t *tes
 	v3Contains(t, h.m.State().Hint, "local-only is your agent here")
 	contactRecipientRefresh(t, h, key, "reviewer", "local-only")
 	chatEqual(t, "remote sharing update leaves draft alone", h.m.State().Draft, "@local-only question")
-	v3Contains(t, h.m.State().Hint, "→ local-only@Office")
+	v3Contains(t, h.m.State().Hint, "to local-only · Office")
 	req := recipientScopeSend(t, h)
 	if !slices.Equal(req.ContactTo, []string{"local-only"}) {
 		t.Fatalf("newly shared peer name did not win: %v", req.ContactTo)

@@ -26,7 +26,7 @@ func contactVisibilityModel(t *testing.T) (*Model, string) {
 	thread.loaded = true
 	thread.merge([]protocol.ContactMessageView{older, unread})
 	l := m.contactLines(key)
-	for height := 6; height <= 40; height++ {
+	for height := minHeight; height <= 40; height++ { // the card is gone (§4): a short frame leaves one row
 		m.height = height
 		if m.layout().transcript == len(l.header)+1 {
 			return m, key

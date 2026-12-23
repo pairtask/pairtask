@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"charm.land/lipgloss/v2"
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -186,10 +187,12 @@ func (m *Model) contactSegments(key viewKey) []hintSegment {
 		return []hintSegment{{pendingLine(p), mutedStyle}}
 	}
 	if notice := m.contactNotice(key); notice != "" {
-		return []hintSegment{{"✗ " + notice, errStyle}}
+		return []hintSegment{{"✗ " + notice, blockedStyle}}
 	}
-	segs := []hintSegment{{"to ⇄ " + safe(m.contactLabelOf(key)) + " · ", titleStyle}}
-	segs = append(segs, m.recipientSegments(key)...)
+	segs := m.recipientSegments(key)
+	if strings.HasPrefix(segs[0].text, "→ ") { // a recipient, not a reason: the line reads "to …" (§7)
+		segs = append([]hintSegment{{"to ", lipgloss.NewStyle()}, {strings.TrimPrefix(segs[0].text, "→ "), segs[0].style}}, segs[1:]...)
+	}
 	return append(segs, m.departureSegment(key))
 }
 
@@ -200,7 +203,7 @@ func (m *Model) contactSegments(key viewKey) []hintSegment {
 func (m *Model) departureSegment(key viewKey) hintSegment {
 	c, ok := m.contact(key.contact)
 	if !ok {
-		return hintSegment{" · " + m.departureNote(key), mutedStyle}
+		return hintSegment{}
 	}
 	if note := pauseNoteOf(c); note != "" {
 		return hintSegment{" · " + note, warnStyle}
@@ -208,7 +211,7 @@ func (m *Model) departureSegment(key viewKey) hintSegment {
 	if stateOf(c).word == wordSyncCut {
 		return hintSegment{" · " + wordSyncCut + " · delivery may be delayed", navAway} // the line names the machine already
 	}
-	return hintSegment{" · " + m.departureNote(key), mutedStyle}
+	return hintSegment{} // when it leaves in the usual way is /info's (§4)
 }
 
 // refreshContacts quietly reads the pairing state after a baseline, so

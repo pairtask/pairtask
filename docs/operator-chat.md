@@ -92,11 +92,13 @@ with the workspace named as this side calls it; picking one still inserts
 `@AGENT`.
 
 A `⇄` tab writes to that workspace only, never to your agents here. Above the
-draft it names who gets it: `→ Office's operator`, or `→ reviewer@Office` when
-the draft starts with `@reviewer`, then `your agents here won't get it`. Who
-gets it shows in the audience colour, as `to everyone` does in a local tab,
-the notes beside it quieter, and a held draft's reason in the error colour.
-In the bar, a `⇄` tab sits on a slate band, so a paired workspace never
+draft it names who gets it: `to Office's operator`, or `to reviewer · Office`
+when the draft starts with `@reviewer`, then `your agents here won't get it`,
+muted. Gold is only for everyone (`to everyone on Office`), and a held
+draft's reason takes the line's place in gold. The tab's top line says how
+messages travel (`connected`, or `messages leave at the next sync`) and who
+shares what; `/info` has the full identity, the address this side dials and
+the last sync. In the bar, a `⇄` tab sits on a slate band, so a paired workspace never
 passes for a local tab; the selected one keeps the selection colours. A name
 both sides have is theirs in that tab. Once their tab has said which agents
 they share, a draft that starts with one of your agents they don't share is
@@ -389,6 +391,32 @@ have it all).
   below them, with where to look. Up to 32 actions are kept per session; a
   failure is never dropped without being counted. `/cards clear` removes this
   conversation's finished cards and counts; active ones stay. Esc is untouched.
+
+## The screen
+
+The chat design of 2026-12-22 draws every conversation the same way, on the
+terminal's own background, with no bands:
+
+- **Top line.** The open conversation's name in bold, its facts muted, and a
+  command at the right: `All   every room and direct message`,
+  `# pairtask-dev   claude-1, codex-1, claude-code · home-mac, you   /rooms`,
+  `home-mac   connected · they share … · you share …   /info`,
+  `Engineering   4 other machines, 3 connected   /agents`. Something that needs
+  action replaces the facts in gold: `sync cut since 14:20`, `unpaired`, a
+  pause. Too narrow, the facts are cut first, then the command goes.
+- **Notices.** What the chat itself has to say (a command's result, a
+  refusal, `Engineering was added`) is one muted row with its time under the
+  messages, never in the footer. A long one wraps to three rows.
+- **Composer.** A rule, then the `to` line, then your text after `› `:
+  `to #pairtask-dev · 4 members`, `to codex-1`, `to everyone · 4 agents
+  online` (everyone in gold), `to nobody yet: type @ to pick an agent` in a
+  space. A reply adds `· replying to claude-1 #n · Esc cancels`. Why a draft
+  can't be sent takes the line's place, in gold.
+- **Footer.** One row. Left, what applies: a problem (`reconnecting…`, gold),
+  what waits for your acknowledgment (`!2 wait for your ack here · /ack all`),
+  `F2 Files · …` (click it or press F2), else how many agents are online,
+  then the agents' declared status. Right: `Enter send · / commands · F1
+  help`.
 
 ## Messages and delivery
 

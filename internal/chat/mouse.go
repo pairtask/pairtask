@@ -67,9 +67,6 @@ func (m *Model) overComposer(y int, l frameLayout) bool {
 		return false
 	}
 	bottom := m.height - 1 - l.picker // the footer and the picker sit below
-	if l.boxed {
-		bottom--
-	}
 	if y < bottom-l.composer || y >= bottom {
 		return false
 	}
@@ -82,7 +79,7 @@ func (m *Model) overComposer(y int, l frameLayout) bool {
 func (m *Model) composerOverflows(l frameLayout) bool {
 	probe := newComposer().editor
 	probe.MaxHeight, probe.MaxContentHeight = 0, 0
-	probe.SetWidth(m.editorWidth(l.boxed))
+	probe.SetWidth(m.editorWidth())
 	probe.SetValue(m.compose.editor.Value())
 	return probe.Height() > l.composer
 }

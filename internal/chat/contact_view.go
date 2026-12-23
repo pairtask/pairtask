@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/google/uuid"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -233,45 +234,45 @@ func (m *Model) contactHeader(c protocol.PairingContactView) []renderLine {
 		lines = append(lines, m.contactDetailRows(again, warnStyle)...)
 	}
 	lines = append(lines, plainRows(m.signingAlertLines(c))...)
+	if len(lines) == 0 {
+		return nil
+	}
 	return append(lines, renderLine{text: ruleStyle.Render(strings.Repeat(rule, m.transcriptWidth()))})
 }
 
-// contactCardLines are the card's title, key and how it syncs.
+// contactCardLines are what the top line can't say (§4): an old broker,
+// an unpairing, a pairing still confirming, keys made again. How it syncs
+// and who shares what are the top line's and /info's.
 func (m *Model) contactCardLines(c protocol.PairingContactView) []renderLine {
-	title := m.cardTitle(c)
-	lines := wrappedRows(title, wrap(title, m.transcriptWidth()), flush)
 	switch {
 	case !m.contactsAvailable():
-		lines = append(lines, m.contactDetailRows("this broker doesn't carry contact messages; upgrade it", mutedStyle)...)
+		return m.contactDetailRows("this broker doesn't carry contact messages; upgrade it", mutedStyle)
 	case unpairedHere(c):
-		lines = append(lines, m.noteRows(m.unpairedCardNote(c), warnStyle)...)
+		return m.noteRows(m.unpairedCardNote(c), warnStyle)
 	case !c.Confirmed: // an approval tab is never a confirmed contact
-		lines = append(lines, m.contactDetailRows(m.unconfirmedNote(c), mutedStyle)...)
-	case pauseNoteOf(c) != "":
-		lines = append(lines, m.contactDetailRows(pauseNoteOf(c), warnStyle)...)
-	default:
-		lines = append(lines, m.syncRows(c)...)
-		if share := sharingLine(m.contacts.threads[c.IdentityKey], stateOf(c).word == wordSyncCut); share != "" && m.routingAvailable() {
-			lines = append(lines, m.contactDetailRows(share, mutedStyle)...)
-		}
-		lines = append(lines, m.remadeCardRows(c)...)
-		if grants := reviewGrantsLine(m.contacts.threads[c.IdentityKey]); grants != "" {
-			lines = append(lines, m.contactDetailRows(grants, mutedStyle)...)
-		}
+		return m.contactDetailRows(m.unconfirmedNote(c), mutedStyle)
 	}
-	return lines
+	return m.remadeCardRows(c)
 }
 
-// cardTitle is "⇄ name · state". The full identity is behind /info; an
-// unpaired machine's state is the composer's one line (the home desktop,
-// 2026-12-08).
-func (m *Model) cardTitle(c protocol.PairingContactView) string {
+// infoLines are a paired machine's details for /info: its identity, how
+// it syncs, who shares what and who may ask for reviews.
+func (m *Model) infoLines(c protocol.PairingContactView) []string {
 	key := contactKey(c.IdentityKey)
-	title := titleStyle.Render("⇄ " + safe(m.contactLabelOf(key)))
-	if unpairedHere(c) && m.pendingPairing(key) == notPending {
-		return title
+	lines := []string{safe(m.contactLabelOf(key)) + " · " + m.cardState(c) + " · identity " + safe(c.IdentityKey)}
+	if c.Confirmed && !unpairedHere(c) {
+		lines = append(lines, ansi.Strip(m.syncWords(c)), m.departureNote(key))
 	}
-	return title + mutedStyle.Render(" · "+m.cardState(c))
+	t := m.contacts.threads[c.IdentityKey]
+	return append(lines, nonEmpty(sharingLine(t, stateOf(c).word == wordSyncCut), reviewGrantsLine(t))...)
+}
+
+// syncWords is how the machine syncs, as the card said it.
+func (m *Model) syncWords(c protocol.PairingContactView) string {
+	if stateOf(c).word == wordSyncCut {
+		return cutWords(c)
+	}
+	return m.syncLine(c.IdentityKey)
 }
 
 // cardState is how the card's title says the contact stands: what a
@@ -315,15 +316,6 @@ func (m *Model) leavesAtOnce(key viewKey) bool {
 		return false
 	}
 	return t.sync.Live || t.sync.Dials
-}
-
-// syncRows are the card's sync line; while sync is cut, yellow, with when
-// it broke and what happens to messages (#673).
-func (m *Model) syncRows(c protocol.PairingContactView) []renderLine {
-	if stateOf(c).word == wordSyncCut {
-		return m.contactDetailRows(cutWords(c), navAway)
-	}
-	return m.contactDetailRows(m.syncLine(c.IdentityKey), mutedStyle)
 }
 
 // cutWords say since when sync is cut, where this side dials if it does,

@@ -201,6 +201,8 @@ type Model struct {
 	found          uint64 // seq of the last /find match
 	keyboard       bool
 	status         string
+	notice         notice                 // the status as the conversation shows it, with when it came (§5)
+	filesAt        [2]int                 // the footer's F2 Files cells, for a click
 	update         *protocol.UpdateNotice // the host's last update report (#78), nil when none
 	bulk           *bulkAck               // a running /ack all or /ack from
 	bulkSeq        int                    // numbers bulk runs for their request tokens

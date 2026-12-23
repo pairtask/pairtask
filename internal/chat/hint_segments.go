@@ -20,11 +20,32 @@ type hintSegment struct {
 // hintSegments is the audience line in parts: a ⇄ tab's styled by part,
 // any other one style throughout.
 func (m *Model) hintSegments() []hintSegment {
-	if key := m.conv.selected; key.isContact() && m.compose.cmd == nil {
+	key := m.conv.selected
+	switch {
+	case m.compose.cmd != nil:
+		return []hintSegment{{m.commandHint(), titleStyle}}
+	case key.isContact():
 		return m.contactSegments(key)
+	case key.isSpace():
+		return blockedOr(m.spaceHint())
 	}
-	text := m.hintText()
-	return []hintSegment{{text, m.audienceStyle(text)}}
+	a := m.resolveAudience()
+	if a.err != "" {
+		return []hintSegment{{"✗ " + a.err, blockedStyle}}
+	}
+	return append(m.audienceSegments(a), hintSegment{m.audienceNotes(a), mutedStyle})
+}
+
+// blockedStyle is why a draft can't be sent, in place of the to line (§7).
+var blockedStyle = lipgloss.NewStyle()
+
+// blockedOr is the line as one part: gold when it says why the draft
+// can't go, else ink.
+func blockedOr(text string) []hintSegment {
+	if strings.HasPrefix(text, "✗") {
+		return []hintSegment{{text, blockedStyle}}
+	}
+	return []hintSegment{{text, lipgloss.NewStyle()}}
 }
 
 // plainSegments is the parts as plain text.

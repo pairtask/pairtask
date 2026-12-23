@@ -36,6 +36,14 @@ func addressChatHarness(t *testing.T, supported, dials bool) (*chatHarness, prot
 	return h, c
 }
 
+// contactInfo is what /info says of the open machine: its address and how
+// it syncs moved there from the tab's card (the chat design, §4).
+func contactInfo(h *chatHarness) string {
+	h.t.Helper()
+	v2Command(h, "/info")
+	return h.m.State().Status
+}
+
 func TestContactAddressAcceptanceTargetsSelectedIdentityAndWaitsForVerification(t *testing.T) {
 	h, c := addressChatHarness(t, true, true)
 	v2Command(h, "/pair address new.example:7445")
@@ -46,10 +54,10 @@ func TestContactAddressAcceptanceTargetsSelectedIdentityAndWaitsForVerification(
 	if req.MessageID == "" {
 		t.Fatal("address mutation lacks operation ID")
 	}
-	v3Contains(t, ansi.Strip(h.m.View().Content), "old.example:7445")
 	if strings.Contains(strings.ToLower(h.m.State().Status), "updated") {
 		t.Fatal("claimed update before verified response")
 	}
+	v3Contains(t, contactInfo(h), "old.example:7445")
 	c.Destination = "new.example:7445"
 	response := contactChatReply(c)
 	response.Type = protocol.TypeOperatorContactResult
@@ -57,7 +65,7 @@ func TestContactAddressAcceptanceTargetsSelectedIdentityAndWaitsForVerification(
 	response.ContactKey = c.IdentityKey
 	h.reply(req, response)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
-	v3Contains(t, ansi.Strip(h.m.View().Content), "new.example:7445")
+	v3Contains(t, contactInfo(h), "new.example:7445")
 	chatEqual(t, "same contact after address change", contactChatViews(h)[0].Contact, c.IdentityKey)
 }
 
@@ -67,9 +75,8 @@ func TestContactAddressAcceptanceRefusalKeepsOldDestination(t *testing.T) {
 	req := h.take(protocol.TypeOperatorContact)
 	h.reply(req, protocol.Message{Type: protocol.TypeError, Code: protocol.ErrContactRefused, Detail: "identity mismatch"})
 	h.await(func() bool { return h.m.State().InFlight == 0 })
-	view := ansi.Strip(h.m.View().Content)
-	v3Contains(t, view, "old.example:7445")
 	v3Contains(t, strings.ToLower(h.m.State().Status), "identity mismatch")
+	v3Contains(t, contactInfo(h), "old.example:7445")
 }
 
 func TestContactAddressAcceptanceInternalFailureDoesNotInventUnchangedOutcome(t *testing.T) {

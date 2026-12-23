@@ -30,7 +30,8 @@ func TestIncomingNoticeFollowsTransferOutsidePanel(t *testing.T) {
 	c.f.list.Incoming[0].State = protocol.FileAwaiting
 	c.m.status = "draft kept"
 	c.refreshFiles()
-	fileShows(t, c.m.footer(), "draft kept", "/file list", "Allow", "home", "Screen shot.png")
+	fileShows(t, c.m.footer(), "/file list", "Allow", "home", "Screen shot.png")
+	fileShows(t, c.m.noticeRow(), "draft kept") // under the messages now (§5)
 	if c.m.panel != nil || c.m.compose.cmd != nil {
 		t.Fatal("notice took focus")
 	}

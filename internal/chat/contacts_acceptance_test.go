@@ -73,7 +73,7 @@ func TestContactsChatAcceptanceDeduplicatesIdentityAndRebuildsAfterReconnect(t *
 	chatEqual(t, "explicit contact distinct from group and All", views[0].Contact != "" && len(views[0].Group) == 0 && !views[0].All, true)
 	h.input(chatKey(tea.KeyTab, 0))
 	view := ansi.Strip(h.m.View().Content)
-	for _, want := range []string{"⇄ operator", "waiting for them to accept", "nothing is sent until it is"} {
+	for _, want := range []string{"operator", "waiting for them to accept", "nothing is sent until it is"} {
 		v3Contains(t, view, want)
 	}
 	// The full identity is behind /info (the home desktop, 2026-12-08).
@@ -88,7 +88,11 @@ func TestContactsChatAcceptanceDeduplicatesIdentityAndRebuildsAfterReconnect(t *
 	h.reply(load, contactMessagesPage(key))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	chatEqual(t, "reconnect does not duplicate contact", len(contactChatViews(h)), 1)
-	v3Contains(t, ansi.Strip(h.m.View().Content), "confirmed")
+	if strings.Contains(ansi.Strip(h.m.View().Content), "waiting for them to accept") {
+		t.Fatal("a confirmed contact still reads as waiting") // confirmed now: the card's note is gone (§4)
+	}
+	v2Command(h, "/info")
+	v3Contains(t, h.m.State().Status, "confirmed on both sides")
 	for _, size := range []tea.WindowSizeMsg{{Width: 45, Height: 16}, {Width: 120, Height: 30}} {
 		h.input(size)
 		v2FrameFits(t, h, size.Width, size.Height)
@@ -213,8 +217,9 @@ func TestContactsChatAcceptanceLiveEventsCoalesceAndKeepDraftAndIdentity(t *test
 	chatEqual(t, "quiet refresh preserves draft", h.m.State().Draft, "do not lose my draft")
 	chatEqual(t, "quiet refresh creates no messages", len(h.m.State().Entries), 0)
 	h.input(chatKey(tea.KeyTab, 0))
-	v3Contains(t, ansi.Strip(h.m.View().Content), "confirmed on both sides")
+	v3Contains(t, strings.Split(ansi.Strip(h.m.View().Content), "\n")[0], "colleague") // the top line (§4)
 	v2Command(h, "/info")
+	v3Contains(t, h.m.State().Status, "confirmed on both sides")
 	v3Contains(t, h.m.State().Status, key)
 }
 
