@@ -61,5 +61,3 @@ class Api:
         if status not in STATES:
             raise ApiError("can't compare %s with %s: %r" % (base, head, status))
         return status
-
-
