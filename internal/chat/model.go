@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -215,6 +216,11 @@ type Model struct {
 	jump           navJump                // the last Alt+digit, for a two-digit number
 	optionHinted   bool                   // the Option-key hint was shown this session
 	navWidth       int                    // the sidebar's width as dragged; 0 for the default
+	navRollup      bool                   // the sidebar's "N not connected" is open (§2)
+	sideRows       []sideAction           // what each sidebar row does on a click, as last drawn
+	sideItems      []navItem              // the Go to item on each sidebar row, as last drawn
+	goTo           *goTo                  // Go to while open (§3), nil otherwise
+	goToAt         []sidebarLine          // Go to's rows over the messages, as last drawn, for a click
 	dragging       bool                   // the divider is being dragged
 	sel            *selection             // the conversation text being selected, while the button is down
 	height         int
@@ -433,6 +439,10 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 	case tea.BackgroundColorMsg:
 		m.themeUpdate(msg)
 	case tea.PasteMsg:
+		if m.goTo != nil { // Go to takes what is pasted while it is open (§3)
+			m.goTo.text, m.goTo.sel, m.goTo.offset = m.goTo.text+strings.Join(strings.Fields(msg.Content), " "), 0, 0
+			return nil
+		}
 		return m.paste(msg)
 	case tea.MouseMsg:
 		return m.mouse(msg)

@@ -52,7 +52,9 @@ func TestUnpairChatHistoryAcceptanceLocalReadsAndEpochSeparatorsRemainVisible(t 
 	current.RefusalReason = "unpaired"
 	stamp := time.Now()
 	current.ReadAt = &stamp
-	h.input(chatKey(tea.KeyTab, 0))
+	h.input(chatKey('g', tea.ModCtrl)) // Go to opens an unpaired machine; Tab skips it (§9)
+	h.input(chatKey(tea.KeyDown, 0))
+	h.input(chatKey(tea.KeyEnter, 0))
 	load := h.take(protocol.TypeOperatorContact)
 	h.reply(load, contactMessagesPage(c.IdentityKey, current, old))
 	read := h.take(protocol.TypeOperatorContact)

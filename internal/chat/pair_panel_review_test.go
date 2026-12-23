@@ -64,13 +64,13 @@ func TestPairReviewVisibleSelection(t *testing.T) {
 				s.Contacts = append(s.Contacts, protocol.PairingContactView{Confirmed: true, LocalName: fmt.Sprintf("peer-%02d", i), IdentityKey: fmt.Sprintf("sha256:%064x", i), Summary: &protocol.PairingContactSummary{Sync: protocol.ContactSyncView{LastFailure: "closed", Failures: 13}}})
 			}
 			s.ContactsTotal = len(s.Contacts)
-			m.panelRows(17)
+			m.panelRows(m.layout().transcript)
 			for range 10 {
 				m.key(tea.KeyPressMsg{Code: tea.KeyDown})
-				m.panelRows(17)
+				m.panelRows(m.layout().transcript)
 			}
 			m.key(pairReviewKey('s'))
-			rows := ansi.Strip(strings.Join(m.panelRows(17), "\n"))
+			rows := ansi.Strip(strings.Join(m.panelRows(m.layout().transcript), "\n"))
 			if !strings.Contains(rows, "y share") {
 				t.Fatalf("confirmation not visible at %d columns: %s", w, rows)
 			}

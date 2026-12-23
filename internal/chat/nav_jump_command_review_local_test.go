@@ -7,7 +7,7 @@ import (
 
 func TestNavJumpCommandWorksWithoutTerminalAlt(t *testing.T) {
 	h := canvasNavChat(t, 160, []string{"claude-1", "codex-1"})
-	number := canvasJumpNumber(t, canvasSidebar(h), "claude-remote")
+	number := canvasJumpNumber(t, canvasGoTo(h), "claude-remote")
 	v2Command(h, fmt.Sprintf("/jump %d", number))
 	chatEqual(t, "terminal-independent jump selects machine", canvasSelectedNavKey(h), bobKey)
 	chatEqual(t, "address prefix", h.m.State().Draft, "@claude-remote ")

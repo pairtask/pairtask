@@ -99,8 +99,10 @@ func canvasOrdered(t *testing.T, text string, labels ...string) {
 func TestCanvasNavWideGroupsAndSpaceOwners(t *testing.T) {
 	h := canvasNavChat(t, 160, []string{"claude-1", "codex-1"})
 	side := canvasSidebar(h)
-	canvasOrdered(t, side, "All", "ROOMS", "pairtask-dev", "wormo-dev", "THIS MACHINE", "sandbox", "you", "claude-1", "codex-1", "DIRECT PEERS", "bob-sandbox", "Bob", "claude-remote", "dave-laptop", "unpaired", "SPACES", "Engineering", "2 hosts", "carol-mac", "Carol", "codex-space", "+ bob-sandbox, above")
-	for _, bad := range []string{"MACHINES", "· 2222", "· 3333"} {
+	// The chat design (§2): sections in sentence case, each machine once,
+	// the unconnected ones folded, no agents under machines.
+	canvasOrdered(t, side, "All", "Rooms", "pairtask-dev", "wormo-dev", "Agents", "claude-1", "codex-1", "Machines", "bob-sandbox", "Bob", "carol-mac", "Carol", "1 not connected", "Spaces", "Engineering")
+	for _, bad := range []string{"ROOMS", "THIS MACHINE", "DIRECT PEERS", "claude-remote", "codex-space", "dave-laptop", "+ bob-sandbox, above", "· 2222", "· 3333"} {
 		if strings.Contains(side, bad) {
 			t.Fatalf("old machine grouping or hash suffix %q remains:\n%s", bad, side)
 		}
@@ -109,21 +111,22 @@ func TestCanvasNavWideGroupsAndSpaceOwners(t *testing.T) {
 func TestCanvasNavNarrowWrapsOnlyTopLevelItems(t *testing.T) {
 	ids := []string{"claude-1", "codex-1", "local-builder-long", "local-reviewer-long", "local-tester-long", "local-writer-long", "local-designer-long", "local-analyst-long", "local-dev-long", "local-docs-long", "local-ci-long", "local-release-long", "local-ops-long", "local-research-long", "local-checks-long", "local-final-long"}
 	h := canvasNavChat(t, 90, ids)
-	top := strings.Join(screenLines(h), "\n")
-	canvasOrdered(t, top, "All", "pairtask-dev", "wormo-dev", "claude-1", "codex-1", "bob-sandbox", "dave-laptop", "Engineering")
-	local, _, _ := strings.Cut(top, "bob-sandbox")
+	h.input(tea.WindowSizeMsg{Width: 90, Height: 60})
+	// Narrow (§8): no strip; the top line points to Go to, which lists
+	// every place in the sidebar's order.
+	frame := strings.Join(screenLines(h), "\n")
+	v3Contains(t, frame, "Ctrl+G go to")
+	if regexp.MustCompile(`\b1 All\b`).MatchString(frame) {
+		t.Fatalf("narrow frame still has the strip:\n%s", frame)
+	}
+	all := canvasGoTo(h)
+	canvasOrdered(t, all, "All", "pairtask-dev", "wormo-dev", "claude-1", "codex-1", "bob-sandbox", "claude-remote", "dave-laptop", "carol-mac", "codex-space", "Engineering")
 	for _, id := range ids {
-		v3Contains(t, local, id)
+		v3Contains(t, all, id)
 	}
-	if regexp.MustCompile(`\+\d+ more`).MatchString(top) {
-		t.Fatalf("narrow bar hides items instead of wrapping:\n%s", top)
-	}
-	for _, glyph := range []string{"● bob-sandbox", "○ dave-laptop", "◇ Engineering"} {
-		v3Contains(t, top, glyph)
-	}
-	for _, bad := range []string{"(unpaired)", "· 2222", "· 4444", "claude-remote", "codex-space", "carol-mac"} {
-		if strings.Contains(top, bad) {
-			t.Fatalf("narrow nav included %q:\n%s", bad, top)
+	for _, bad := range []string{"(unpaired)", "· 2222", "· 4444"} {
+		if strings.Contains(all, bad) {
+			t.Fatalf("Go to included %q:\n%s", bad, all)
 		}
 	}
 }

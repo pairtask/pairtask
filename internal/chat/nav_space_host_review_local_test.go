@@ -23,7 +23,7 @@ func canvasJumpTo(h *chatHarness, n int) {
 
 func TestNavSpaceManagedAgentJumpSelectsHostBand(t *testing.T) {
 	h := canvasNavChat(t, 160, []string{"claude-1", "codex-1"})
-	canvasJumpTo(h, canvasJumpNumber(t, canvasSidebar(h), "codex-space"))
+	canvasJumpTo(h, canvasJumpNumber(t, canvasGoTo(h), "codex-space"))
 	chatEqual(t, "agent address", h.m.State().Draft, "@codex-space ")
 	var selected string
 	for _, c := range h.m.State().Conversations {
@@ -48,7 +48,7 @@ func TestNavUnpairedUnnamedHostAgentJumpUsesUniqueMachineScope(t *testing.T) {
 	h := spaceChat(t, nil, []protocol.SpaceWorkspace{{Workspace: key, Online: true, Agents: []protocol.SpaceAgent{{Name: "unpaired-builder"}}}}, nil)
 	h.input(tea.WindowSizeMsg{Width: 160, Height: 40})
 	h.input(chatKey('b', tea.ModCtrl))
-	canvasJumpTo(h, canvasJumpNumber(t, canvasSidebar(h), "unpaired-builder"))
+	canvasJumpTo(h, canvasJumpNumber(t, canvasGoTo(h), "unpaired-builder"))
 	chatEqual(t, "qualified address uses machine key when no name exists", h.m.State().Draft, "@unpaired-builder@5555 ")
 	chatEqual(t, "no send", h.m.State().Intent, nil)
 }
@@ -57,7 +57,7 @@ func TestNavAltTenIsAnActualJump(t *testing.T) {
 	var changed []bool
 	agents := []string{"local-01", "local-02", "local-03", "local-04", "local-05", "local-06", "local-07", "local-08", "local-09", "local-10"}
 	h := sidebarChatWith(t, 160, &changed, agents)
-	chatEqual(t, "fixture number", canvasJumpNumber(t, canvasSidebar(h), "local-09"), 10)
+	chatEqual(t, "fixture number", canvasJumpNumber(t, canvasGoTo(h), "local-09"), 10)
 	canvasJumpTo(h, 10)
 	chatEqual(t, "Alt+1 then Alt+0 opens 10", h.m.State().Selected, "local-09")
 }

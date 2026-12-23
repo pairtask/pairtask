@@ -18,7 +18,7 @@ func wideSpaceNav(h *chatHarness) {
 func TestSpaceNavUnsharedAgentsAreCountedNotListed(t *testing.T) {
 	h := sharingMarkedSpaceChat(t)
 	wideSpaceNav(h)
-	side := canvasSidebar(h)
+	side := wideGoTo(h) // a machine's agents are Go to's (§3)
 	v3Contains(t, side, "1 agent not shared")
 	if strings.Contains(side, "unshared") {
 		t.Fatalf("an unshared agent is listed:\n%s", side)
@@ -32,7 +32,7 @@ func TestSpaceNavUnavailableAgentsDoNotPrefill(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := sharingMarkedSpaceChat(t)
 			wideSpaceNav(h)
-			side := canvasSidebar(h)
+			side := wideGoTo(h) // a machine's agents are Go to's (§3)
 			v3Contains(t, side, tc.reason)
 			canvasJumpTo(h, canvasJumpNumber(t, side, tc.name))
 			chatEqual(t, "unavailable agent jump does not prefill", h.m.State().Draft, "")
@@ -47,7 +47,7 @@ func TestSpaceNavConfirmedAndLegacyAgentsStillPrefill(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := sharingMarkedSpaceChat(t)
 			wideSpaceNav(h)
-			canvasJumpTo(h, canvasJumpNumber(t, canvasSidebar(h), name))
+			canvasJumpTo(h, canvasJumpNumber(t, canvasGoTo(h), name))
 			chatEqual(t, "address prefilled", h.m.State().Draft, "@"+name+" ")
 			chatEqual(t, "no send", h.m.State().Intent, nil)
 		})
@@ -59,7 +59,7 @@ func TestSpaceNavUnconnectedAgentDoesNotReplaceSpaceDraft(t *testing.T) {
 	h := spaceChat(t, nil, []protocol.SpaceWorkspace{{Workspace: key, Name: "other", Online: true, Agents: []protocol.SpaceAgent{{Name: "builder", Reach: protocol.SpaceReachNo, Why: protocol.SpaceNotConnected}}}}, nil)
 	wideSpaceNav(h)
 	setDraft(h, "keep my draft")
-	side := canvasSidebar(h)
+	side := wideGoTo(h) // a machine's agents are Go to's (§3)
 	v3Contains(t, side, "not connected")
 	canvasJumpTo(h, canvasJumpNumber(t, side, "builder"))
 	chatEqual(t, "draft preserved", h.m.State().Draft, "keep my draft")
