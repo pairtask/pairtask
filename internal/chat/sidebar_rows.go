@@ -83,18 +83,12 @@ func sidebarHeading(group int) string {
 func (m *Model) sidebarList() []sidebarLine {
 	var list, folded []sidebarLine
 	group := navAll
-	flush := func() {
-		if group == navPeers && len(folded) > 0 {
-			list = append(list, m.rollupLines(folded)...)
-			folded = nil
-		}
-	}
 	for _, it := range m.navItems() {
 		if it.kind == navAgent {
 			continue // a machine's agents are in Go to (§3)
 		}
 		if it.group != group {
-			flush()
+			list, folded = append(list, m.rollupLines(folded)...), nil
 			group = it.group
 			list = append(list, sidebarLine{}, sidebarLine{text: " " + mutedStyle.Render(sidebarHeading(group))})
 		}
@@ -105,8 +99,7 @@ func (m *Model) sidebarList() []sidebarLine {
 		}
 		list = append(list, line)
 	}
-	flush()
-	return list
+	return append(list, m.rollupLines(folded)...)
 }
 
 // connectedRow: a machine shown as its own row: connected, sync cut, or
@@ -124,6 +117,9 @@ func (m *Model) mustShow(it navItem) bool {
 // rollupLines are "N not connected", muted, and when it is open, the
 // machines it holds under it, muted, with their state at the right.
 func (m *Model) rollupLines(folded []sidebarLine) []sidebarLine {
+	if len(folded) == 0 {
+		return nil
+	}
 	head := sidebarLine{text: "   " + mutedStyle.Render(strconv.Itoa(len(folded))+" not connected"), action: sideAction{kind: sideRollup}} // in the names' column
 	if !m.navRollup {
 		return []sidebarLine{head}
@@ -141,30 +137,38 @@ func (m *Model) rollupLines(folded []sidebarLine) []sidebarLine {
 
 // fitSidebar cuts the rows to height. Machines give way first, to "+ N
 // more connected", which opens Go to; the open row and rows with
-// something waiting stay. Past that, the rows are cut at the bottom.
+// something waiting stay. Past that, the scrolling window.
 func (m *Model) fitSidebar(list []sidebarLine, height int) []sidebarLine {
 	if len(list) <= height {
 		return list
 	}
+	return m.windowSidebar(foldMachines(list, len(list)-height+1), height)
+}
+
+// foldMachines leaves out up to over machine rows, from the bottom, for
+// one "+ N more connected" row; rows that must show stay.
+func foldMachines(list []sidebarLine, over int) []sidebarLine {
 	start, end := machineRows(list)
-	over := len(list) - height + 1 // the "+ N more" row takes one
 	var kept []sidebarLine
 	dropped := 0
 	for i := end - 1; i >= start; i-- {
-		if over > 0 && !list[i].keep && list[i].action.kind == sideOpen {
-			over--
+		if dropped < over && canFold(list[i]) {
 			dropped++
 			continue
 		}
 		kept = append([]sidebarLine{list[i]}, kept...)
 	}
-	out := list
-	if dropped > 0 {
-		more := sidebarLine{text: "   " + mutedStyle.Render("+ "+strconv.Itoa(dropped)+" more connected"), action: sideAction{kind: sideMore}}
-		out = append(append(append([]sidebarLine{}, list[:start]...), kept...), more)
-		out = append(out, list[end:]...)
+	if dropped == 0 {
+		return list
 	}
-	return m.windowSidebar(out, height)
+	more := sidebarLine{text: "   " + mutedStyle.Render("+ "+strconv.Itoa(dropped)+" more connected"), action: sideAction{kind: sideMore}}
+	out := append(append(slices.Clone(list[:start]), kept...), more)
+	return append(out, list[end:]...)
+}
+
+// canFold: a machine row a short column may leave out.
+func canFold(l sidebarLine) bool {
+	return !l.keep && l.action.kind == sideOpen
 }
 
 // windowSidebar is today's scrolling window, for when even without the
@@ -174,43 +178,56 @@ func (m *Model) windowSidebar(list []sidebarLine, height int) []sidebarLine {
 	if len(list) <= height || height < 2 {
 		return list[:min(len(list), max(0, height))]
 	}
-	shown, keep := height-1, 0
-	for i, l := range list {
-		if l.action.kind == sideOpen && l.action.key == m.conv.selected {
-			keep = i
-		}
-	}
-	start := 0
-	if keep >= shown {
-		start = min(keep-shown+1, len(list)-shown)
-	}
-	more := 0
-	for i, l := range list {
-		if l.action.kind == sideOpen && (i < start || i >= start+shown) {
-			more++
-		}
-	}
-	out := append(slices.Clone(list[start:start+shown]), sidebarLine{text: " " + mutedStyle.Render("+"+strconv.Itoa(more)+" more"), action: sideAction{kind: sideMore}})
-	return out
+	shown := height - 1
+	start := windowStart(m.openLine(list), shown, len(list))
+	more := sidebarLine{text: " " + mutedStyle.Render("+"+strconv.Itoa(opensOutside(list, start, start+shown))+" more"), action: sideAction{kind: sideMore}}
+	return append(slices.Clone(list[start:start+shown]), more)
 }
 
-// machineRows is the Machines section's rows, [start, end), the heading
-// and the rollup left out.
-func machineRows(list []sidebarLine) (int, int) {
-	start, end := -1, -1
+// openLine is the open conversation's row in list, or 0.
+func (m *Model) openLine(list []sidebarLine) int {
 	for i, l := range list {
-		switch {
-		case start < 0 && strings.Contains(ansi.Strip(l.text), "Machines") && l.action.kind == sideNone:
-			start = i + 1
-		case start >= 0 && end < 0 && l.action.kind != sideOpen:
-			end = i
+		if l.action.kind == sideOpen && l.action.key == m.conv.selected {
+			return i
 		}
 	}
+	return 0
+}
+
+// windowStart is the first row of a window of shown rows that keeps row
+// keep in view.
+func windowStart(keep, shown, total int) int {
+	if keep < shown {
+		return 0
+	}
+	return min(keep-shown+1, total-shown)
+}
+
+// opensOutside counts the rows that open a conversation outside
+// [start, end).
+func opensOutside(list []sidebarLine, start, end int) int {
+	n := 0
+	for i, l := range list {
+		if l.action.kind == sideOpen && (i < start || i >= end) {
+			n++
+		}
+	}
+	return n
+}
+
+// machineRows is the Machines section's rows, [start, end): from under its
+// heading to the first row that doesn't open a machine.
+func machineRows(list []sidebarLine) (int, int) {
+	start := slices.IndexFunc(list, func(l sidebarLine) bool {
+		return l.action.kind == sideNone && strings.Contains(ansi.Strip(l.text), sidebarHeading(navPeers))
+	})
 	if start < 0 {
 		return 0, 0
 	}
-	if end < 0 {
-		end = len(list)
+	start++
+	end := start
+	for end < len(list) && list[end].action.kind == sideOpen {
+		end++
 	}
 	return start, end
 }

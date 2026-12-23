@@ -352,29 +352,35 @@ func (m *Model) mainArea(l frameLayout) []renderLine {
 
 // mainRows are the transcript's or the panel's rows, l.transcript of them.
 func (m *Model) mainRows(l frameLayout) []renderLine {
-	if l.transcript == 0 {
-		return nil
-	}
-	var lines []renderLine
 	switch {
-	case m.goTo != nil && !m.sidebarShown(): // Go to covers the messages when there is no sidebar (§3)
+	case l.transcript == 0:
+		return nil
+	case m.goToCovers(): // Go to covers the messages when there is no sidebar (§3)
 		return m.goToRows(l.transcript)
+	}
+	lines := m.paneRows(l.transcript)
+	pad := l.transcript - len(lines)
+	switch {
+	case pad <= 0:
+		return lines
+	case m.topPanel(): // /pair and /agents sit under the bar; spare rows go below (#673)
+		return append(lines, make([]renderLine, pad)...)
+	}
+	return append(make([]renderLine, pad, l.transcript), lines...)
+}
+
+// paneRows are the open panel's rows, or the conversation's, at most
+// height of them.
+func (m *Model) paneRows(height int) []renderLine {
+	switch {
 	case m.panel != nil:
-		lines = plainRows(m.panelRows(l.transcript))
+		return plainRows(m.panelRows(height))
 	case m.conv.selected.isSpace():
-		lines = m.spaceView(l.transcript)
+		return m.spaceView(height)
 	case m.conv.selected.isContact():
-		lines = m.contactCard(m.conv.selected, l.transcript)
-	default:
-		lines = m.transcriptWindow(l.transcript)
+		return m.contactCard(m.conv.selected, height)
 	}
-	if pad := l.transcript - len(lines); pad > 0 {
-		if m.topPanel() { // /pair and /agents sit under the bar; spare rows go below (#673)
-			return append(lines, make([]renderLine, pad)...)
-		}
-		lines = append(make([]renderLine, pad, l.transcript), lines...)
-	}
-	return lines
+	return m.transcriptWindow(height)
 }
 
 func (m *Model) pickerRows(l frameLayout) []string {

@@ -40,22 +40,42 @@ func (m *Model) openGoTo() {
 
 // goToKey takes every key while Go to is open.
 func (m *Model) goToKey(msg tea.KeyPressMsg) tea.Cmd {
-	g := m.goTo
 	switch {
 	case msg.Code == tea.KeyEscape, msg.Code == 'g' && msg.Mod == tea.ModCtrl:
 		m.goTo = nil
 	case msg.Code == tea.KeyEnter:
 		m.goToOpen()
-	case msg.Code == tea.KeyUp:
-		g.sel = max(0, g.sel-1)
-	case msg.Code == tea.KeyDown:
-		g.sel = min(max(0, len(m.goToMatches())-1), g.sel+1)
-	case msg.Code == tea.KeyBackspace:
-		g.text, g.sel, g.offset = dropLastRune(g.text), 0, 0
-	case msg.Text != "" && msg.Mod&^tea.ModShift == 0:
-		g.text, g.sel, g.offset = g.text+msg.Text, 0, 0
+	case msg.Code == tea.KeyUp, msg.Code == tea.KeyDown:
+		m.goToMove(msg.Code == tea.KeyDown)
+	default:
+		m.goToType(msg)
 	}
 	return nil
+}
+
+// goToMove moves the highlight one match down or up, within the matches.
+func (m *Model) goToMove(down bool) {
+	g := m.goTo
+	if down {
+		g.sel = min(max(0, len(m.goToMatches())-1), g.sel+1)
+		return
+	}
+	g.sel = max(0, g.sel-1)
+}
+
+// goToType edits what is typed: Backspace takes a character off, a printable
+// key adds one; the highlight goes back to the first match.
+func (m *Model) goToType(msg tea.KeyPressMsg) {
+	g := m.goTo
+	switch {
+	case msg.Code == tea.KeyBackspace:
+		g.text = dropLastRune(g.text)
+	case msg.Text != "" && msg.Mod&^tea.ModShift == 0:
+		g.text += msg.Text
+	default:
+		return
+	}
+	g.sel, g.offset = 0, 0
 }
 
 func dropLastRune(s string) string {
@@ -158,20 +178,27 @@ func (m *Model) goToLines(width, height int) []sidebarLine {
 		lines = append(lines, sidebarLine{text: " " + mutedStyle.Render(fitName(`Nothing called "`+m.goTo.text+`"`, width-2))})
 		return append(lines, foot...)
 	}
+	lines = append(lines, m.goToMatchLines(matches, width, max(1, height-len(lines)-len(foot)))...)
+	return append(lines, foot...)
+}
+
+// goToMatchLines are the matches' rows that fit in room rows, the
+// highlighted one in view, and "+ N more: type to find" for the rest.
+func (m *Model) goToMatchLines(matches []navItem, width, room int) []sidebarLine {
 	m.goTo.sel = min(m.goTo.sel, len(matches)-1)
 	blocks := make([][]sidebarLine, len(matches))
 	for i, it := range matches {
 		blocks[i] = m.goToBlock(it, width, i == m.goTo.sel)
 	}
-	room := max(1, height-len(lines)-len(foot))
 	start, end := m.goToWindow(blocks, room)
+	var lines []sidebarLine
 	for _, b := range blocks[start:end] {
 		lines = append(lines, b...)
 	}
 	if hidden := len(matches) - (end - start); hidden > 0 {
 		lines = append(lines, sidebarLine{text: " " + mutedStyle.Render("+ "+strconv.Itoa(hidden)+" more: type to find")})
 	}
-	return append(lines, foot...)
+	return lines
 }
 
 // goToFoot is the keys, and the closed conversations' summary when any.
@@ -187,11 +214,7 @@ func (m *Model) goToFoot(width int) []sidebarLine {
 // remembered first one, moved so the highlighted one is in view, one row
 // kept for "+ N more" when they don't all fit.
 func (m *Model) goToWindow(blocks [][]sidebarLine, room int) (int, int) {
-	total := 0
-	for _, b := range blocks {
-		total += len(b)
-	}
-	if total <= room {
+	if rowsOf(blocks) <= room {
 		return 0, len(blocks)
 	}
 	room = max(1, room-1)
@@ -200,12 +223,17 @@ func (m *Model) goToWindow(blocks [][]sidebarLine, room int) (int, int) {
 	for g.offset < g.sel && rowsOf(blocks[g.offset:g.sel+1]) > room {
 		g.offset++
 	}
-	end, used := g.offset, 0
+	return g.offset, max(fitBlocks(blocks, g.offset, room), g.offset+1)
+}
+
+// fitBlocks is where the blocks from start that fit in room rows end.
+func fitBlocks(blocks [][]sidebarLine, start, room int) int {
+	end, used := start, 0
 	for end < len(blocks) && used+len(blocks[end]) <= room {
 		used += len(blocks[end])
 		end++
 	}
-	return g.offset, max(end, g.offset+1)
+	return end
 }
 
 func rowsOf(blocks [][]sidebarLine) int {
@@ -235,18 +263,26 @@ func (m *Model) goToBlock(it navItem, width int, sel bool) []sidebarLine {
 // name is never what is cut short for it.
 func (m *Model) goToRow(it navItem, width int, sel bool) (string, string) {
 	num := padLeft(strconv.Itoa(it.num), 2)
-	name, where := rowName(it), m.goToWhere(it)
-	right, more := m.goToCount(it), where // a count first; where it is goes under it
-	if right.text == "" {
-		right, more = styledPart{where, &mutedStyle}, ""
-	}
+	name := rowName(it)
 	room := width - 7 // the number, the glyph, their cells and the last cell
-	if ansi.StringWidth(name)+2+ansi.StringWidth(right.text) > room && right.style == &mutedStyle {
-		right, more = styledPart{}, where
-	}
+	right, more := m.goToRight(it, ansi.StringWidth(name), room)
 	name = ansi.Truncate(name, max(1, room-ansi.StringWidth(right.text)-min(2, len(right.text))), "…")
 	gap := strings.Repeat(" ", max(1, width-6-ansi.StringWidth(name)-ansi.StringWidth(right.text)-1))
 	return renderParts([]styledPart{{" " + num, &mutedStyle}, {" ", nil}, m.sideGlyph(it), {" " + name + gap, nil}, right, {" ", nil}}, sel), more
+}
+
+// goToRight is what a match shows at its right, and what goes on the row
+// under it: a count first, where it is under it; else where it is, under
+// the name when it doesn't fit beside it.
+func (m *Model) goToRight(it navItem, name, room int) (styledPart, string) {
+	where := m.goToWhere(it)
+	if count := m.goToCount(it); count.text != "" {
+		return count, where
+	}
+	if name+2+ansi.StringWidth(where) > room {
+		return styledPart{}, where
+	}
+	return styledPart{where, &mutedStyle}, ""
 }
 
 // goToCount is a match's waiting or unread count, as the sidebar shows it.
