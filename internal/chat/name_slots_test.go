@@ -10,7 +10,7 @@ import (
 // each (the chat design of 2026-12-23, §1: "slots repeat, in the same
 // resolve order").
 func TestNameSlotsRepeatPastSixSenders(t *testing.T) {
-	var ids []string
+	var ids []sender
 	for i := range 2*nameSlots + 2 {
 		ids = append(ids, senderID(fmt.Sprintf("agent-%02d", i), ""))
 	}
@@ -27,9 +27,9 @@ func TestNameSlotsRepeatPastSixSenders(t *testing.T) {
 }
 
 // requireOwnSlots fails when two of ids share a slot.
-func requireOwnSlots(t *testing.T, by map[string]int, ids []string) {
+func requireOwnSlots(t *testing.T, by map[sender]int, ids []sender) {
 	t.Helper()
-	seen := map[int]string{}
+	seen := map[int]sender{}
 	for _, id := range ids {
 		if other, taken := seen[by[id]]; taken {
 			t.Fatalf("%s and %s share slot %d within one round of six", other, id, by[id])
@@ -45,10 +45,10 @@ func TestNameSlotsPreferTheHashAndTellMachinesApart(t *testing.T) {
 	if here == there {
 		t.Fatal("an agent here and its namesake elsewhere are one sender")
 	}
-	if got := resolveSlots([]string{here})[here]; got != hashSlot(here) {
+	if got := resolveSlots([]sender{here})[here]; got != hashSlot(here) {
 		t.Fatalf("a lone sender has slot %d, prefers %d", got, hashSlot(here))
 	}
-	book := &slotBook{by: resolveSlots([]string{here})}
+	book := &slotBook{by: resolveSlots([]sender{here})}
 	if got := book.of(there); got != hashSlot(there) {
 		t.Fatalf("a sender outside the conversation has slot %d, prefers %d", got, hashSlot(there))
 	}
