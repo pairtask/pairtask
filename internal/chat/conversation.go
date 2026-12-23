@@ -372,7 +372,7 @@ func (v *view) protected() bool {
 func (m *Model) freshComposer() composer {
 	c := newComposer()
 	c.setWidth(m.editorWidth())
-	c.editor.Placeholder = m.placeholder()
+	c.editor.Placeholder = besideCursor(m.placeholder())
 	return c
 }
 
@@ -397,6 +397,18 @@ func (m *Model) placeholder() string {
 	}
 	return "Message " + m.conv.selected.label()
 }
+
+// besideCursor is an empty draft's placeholder as the editor takes it:
+// the cursor block on an empty cell, a space, then the whole text, so the
+// block never hides its first letter (the chat design of 2026-12-23, §3b:
+// it read "essage #pairtask-dev"). The editor puts its cursor on the
+// placeholder's first character and trims spaces, so the cell is held by
+// cursorSeat, which the composer draws as a space.
+func besideCursor(text string) string { return cursorSeat + " " + text }
+
+// cursorSeat stands under the cursor of an empty draft; it never reaches
+// the screen.
+const cursorSeat = "\u2800"
 
 // contactPlaceholder names whoever a plain message in a machine's tab
 // reaches, as its to line does (§7): everyone there, or their operator.

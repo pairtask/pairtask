@@ -65,7 +65,7 @@ func loadCanvasNavContacts(h *chatHarness) {
 		h.reply(req, protocol.Message{Type: protocol.TypeOperatorContactResult, ContactOp: protocol.ContactOpList, ContactKey: req.ContactKey, ContactPage: &protocol.ContactMessagePage{Contact: req.ContactKey, Directory: directory}})
 	}
 	h.await(func() bool { return h.m.State().InFlight == 0 })
-	h.input(chatKey('1', tea.ModAlt))
+	canvasJumpTo(h, 1)
 	h.await(func() bool { return h.m.State().SelectedAll })
 }
 func canvasNavRoster() protocol.Message {

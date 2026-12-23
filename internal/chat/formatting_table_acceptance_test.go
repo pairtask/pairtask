@@ -161,7 +161,7 @@ func TestChatFormattingExtraTableCellsRemainReadable(t *testing.T) {
 func formattingRowsAfter(h *chatHarness, first string) []string {
 	rows := strings.Split(ansi.Strip(h.m.View().Content), "\n")
 	for i := range rows {
-		rows[i] = ungutter(rows[i])
+		rows[i] = strings.TrimPrefix(ungutter(rows[i]), "  ") // as formattingRowsBetween reads them
 	}
 	at := slices.Index(rows, first)
 	return rows[at+1:]

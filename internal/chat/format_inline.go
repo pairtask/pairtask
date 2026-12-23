@@ -248,6 +248,12 @@ func (in inline) styleAt(seg segment, base lipgloss.Style) (int, lipgloss.Style)
 	return next, style
 }
 
+// linkLook is a link: the blue of "you", underlined (the chat design of
+// 2026-12-23, §3).
+func linkLook(base lipgloss.Style) lipgloss.Style {
+	return base.Underline(true).Foreground(lipgloss.Color(theme.you))
+}
+
 func (in inline) spanStyle(s span, base lipgloss.Style) lipgloss.Style {
 	switch s.kind {
 	case spanLink:
@@ -257,7 +263,7 @@ func (in inline) spanStyle(s span, base lipgloss.Style) lipgloss.Style {
 		if len(target) > in.linkLimit || strings.Contains(target, ";") {
 			return base
 		}
-		return base.Underline(true).Hyperlink(target)
+		return linkLook(base).Hyperlink(target)
 	case spanCode:
 		return base.Background(codeStyle.GetBackground()) // the code token: a background, the text stays ink (§1)
 	case spanBold:

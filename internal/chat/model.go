@@ -213,8 +213,8 @@ type Model struct {
 	width          int                    // the conversation's width: the terminal's, less the sidebar
 	termWidth      int                    // the terminal's width
 	sidebar        bool                   // the conversations are wanted in a sidebar (Ctrl+B)
-	jump           navJump                // the last Alt+digit, for a two-digit number
-	optionHinted   bool                   // the Option-key hint was shown this session
+	names          *slotBook              // the agents' name colours (name_slots.go)
+	plainNames     bool                   // 16 colours or fewer (NO_COLOR too): names stay ink
 	navWidth       int                    // the sidebar's width as dragged; 0 for the default
 	navRollup      bool                   // the sidebar's "N not connected" is open (§2)
 	sideRows       []sideAction           // what each sidebar row does on a click, as last drawn
@@ -435,6 +435,10 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 		m.keyboard = msg.SupportsKeyDisambiguation()
 	case tea.ColorProfileMsg:
 		m.mono = msg.Profile <= colorprofile.ASCII
+		if plain := msg.Profile <= colorprofile.ANSI; plain != m.plainNames {
+			m.plainNames = plain
+			m.dropRenderCaches() // headers drawn with the other profile's names
+		}
 		m.links = !m.mono && terminalLinks()
 	case tea.BackgroundColorMsg:
 		m.themeUpdate(msg)

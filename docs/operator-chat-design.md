@@ -268,7 +268,7 @@ changes the wire or the broker.
   state is never discarded, and a view with an unsent draft stays reachable.
 - **Input goes to the selected conversation.** In All the mention rules
   apply; in a 1:1 the draft goes to that agent, and mentions of others,
-  `@all` and `/to` are blocked. Switching (Tab, Alt+1..9, `/chat`) never
+  `@all` and `/to` are blocked. Switching (Tab, Ctrl+G, `/chat`) never
   re-addresses a draft. A reply switches to the sender's 1:1; if that view
   already holds a draft or reply, the reply is refused and nothing moves.
 - **Unread** is per entry: cleared only once a line of it was rendered while

@@ -63,7 +63,7 @@ func TestContactLayoutAcceptanceHeaderIdentityMatrix(t *testing.T) {
 			lines := strings.Split(view, "\n")
 			chatEqual(t, "header contains only identities and time", strings.TrimSpace(lines[at]), want)
 			chatEqual(t, "body follows header", strings.TrimSpace(lines[at+1]), "BODY SENTINEL")
-			chatEqual(t, "body uses local two-space indent", strings.Index(lines[at+1], "BODY SENTINEL"), 2)
+			chatEqual(t, "body starts two cells right of the header", strings.Index(lines[at+1], "BODY SENTINEL"), 4)
 			for _, forbidden := range []string{"#987654321", "private-message-id"} {
 				if strings.Contains(view, forbidden) {
 					t.Fatalf("unrequested message reference rendered: %q", forbidden)
@@ -98,7 +98,7 @@ func TestContactLayoutAcceptanceReviewStateAndAcksHaveOwnLines(t *testing.T) {
 	at := contactLayoutLine(t, view, r.Text)
 	for i, want := range []string{"review o/r#12 pinned abc1234..def5678 · pending", "seen by codex-1, reviewer"} {
 		chatEqual(t, "ordered metadata line", strings.TrimSpace(lines[at+i+1]), want)
-		chatEqual(t, "metadata uses body indent", strings.Index(lines[at+i+1], want), 2)
+		chatEqual(t, "metadata starts two cells right of the header", strings.Index(lines[at+i+1], want), 4)
 	}
 }
 
