@@ -548,6 +548,9 @@ func (m *Model) shownUnread(fingerprint string) []string {
 
 // shownReads are shownUnread with the pairing each came under (#276).
 func (m *Model) shownReads(fingerprint string) []readRef {
+	if m.goToCovers() {
+		return nil // Go to covers the messages: none of them is shown
+	}
 	key := contactKey(fingerprint)
 	if m.conv.selected.contact == fingerprint {
 		key = m.conv.selected // the open tab: the machine's, or one of its rooms

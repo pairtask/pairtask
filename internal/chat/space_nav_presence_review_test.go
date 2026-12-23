@@ -15,7 +15,7 @@ func TestSidebarSpaceHostDistinguishesOfflineFromUnknownPresence(t *testing.T) {
 	h.input(tea.WindowSizeMsg{Width: 160, Height: 40})
 	h.input(chatKey('b', tea.ModCtrl))
 	// A host not seen is folded in the sidebar (§2); Go to says so.
-	v3Contains(t, canvasGoTo(h), name+" Team · not seen") // the word /pair uses (#673)
+	v3Contains(t, canvasGoTo(h), name+" not seen") // the word /pair uses (#673)
 
 	updateSpaceTab(h, "active", 2)
 	h.reply(h.take(protocol.TypeOperatorSpace), protocol.Message{
@@ -25,7 +25,7 @@ func TestSidebarSpaceHostDistinguishesOfflineFromUnknownPresence(t *testing.T) {
 		}},
 	})
 	h.await(func() bool { return h.m.State().InFlight == 0 })
-	if list := canvasGoTo(h); strings.Contains(list, name+" Team · not seen") {
+	if list := canvasGoTo(h); strings.Contains(list, name+" not seen") {
 		t.Fatalf("Go to presents unknown presence as not seen: %q", list)
 	}
 }

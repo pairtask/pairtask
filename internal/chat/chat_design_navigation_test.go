@@ -17,29 +17,29 @@ func TestChatDesignGoToEscapeRestoresDraft(t *testing.T) {
 	v2Type(h, draft)
 	for _, width := range []int{160, 80} {
 		h.input(tea.WindowSizeMsg{Width: width, Height: 34})
-		h.input(chatKey('g', tea.ModCtrl))
-		view := ansi.Strip(h.m.View().Content)
-		if !strings.Contains(view, "Go to ") || !strings.Contains(view, "codex-space") {
-			t.Errorf("%d: Go to lacks its heading or the shared remote agent", width)
-			continue
-		}
-		v2Type(h, "CoDeX-SpAcE")
-		filtered := ansi.Strip(h.m.View().Content)
-		if !strings.Contains(filtered, "codex-space") || strings.Contains(filtered, "Nothing called") {
-			t.Error("case-insensitive lookup missed a shared remote agent")
-		}
-		v2Type(h, "-no-such-agent")
-		if !strings.Contains(ansi.Strip(h.m.View().Content), "Nothing called") {
-			t.Error("Go to did not explain the empty result")
-		}
-		if h.m.State().Intent != nil {
-			t.Error("Go to sent a message")
-		}
+		checkGoToSearch(t, h, width)
 		h.input(chatKey(tea.KeyEscape, 0))
-		if !h.m.State().SelectedAll || h.m.State().Draft != draft {
-			t.Errorf("%d: Escape changed the selected conversation or draft", width)
-		}
+		chatEqual(t, "go to keeps All selected", h.m.State().SelectedAll, true)
+		chatEqual(t, "go to keeps the draft", h.m.State().Draft, draft)
 		v2FrameFits(t, h, width, 34)
+	}
+}
+
+func checkGoToSearch(t *testing.T, h *chatHarness, width int) {
+	t.Helper()
+	h.input(chatKey('g', tea.ModCtrl))
+	view := ansi.Strip(h.m.View().Content)
+	if !strings.Contains(view, "Go to ") || !strings.Contains(view, "codex-space") {
+		t.Fatalf("%d: Go to lacks its heading or the shared remote agent", width)
+	}
+	v2Type(h, "CoDeX-SpAcE")
+	filtered := ansi.Strip(h.m.View().Content)
+	v3Contains(t, filtered, "codex-space")
+	chatEqual(t, "case-insensitive lookup found the shared agent", strings.Contains(filtered, "Nothing called"), false)
+	v2Type(h, "-no-such-agent")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "Nothing called")
+	if h.m.State().Intent != nil {
+		t.Error("Go to sent a message")
 	}
 }
 
@@ -53,21 +53,25 @@ func TestChatDesignGoToSharedAgentAndJumpAgree(t *testing.T) {
 	number := canvasJumpNumber(t, plain, "claude-remote")
 	v2Type(h, "claude-remote")
 	h.input(chatKey(tea.KeyEnter, 0))
-	if canvasSelectedNavKey(h) != bobKey || h.m.State().Draft != "@claude-remote " || h.m.State().Intent != nil {
-		t.Fatalf("direct search did not open and pre-address the machine: %+v", h.m.State().Audience)
-	}
+	checkGoToSharedAgent(t, h, "direct search")
 
 	byNumber := canvasNavChat(t, 160, []string{"claude-1", "codex-1"})
 	v2Command(byNumber, fmt.Sprintf("/jump %d", number))
-	if canvasSelectedNavKey(byNumber) != bobKey || byNumber.m.State().Draft != "@claude-remote " || byNumber.m.State().Intent != nil {
-		t.Fatal("/jump and Go to disagreed on the remote agent's number")
+	checkGoToSharedAgent(t, byNumber, "/jump")
+}
+
+func checkGoToSharedAgent(t *testing.T, h *chatHarness, path string) {
+	t.Helper()
+	chatEqual(t, path+" opens the paired machine", canvasSelectedNavKey(h), bobKey)
+	chatEqual(t, path+" addresses the machine's agent", h.m.State().Draft, "@claude-remote ")
+	if h.m.State().Intent != nil {
+		t.Errorf("%s sent a message", path)
 	}
 }
 
 func TestChatDesignClosedMachineRollupKeepsUnpairedNamesOut(t *testing.T) {
 	h := canvasNavChat(t, 160, []string{"claude-1", "codex-1"})
 	left := canvasSidebar(h)
-	cut := strings.Split(left, "\n")
 	// The border cell is outside the contents returned by canvasSidebar.
 	// Use a complete model row to check its position without padding loss.
 	full := strings.Split(ansi.Strip(h.m.View().Content), "\n")
@@ -75,13 +79,12 @@ func TestChatDesignClosedMachineRollupKeepsUnpairedNamesOut(t *testing.T) {
 	if !ok || ansi.StringWidth(rule) != 31 {
 		t.Errorf("sidebar default is not 32 cells including its rule: first row %q", full[0])
 	}
-	if strings.Contains(left, "dave-laptop") || !strings.Contains(left, "1 not connected") {
-		t.Errorf("unpaired machine was not tucked into the closed rollup: %q", cut)
+	chatEqual(t, "unpaired machine stays inside the rollup", strings.Contains(left, "dave-laptop"), false)
+	v3Contains(t, left, "1 not connected")
+	for _, machine := range []string{"bob-sandbox", "carol-mac"} {
+		chatEqual(t, machine+" appears once", strings.Count(left, machine), 1)
 	}
-	if strings.Count(left, "bob-sandbox") != 1 || strings.Count(left, "carol-mac") != 1 {
-		t.Errorf("connected machines are missing or duplicated: %q", cut)
-	}
-	if strings.Contains(left, "claude-remote") || strings.Contains(left, "codex-space") {
-		t.Error("remote agents are shown as nested sidebar rows")
+	for _, agent := range []string{"claude-remote", "codex-space"} {
+		chatEqual(t, agent+" stays out of the sidebar", strings.Contains(left, agent), false)
 	}
 }

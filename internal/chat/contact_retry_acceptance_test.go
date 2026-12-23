@@ -96,7 +96,7 @@ func TestContactRetryShowsLastKnownSharingWithoutGrantingAccess(t *testing.T) {
 	w := protocol.SpaceWorkspace{Workspace: bobKey, Name: "remote", Online: true, Agents: explicitlyMarkedSpaceAgents(t)}
 	h := spaceChat(t, []protocol.PairingContactView{c}, []protocol.SpaceWorkspace{w}, nil)
 	wideSpaceNav(h)
-	side := canvasGoTo(h) // a machine's agents are Go to's (§3)
+	side := wideGoTo(h) // a machine's agents are Go to's (§3)
 	for _, want := range []string{"sync cut", "last known", "at last sync", "sharing not confirmed"} {
 		v3Contains(t, side, want)
 	}

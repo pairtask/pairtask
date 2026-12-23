@@ -449,7 +449,7 @@ func (m *Model) unreadIn(key viewKey) int {
 // window on screen, following the bottom or scrolled up to it. Entries
 // outside the window or hidden by /clear stay unread.
 func (m *Model) markShown() {
-	if !m.transcriptVisible() || !m.anyUnread() {
+	if !m.transcriptVisible() || !m.anyUnread() || m.goToCovers() {
 		return // nothing to clear: no transcript to build
 	}
 	lines := m.transcript()
