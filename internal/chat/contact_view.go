@@ -254,7 +254,6 @@ func (m *Model) contactCardLines(c protocol.PairingContactView) []renderLine {
 	return m.remadeCardRows(c)
 }
 
-
 // cardState is how the card's title says the contact stands: what a
 // pending pairing waits on, else standsAs.
 func (m *Model) cardState(c protocol.PairingContactView) string {
