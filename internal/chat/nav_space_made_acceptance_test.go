@@ -9,8 +9,9 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
-// #612: a pairing a space made, ended since, stays under that space in the
-// nav, never under DIRECT PEERS, though the space no longer manages it.
+// #612: a pairing a space made, ended since, is one machine among the
+// machines (the chat design, §2): folded with the ones not connected, and
+// listed once in Go to.
 func TestNavKeepsAnEndedSpacePairingUnderItsSpace(t *testing.T) {
 	const name = "ended-space-mac"
 	key := "sha256:" + strings.Repeat("6", 64)
@@ -23,14 +24,10 @@ func TestNavKeepsAnEndedSpacePairingUnderItsSpace(t *testing.T) {
 	h.input(tea.WindowSizeMsg{Width: 160, Height: 40})
 	h.input(chatKey('b', tea.ModCtrl))
 	sidebar := canvasSidebar(h)
-	direct, spaces, found := strings.Cut(sidebar, "SPACES")
-	if !found {
-		t.Fatalf("no SPACES group:\n%s", sidebar)
+	if strings.Contains(sidebar, name) || !strings.Contains(sidebar, "1 not connected") {
+		t.Errorf("an ended pairing isn't folded with the machines not connected:\n%s", sidebar)
 	}
-	if strings.Contains(direct, name) {
-		t.Errorf("an ended space pairing is listed before SPACES, as a direct peer:\n%s", sidebar)
-	}
-	if !strings.Contains(spaces, name) {
-		t.Errorf("the ended space pairing is missing under its space:\n%s", sidebar)
+	if n := strings.Count(canvasGoTo(h), name); n != 1 {
+		t.Errorf("Go to lists the ended pairing %d times", n)
 	}
 }

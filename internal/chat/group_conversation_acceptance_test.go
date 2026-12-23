@@ -129,15 +129,15 @@ func TestGroupConversationAcceptanceBarShowsOverflowAndFitsSmallFrames(t *testin
 	}
 	h := conversationHarness(t, ids...)
 	h.input(tea.WindowSizeMsg{Width: 52, Height: 24})
-	// The strip wraps rather than leave any conversation out (the home
-	// desktop's nav, 2026-12-08).
-	bar := closeConversationBar(t, h)
-	if strings.Contains(bar, "more") {
-		t.Fatalf("the strip left conversations out:\n%s", bar)
-	}
-	v3Contains(t, bar, "worker-00")
+	// Go to lists them all, "+ N more: type to find" when they don't fit
+	// (the chat design, §3), and typing finds any one.
+	v3Contains(t, closeConversationBar(t, h), "worker-00")
+	h.input(chatKey('g', tea.ModCtrl))
+	v2Type(h, "worker-17")
+	v3Contains(t, ansi.Strip(h.m.View().Content), "worker-17")
+	h.input(chatKey(tea.KeyEscape, 0))
 	conversationOpen(h, "worker-17")
-	v3Contains(t, closeConversationBar(t, h), "worker-17")
+	v3Contains(t, strings.Split(ansi.Strip(h.m.View().Content), "\n")[0], "worker-17") // the top line names it
 	v2Type(h, "draft remains")
 	for _, size := range [][2]int{{20, 4}, {32, 5}, {52, 8}, {80, 24}} {
 		h.input(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
@@ -148,7 +148,7 @@ func TestGroupConversationAcceptanceBarShowsOverflowAndFitsSmallFrames(t *testin
 	h.input(tea.WindowSizeMsg{Width: 52, Height: 24})
 	v2Command(h, "/close")
 	chatEqual(t, "one hidden view among overflowing tabs", h.m.State().HiddenViews, 1)
-	bar = closeConversationBar(t, h)
+	bar := closeConversationBar(t, h)
 	v3Contains(t, bar, "1 hidden")
 	v3Contains(t, bar, "unread")
 }

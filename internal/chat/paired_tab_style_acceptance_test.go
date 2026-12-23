@@ -59,11 +59,16 @@ func TestPairedTabStyleAcceptanceHeldDraftKeepsErrorColour(t *testing.T) {
 func TestPairedTabStyleAcceptanceInactiveBandAndSelectionRemainDistinct(t *testing.T) {
 	h, _ := recipientScopeHarness(t)
 	h.input(tea.WindowSizeMsg{Width: 180, Height: 36})
-	selected := v3StyleAt(t, formattingRow(t, h, "● Office"), "Office")
+	// Without the sidebar, Go to lists the machine by its state glyph and
+	// plain name (the chat design, §3); only the highlighted row is a band.
+	row := func() string {
+		h.input(chatKey('g', tea.ModCtrl))
+		defer h.input(chatKey(tea.KeyEscape, 0))
+		return formattingRow(t, h, "● Office")
+	}
+	selected := v3StyleAt(t, row(), "Office")
 	h.input(chatKey(tea.KeyTab, tea.ModShift))
-	inactive := v3StyleAt(t, formattingRow(t, h, "● Office"), "Office")
-	// The strip shows a machine as its state glyph and plain name (the
-	// home desktop's nav, 2026-12-08); only the selection is a band.
+	inactive := v3StyleAt(t, row(), "Office")
 	chatEqual(t, "inactive paired tab is not faint", inactive.Attrs&uv.AttrFaint != 0, false)
 	formattingSelectedStyle(t, "selected paired tab", selected)
 	if reflect.DeepEqual(selected, inactive) {

@@ -34,7 +34,7 @@ func TestContactLiveAcceptanceNonDialingContactUpdatesOnLinkEvents(t *testing.T)
 		h.await(func() bool { return h.m.State().InFlight == 0 })
 		if live {
 			v3Contains(t, top(), "Home Mac   connected")
-			v3Contains(t, contactInfo(h), "sent at once")
+			v3Contains(t, contactInfo(h), "sending at once")
 		} else {
 			v3Contains(t, top(), "sends at next sync")
 			if strings.Contains(top(), "connected") {

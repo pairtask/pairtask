@@ -63,14 +63,15 @@ func TestSidebarListsConversationsByGroupAtWideTerminals(t *testing.T) {
 	var changed []bool
 	h := sidebarChat(t, 120, &changed)
 	side := sidebarColumn(screenLines(h))
-	for _, want := range []string{" 1 * All", " THIS MACHINE · ", " 2 · codex-1", " 3 · claude-1", " DIRECT PEERS", " 4 ● bob-sandbox"} {
+	// The chat design (§2): no numbers, sections in sentence case.
+	for _, want := range []string{"   All", " Agents", " ● codex-1", " ● claude-1", " Machines", " ● bob-sandbox"} {
 		if !slices.ContainsFunc(side, func(s string) bool { return strings.HasPrefix(s, want) }) {
 			t.Fatalf("sidebar lacks %q:\n%s", want, strings.Join(side, "\n"))
 		}
 	}
-	here := slices.IndexFunc(side, func(s string) bool { return strings.HasPrefix(s, " THIS MACHINE") })
-	if here > slices.Index(side, " DIRECT PEERS") {
-		t.Fatal("this machine's agents aren't listed before the direct peers")
+	here := slices.IndexFunc(side, func(s string) bool { return strings.HasPrefix(s, " Agents") })
+	if here > slices.IndexFunc(side, func(s string) bool { return strings.HasPrefix(s, " Machines") }) {
+		t.Fatal("this machine's agents aren't listed before the machines")
 	}
 	if slices.ContainsFunc(side, func(s string) bool { return strings.Contains(s, "· 2222") }) {
 		t.Fatal("a machine's key shows in the nav")
@@ -81,11 +82,12 @@ func TestSidebarListsConversationsByGroupAtWideTerminals(t *testing.T) {
 	chatEqual(t, "Tab selected", h.m.State().Selected, "codex-1")
 }
 
-// sidebarColumn is each line's first 43 cells, the sidebar, trimmed.
+// sidebarColumn is each line's sidebar, left of its rule, trimmed.
 func sidebarColumn(lines []string) []string {
 	side := make([]string, 0, len(lines))
 	for _, l := range lines {
-		side = append(side, strings.TrimRight(ansi.Truncate(l, 43, ""), " "))
+		left, _, _ := strings.Cut(l, "│")
+		side = append(side, strings.TrimRight(left, " "))
 	}
 	return side
 }
@@ -116,14 +118,14 @@ func TestCtrlBTurnsTheSidebarOffAndOnAndKeepsTheChoice(t *testing.T) {
 	h := sidebarChat(t, 120, &changed)
 	h.input(chatKey('b', tea.ModCtrl))
 	off := strings.Join(screenLines(h), "\n")
-	if strings.Contains(off, "│") && strings.Contains(off, " THIS MACHINE") {
+	if strings.Contains(off, "│") && strings.Contains(off, " Agents") {
 		t.Fatal("Ctrl+B left the sidebar on")
 	}
-	if !strings.Contains(off, "1 All") {
-		t.Fatal("the tab bar didn't come back")
+	if !strings.Contains(off, "Ctrl+G go to") { // no strip; the top line points to Go to (§8)
+		t.Fatal("the narrow top line doesn't point to Go to")
 	}
 	h.input(chatKey('b', tea.ModCtrl))
-	if !strings.Contains(strings.Join(screenLines(h), "\n"), " THIS MACHINE") {
+	if !strings.Contains(strings.Join(screenLines(h), "\n"), " Agents") {
 		t.Fatal("Ctrl+B didn't bring the sidebar back")
 	}
 	chatEqual(t, "each choice is kept", slices.Equal(changed, []bool{false, true}), true)
@@ -133,12 +135,12 @@ func TestTheSidebarGivesWayOnANarrowTerminal(t *testing.T) {
 	var changed []bool
 	h := sidebarChat(t, 90, &changed)
 	screen := strings.Join(screenLines(h), "\n")
-	if strings.Contains(screen, " THIS MACHINE") {
+	if strings.Contains(screen, " Agents\n") {
 		t.Fatal("the sidebar shows below 100 columns")
 	}
-	v3Contains(t, screen, "1 All")
+	v3Contains(t, screen, "Ctrl+G go to")
 	h.input(tea.WindowSizeMsg{Width: 120, Height: 30})
-	v3Contains(t, strings.Join(screenLines(h), "\n"), " THIS MACHINE")
+	v3Contains(t, strings.Join(screenLines(h), "\n"), " Agents")
 }
 
 // The wheel over the sidebar scrolls nothing; beside it, the transcript.
@@ -159,18 +161,18 @@ func TestReviewSidebarUsesActualConversationKinds(t *testing.T) {
 	var changed []bool
 	h := sidebarChatWith(t, 120, &changed, []string{"space:agent", "#agent"})
 	side := sidebarColumn(screenLines(h))
-	for _, heading := range []string{" SPACES", " ROOMS"} {
+	for _, heading := range []string{" Spaces", " Rooms"} {
 		if slices.Contains(side, heading) {
 			t.Fatalf("an agent was put under %q:\n%s", heading, strings.Join(side, "\n"))
 		}
 	}
-	agents := slices.IndexFunc(side, func(s string) bool { return strings.HasPrefix(s, " THIS MACHINE") })
+	agents := slices.IndexFunc(side, func(s string) bool { return strings.HasPrefix(s, " Agents") })
 	if agents < 0 {
-		t.Fatalf("no THIS MACHINE heading:\n%s", strings.Join(side, "\n"))
+		t.Fatalf("no Agents heading:\n%s", strings.Join(side, "\n"))
 	}
 	for _, id := range []string{"space:agent", "#agent"} {
 		if !slices.ContainsFunc(side[agents:], func(s string) bool { return strings.Contains(s, id) }) {
-			t.Fatalf("%s isn't under THIS MACHINE:\n%s", id, strings.Join(side, "\n"))
+			t.Fatalf("%s isn't under Agents:\n%s", id, strings.Join(side, "\n"))
 		}
 	}
 }
@@ -213,8 +215,9 @@ func TestReviewSidebarHiddenSummaryRemainsVisibleWhenManyTabsOverflow(t *testing
 			listed++
 		}
 	}
-	// All, the machine and 24 open agents are 26 conversations.
-	chatEqual(t, "+N more counts the conversations not shown", strings.TrimSpace(side[more]), fmt.Sprintf("+%d more", 26-listed))
+	// All and 24 open agents are 25 conversations; the machine, not
+	// connected, is folded (§2) and is no row of its own.
+	chatEqual(t, "+N more counts the conversations not shown", strings.TrimSpace(side[more]), fmt.Sprintf("+%d more", 25-listed))
 }
 
 // Only a machine's or a space's name drops its heading's prefix.

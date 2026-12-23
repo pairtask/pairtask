@@ -30,10 +30,9 @@ func TestNavTabFollowsDrawnConversationOrder(t *testing.T) {
 	for _, width := range []int{160, 90} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			h := canvasNavChat(t, width, []string{"claude-1", "codex-1"})
-			order := []string{"All", "#pairtask-dev", "#wormo-dev", "claude-1", "codex-1", bobKey, daveKey, "space:" + joinedSpaceID}
-			if width == 160 {
-				order = append(order, carolKey)
-			} // the visible managed host; narrow hides children
+			// The chat design (§9): sidebar order at every width, the machines
+			// together, one not connected (dave-laptop, unpaired) skipped.
+			order := []string{"All", "#pairtask-dev", "#wormo-dev", "claude-1", "codex-1", bobKey, carolKey, "space:" + joinedSpaceID}
 			chatEqual(t, "start", canvasSelectedNavKey(h), order[0])
 			for i := 1; i <= len(order); i++ {
 				h.input(chatKey(tea.KeyTab, 0))

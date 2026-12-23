@@ -190,8 +190,8 @@ reachable from here. The `@agent@machine` picker offers agents whose current
 paired directory confirms sharing, not ones with sharing still unknown. A typed
 tag to an explicitly unavailable agent is refused before the chat queues a
 message. A missing annotation from an older broker keeps the earlier behavior.
-The sidebar keeps unavailable advertised agents visible with the reason;
-jumping to one opens its conversation without prefilling an address or
+Go to (Ctrl+G) lists unavailable advertised agents with the reason;
+opening one opens its conversation without prefilling an address or
 replacing the draft. The receiver's actual sharing checks are unchanged.
 
 ## Commands
@@ -396,6 +396,28 @@ have it all).
 
 The chat design of 2026-12-22 draws every conversation the same way, on the
 terminal's own background, with no bands:
+
+- **Sidebar** (100 columns and up; Ctrl+B turns it off and on; drag its
+  rule to resize). All, Rooms, Agents, Machines and Spaces, each under a
+  muted heading. A row is a glyph (`#` for a room, a green `●` for a
+  connected agent or machine), the name, and at the right one thing: `!N`
+  waiting for your ack, `sync cut`, the unread count, or the owner when it
+  is another person. Each machine is listed once, whether you paired it or a
+  space brought it; the ones not connected fold into `N not connected`,
+  which a click opens in place (Go to lists them too). A machine with something unread or
+  waiting is always a row. When the rows don't fit, the machines give way
+  to `+ N more connected`, which opens Go to. Click a row to open it.
+- **Go to** (Ctrl+G). Every place in the sidebar's order with its number,
+  the agents on other machines included, their machine at the right. Type
+  to filter by name, machine or owner; digits go to that number. Up and
+  Down move, Enter opens, Esc closes and leaves the draft as it was. An
+  agent on another machine opens that machine's tab with it addressed.
+  Alt+N and `/jump N` take the same numbers. Tab and Shift+Tab visit the
+  conversations in sidebar order and skip the machines not connected.
+- **Narrow** (under 100 columns, or the sidebar off). No tab strip: the top
+  line's right says `!4 elsewhere · Ctrl+G go to` (waiting for your ack
+  outside the open conversation), `3 unread elsewhere · Ctrl+G go to`, or
+  `Ctrl+G go to`, and Go to covers the messages.
 
 - **Top line.** The open conversation's name in bold, its facts muted, and a
   command at the right: `All   every room and direct message`,

@@ -71,7 +71,8 @@ type navItem struct {
 	// yellow, as "sync cut" is under SPACES (#673).
 	asideCut bool
 	owner    string
-	right    string // a state ("unpaired", "away 2h", "offline") or "N hosts"
+	machine  string // a machine's identity: its pairing's key, or a space roster's workspace key
+	right    string // a state ("unpaired", "away 2h", "offline")
 	unread   int
 	needs    int
 	notes    []navNote // dim, unnumbered lines under the row, in the column only (#673)
@@ -103,15 +104,35 @@ func (m *Model) navParts() navParts {
 			b.add(e)
 		}
 	}
-	direct := map[viewKey]bool{}
-	for _, p := range b.n.peers {
-		direct[p.key] = true
-	}
 	for _, key := range b.spaceKeys {
-		b.n.spaces = append(b.n.spaces, listedAbove(m.spaceItems(key, b.managed[key.spaceID]), direct)...)
+		items := m.spaceItems(key, b.managed[key.spaceID])
+		b.n.spaces = append(b.n.spaces, items[0])
+		b.n.peers = appendMachines(b.n.peers, items[1:]) // each machine once, however it came (§2)
 	}
-	markHosts(b.n.spaces, b.n.peers, m.conv.selected)
 	return b.n
+}
+
+// appendMachines adds a space's hosts, each with its agents, to the
+// machines, leaving out one already listed.
+func appendMachines(machines, hosts []navItem) []navItem {
+	listed := map[string]bool{}
+	for _, it := range machines {
+		if it.kind != navAgent {
+			listed[it.machine] = true
+		}
+	}
+	skipping := false
+	for _, it := range hosts {
+		if it.kind != navAgent {
+			skipping = listed[it.machine]
+			listed[it.machine] = true
+		}
+		if !skipping {
+			it.group = navPeers
+			machines = append(machines, it)
+		}
+	}
+	return machines
 }
 
 // navBuilder sorts the conversations into the nav's groups; a space's
@@ -153,26 +174,6 @@ func (b *navBuilder) addContact(e conversationEntry) {
 	b.n.peers = append(b.n.peers, b.m.peerItems(e, b.owners)...)
 }
 
-// markHosts puts the selection band on a host whose pairing is open, when
-// the nav doesn't list that pairing under DIRECT PEERS already.
-func markHosts(spaces, peers []navItem, selected viewKey) {
-	direct := map[viewKey]bool{}
-	for _, p := range peers {
-		direct[p.key] = true
-	}
-	for i := range spaces {
-		spaces[i].view.Selected = spaces[i].view.Selected || hostOpen(spaces[i], selected, direct)
-	}
-}
-
-// hostOpen: a host row whose own pairing is the open conversation.
-func hostOpen(h navItem, selected viewKey, direct map[viewKey]bool) bool {
-	if h.kind != navHost || h.key != selected {
-		return false
-	}
-	return selected.isContact() && !direct[h.key]
-}
-
 // convItem is a conversation's row.
 func (m *Model) convItem(group int, e conversationEntry, glyph, name string) navItem {
 	return navItem{kind: navConv, group: group, key: e.key, view: e.view, glyph: glyph, name: safe(name), tone: toneNeutral,
@@ -201,8 +202,9 @@ func needsAck(e *entry) bool {
 func (m *Model) peerItems(e conversationEntry, owners map[string]string) []navItem {
 	c, _ := m.pendingContact(e.key)
 	tone, right := m.contactTone(e.key, c)
-	peer := navItem{kind: navConv, group: navPeers, key: e.key, view: e.view, glyph: toneGlyph(tone), tone: tone,
-		name: safe(navMachineName(c)), aside: unnamedAside(c), owner: m.otherOwner(e.key.contact, owners[e.key.contact]), right: right, unread: e.view.Unread}
+	peer := navItem{kind: navConv, group: navPeers, key: e.key, view: e.view, glyph: toneGlyph(tone), tone: tone, machine: e.key.contact,
+		name: safe(navMachineName(c)), aside: unnamedAside(c), owner: m.otherOwner(e.key.contact, owners[e.key.contact]), right: right, unread: e.view.Unread,
+		needs: m.contactNeeds(e.key)}
 	items := []navItem{peer}
 	if t := m.contacts.threads[e.key.contact]; t != nil {
 		for _, a := range t.directory {
@@ -250,7 +252,7 @@ func (m *Model) spaceItems(key viewKey, managed []protocol.PairingContactView) [
 			hosts = append(hosts, m.managedHost(c)...)
 		}
 	}
-	space.right = strconv.Itoa(countHosts(hosts)) + " hosts"
+	space.needs = m.needsAckIn(key) // its machines' own, shown again on the space's row
 	return append([]navItem{space}, hosts...)
 }
 
@@ -316,7 +318,7 @@ func (m *Model) offlineWord() string {
 
 // hostItems are one host and its agents.
 func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.SpaceWorkspace, scope string) []navItem {
-	host := navItem{kind: navHost, group: navSpaces, depth: 2, key: space, name: safe(w.Name), owner: m.otherOwner(w.Workspace, p.Name), tone: toneDown, right: m.offlineWord()}
+	host := navItem{kind: navHost, group: navPeers, key: space, machine: w.Workspace, name: safe(w.Name), owner: m.otherOwner(w.Workspace, p.Name), tone: toneDown, right: m.offlineWord()}
 	if w.Name == "" {
 		host.name, host.aside = machineShortID(w.Workspace), noNameSet
 	}
@@ -327,11 +329,13 @@ func (m *Model) hostItems(space viewKey, p protocol.SpacePerson, w protocol.Spac
 	if c, ok := m.contact(w.Workspace); ok {
 		host.key = contactKey(w.Workspace)
 		host.tone, host.right = m.contactTone(host.key, c)
+		host.view = m.conversationView(host.key)
+		host.unread, host.needs = host.view.Unread, m.contactNeeds(host.key)
 		machine = ""
 	}
 	host.glyph = toneGlyph(host.tone)
 	items := []navItem{host}
-	at := agentAt{group: navSpaces, key: host.key, machine: machine, tone: host.tone, depth: 4}
+	at := agentAt{group: navPeers, key: host.key, machine: machine, tone: host.tone, depth: 2}
 	var unshared []navItem
 	for _, a := range w.Agents {
 		item := spaceHostAgent(at, a)
@@ -394,8 +398,10 @@ func navReachLabel(problem string) string {
 func (m *Model) managedHost(c protocol.PairingContactView) []navItem {
 	key := contactKey(c.IdentityKey)
 	tone, right := m.contactTone(key, c)
-	host := []navItem{{kind: navHost, group: navSpaces, depth: 2, key: key, glyph: toneGlyph(tone), tone: tone, name: safe(navMachineName(c)), aside: unnamedAside(c), right: right}}
-	at := agentAt{group: navSpaces, key: key, tone: tone, depth: 4}
+	view := m.conversationView(key)
+	host := []navItem{{kind: navHost, group: navPeers, key: key, machine: c.IdentityKey, view: view, glyph: toneGlyph(tone), tone: tone,
+		name: safe(navMachineName(c)), aside: unnamedAside(c), right: right, unread: view.Unread, needs: m.contactNeeds(key)}}
+	at := agentAt{group: navPeers, key: key, tone: tone, depth: 2}
 	return append(host, m.sharedAgentItems(at, c.IdentityKey, nil)...)
 }
 
@@ -669,11 +675,10 @@ type navJump struct {
 // drawn: every row of the column that opens one of its own, an agent's
 // row and a second row of one machine left out; in the strip, its items.
 func (m *Model) navTabKeys() []viewKey {
-	strip := !m.sidebarShown()
 	seen := map[viewKey]bool{}
 	var keys []viewKey
 	for _, it := range m.navItems() {
-		if tabSkips(it, strip) || seen[it.key] {
+		if m.tabSkips(it) || seen[it.key] {
 			continue
 		}
 		seen[it.key] = true
@@ -682,13 +687,10 @@ func (m *Model) navTabKeys() []viewKey {
 	return keys
 }
 
-// tabSkips: an agent's row, which only types an address, and in the strip
-// a row it doesn't show.
-func tabSkips(it navItem, strip bool) bool {
-	if it.kind == navAgent {
-		return true
-	}
-	return strip && it.depth > 0
+// tabSkips: an agent's row, which only types an address, and a machine
+// that isn't connected, folded in the sidebar (§9).
+func (m *Model) tabSkips(it navItem) bool {
+	return it.kind == navAgent || (it.group == navPeers && !m.connectedRow(it))
 }
 
 // agentHinted: the agent row whose address is typed in its machine's

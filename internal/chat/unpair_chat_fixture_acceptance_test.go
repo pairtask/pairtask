@@ -68,7 +68,11 @@ func unpairChatHarness(t *testing.T, opts unpairChatOptions) (*chatHarness, prot
 }
 func unpairChatOpen(t *testing.T, h *chatHarness, c protocol.PairingContactView) {
 	t.Helper()
-	h.input(chatKey(tea.KeyTab, 0))
+	// Tab skips a machine that isn't connected (the chat design, §9); Go to
+	// opens it: the machine is the row after All.
+	h.input(chatKey('g', tea.ModCtrl))
+	h.input(chatKey(tea.KeyDown, 0))
+	h.input(chatKey(tea.KeyEnter, 0))
 	req := h.take(protocol.TypeOperatorContact)
 	page := contactMessagesPage(c.IdentityKey)
 	page.ContactPage.Acks = c.Acks

@@ -29,6 +29,10 @@ func (m *Model) mouseDown(ms tea.Mouse) tea.Cmd {
 	case ms.Button != tea.MouseLeft:
 	case m.onDivider(ms.X):
 		m.dragging = true
+	case m.overSidebar(ms.X):
+		return m.sidebarClick(ms.Y)
+	case m.goTo != nil && m.inTranscript(ms):
+		return m.goToClick(ms.Y)
 	case m.fileButtonAt(ms.X, ms.Y):
 		return m.toggleFiles()
 	case m.inTranscript(ms):

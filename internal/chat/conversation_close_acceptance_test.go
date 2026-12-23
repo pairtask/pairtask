@@ -12,16 +12,7 @@ import (
 // Read the displayed bar up to its divider, allowing the new multi-row bar.
 func closeConversationBar(t *testing.T, h *chatHarness) string {
 	t.Helper()
-	rows := strings.Split(ansi.Strip(h.m.View().Content), "\n")
-	var bar []string
-	for _, row := range rows[1:] {
-		if strings.Trim(row, "─") == "" {
-			return strings.Join(bar, "\n")
-		}
-		bar = append(bar, row)
-	}
-	t.Fatal("conversation bar divider missing")
-	return ""
+	return canvasGoTo(h) // every open conversation is in Go to; a closed one isn't (the chat design, §3)
 }
 
 func TestConversationCloseAcceptancePreservesDraftHistoryAndAcknowledgment(t *testing.T) {
