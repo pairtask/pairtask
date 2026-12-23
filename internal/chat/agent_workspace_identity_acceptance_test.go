@@ -26,8 +26,10 @@ func TestAgentWorkspaceIdentityAcceptanceSidesAreExplicit(t *testing.T) {
 		direction, want string
 		acks            []string
 	}{
-		{"in", "claude-1@Office → codex-1", nil},
-		{"out", "claude-1 → codex-1@Office, reviewer@Office", []string{"codex-1"}},
+		// The chat design (§5): "sender · machine", their agents by name in
+		// their machine's tab.
+		{"in", "claude-1 · Office → codex-1", nil},
+		{"out", "claude-1 → codex-1, reviewer · Office", []string{"codex-1"}},
 	} {
 		t.Run(tc.direction, func(t *testing.T) {
 			to := []string{"codex-1"}
@@ -38,7 +40,7 @@ func TestAgentWorkspaceIdentityAcceptanceSidesAreExplicit(t *testing.T) {
 			view := ansi.Strip(h.m.View().Content)
 			v3Contains(t, view, tc.want)
 			if len(tc.acks) > 0 {
-				v3Contains(t, view, "· codex-1@Office: acknowledged")
+				v3Contains(t, view, "seen by codex-1")
 			}
 			chatEqual(t, "display sends nothing", h.m.State().InFlight, 0)
 		})
@@ -50,13 +52,13 @@ func TestAgentWorkspaceIdentityAcceptanceNameFallback(t *testing.T) {
 	for _, tc := range []struct{ name, local, want string }{
 		{"Peer name", "My office", "My office"},
 		{"Peer name", "", "Peer name"},
-		{"", "", protocol.ShortKey(key)},
+		{"", "", "Unnamed · aaaa"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			c := contactChatRow(key, tc.name, true)
 			c.LocalName, c.Destination, c.Dials = tc.local, "192.0.2.14:7445", true
 			h := workspaceIdentityHarness(t, c, protocol.ContactMessageView{ID: "fallback", Cursor: 1, Direction: "in", State: "read", From: "agent", Text: "body"})
-			v3Contains(t, ansi.Strip(h.m.View().Content), "agent@"+tc.want)
+			v3Contains(t, ansi.Strip(h.m.View().Content), "agent · "+tc.want)
 		})
 	}
 }
@@ -70,18 +72,8 @@ func TestAgentWorkspaceIdentityAcceptanceBoundsAndEscapesNames(t *testing.T) {
 			t.Fatalf("control reached terminal: %q", control)
 		}
 	}
-	view := ansi.Strip(raw)
-	start := strings.Index(view, "@界")
-	if start < 0 {
-		t.Fatalf("workspace suffix missing: %s", view)
-	}
-	suffix := strings.Fields(view[start+1:])[0]
-	if !strings.HasSuffix(suffix, "…") {
-		t.Fatalf("truncation not disclosed: %q", suffix)
-	}
-	if ansi.StringWidth(suffix) > 24 {
-		t.Fatalf("workspace label exceeds 24 cells: %q", suffix)
-	}
+	// In their machine's tab the recipient is the agent by name (§5).
+	v3Contains(t, ansi.Strip(raw), "local → remote")
 }
 
 func TestAgentWorkspaceIdentityAcceptanceRenameUpdatesExistingMessage(t *testing.T) {
@@ -96,8 +88,8 @@ func TestAgentWorkspaceIdentityAcceptanceRenameUpdatesExistingMessage(t *testing
 	h.reply(req, resp)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	view := ansi.Strip(h.m.View().Content)
-	v3Contains(t, view, "agent@New office")
-	if strings.Contains(view, "agent@Old office") {
+	v3Contains(t, view, "agent · New office")
+	if strings.Contains(view, "agent · Old office") {
 		t.Fatal("message retained stale workspace label")
 	}
 }

@@ -66,8 +66,10 @@ func TestContactPerformanceAcceptanceChangedBodyAndStatusRemainVisible(t *testin
 	if !strings.Contains(after, "Updated paired body") {
 		t.Fatalf("refreshed message lost its new body:\n%s", after)
 	}
-	if !strings.Contains(after, AckDone) {
-		t.Fatalf("refreshed message lost its acknowledgment:\n%s", after)
+	for _, row := range strings.Split(after, "\n") { // acknowledged: the bar is gone (the chat design, §5)
+		if strings.HasPrefix(row, "▌") && strings.Contains(row, "Updated paired body") {
+			t.Fatalf("refreshed message lost its acknowledgment:\n%s", after)
+		}
 	}
 	if strings.Contains(after, "Paired message 1") {
 		t.Fatalf("refreshed message kept its old body:\n%s", after)

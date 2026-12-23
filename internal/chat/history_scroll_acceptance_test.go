@@ -12,6 +12,13 @@ import (
 )
 
 func TestChatHistoryScrollLoadsOlderAfterInboxWinsStartupRace(t *testing.T) {
+	h := historyScrollAfterInbox(t)
+	checkOlderPageKeepsReadingPosition(t, h)
+	checkScrollReachesOldestAndNewest(t, h)
+}
+
+func historyScrollAfterInbox(t *testing.T) *chatHarness {
+	t.Helper()
 	h := newChatHarness(t, chat.Bounds{})
 	h.input(tea.WindowSizeMsg{Width: 80, Height: 12})
 	inbox, history := h.baseline()
@@ -23,9 +30,12 @@ func TestChatHistoryScrollLoadsOlderAfterInboxWinsStartupRace(t *testing.T) {
 	page.History.More = true
 	h.reply(history, page)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
-	for range 8 {
-		h.input(chatKey(tea.KeyPgUp, 0))
-	}
+	return h
+}
+
+func checkOlderPageKeepsReadingPosition(t *testing.T, h *chatHarness) {
+	t.Helper()
+	pageUpHistory(h)
 	older := h.take(protocol.TypeOperatorHistory)
 	chatEqual(t, "older cursor", older.PageRequest.BeforeSeq, uint64(4))
 	chatEqual(t, "frozen history bound", older.PageRequest.UpperSeq, uint64(5))
@@ -34,25 +44,30 @@ func TestChatHistoryScrollLoadsOlderAfterInboxWinsStartupRace(t *testing.T) {
 	if previous < 0 {
 		t.Fatal("message at reading position is not visible")
 	}
-	page = chatHistory(chatIncoming("three", 3), chatIncoming("two", 2))
+	page := chatHistory(chatIncoming("three", 3), chatIncoming("two", 2))
 	page.History.UpperSeq, page.History.More = 5, true
 	h.reply(older, page)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
+	// The message being read keeps its place: it moves up only by its own
+	// header and day row, which go once older messages of the same sender
+	// and day arrive above it (the chat design, §5).
 	current := bodyRowIndex(h, "  body four")
-	chatEqual(t, "prepending history preserves reading position", current, previous)
-	for range 8 {
-		h.input(chatKey(tea.KeyPgUp, 0))
+	if current < 0 || current > previous || previous-current > 3 {
+		t.Fatalf("prepending history moved the reading position from row %d to %d", previous, current)
 	}
-	older = h.take(protocol.TypeOperatorHistory)
+}
+
+func checkScrollReachesOldestAndNewest(t *testing.T, h *chatHarness) {
+	t.Helper()
+	pageUpHistory(h)
+	older := h.take(protocol.TypeOperatorHistory)
 	chatEqual(t, "next older cursor", older.PageRequest.BeforeSeq, uint64(2))
 	chatEqual(t, "next page keeps frozen bound", older.PageRequest.UpperSeq, uint64(5))
-	page = chatHistory(chatIncoming("oldest-one", 1))
+	page := chatHistory(chatIncoming("oldest-one", 1))
 	page.History.UpperSeq = 5
 	h.reply(older, page)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
-	for range 8 {
-		h.input(chatKey(tea.KeyPgUp, 0))
-	}
+	pageUpHistory(h)
 	if !strings.Contains(ansi.Strip(h.m.View().Content), "body oldest-one") {
 		t.Fatal("loaded oldest message remains unreachable")
 	}
@@ -64,6 +79,12 @@ func TestChatHistoryScrollLoadsOlderAfterInboxWinsStartupRace(t *testing.T) {
 	chatEqual(t, "Ctrl+End restores newest", h.m.State().ScrollOffset, 0)
 	if !strings.Contains(ansi.Strip(h.m.View().Content), "body live-five") {
 		t.Fatal("newest message lost after paging")
+	}
+}
+
+func pageUpHistory(h *chatHarness) {
+	for range 8 {
+		h.input(chatKey(tea.KeyPgUp, 0))
 	}
 }
 

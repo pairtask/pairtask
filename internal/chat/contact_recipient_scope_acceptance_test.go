@@ -84,7 +84,7 @@ func TestContactRecipientScopeAcceptanceSharedNameRoutesOnlyToPeer(t *testing.T)
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	recipientScopeNoLocalCopy(t, h)
 	view := ansi.Strip(h.m.View().Content)
-	v3Contains(t, view, "reviewer@Office")
+	v3Contains(t, view, "reviewer · Office")
 	v3Contains(t, view, "queued")
 }
 
@@ -163,14 +163,16 @@ func TestContactRecipientScopeAcceptanceDirectoryRefreshUpdatesDraftScope(t *tes
 }
 
 func TestContactRecipientScopeAcceptanceMessageStatesStayWithRecipients(t *testing.T) {
+	// Each state in the words of the chat design (§6).
+	words := map[string]string{"queued": "queued", "delivered": "delivered", "read": "delivered", "refused": "not sent", "expired": "expired: no longer offered"} // seen by needs the agent's own ack (§6)
 	for _, state := range []string{"queued", "delivered", "read", "refused", "expired"} {
 		t.Run(state, func(t *testing.T) {
 			row := protocol.ContactMessageView{ID: "state-row", Cursor: 1, Direction: "out", State: state, Text: "question", To: []string{"reviewer"}}
 			h, _ := contactMessagesHarness(t, row)
 			h.await(func() bool { return h.m.State().InFlight == 0 })
 			view := ansi.Strip(h.m.View().Content)
-			v3Contains(t, view, "reviewer@remote")
-			v3Contains(t, view, state)
+			v3Contains(t, view, "reviewer · remote")
+			v3Contains(t, view, words[state])
 			recipientScopeNoLocalCopy(t, h)
 		})
 	}

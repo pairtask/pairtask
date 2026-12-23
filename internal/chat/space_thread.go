@@ -3,6 +3,7 @@ package chat
 import (
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -16,8 +17,8 @@ import (
 
 // spaceRow is one message and the machine whose conversation it is in.
 type spaceRow struct {
-	label string
-	msg   protocol.ContactMessageView
+	key, label string
+	msg        protocol.ContactMessageView
 }
 
 // spaceRows are the loaded messages of the space's machines, oldest first.
@@ -29,7 +30,7 @@ func (m *Model) spaceRows(machines []spaceMachine) []spaceRow {
 			continue
 		}
 		for _, v := range t.ordered() {
-			rows = append(rows, spaceRow{label: mc.label, msg: v})
+			rows = append(rows, spaceRow{key: mc.key, label: mc.label, msg: v})
 		}
 	}
 	slices.SortStableFunc(rows, func(a, b spaceRow) int { return a.msg.CreatedAt.Compare(b.msg.CreatedAt) })
@@ -53,6 +54,8 @@ func (m *Model) spaceView(height int) []renderLine {
 	body := m.spaceRowLines(m.spaceRows(machines))
 	if len(body) == 0 {
 		body = []renderLine{{text: mutedStyle.Render("No messages with this space's machines yet. Type @ to pick an agent.")}}
+	} else {
+		body = append(body, renderLine{}) // a row between the last message and the composer, as in All
 	}
 	return append(head, m.spaceWindow(body, max(0, height-len(head)))...)
 }
@@ -94,47 +97,29 @@ func (m *Model) spaceRefusesCommand(name string) bool {
 	return true
 }
 
-// spaceRowLines draws each message: when, which machine and who, then the
-// text, indented.
+// spaceRowLines draws each message as its machine's tab does (§5): the
+// same header, reply, Markdown body, state and ack bar.
 func (m *Model) spaceRowLines(rows []spaceRow) []renderLine {
 	var lines []renderLine
-	width := m.transcriptWidth()
+	var prev msgGroup
+	now := time.Now()
 	for i, r := range rows {
+		c, ok := m.contact(r.key)
+		thread := m.contacts.threads[r.key]
+		if !ok || thread == nil {
+			continue
+		}
+		next := m.contactGroup(c, r.msg)
+		if day := m.dayChange(prev, next, now); day != "" {
+			lines = append(lines, renderLine{}, renderLine{text: string(body) + mutedStyle.Render(day)})
+		}
 		if i > 0 {
 			lines = append(lines, renderLine{})
 		}
-		head := mutedStyle.Render(r.msg.CreatedAt.Local().Format("15:04")) + " " + spaceRowHead(r)
-		lines = append(lines, wrappedRows(head, wrap(head, width), flush)...)
-		for _, line := range messageText(r.msg.Text).lines() {
-			text := safeText(line)
-			lines = append(lines, wrappedRows(text, wrap(text, width-len(body)), body)...)
-		}
+		lines = append(lines, withGutter(m.messageLinesGrouped(c, r.msg, thread, m.grouped(prev, next)), contactGutter(r.msg))...)
+		prev = next
 	}
 	return lines
-}
-
-// spaceRowHead is who a message went from and to.
-func spaceRowHead(r spaceRow) string {
-	there := titleStyle.Render("⇄ " + safe(r.label))
-	if r.msg.Direction == "in" {
-		from := there
-		if r.msg.From != "" {
-			from += " · " + safe(r.msg.From)
-		}
-		return from + " → " + safe(strings.Join(r.msg.LocalAgents, ", ")+orYou(r.msg.LocalAgents))
-	}
-	to := "its operator"
-	if len(r.msg.To) > 0 {
-		to = strings.Join(r.msg.To, ", ")
-	}
-	return "you → " + there + ": " + safe(to)
-}
-
-func orYou(agents []string) string {
-	if len(agents) == 0 {
-		return "you"
-	}
-	return ""
 }
 
 // spaceThreadsFollowUp loads, once, the conversations of an open space

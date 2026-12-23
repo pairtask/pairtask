@@ -39,16 +39,18 @@ func TestContactLayoutAcceptanceHeaderIdentityMatrix(t *testing.T) {
 		to                    []string
 		want                  string
 	}{
-		{"in-operator-operator", "in", "", nil, "⇄ Peer · aaaa → you [remote]"},
-		{"in-operator-agent", "in", "", []string{"claude-1"}, "⇄ Peer · aaaa → claude-1 [remote]"},
-		{"in-agent-operator", "in", "codex-1", nil, "codex-1@Peer → you [remote]"},
-		{"in-agent-agent", "in", "codex-1", []string{"claude-1"}, "codex-1@Peer → claude-1 [remote]"},
-		{"out-operator-operator", "out", "", nil, "you → ⇄ Peer · aaaa"},
-		{"out-operator-agent", "out", "", []string{"codex-1"}, "you → codex-1@Peer"},
-		{"out-agent-operator", "out", "claude-1", nil, "claude-1 → ⇄ Peer · aaaa"},
-		{"out-agent-agent", "out", "claude-1", []string{"codex-1"}, "claude-1 → codex-1@Peer"},
-		{"in-many", "in", "codex-1", []string{"claude-1", "reviewer"}, "codex-1@Peer → claude-1, reviewer [remote]"},
-		{"out-many", "out", "claude-1", []string{"codex-1", "reviewer"}, "claude-1 → codex-1@Peer, reviewer@Peer"},
+		// The chat design (§5): the sender and their machine, the recipient
+		// when it isn't you, the time last; no [remote], ⇄ or key.
+		{"in-operator-operator", "in", "", nil, "their person · Peer"},
+		{"in-operator-agent", "in", "", []string{"claude-1"}, "their person · Peer → claude-1"},
+		{"in-agent-operator", "in", "codex-1", nil, "codex-1 · Peer"},
+		{"in-agent-agent", "in", "codex-1", []string{"claude-1"}, "codex-1 · Peer → claude-1"},
+		{"out-operator-operator", "out", "", nil, "you → Peer"},
+		{"out-operator-agent", "out", "", []string{"codex-1"}, "you → codex-1 · Peer"},
+		{"out-agent-operator", "out", "claude-1", nil, "claude-1 → Peer"},
+		{"out-agent-agent", "out", "claude-1", []string{"codex-1"}, "claude-1 → codex-1 · Peer"},
+		{"in-many", "in", "codex-1", []string{"claude-1", "reviewer"}, "codex-1 · Peer → claude-1, reviewer"},
+		{"out-many", "out", "claude-1", []string{"codex-1", "reviewer"}, "claude-1 → codex-1, reviewer · Peer"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -56,10 +58,10 @@ func TestContactLayoutAcceptanceHeaderIdentityMatrix(t *testing.T) {
 			r.Direction, r.From, r.To, r.Text = tc.direction, tc.from, tc.to, "BODY SENTINEL"
 			h := contactLayoutHarness(t, r)
 			view := ansi.Strip(h.m.View().Content)
-			want := contactLayoutAt.Local().Format("15:04") + "  " + tc.want
+			want := tc.want + "  " + contactLayoutAt.Local().Format("15:04")
 			at := contactLayoutLine(t, view, want)
 			lines := strings.Split(view, "\n")
-			chatEqual(t, "header contains only time and identities", strings.TrimSpace(lines[at]), want)
+			chatEqual(t, "header contains only identities and time", strings.TrimSpace(lines[at]), want)
 			chatEqual(t, "body follows header", strings.TrimSpace(lines[at+1]), "BODY SENTINEL")
 			chatEqual(t, "body uses local two-space indent", strings.Index(lines[at+1], "BODY SENTINEL"), 2)
 			for _, forbidden := range []string{"#987654321", "private-message-id"} {
@@ -79,7 +81,9 @@ func TestContactLayoutAcceptanceBlankMessageSeparators(t *testing.T) {
 	lines := strings.Split(view, "\n")
 	at := contactLayoutLine(t, view, first.Text)
 	chatEqual(t, "blank line separates messages", strings.TrimSpace(lines[at+1]), "")
-	chatEqual(t, "next header follows blank", strings.TrimSpace(lines[at+2]), contactLayoutAt.Local().Format("15:04")+"  ⇄ Peer · aaaa → you [remote]")
+	// Two messages of one sender within five minutes share a header (§5):
+	// a blank row, then the next text.
+	chatEqual(t, "next text follows blank", strings.TrimSpace(lines[at+2]), second.Text)
 }
 
 func TestContactLayoutAcceptanceReviewStateAndAcksHaveOwnLines(t *testing.T) {
@@ -92,7 +96,7 @@ func TestContactLayoutAcceptanceReviewStateAndAcksHaveOwnLines(t *testing.T) {
 	view := ansi.Strip(h.m.View().Content)
 	lines := strings.Split(view, "\n")
 	at := contactLayoutLine(t, view, r.Text)
-	for i, want := range []string{"review o/r#12 pinned abc1234..def5678 · pending", "delivered", "· codex-1@Peer: acknowledged", "· reviewer@Peer: acknowledged"} {
+	for i, want := range []string{"review o/r#12 pinned abc1234..def5678 · pending", "seen by codex-1, reviewer"} {
 		chatEqual(t, "ordered metadata line", strings.TrimSpace(lines[at+i+1]), want)
 		chatEqual(t, "metadata uses body indent", strings.Index(lines[at+i+1], want), 2)
 	}
@@ -103,8 +107,8 @@ func TestContactLayoutAcceptanceOutboundStatesFollowBody(t *testing.T) {
 		{"queued", "", "queued: leaves at the next sync"},
 		{"queued", protocol.ContactHeldForUpgrade, "queued: leaves once they upgrade pairtask"},
 		{"delivered", "", "delivered"},
-		{"read", "", "read"},
-		{"refused", "not_shared", "refused (not_shared)"},
+		{"read", "", "seen by them"}, // to their person, read by them (§6)
+		{"refused", "not_shared", "not sent: not shared with them"},
 		{"expired", "", "expired: no longer offered; delivery unconfirmed"},
 	}
 	for _, tc := range cases {
@@ -144,7 +148,9 @@ func TestContactLayoutAcceptanceNarrowHeadersAndStatusesWrapWithoutLoss(t *testi
 		h.input(tea.WindowSizeMsg{Width: width, Height: 60})
 		v2FrameFits(t, h, width, 60)
 		flat := strings.Join(strings.Fields(ansi.Strip(h.m.View().Content)), "")
-		for _, want := range []string{r.From, "remote-reviewer-with-long-name@Peer", "queued:leavesoncetheyupgradepairtask", "acknowledged"} {
+		// A narrow header cuts the recipient (§5); the state row still names
+		// who saw it, wrapped, never cut.
+		for _, want := range []string{r.From, "seenbyremote-reviewer-with-long-name", "queued:leavesoncetheyupgradepairtask"} {
 			v3Contains(t, flat, want)
 		}
 	}

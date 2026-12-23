@@ -50,7 +50,7 @@ func claimChatHarness(t *testing.T, snapshot protocol.Message, parentID string, 
 func TestTaskClaimsChatAcceptanceShowsOwnersUnderRequestAndRefreshes(t *testing.T) {
 	h := claimChatHarness(t, claimChatSnapshot(t, 1, "active"), "task-parent", 7)
 	frame := ansi.Strip(h.m.View().Content)
-	for _, want := range []string{"✓ alpha took it", "beta took it"} { // the receipts line (#673); /claims has the rest
+	for _, want := range []string{"alpha took it", "beta took it"} { // muted, after the state (the chat design, §5); /claims has the rest
 		v3Contains(t, frame, want)
 	}
 	chatEqual(t, "claims do not invent messages", len(h.m.State().Entries), 1)
@@ -124,7 +124,7 @@ func TestTaskClaimsChatAcceptanceWrappedIdentityIncludesIndentWidth(t *testing.T
 	for _, width := range []int{32, 80} {
 		h.input(tea.WindowSizeMsg{Width: width, Height: 35})
 		plain := strings.Join(strings.Fields(ansi.Strip(h.m.View().Content)), "")
-		want := "✓" + name + "tookit"
+		want := name + "tookit"
 		if !strings.Contains(plain, want) {
 			t.Fatalf("width %d clipped a claim identity or state after adding transcript indent: %s", width, plain)
 		}

@@ -1,9 +1,10 @@
 package chat
 
 import (
+	"cmp"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"charm.land/lipgloss/v2"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -62,19 +63,61 @@ func (s contactSides) recipients(v protocol.ContactMessageView) string {
 	return s.theirs(v.To) + storedHome(v)
 }
 
-// messageHead is "HH:MM  FROM → TO", marked [remote] when received, wrapped
-// rather than cut when the tab is narrow.
+// messageHead is the message's one header row (§5), as every
+// conversation draws it: the sender and their machine, the recipient when
+// it isn't everyone here, the time.
 func (m *Model) messageHead(s contactSides, v protocol.ContactMessageView) []renderLine {
-	head := mutedStyle.Render(v.CreatedAt.Local().Format("15:04")+"  ") +
-		s.senderStyled(v) + " → " + s.recipients(v)
+	return []renderLine{{text: m.contactHead(s, v).render(m.contactWidth(), m.numbersShown())}}
+}
+
+// contactHead is what v's header says in its machine's tab.
+func (m *Model) contactHead(s contactSides, v protocol.ContactMessageView) msgHead {
+	h := msgHead{at: v.CreatedAt, seq: uint64(v.Cursor)}
 	if v.Direction == "in" {
-		head += mutedStyle.Render(" [remote]") + ackMark(v)
+		h.sender = cmp.Or(v.From, "their person")
+		h.machine = m.contactLabelOf(contactKey(s.c.IdentityKey)) // its name; the key only when two share it
+		h.to = agentNames(v.To, "") + roomNote(v)
+		return h
 	}
-	head += roomNote(v)
-	if ansi.StringWidth(head) <= m.contactWidth() {
-		return []renderLine{{text: head}}
+	if v.From == "" {
+		h.sender, h.you = "you", true
+	} else {
+		h.sender = v.From
 	}
-	return wrappedRows(head, wrap(head, m.contactWidth()), flush)
+	if !v.ToOperator {
+		h.to = theirNames(m.contactLabelOf(contactKey(s.c.IdentityKey)), v.To)
+	}
+	h.to += storedHome(v) + roomNote(v)
+	return h
+}
+
+// theirNames is who on their machine a message went to: its agents by
+// name with the machine after them, muted, so an agent of theirs never
+// reads as one here with the same name; or the machine itself for its
+// person.
+func theirNames(label string, agents []string) string {
+	machine := safe(label)
+	if len(agents) == 0 {
+		return machine
+	}
+	return agentNames(agents, "") + mutedStyle.Render(" · "+machine)
+}
+
+// contactGroup is what decides whether v shares the header of the message
+// before it (§5).
+func (m *Model) contactGroup(c protocol.PairingContactView, v protocol.ContactMessageView) msgGroup {
+	h := m.contactHead(sidesOf(c), v)
+	// What it reads as, and the raw recipients under it: two sends that read
+	// alike but went to different agents, or to the operator too, don't share.
+	to := h.to + "\x00" + strings.Join(v.To, ",")
+	if v.ToOperator {
+		to += "\x00operator"
+	}
+	g := msgGroup{sender: v.Direction + "/" + h.sender, machine: c.IdentityKey, to: to, at: h.at, reply: v.ReplyID != ""}
+	if v.Direction == "in" {
+		g.ack = v.AckState
+	}
+	return g
 }
 
 // senderStyled colors the sender as local chat does: this side's operator
@@ -119,42 +162,65 @@ func parentDirection(v protocol.ContactMessageView) (string, bool) {
 	return "", false
 }
 
-// replyRows is "↳ re HH:MM FROM" for a reply whose parent is loaded, else
-// "↳ re an earlier message"; nothing for a message that answers none.
+// replyRows is "↳ who: first line" for a reply whose parent is loaded,
+// else "↳ an earlier message" (§5); nothing for a message that answers none.
 func (m *Model) replyRows(s contactSides, v protocol.ContactMessageView, thread map[rowRef]protocol.ContactMessageView) []renderLine {
 	if v.ReplyID == "" {
 		return nil
 	}
-	text := "↳ re an earlier message"
-	if p, ok := replyParent(v, thread); ok {
-		text = "↳ re " + p.CreatedAt.Local().Format("15:04") + " " + s.sender(p)
+	width := m.contactWidth() - len(body)
+	p, ok := replyParent(v, thread)
+	if !ok {
+		return []renderLine{{text: string(body) + replyRow("", "", false, width)}}
 	}
-	return m.mutedRows([]string{text})
+	who := m.contactHead(s, p).sender
+	return []renderLine{{text: string(body) + replyRow(who, p.Text, true, width)}}
 }
 
 // messageStatusRows are the review, the hold there (#293), the outbound
 // state, each acknowledgment and the review's IDs on either side: one muted
 // line each, in that order.
 func (m *Model) messageStatusRows(s contactSides, v protocol.ContactMessageView, withState bool) []renderLine {
-	var rows []string
-	if review := strings.TrimPrefix(reviewHead(s.ws, v, m.look(m.reviewSig.dotOff)), " · "); review != "" {
-		rows = append(rows, review)
+	out := m.mutedRows(nonEmpty(strings.TrimPrefix(reviewHead(s.ws, v, m.look(m.reviewSig.dotOff)), " · "),
+		consentSummary(v.Consent, v.ConsentReason)))
+	if withState {
+		out = append(out, m.stateRows(v)...)
 	}
-	if consent := consentSummary(v.Consent, v.ConsentReason); consent != "" {
-		rows = append(rows, consent)
-	}
-	if v.Direction == "out" && withState {
-		rows = append(rows, m.outboundState(v))
-	}
-	if signed := m.signedRow(v); signed != "" {
-		rows = append(rows, signed)
-	}
-	for _, a := range v.AgentAcks {
-		rows = append(rows, "· "+theirAgents([]string{a}, s.ws)+": acknowledged")
-	}
+	rows := nonEmpty(expiredNote(v), m.signedRow(v))
 	rows = append(rows, contactClaimRows(s, v)...)
 	rows = append(rows, fileRefRows(v.Files)...)
-	return m.mutedRows(append(rows, reviewIDRows(v)...))
+	return append(out, m.mutedRows(append(rows, reviewIDRows(v)...))...)
+}
+
+// stateRows are a sent message's state in the words of §6, styled already:
+// muted, a failure red; none for a received one.
+func (m *Model) stateRows(v protocol.ContactMessageView) []renderLine {
+	if v.Direction != "out" {
+		return nil
+	}
+	if state := m.outboundState(v); state != "" {
+		return m.contactDetailRows(state, lipgloss.NewStyle())
+	}
+	return nil
+}
+
+// expiredNote says a received message expired before its acknowledgment.
+func expiredNote(v protocol.ContactMessageView) string {
+	if v.Direction == "in" && v.AckState == protocol.AckExpired {
+		return "expired before you acknowledged it"
+	}
+	return ""
+}
+
+// nonEmpty is the given rows without the empty ones.
+func nonEmpty(rows ...string) []string {
+	var out []string
+	for _, r := range rows {
+		if r != "" {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func contactClaimRows(s contactSides, v protocol.ContactMessageView) []string {
