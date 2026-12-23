@@ -55,7 +55,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           n="$(python3 scripts/release_number.py allocate)"
-          echo "release number: ${n:-none, this commit doesn't follow the latest release}"
+          printf 'release number: %s\n' "${n:-none, this commit does not follow the latest release}"
           echo "n=$n" >> "$GITHUB_OUTPUT"
 
   mac-sharing:
