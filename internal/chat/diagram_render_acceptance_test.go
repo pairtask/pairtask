@@ -339,7 +339,7 @@ func TestDiagramRenderEntryCacheTracksBodyAndBlock(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.hash = bodyHash(e.msg.Payload)
-		v := diagramRenderView{lines: m.entryLines(e)}
+		v := diagramRenderView{lines: m.entryLines(e, false)}
 		if strings.Count(v.text(), " · rendered") != 2 {
 			t.Fatalf("two blocks did not render: %s", v.text())
 		}

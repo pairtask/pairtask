@@ -571,15 +571,9 @@ func toneStyle(t navTone) lipgloss.Style {
 	return lipgloss.NewStyle()
 }
 
-// agentNameStyle: Claude agents green, Codex agents purple.
-func agentNameStyle(name string) lipgloss.Style {
-	lower := strings.ToLower(name)
-	switch {
-	case strings.HasPrefix(lower, "claude"):
-		return navUp
-	case strings.HasPrefix(lower, "codex"):
-		return navCodex
-	}
+// agentNameStyle is an agent's name in a list: ink. Names have no hue of
+// their own (§1).
+func agentNameStyle(string) lipgloss.Style {
 	return lipgloss.NewStyle()
 }
 

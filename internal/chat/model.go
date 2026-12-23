@@ -127,7 +127,8 @@ type (
 
 // Model is the chat's Bubble Tea model.
 type Model struct {
-	opts Options
+	askedBackground bool // the terminal was asked for its background colour once
+	opts            Options
 
 	conn      string
 	gen       uint64
@@ -225,6 +226,7 @@ type pendingRequest struct {
 
 // New builds a chat model; it connects when the program starts.
 func New(opts Options) *Model {
+	applyTheme(darkPalette) // a new chat starts dark until its terminal says otherwise (§1)
 	if !opts.Bounds.sized() {
 		resolve, check := opts.Bounds.ResolveChange, opts.Bounds.CheckPins
 		opts.Bounds = DefaultBounds()
@@ -416,11 +418,17 @@ func (m *Model) terminalUpdate(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg)
+		if !m.askedBackground {
+			m.askedBackground = true
+			return tea.RequestBackgroundColor // the palette follows the terminal's background (§1)
+		}
 	case tea.KeyboardEnhancementsMsg:
 		m.keyboard = msg.SupportsKeyDisambiguation()
 	case tea.ColorProfileMsg:
 		m.mono = msg.Profile <= colorprofile.ASCII
 		m.links = !m.mono && terminalLinks()
+	case tea.BackgroundColorMsg:
+		m.themeUpdate(msg)
 	case tea.PasteMsg:
 		return m.paste(msg)
 	case tea.MouseMsg:

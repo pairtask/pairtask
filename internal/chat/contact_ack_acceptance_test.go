@@ -135,14 +135,17 @@ func TestContactAckChatAcceptanceNarrowFramesKeepHonestMarks(t *testing.T) {
 	h, _ := ackContactHarness(t, true, protocol.ContactAckSummary{Unacked: 1, AckUpto: 900, AckExpired: 1}, ackContactRow(900, "needs_ack"), ackContactRow(899, "acked"), ackContactRow(898, "expired"), ackContactRow(897, "before"))
 	h.await(func() bool { return h.m.State().InFlight == 0 })
 	wide := ansi.Strip(h.m.View().Content)
-	for _, want := range []string{"#900", "#899 ● acknowledged", "#898 expired unacknowledged"} {
-		v3Contains(t, wide, want)
-	}
-	if !slices.ContainsFunc(strings.Split(wide, "\n"), func(row string) bool { return guttered(row) && strings.Contains(row, "#900") }) { // the bar (#673)
+	// The chat design (§5): the bar marks what waits for your ack, an
+	// acknowledged message needs no mark, an expired one says so.
+	v3Contains(t, wide, "expired before you acknowledged it")
+	rows := strings.Split(wide, "\n")
+	if !slices.ContainsFunc(rows, func(row string) bool { return guttered(row) && strings.Contains(row, "MESSAGE 900") }) {
 		t.Fatalf("#900 waits for an ack without the bar:\n%s", wide)
 	}
-	if strings.Contains(wide, "#897 ●") || strings.Contains(wide, "#897 ○") {
-		t.Fatal("before-tracking row falsely marked")
+	for _, done := range []string{"MESSAGE 899", "MESSAGE 897"} {
+		if slices.ContainsFunc(rows, func(row string) bool { return guttered(row) && strings.Contains(row, done) }) {
+			t.Fatalf("%s falsely marked as waiting:\n%s", done, wide)
+		}
 	}
 	for _, size := range []tea.WindowSizeMsg{{Width: 45, Height: 20}, {Width: 80, Height: 24}} {
 		h.input(size)

@@ -40,7 +40,8 @@ func pairedTabAssertStoredHead(t *testing.T, h *chatHarness, route pairedTabRout
 	t.Helper()
 	head := pairedTabMessageHead(t, h)
 	for _, agent := range route.peer {
-		v3Contains(t, head, agent+"@Office")
+		v3Contains(t, head, agent) // their agents by name, the machine after them (§5)
+		v3Contains(t, head, "Office")
 	}
 	for _, agent := range route.here {
 		v3Contains(t, head, agent+"@here")

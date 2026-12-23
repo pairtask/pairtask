@@ -34,6 +34,16 @@ func formattingReadableStyle(t *testing.T, label string, style uv.Style) {
 	}
 }
 
+// formattingSelectedStyle: a selection is the sel band of the chat
+// design (§1) under the terminal's own ink, never faint.
+func formattingSelectedStyle(t *testing.T, label string, style uv.Style) {
+	t.Helper()
+	if style.Bg == nil {
+		t.Fatalf("%s has no selection band", label)
+	}
+	chatEqual(t, label+" must not be faint", style.Attrs&uv.AttrFaint != 0, false)
+}
+
 func formattingWarningStyle(t *testing.T, style uv.Style) {
 	t.Helper()
 	formattingReadableStyle(t, "warning", style)
@@ -50,9 +60,9 @@ func TestChatFormattingHighlightedCommandExplanationHasReadableContrast(t *testi
 	row := formattingRow(t, h, "acknowledge:")
 	label := v3StyleAt(t, row, "/ack")
 	explanation := v3StyleAt(t, row, "acknowledge:")
-	formattingReadableStyle(t, "selected command", label)
-	formattingReadableStyle(t, "selected explanation", explanation)
-	v3ColorEqual(t, "selected explanation foreground", explanation.Fg, label.Fg)
+	formattingSelectedStyle(t, "selected command", label)
+	formattingSelectedStyle(t, "selected explanation", explanation)
+	chatEqual(t, "selected explanation keeps the label's ink", explanation.Fg == nil, label.Fg == nil)
 	v3ColorEqual(t, "selected explanation background", explanation.Bg, label.Bg)
 }
 
@@ -71,6 +81,6 @@ func TestChatFormattingSelectedConversationUsesReadableBand(t *testing.T) {
 			v2Command(h, "/chat "+name)
 		}
 		row := formattingRow(t, h, "1 All")
-		formattingReadableStyle(t, "selected conversation "+name, v3StyleAt(t, row, name))
+		formattingSelectedStyle(t, "selected conversation "+name, v3StyleAt(t, row, name))
 	}
 }

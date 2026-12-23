@@ -2,8 +2,8 @@ package chat
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -40,11 +40,21 @@ func (m *Model) transcriptWidth() int {
 // transcript lays out every visible entry at the current width.
 func (m *Model) transcript() []renderLine {
 	var lines []renderLine
+	var prev msgGroup
+	now := time.Now()
 	for _, e := range m.timeline.order {
 		if e.msg.Seq <= m.cutoff || !m.inView(e, m.conv.selected) {
 			continue
 		}
-		lines = append(lines, m.entryLines(e)...)
+		next := m.entryGroup(e)
+		if day := m.dayChange(prev, next, now); day != "" {
+			// The day row belongs to the entry below it, before its own
+			// lines, so scrolling can anchor on it.
+			id := e.msg.MessageID
+			lines = append(lines, renderLine{id: id, src: -2}, renderLine{id: id, src: -1, text: string(body) + mutedStyle.Render(day)})
+		}
+		lines = append(lines, m.entryLines(e, m.grouped(prev, next))...)
+		prev = next
 	}
 	for _, text := range m.cardLines(m.conv.selected) {
 		lines = append(lines, renderLine{text: text}) // what the operator just did, below the messages (#305)
@@ -63,14 +73,20 @@ const roomyTranscript = 12
 // columns, so a wide pane keeps lines short enough to read (#673).
 func (m *Model) readingWidth() int { return min(m.transcriptWidth(), 100) }
 
-// entryLines lays out one entry as logical lines, each wrapped to the width.
-func (m *Model) entryLines(e *entry) []renderLine {
+// entryLines lays out one entry as logical lines, each wrapped to the
+// width; grouped, it follows a message of the same sender and drops its
+// header (§5).
+func (m *Model) entryLines(e *entry, grouped bool) []renderLine {
 	width := m.readingWidth()
 	b := lineBuilder{id: e.msg.MessageID, seq: e.msg.Seq, renders: e.drawingsFor()}
 	b.add([]string{""}, flush)
-	b.addRows(e.headerAt(headerKey{width - gutterWidth, m.conv.selected.isRoom()}, m.entryHeader))
+	if grouped {
+		b.src++ // the header's logical line stays numbered, so anchors hold when grouping changes
+	} else {
+		b.addRows(e.headerAt(headerKey{width - gutterWidth, m.conv.selected, m.numbersShown()}, m.entryHeader))
+	}
 	if e.msg.InReplyTo != "" {
-		b.add([]string{m.replyLine(e)}, body)
+		b.add([]string{m.replyLine(e, width-gutterWidth)}, body)
 	}
 	if e.omitted {
 		b.add([]string{mutedStyle.Render("[text not available: this message exceeds the history page size]")}, body)
@@ -158,11 +174,12 @@ func (e *entry) bodyAt(width int, links bool) *bodyLayout {
 }
 
 // headerKey is what an entry's header depends on besides the message's
-// own fields, which don't change: the width, and whether it is drawn in a
-// room's own tab, which leaves the room out (#673).
+// own fields, which don't change: the width, the open conversation, which
+// decides the recipient (§5), and whether numbers show.
 type headerKey struct {
-	width  int
-	inRoom bool
+	width   int
+	sel     viewKey
+	numbers bool
 }
 
 // headerLayout is an entry's header for one key.
@@ -248,7 +265,7 @@ func (m *Model) statusText(e *entry) string {
 
 // statusLines wraps the delivery state; a sent message's is muted.
 func statusLines(e *entry, text string, width int) []renderLine {
-	return wrappedRows(text, wrap(text, width-len(body)), body) // the text comes styled
+	return wrappedRows(text, wrapStyled(text, width-len(body)), body) // the text comes styled
 }
 
 func styled(parts []string, style lipgloss.Style) []string {
@@ -258,41 +275,103 @@ func styled(parts []string, style lipgloss.Style) []string {
 	return parts
 }
 
+// entryHeader is the message's one header row (§5): who, their machine
+// when it isn't this one, the recipient when it isn't everyone here, the
+// time; the number only while a command that takes one is being typed.
 func (m *Model) entryHeader(e *entry) []renderLine {
 	width := m.readingWidth() - gutterWidth
-	stamp := ""
-	if e.msg.TS != nil {
-		stamp = e.msg.TS.Local().Format("15:04") + "  "
-	}
-	left := mutedStyle.Render(stamp) + m.headerWho(e)
-	seq := mutedStyle.Render(fmt.Sprintf("#%d", e.msg.Seq))
-	gap := width - ansi.StringWidth(left) - ansi.StringWidth(seq)
-	if gap >= 2 {
-		return []renderLine{{text: left + strings.Repeat(" ", gap) + seq}}
-	}
-	// Narrow: the number leads, and a long sender wraps instead of being cut.
-	text := seq + "  " + left
-	return wrappedRows(text, wrap(text, width), flush)
+	return []renderLine{{text: m.entryHead(e).render(width, m.numbersShown())}}
 }
 
-// headerWho is the sender, and who it went to unless that is the room
-// whose tab this is; a received message's origin follows, dim, as a word
-// (#673): "claude-1  agent".
-func (m *Model) headerWho(e *entry) string {
-	inRoom := m.conv.selected.isRoom() && m.conv.selected.room == e.msg.Room
-	addressed := mutedStyle.Render(m.addressedIn(roomKey(e.msg.Room), e.msg.Mentions))
+// entryHead is what e's header says.
+func (m *Model) entryHead(e *entry) msgHead {
+	h := msgHead{seq: e.msg.Seq}
+	if e.msg.TS != nil {
+		h.at = *e.msg.TS
+	}
 	if e.direction == "sent" {
-		if inRoom {
-			return youStyle.Render("you") + addressed
-		}
-		return youStyle.Render("you") + " → " + recipientsLabel(e.msg) + addressed
+		h.sender, h.you = "you", true
+		h.to = m.sentTo(e)
+		return h
 	}
-	from := m.senderName(e.msg)
-	who := agentStyle(from).Render(safe(from))
-	if !inRoom {
-		who += " → " + receivedAudience(e.msg)
+	h.sender, h.machine = m.senderParts(e.msg)
+	h.to = m.receivedTo(e)
+	return h
+}
+
+// senderParts is who wrote a received message and the machine it came
+// from, "" for this one: "builder" on "bob-sandbox", not "builder@bob-sandbox".
+func (m *Model) senderParts(msg protocol.Message) (string, string) {
+	r := cameFrom(msg)
+	if r == nil {
+		return msg.From, ""
 	}
-	return who + mutedStyle.Render(m.thereNote(e.msg)) + addressed + mutedStyle.Render("  "+protocol.DisplayOrigin(e.msg.Origin))
+	machine := m.machineName(r)
+	switch {
+	case r.Author != "":
+		return relayedAuthor(r), machine
+	case msg.From == protocol.OperatorID:
+		return "their person", machine
+	}
+	return msg.From, machine
+}
+
+// forEveryoneHere: the message is to everyone in the open conversation,
+// so its header names no recipient (§5); All always names it.
+func (m *Model) forEveryoneHere(e *entry) bool {
+	sel := m.conv.selected
+	switch {
+	case sel.common():
+		return false
+	case sel.isRoom():
+		return sel.room == e.msg.Room && len(e.msg.Mentions) == 0
+	}
+	return true // an agent's or a group's own conversation is with them only
+}
+
+// sentTo is the recipient of a message this side sent, or "".
+func (m *Model) sentTo(e *entry) string {
+	if m.forEveryoneHere(e) {
+		return ""
+	}
+	if len(e.msg.Mentions) > 0 {
+		return m.mentionedTo(e)
+	}
+	return recipientsLabel(e.msg)
+}
+
+// receivedTo is the recipient of a received message, or "".
+func (m *Model) receivedTo(e *entry) string {
+	if m.forEveryoneHere(e) {
+		return ""
+	}
+	if len(e.msg.Mentions) > 0 {
+		return m.mentionedTo(e)
+	}
+	to := receivedAudience(e.msg)
+	if note := m.thereNote(e.msg); note != "" {
+		to += mutedStyle.Render(note)
+	}
+	return to
+}
+
+// mentionedTo names the agents a room message addressed, each as it reads
+// in the room.
+func (m *Model) mentionedTo(e *entry) string {
+	note := m.addressedIn(roomKey(e.msg.Room), e.msg.Mentions)
+	return strings.TrimPrefix(note, " · addressed ")
+}
+
+// numberCommands take a message's number; while one is typed, headers show it.
+var numberCommands = map[string]bool{"reply": true, "r": true, "ack": true, "copy": true, "claims": true, "stages": true, "diagram": true}
+
+// numbersShown: the command line holds a command that takes #n (§5).
+func (m *Model) numbersShown() bool {
+	if m.compose.cmd == nil {
+		return false
+	}
+	name, _, _ := strings.Cut(strings.TrimSpace(m.compose.cmd.input.Value()), " ")
+	return numberCommands[name]
 }
 
 // receivedAudience names who a received message went to: everyone for an
@@ -304,7 +383,7 @@ func receivedAudience(msg protocol.Message) string {
 	case msg.To == protocol.Broadcast:
 		return roomAudience(msg)
 	}
-	return youStyle.Render("you")
+	return youStyle.UnsetBold().Render("you")
 }
 
 func recipientsLabel(msg protocol.Message) string {
@@ -314,37 +393,76 @@ func recipientsLabel(msg protocol.Message) string {
 	case len(msg.Group) > 0:
 		ids := make([]string, len(msg.Group))
 		for i, id := range msg.Group {
-			ids[i] = agentStyle(id).Render(safe(id))
+			ids[i] = safe(id)
 		}
-		return strings.Join(ids, ", ")
+		return strings.Join(ids, ", ") // a recipient is regular weight; only the sender is bold (§5)
 	}
-	return agentStyle(msg.To).Render(safe(msg.To))
+	return safe(msg.To)
 }
 
-// replyLabel names the message e replies to by number when it is loaded; the
-// ID is a claim by the sender either way.
+// replyLabel names the message e replies to when it is loaded; the ID is
+// a claim by the sender either way.
 func (m *Model) replyLabel(e *entry) string {
-	return ansi.Strip(m.replyLine(e))[len("↳ "):]
+	return ansi.Strip(m.replyLine(e, 200))[len("↳ "):]
 }
 
-// replyLine is "↳ re AUTHOR "start of what it answers"", the author in
-// their header colour (#673); a parent not loaded here is named by its ID.
-func (m *Model) replyLine(e *entry) string {
-	id := e.msg.InReplyTo
-	parent := m.timeline.entries[id]
+// replyLine is "↳ who: first line" of the message e answers (§5), or
+// "↳ an earlier message" when it isn't loaded here.
+func (m *Model) replyLine(e *entry, width int) string {
+	parent := m.timeline.entries[e.msg.InReplyTo]
 	if parent == nil {
-		return mutedStyle.Render("↳ re " + strconv.Quote(safe(id)) + " (claim)")
+		return replyRow("", "", false, width)
 	}
-	return mutedStyle.Render("↳ re ") + m.entryAuthor(parent) + mutedStyle.Render(" "+quoteStart(payloadText(parent.msg.Payload)))
+	return replyRow(m.entryAuthor(parent), payloadText(parent.msg.Payload), true, width)
 }
 
-// entryAuthor is who wrote an entry, styled as a header names them.
+// entryAuthor is who wrote an entry, as a reply names them.
 func (m *Model) entryAuthor(e *entry) string {
 	if e.direction == "sent" {
-		return youStyle.UnsetBold().Render("you")
+		return "you"
 	}
-	from := m.senderName(e.msg)
-	return agentStyle(from).UnsetBold().Render(safe(from))
+	from, _ := m.senderParts(e.msg)
+	return safe(from)
+}
+
+// entryGroup is what decides whether e shares the header of the message
+// before it (§5).
+// It compares the raw fields a header is drawn from, so it costs nothing
+// to draw.
+func (m *Model) entryGroup(e *entry) msgGroup {
+	to := e.msg.To + "/" + e.msg.Room + "/" + strings.Join(e.msg.Group, ",") + "/" + strings.Join(e.msg.Mentions, ",")
+	g := msgGroup{sender: e.direction + "/" + e.msg.From, to: to, reply: e.msg.InReplyTo != ""}
+	if e.msg.TS != nil {
+		g.at = *e.msg.TS
+	}
+	if r := cameFrom(e.msg); r != nil {
+		g.machine = r.Contact + "/" + r.Author
+	}
+	if e.direction == "received" {
+		g.ack = m.ackState(e)
+	}
+	return g
+}
+
+// grouped reports whether next drops its header after prev (§5). While a
+// command takes a message number every message keeps its header, where
+// the number shows.
+func (m *Model) grouped(prev, next msgGroup) bool {
+	return !m.numbersShown() && prev.continues(next)
+}
+
+// dayChange is the day row above next: "Yesterday" or "18 Dec" when it is
+// the first message of an earlier day than today, and "Today" when today's
+// messages follow an earlier day's.
+func (m *Model) dayChange(prev, next msgGroup, now time.Time) string {
+	if next.at.IsZero() || (!prev.at.IsZero() && sameDay(prev.at.Local(), next.at.Local())) {
+		return ""
+	}
+	day := dayRow(next.at, now)
+	if day == "" && !prev.at.IsZero() {
+		day = "Today"
+	}
+	return day
 }
 
 // quoteStart is the first line of text, cut near 50 characters, quoted
@@ -411,31 +529,35 @@ func (m *Model) receivedStatus(e *entry) string {
 	return mark + mutedStyle.Render(" · "+text)
 }
 
+// sentStatus is a sent message's state in the words of §6, then any
+// claims on it, muted, after the state.
 func (m *Model) sentStatus(e *entry) string {
-	const separator = " · "
-	var parts []string
+	state := stagesState(e.view().Stages).render()
 	if e.conflict {
-		parts = append(parts, "CONFLICT: content changed under this ID")
+		state = joinMuted(redStyle.Render("CONFLICT: content changed under this ID"), state)
 	}
-	parts = append(parts, stageWords(e.view().Stages)...)
 	if e.stagesTruncated {
-		parts = append(parts, fmt.Sprintf("more: /stages #%d", e.msg.Seq))
+		state = joinMuted(state, mutedStyle.Render(fmt.Sprintf("more: /stages #%d", e.msg.Seq)))
 	}
-	text := strings.Join(parts, separator)
-	took := m.tookWords(e)
-	switch {
-	case took == "" && text == "":
-		return mutedStyle.Render("sent")
-	case took == "":
-		return mutedStyle.Render(text)
-	case text == "":
-		return took
+	if state == "" {
+		state = mutedStyle.Render("sent")
 	}
-	return took + mutedStyle.Render(separator+text)
+	return joinMuted(state, m.tookWords(e))
 }
 
-// tookWords are the claims on a sent message as receipts (#673):
-// "✓ claude-1 took it · done"; none for a released one.
+// joinMuted joins the parts that aren't empty with a muted " · ".
+func joinMuted(parts ...string) string {
+	var kept []string
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, mutedStyle.Render(" · "))
+}
+
+// tookWords are the claims on a sent message, muted: "claude-1 took it ·
+// done"; none for a released one.
 func (m *Model) tookWords(e *entry) string {
 	var took []string
 	for _, c := range m.claimsOf(e) {
@@ -446,30 +568,32 @@ func (m *Model) tookWords(e *entry) string {
 		if c.State == protocol.ClaimDone {
 			word += " · done"
 		}
-		took = append(took, doneStyle.Render("✓")+mutedStyle.Render(" "+word))
+		took = append(took, mutedStyle.Render(word))
 	}
 	return strings.Join(took, mutedStyle.Render(", "))
 }
 
-// stageWords say who saw a sent message, and who has it without having
-// acknowledged it yet: "seen by claude-1, codex-1", "delivered to x".
-func stageWords(stages []protocol.RecipientStage) []string {
-	var seen, delivered []string
+// stagesState is a local message's state: acknowledged is seen, received
+// by the agent's adapter is delivered, accepted but not yet received waits
+// for the agent. Seen needs a real acknowledgment, never a delivery.
+func stagesState(stages []protocol.RecipientStage) msgState {
+	s := msgState{several: len(stages) > 1}
+	var waiting []string
 	for _, st := range stages {
-		if st.Stage == protocol.StageAgentAcknowledged {
-			seen = append(seen, safe(st.AgentID))
-			continue
+		who := safe(st.AgentID)
+		switch st.Stage {
+		case protocol.StageAgentAcknowledged:
+			s.seen = append(s.seen, who)
+		case protocol.StageAdapterReceived:
+			s.delivered = append(s.delivered, who)
+		default:
+			waiting = append(waiting, who)
 		}
-		delivered = append(delivered, safe(st.AgentID)+" "+stageLabel(st.Stage))
 	}
-	var words []string
-	if len(seen) > 0 {
-		words = append(words, "seen by "+strings.Join(seen, ", "))
+	if len(waiting) > 0 {
+		s.queued = "waits for " + strings.Join(waiting, ", ")
 	}
-	if len(delivered) > 0 {
-		words = append(words, strings.Join(delivered, ", "))
-	}
-	return words
+	return s
 }
 
 // note says why a queued ack is suspended, if it is; an ack on the wire has

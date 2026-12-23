@@ -44,7 +44,7 @@ func TestSigningUpgradeCardAcceptanceMarkerlessSystemTextStaysOrdinary(t *testin
 	if !strings.Contains(view, "ordinary pairtask text") {
 		t.Fatalf("markerless system text was hidden: %q", view)
 	}
-	if !strings.Contains(view, "pairtask@Office") {
+	if !strings.Contains(view, "pairtask · Office") {
 		t.Fatalf("older-compatible sender label was lost: %q", view)
 	}
 	if strings.Contains(view, "asks you to update pairtask") {
