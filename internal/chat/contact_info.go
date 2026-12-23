@@ -133,8 +133,8 @@ func (m *Model) sendingWords(key viewKey) string {
 
 // whoGets is who a plain message written in the tab reaches there.
 func (m *Model) whoGets(key viewKey) string {
-	if t := m.contacts.threads[key.contact]; m.everyoneAvailable() && t != nil && len(t.directory) > 0 {
-		return "their operator, " + agentNames(t.directory, "")
+	if m.everyoneThere(key) {
+		return "their operator, " + agentNames(m.contacts.threads[key.contact].directory, "")
 	}
 	return "their operator; @agent for one of theirs"
 }

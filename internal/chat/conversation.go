@@ -402,10 +402,20 @@ func (m *Model) placeholder() string {
 // reaches, as its to line does (§7): everyone there, or their operator.
 func (m *Model) contactPlaceholder(key viewKey) string {
 	name := safe(m.contactLabelOf(key))
-	if t := m.contacts.threads[key.contact]; m.everyoneAvailable() && t != nil && len(t.directory) > 0 {
+	if m.everyoneThere(key) {
 		return "Message " + name + " · @ to mention an agent" // everyone there gets it either way
 	}
 	return "Message " + name + "'s operator · @ for one agent"
+}
+
+// everyoneThere: a plain message in a machine's tab goes to everyone on
+// it, their operator and the agents they share.
+func (m *Model) everyoneThere(key viewKey) bool {
+	if !m.everyoneAvailable() {
+		return false
+	}
+	t := m.contacts.threads[key.contact]
+	return t != nil && len(t.directory) > 0
 }
 
 // savedDraft reports whether a conversation holds an unsent draft or a reply
@@ -449,7 +459,7 @@ func (m *Model) unreadIn(key viewKey) int {
 // window on screen, following the bottom or scrolled up to it. Entries
 // outside the window or hidden by /clear stay unread.
 func (m *Model) markShown() {
-	if !m.transcriptVisible() || !m.anyUnread() || m.goToCovers() {
+	if !m.readable() {
 		return // nothing to clear: no transcript to build
 	}
 	lines := m.transcript()
@@ -460,6 +470,15 @@ func (m *Model) markShown() {
 			e.unread = false
 		}
 	}
+}
+
+// readable: the transcript shows, has something unread, and no Go to
+// covers it.
+func (m *Model) readable() bool {
+	if m.goToCovers() {
+		return false
+	}
+	return m.transcriptVisible() && m.anyUnread()
 }
 
 // anyUnread reports an unread entry anywhere, without building lines.
