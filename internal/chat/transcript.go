@@ -29,6 +29,7 @@ type indent string
 const (
 	flush  indent = ""
 	body   indent = "  "
+	under  indent = "    " // a message's line under its header: the body's indent and bodyInset
 	bullet indent = "  · "
 )
 
@@ -83,24 +84,44 @@ func (m *Model) entryLines(e *entry, grouped bool) []renderLine {
 	if grouped {
 		b.src++ // the header's logical line stays numbered, so anchors hold when grouping changes
 	} else {
-		b.addRows(e.headerAt(headerKey{width - gutterWidth, m.conv.selected, m.numbersShown()}, m.entryHeader))
+		b.addRows(e.headerAt(headerKey{width - gutterWidth, m.conv.selected, m.numbersShown(), m.namesVersion()}, m.entryHeader))
 	}
+	width -= bodyInset // what is under the header
 	if e.msg.InReplyTo != "" {
-		b.add([]string{m.replyLine(e, width-gutterWidth)}, body)
+		b.add([]string{m.replyLine(e, width-gutterWidth)}, under)
 	}
 	if e.omitted {
-		b.add([]string{mutedStyle.Render("[text not available: this message exceeds the history page size]")}, body)
+		b.add([]string{mutedStyle.Render("[text not available: this message exceeds the history page size]")}, under)
 	} else {
 		b.addLaidOut(e.bodyAt(width, m.links))
 	}
-	b.addRows(m.claimLines(e, width))
+	b.addRows(inset(m.claimLines(e, width)))
 	if status := m.statusText(e); status != "" {
 		b.addRows(e.statusAt(status, width))
 	}
 	if e.gapBelow {
-		b.add([]string{warnStyle.Render("── older messages may be missing here · /history loads them ──")}, body)
+		b.add([]string{warnStyle.Render("── older messages may be missing here · /history loads them ──")}, under)
 	}
 	return withGutter(b.lines, m.gutterMark(e))
+}
+
+// bodyInset is how far a message's lines start right of its header (the
+// chat design of 2026-12-23, §2): only a sender's name starts at the
+// header's column, so a bold heading inside a message can't pass for one.
+const bodyInset = 2
+
+// inset moves lines bodyInset cells right, in a slice of its own: the
+// lines may be a cache's.
+func inset(lines []renderLine) []renderLine {
+	out := make([]renderLine, len(lines))
+	for i, l := range lines {
+		if l.text != "" {
+			l.text = strings.Repeat(" ", bodyInset) + l.text
+			l.clipboard.indent += bodyInset
+		}
+		out[i] = l
+	}
+	return out
 }
 
 // The room view's gutter (#673): two columns before every line of a
@@ -169,7 +190,7 @@ func (e *entry) bodyAt(width int, links bool) *bodyLayout {
 	}
 	b := lineBuilder{id: e.msg.MessageID, seq: e.msg.Seq, renders: e.drawingsFor(), links: links}
 	b.formatBody(payloadText(e.msg.Payload), width)
-	e.body = &bodyLayout{hash: e.hash, width: width, links: links, lines: b.lines, srcs: b.src}
+	e.body = &bodyLayout{hash: e.hash, width: width, links: links, lines: inset(b.lines), srcs: b.src}
 	return e.body
 }
 
@@ -180,6 +201,7 @@ type headerKey struct {
 	width   int
 	sel     viewKey
 	numbers bool
+	names   int // the name colours' version; -1 while names are ink
 }
 
 // headerLayout is an entry's header for one key.
@@ -213,7 +235,7 @@ func (e *entry) statusAt(text string, width int) []renderLine {
 	if e.status.fits(text, width) {
 		return e.status.parts
 	}
-	e.status = &statusLayout{text: text, width: width, parts: statusLines(e, text, width)}
+	e.status = &statusLayout{text: text, width: width, parts: inset(statusLines(e, text, width))}
 	return e.status.parts
 }
 
@@ -295,6 +317,7 @@ func (m *Model) entryHead(e *entry) msgHead {
 		return h
 	}
 	h.sender, h.machine = m.senderParts(e.msg)
+	h.person, h.slot = m.senderLook(e.msg)
 	h.to = m.receivedTo(e)
 	return h
 }
@@ -314,6 +337,13 @@ func (m *Model) senderParts(msg protocol.Message) (string, string) {
 		return "their person", machine
 	}
 	return msg.From, machine
+}
+
+// senderLook is how a received message's sender is drawn: another
+// machine's person in the blue of "you", an agent in its slot's colour.
+func (m *Model) senderLook(msg protocol.Message) (person bool, slot int) {
+	id := entrySenderID(msg)
+	return id == "", m.idSlot(id)
 }
 
 // forEveryoneHere: the message is to everyone in the open conversation,

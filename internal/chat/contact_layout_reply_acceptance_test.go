@@ -31,7 +31,7 @@ func TestContactLayoutReplyAcceptanceSameIDParentsRespectAuthorAndDirection(t *t
 			at := contactLayoutLine(t, view, want)
 			lines := strings.Split(view, "\n")
 			chatEqual(t, "reply preview is its own line", strings.TrimSpace(lines[at]), want)
-			chatEqual(t, "reply preview uses body indent", strings.Index(lines[at], want), 2)
+			chatEqual(t, "reply preview starts two cells right of the header", strings.Index(lines[at], want), 4)
 			chatEqual(t, "reply body follows preview", strings.TrimSpace(lines[at+1]), reply.Text)
 		})
 	}

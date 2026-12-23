@@ -17,6 +17,8 @@ import (
 type msgHead struct {
 	sender  string    // who wrote it, as it reads; "you" for this side's person
 	you     bool      // the sender is this side's person
+	person  bool      // the sender is another machine's person: the blue of "you" (2026-12-23)
+	slot    int       // an agent's colour slot plus one; 0 for a name in ink
 	machine string    // the sender's machine when it isn't this one, else ""
 	to      string    // the recipient, styled; "" when it is for everyone in the open conversation
 	at      time.Time // when; zero for none
@@ -45,8 +47,13 @@ func (h msgHead) render(width int, numbers bool) string {
 }
 
 func (h msgHead) namePart() string {
-	if h.you {
+	switch {
+	case h.you:
 		return youStyle.Render("you")
+	case h.person:
+		return youStyle.Render(safe(h.sender))
+	case h.slot > 0:
+		return slotStyle(h.slot - 1).Bold(true).Render(safe(h.sender))
 	}
 	return titleStyle.Render(safe(h.sender))
 }

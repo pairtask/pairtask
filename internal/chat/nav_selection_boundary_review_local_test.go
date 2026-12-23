@@ -33,7 +33,7 @@ func TestNavTranscriptSelectionStopsBeforeComposer(t *testing.T) {
 func TestNavSidebarAdvertisesTerminalIndependentJump(t *testing.T) {
 	var changed []bool
 	h := sidebarChat(t, 160, &changed)
-	v3Contains(t, canvasSidebar(h), "Ctrl+G go to") // Go to has the numbers /jump takes (the chat design, §2, §3)
+	v3Contains(t, canvasSidebar(h), "Ctrl+G go to") // Go to has the numbers (the chat design, §2, §3)
 }
 
 func TestNavDividerAtMinimumKeepsEveryRowAligned(t *testing.T) {

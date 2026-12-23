@@ -74,7 +74,7 @@ func newComposer() composer {
 	editor.SetStyles(editorStyles())
 	editor.ShowLineNumbers = false
 	editor.Prompt = "› "
-	editor.Placeholder = "Message everyone · @ for one agent"
+	editor.Placeholder = besideCursor("Message everyone · @ for one agent")
 	editor.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("shift+enter", "alt+enter", "ctrl+j"))
 	editor.DynamicHeight, editor.MinHeight, editor.MaxHeight = true, 1, composerMaxLines
 	editor.MaxContentHeight = composerMaxContentLines
@@ -571,22 +571,7 @@ func (m *Model) globalKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if handle := globalKeys[key]; handle != nil {
 		return handle(m), true
 	}
-	if digit, ok := altDigit(key); ok {
-		m.altJump(digit)
-		return nil, true
-	}
-	m.optionHint(msg)
 	return nil, false
-}
-
-// altDigit reads Alt+1..9 as a bar position.
-func altDigit(key string) (int, bool) {
-	digit, ok := strings.CutPrefix(key, "alt+")
-	if !ok || len(digit) != 1 {
-		return 0, false
-	}
-	position := int(digit[0] - '0')
-	return position, position >= 0 && position <= 9 // 0 only as a second digit (altJump)
 }
 
 // panelKey: Esc closes the panel, and "/" starts a command over it, so a

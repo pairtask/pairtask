@@ -14,7 +14,7 @@ import (
 // numbers, even when hidden child rows leave gaps. A remote agent jump
 // opens the machine conversation with its address prefix, never sends.
 // canvasGoTo is Go to's list as shown, then closed: the numbers that
-// Alt+N and /jump take are Go to's (the chat design, §3).
+// Go to takes (the chat design, §3).
 func canvasGoTo(h *chatHarness) string {
 	h.t.Helper()
 	h.input(chatKey('g', tea.ModCtrl))
@@ -90,7 +90,7 @@ func TestCanvasNavAgentJumpPrefillsMachineConversation(t *testing.T) {
 	if jump < 1 || jump > 9 {
 		t.Fatalf("fixture needs single-digit jump, got %d", jump)
 	}
-	h.input(chatKey(rune('0'+jump), tea.ModAlt))
+	canvasJumpTo(h, jump)
 	state := h.m.State()
 	chatEqual(t, "agent jump fills address, not a message", state.Draft, "@claude-remote ")
 	chatEqual(t, "agent jump sends nothing", state.Intent, nil)

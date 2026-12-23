@@ -257,7 +257,18 @@ func (m *Model) sideRow(it navItem) string {
 	}
 	name := ansi.Truncate(rowName(it), max(1, room), "…")
 	gap := strings.Repeat(" ", max(1, width-3-ansi.StringWidth(name)-ansi.StringWidth(right.text)-1))
-	return renderParts([]styledPart{{" ", nil}, m.sideGlyph(it), {" " + name + gap, nil}, right, {" ", nil}}, open)
+	return renderParts([]styledPart{{" ", nil}, m.sideGlyph(it), {" ", nil}, {name, m.rowNameStyle(it)}, {gap, nil}, right, {" ", nil}}, open)
+}
+
+// rowNameStyle is an agent's own colour for its name; nil, ink, for
+// every other row.
+func (m *Model) rowNameStyle(it navItem) *lipgloss.Style {
+	slot := m.idSlot(navAgentID(it))
+	if slot == 0 {
+		return nil
+	}
+	style := slotStyle(slot - 1)
+	return &style
 }
 
 // styledPart is text and its style; nil for ink.

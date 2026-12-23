@@ -40,7 +40,7 @@ func checkOlderPageKeepsReadingPosition(t *testing.T, h *chatHarness) {
 	chatEqual(t, "older cursor", older.PageRequest.BeforeSeq, uint64(4))
 	chatEqual(t, "frozen history bound", older.PageRequest.UpperSeq, uint64(5))
 	chatEqual(t, "repeated PgUp coalesces request", h.m.State().InFlight, 1)
-	previous := bodyRowIndex(h, "  body four")
+	previous := bodyRowIndex(h, "    body four")
 	if previous < 0 {
 		t.Fatal("message at reading position is not visible")
 	}
@@ -51,7 +51,7 @@ func checkOlderPageKeepsReadingPosition(t *testing.T, h *chatHarness) {
 	// The message being read keeps its place: it moves up only by its own
 	// header and day row, which go once older messages of the same sender
 	// and day arrive above it (the chat design, §5).
-	current := bodyRowIndex(h, "  body four")
+	current := bodyRowIndex(h, "    body four")
 	if current < 0 || current > previous || previous-current > 3 {
 		t.Fatalf("prepending history moved the reading position from row %d to %d", previous, current)
 	}
