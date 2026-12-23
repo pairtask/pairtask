@@ -206,14 +206,28 @@ func (m *Model) atNewest() bool {
 	case m.panel != nil, m.consent != nil:
 		return false
 	case key.isContact():
-		t := m.contacts.threads[key.contact]
-		lines := m.tabLines(key).lines // with its action cards
-		return t != nil && t.offset == 0 && len(lines) > 0 && lines[len(lines)-1].text == ""
+		return m.contactBlankTail(key)
 	case key.isSpace():
-		machines, problem := m.spaceMachines()
-		return m.spaceTabs.offset == 0 && problem == "" && len(m.spaceRows(machines)) > 0 // a card has no blank row under it
+		return m.spaceBlankTail()
 	}
 	return m.view.following
+}
+
+// contactBlankTail: the machine's tab is at its newest messages, and its
+// last row, action cards included, is the blank one.
+func (m *Model) contactBlankTail(key viewKey) bool {
+	t := m.contacts.threads[key.contact]
+	if t == nil || t.offset != 0 {
+		return false
+	}
+	lines := m.tabLines(key).lines
+	return len(lines) > 0 && lines[len(lines)-1].text == ""
+}
+
+// spaceBlankTail: the space shows its newest messages, not a card.
+func (m *Model) spaceBlankTail() bool {
+	machines, problem := m.spaceMachines()
+	return m.spaceTabs.offset == 0 && problem == "" && len(m.spaceRows(machines)) > 0
 }
 
 // layoutTop allocates the title band, the conversation bar and the rule
