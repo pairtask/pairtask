@@ -201,7 +201,7 @@ func TestReviewSidebarHiddenSummaryRemainsVisibleWhenManyTabsOverflow(t *testing
 	h := sidebarChatWith(t, 120, &changed, agents)
 	conversationOpen(h, "agent-25")
 	v2Command(h, "/close")
-	h.input(chatKey('1', tea.ModAlt))
+	canvasJumpTo(h, 1)
 	h.input(tea.WindowSizeMsg{Width: 120, Height: 15})
 	side := sidebarColumn(screenLines(h))
 	v3Contains(t, strings.Join(side, "\n"), "1 hidden · 0 unread")

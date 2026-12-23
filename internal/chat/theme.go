@@ -11,11 +11,18 @@ import (
 // unless the terminal reports a light background.
 type palette struct {
 	muted, line, sel, code, green, gold, red, you string
+	// names are the slot colours senders' names take (name_slots.go):
+	// teal, violet, rose, olive, sand, orchid. Siamion, 2026-12-23, on a
+	// chat without them: "i can not see who writes what". None sits near
+	// gold, red, green or the blue of "you": those keep their meanings.
+	names [nameSlots]string
 }
 
 var (
-	darkPalette  = palette{muted: "#9A9FA4", line: "#3A3C40", sel: "#313337", code: "#2A2C2F", green: "#5DBB8A", gold: "#E0A54A", red: "#F2877C", you: "#87AFD7"}
-	lightPalette = palette{muted: "#64696F", line: "#E3E3DF", sel: "#EAEAE6", code: "#F1F1EE", green: "#2F7A56", gold: "#8A5200", red: "#A8281C", you: "#2F6690"}
+	darkPalette = palette{muted: "#9A9FA4", line: "#3A3C40", sel: "#313337", code: "#2A2C2F", green: "#5DBB8A", gold: "#E0A54A", red: "#F2877C", you: "#87AFD7",
+		names: [nameSlots]string{"#6CC4C1", "#B7A1EA", "#EC8FA9", "#B5C26B", "#CDB48C", "#D48FD8"}}
+	lightPalette = palette{muted: "#64696F", line: "#E3E3DF", sel: "#EAEAE6", code: "#F1F1EE", green: "#2F7A56", gold: "#8A5200", red: "#A8281C", you: "#2F6690",
+		names: [nameSlots]string{"#1F7A78", "#6B4FB8", "#B03A62", "#5F6E14", "#7A5F2E", "#8E3E94"}}
 )
 
 // theme is the palette in use.

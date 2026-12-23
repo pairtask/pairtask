@@ -1,15 +1,14 @@
 package chat_test
 
 import (
-	"fmt"
 	"testing"
 )
 
-func TestNavJumpCommandWorksWithoutTerminalAlt(t *testing.T) {
+func TestNavGoToNumberOpensAnAgentsMachine(t *testing.T) {
 	h := canvasNavChat(t, 160, []string{"claude-1", "codex-1"})
 	number := canvasJumpNumber(t, canvasGoTo(h), "claude-remote")
-	v2Command(h, fmt.Sprintf("/jump %d", number))
-	chatEqual(t, "terminal-independent jump selects machine", canvasSelectedNavKey(h), bobKey)
+	canvasJumpTo(h, number)
+	chatEqual(t, "a number in Go to selects the machine", canvasSelectedNavKey(h), bobKey)
 	chatEqual(t, "address prefix", h.m.State().Draft, "@claude-remote ")
 	chatEqual(t, "jump never sends", h.m.State().Intent, nil)
 }

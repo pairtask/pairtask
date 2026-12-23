@@ -248,16 +248,25 @@ func (in inline) styleAt(seg segment, base lipgloss.Style) (int, lipgloss.Style)
 	return next, style
 }
 
+// linkLook is a link: the blue of "you", underlined (the chat design of
+// 2026-12-23, §3).
+func linkLook(base lipgloss.Style) lipgloss.Style {
+	return base.Underline(true).Foreground(lipgloss.Color(theme.you))
+}
+
 func (in inline) spanStyle(s span, base lipgloss.Style) lipgloss.Style {
 	switch s.kind {
 	case spanLink:
 		target := in.plain[s.start:s.end]
+		if in.linkLimit == 0 {
+			return linkLook(base) // no OSC 8 here: it looks like the link it is, and carries none
+		}
 		// Ultraviolet's ReadLink splits on every semicolon. Keep the
 		// exact URL visible without promising a broken hyperlink.
 		if len(target) > in.linkLimit || strings.Contains(target, ";") {
 			return base
 		}
-		return base.Underline(true).Hyperlink(target)
+		return linkLook(base).Hyperlink(target)
 	case spanCode:
 		return base.Background(codeStyle.GetBackground()) // the code token: a background, the text stays ink (§1)
 	case spanBold:

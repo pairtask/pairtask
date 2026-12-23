@@ -412,8 +412,8 @@ terminal's own background, with no bands:
   to filter by name, machine or owner; digits go to that number. Up and
   Down move, Enter opens, Esc closes and leaves the draft as it was. An
   agent on another machine opens that machine's tab with it addressed.
-  Alt+N and `/jump N` take the same numbers. Tab and Shift+Tab visit the
-  conversations in sidebar order and skip the machines not connected.
+  Tab and Shift+Tab visit the conversations in sidebar order and skip the
+  machines not connected.
 - **Narrow** (under 100 columns, or the sidebar off). No tab strip: the top
   line's right says `!4 elsewhere · Ctrl+G go to` (waiting for your ack
   outside the open conversation), `3 unread elsewhere · Ctrl+G go to`, or
@@ -467,6 +467,17 @@ line holds a command that takes one (`/reply`, `/ack`, `/copy`,
 it`) tells you who took a task — never an approval. Colours follow the
 terminal's background, dark or light; without colour the marks and bold
 still carry every state.
+
+Each agent's name has its own colour, one of six, in a message's header
+and, in regular weight, in the sidebar's Agents rows and in Go to. In the
+open conversation no two senders share a colour while one is free. The
+sidebar and Go to show the colours of the open conversation. For the other
+agents they use the free colours first, then the colour used least among
+the rows above. `you`, and the
+person of another machine, are blue. With 16 colours or fewer, or
+`NO_COLOR`, names are bold without a colour. Everything under a header
+starts two columns right of the name, so only a sender's name starts at
+the header's column. A link's address is blue and underlined.
 
 Message text supports lists, tables, headings, emphasis, links and code.
 For a link such as `[issue](https://example.org/1)`, chat shows the address

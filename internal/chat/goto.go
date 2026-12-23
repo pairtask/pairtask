@@ -88,7 +88,7 @@ func (m *Model) goToOpen() {
 	text := strings.TrimSpace(m.goTo.text)
 	if n, err := strconv.Atoi(text); err == nil && n > 0 {
 		m.goTo = nil
-		m.jumpNav(n)
+		m.openNumbered(n)
 		return
 	}
 	matches := m.goToMatches()
@@ -276,7 +276,7 @@ func (m *Model) goToRow(it navItem, width int, sel bool) (string, string) {
 	right, more := m.goToRight(it, ansi.StringWidth(name), room)
 	name = ansi.Truncate(name, max(1, room-ansi.StringWidth(right.text)-min(2, len(right.text))), "…")
 	gap := strings.Repeat(" ", max(1, width-6-ansi.StringWidth(name)-ansi.StringWidth(right.text)-1))
-	return renderParts([]styledPart{{" " + num, &mutedStyle}, {" ", nil}, m.sideGlyph(it), {" " + name + gap, nil}, right, {" ", nil}}, sel), more
+	return renderParts([]styledPart{{" " + num, &mutedStyle}, {" ", nil}, m.sideGlyph(it), {" ", nil}, {name, m.rowNameStyle(it)}, {gap, nil}, right, {" ", nil}}, sel), more
 }
 
 // goToRight is what a match shows at its right, and what goes on the row

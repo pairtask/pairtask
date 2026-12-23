@@ -2,13 +2,11 @@ package chat
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -597,9 +595,9 @@ func (it navItem) counts() string {
 
 // --- Opening by number ---
 
-// jumpNav opens the item numbered n: a conversation, or an agent's
-// machine with "@agent " typed after the cursor, sending nothing.
-func (m *Model) jumpNav(n int) {
+// openNumbered opens the item Go to numbers n: a conversation, or an
+// agent's machine with "@agent " typed after the cursor, sending nothing.
+func (m *Model) openNumbered(n int) {
 	for _, it := range m.navItems() {
 		if it.num != n {
 			continue
@@ -607,26 +605,6 @@ func (m *Model) jumpNav(n int) {
 		m.openNavItem(it)
 		return
 	}
-}
-
-// jumpArg accepts one nav number.
-func jumpArg(a argument) error {
-	if n, err := strconv.Atoi(strings.TrimSpace(string(a))); err != nil || n < 1 {
-		return errors.New("expects a nav number, as shown beside each item")
-	}
-	return nil
-}
-
-// jumpCommand is Alt+N for a terminal that never sends Alt: on a Mac the
-// Option key often types a character instead (Siamion, 2026-12-09).
-func (m *Model) jumpCommand(a argument) tea.Cmd {
-	n, _ := strconv.Atoi(strings.TrimSpace(string(a)))
-	if n > len(m.navItems()) {
-		m.status = "/jump: the nav has " + strconv.Itoa(len(m.navItems())) + " items"
-		return nil
-	}
-	m.jumpNav(n)
-	return nil
 }
 
 func (m *Model) openNavItem(it navItem) {
@@ -638,37 +616,6 @@ func (m *Model) openNavItem(it navItem) {
 		return // preserve the conversation's draft
 	}
 	m.compose.setDraft(it.prefix, false)
-}
-
-// navJumpWindow is how soon a second Alt+digit makes a two-digit number.
-const navJumpWindow = 500 * time.Millisecond
-
-// altJump takes Alt+digit: a digit right after another makes a two-digit
-// number when the nav has one that high.
-func (m *Model) altJump(digit int) {
-	n := digit
-	if two := m.jump.n*10 + digit; m.secondDigit() && two <= len(m.navItems()) {
-		n = two
-	}
-	if n == 0 {
-		return // Alt+0 only ends a two-digit number
-	}
-	m.jump.n, m.jump.at = n, time.Now()
-	m.jumpNav(n)
-}
-
-// secondDigit: the last number typed was one digit, just now.
-func (m *Model) secondDigit() bool {
-	if m.jump.n < 1 || m.jump.n > 9 {
-		return false
-	}
-	return time.Since(m.jump.at) < navJumpWindow
-}
-
-// navJump is the last number typed, for a second digit.
-type navJump struct {
-	n  int
-	at time.Time
 }
 
 // navTabKeys are the conversations Tab visits, in the order they are

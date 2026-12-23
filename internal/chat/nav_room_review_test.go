@@ -17,7 +17,7 @@ func TestNavReviewHostedStrip(t *testing.T) {
 			continue
 		}
 		labels[it.key] = ansi.Strip(m.stripLabel(it))
-		m.jumpNav(it.num)
+		m.openNumbered(it.num)
 		if m.conv.selected != it.key {
 			t.Fatalf("jump %d got %+v want %+v", it.num, m.conv.selected, it.key)
 		}

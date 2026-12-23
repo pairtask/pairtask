@@ -86,7 +86,7 @@ func TestPairedTabStyleAcceptancePendingMarkMatchesLocalAndClearsAfterAck(t *tes
 	v3ColorEqual(t, "paired pending mark uses local pending colour", pending.Fg, localPending.Fg)
 	chatEqual(t, "paired pending mark has local emphasis", pending.Attrs&uv.AttrBold, localPending.Attrs&uv.AttrBold)
 	line := ansi.Strip(formattingRow(t, h, "MESSAGE 13"))
-	chatEqual(t, "paired pending body uses local indentation", strings.Index(line, "MESSAGE 13"), 2)
+	chatEqual(t, "paired pending body uses local indentation", strings.Index(line, "MESSAGE 13"), 4)
 	v2Command(h, "/ack #13")
 	request := h.take(protocol.TypeOperatorContact)
 	chatEqual(t, "only explicit ack changes state", request.ContactOp, protocol.ContactOpAck)
@@ -94,7 +94,7 @@ func TestPairedTabStyleAcceptancePendingMarkMatchesLocalAndClearsAfterAck(t *tes
 	ackContactReply(h, request, contactAckReply{count: 1, rows: []protocol.ContactMessageView{ackContactRow(13, "acked")}})
 	// Acknowledged, the bar goes and nothing else marks it (§5).
 	chatEqual(t, "acknowledged message loses its bar", strings.HasPrefix(formattingRow(t, h, "MESSAGE 13"), "▌"), false)
-	chatEqual(t, "ack leaves body alignment unchanged", strings.Index(ansi.Strip(formattingRow(t, h, "MESSAGE 13")), "MESSAGE 13"), 2)
+	chatEqual(t, "ack leaves body alignment unchanged", strings.Index(ansi.Strip(formattingRow(t, h, "MESSAGE 13")), "MESSAGE 13"), 4)
 	chatEqual(t, "styling adds no follow-up mutation", h.m.State().InFlight, 0)
 }
 

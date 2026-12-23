@@ -26,8 +26,8 @@ func TestChatConversationKeyboardSwitchingAndPickerOwnership(t *testing.T) {
 	chatEqual(t, "direct view discriminant", h.m.State().SelectedAll, false)
 	h.input(chatKey(tea.KeyTab, tea.ModShift))
 	chatEqual(t, "Shift+Tab selects All", h.m.State().SelectedAll, true)
-	h.input(chatKey('3', tea.ModAlt))
-	chatEqual(t, "Alt+3 uses displayed position", h.m.State().Selected, "bob")
+	canvasJumpTo(h, 3)
+	chatEqual(t, "Go to 3 uses the listed position", h.m.State().Selected, "bob")
 	v2Command(h, "/chat all")
 	v2Type(h, "@ali")
 	if h.m.State().Picker == nil {
