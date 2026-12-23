@@ -125,10 +125,19 @@ func resolveLegend(by map[sender]int, nav []sender) {
 // place is the slot of a row whose agent the conversation didn't resolve.
 func (l *legend) place(want int) int {
 	for i := range nameSlots {
-		if s := (want + i) % nameSlots; !l.held[s] && l.rows[s] == 0 {
+		if s := (want + i) % nameSlots; l.free(s) {
 			return s
 		}
 	}
+	return l.leastUsed(want)
+}
+
+// free: neither the conversation nor a row placed so far holds the slot.
+func (l *legend) free(s int) bool { return !l.held[s] && l.rows[s] == 0 }
+
+// leastUsed is the slot the rows placed so far use least: the wanted one
+// on a tie, then the lowest.
+func (l *legend) leastUsed(want int) int {
 	least := want
 	for s := range nameSlots {
 		if l.rows[s] < l.rows[least] {
