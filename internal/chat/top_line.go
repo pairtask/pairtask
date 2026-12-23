@@ -16,12 +16,39 @@ import (
 // topLine is what the top line says.
 type topLine struct {
 	name, facts, cmd string
-	alert            bool // the facts are something to act on
+	alert            bool   // the facts are something to act on
+	right            string // styled, in place of cmd: the narrow layout's "!4 elsewhere · Ctrl+G go to" (§8)
 }
 
-// titleBand is the open conversation's top line.
+// titleBand is the open conversation's top line. Without the sidebar, its
+// right side says what waits elsewhere and how to get there (§8).
 func (m *Model) titleBand() string {
-	return m.topLine().render(m.innerWidth())
+	t := m.topLine()
+	if !m.sidebarShown() {
+		t.right = m.elsewhere()
+	}
+	return t.render(m.innerWidth())
+}
+
+// elsewhere is the narrow top line's right side: what waits for your ack
+// outside the open conversation, else what is unread there, then Go to's
+// key.
+func (m *Model) elsewhere() string {
+	needs, unread := 0, 0
+	for _, it := range m.navItems() {
+		if it.kind == navAgent || it.view.Selected {
+			continue
+		}
+		needs, unread = needs+it.needs, unread+it.unread
+	}
+	key := mutedStyle.Render("Ctrl+G go to")
+	switch {
+	case needs > 0:
+		return needStyle.Render("!"+thousands(needs)) + mutedStyle.Render(" elsewhere · ") + key
+	case unread > 0:
+		return mutedStyle.Render(thousands(unread)+" unread elsewhere · ") + key
+	}
+	return key
 }
 
 // render fits the line to width: the facts are cut with "…" first, then
@@ -30,7 +57,12 @@ func (t topLine) render(width int) string {
 	name := ansi.Truncate(titleStyle.Render(t.name), width, "…")
 	rest := width - ansi.StringWidth(name)
 	cmd := mutedStyle.Render(t.cmd)
-	if t.cmd == "" || rest-ansi.StringWidth(cmd)-2 < min(8, ansi.StringWidth(t.facts)+3) {
+	if t.right != "" && ansi.StringWidth(name)+ansi.StringWidth(t.right)+ansi.StringWidth(cmd)+5 <= width {
+		cmd = t.right + "   " + cmd // what waits elsewhere, then the conversation's own command
+	} else if t.right != "" {
+		cmd = t.right
+	}
+	if cmd == "" || rest-ansi.StringWidth(cmd)-2 < min(8, ansi.StringWidth(t.facts)+3) {
 		cmd = "" // too narrow for it beside the facts
 	}
 	room := rest - ansi.StringWidth(cmd)

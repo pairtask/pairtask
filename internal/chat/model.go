@@ -215,6 +215,11 @@ type Model struct {
 	jump           navJump                // the last Alt+digit, for a two-digit number
 	optionHinted   bool                   // the Option-key hint was shown this session
 	navWidth       int                    // the sidebar's width as dragged; 0 for the default
+	navRollup      bool                   // the sidebar's "N not connected" is open (§2)
+	sideRows       []sideAction           // what each sidebar row does on a click, as last drawn
+	sideItems      []navItem              // the Go to item on each sidebar row, as last drawn
+	goTo           *goTo                  // Go to while open (§3), nil otherwise
+	goToAt         []sidebarLine          // Go to's rows over the messages, as last drawn, for a click
 	dragging       bool                   // the divider is being dragged
 	sel            *selection             // the conversation text being selected, while the button is down
 	height         int

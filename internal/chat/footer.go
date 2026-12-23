@@ -19,7 +19,7 @@ var footerHints = []string{"Enter send", "/ commands", "F1 help"}
 // footer is the footer row at innerWidth.
 func (m *Model) footer() string {
 	w := m.innerWidth()
-	f := footerParts{actions: nil, files: m.fileButton()}
+	f := footerParts{files: m.fileButton(), narrow: !m.sidebarShown()}
 	f.actions, f.facts = m.footerSections()
 	m.filesAt = [2]int{}
 	for drop := 0; drop <= 3; drop++ {
@@ -35,12 +35,29 @@ type footerParts struct {
 	actions []string
 	facts   string
 	files   string
+	narrow  bool // without the sidebar the keys go before the agents count (§8)
+}
+
+// keysDropped and factsKept are what drop steps leave: wide, the agents
+// count goes first, then a hint a step; narrow, the hints go first.
+func (f footerParts) keysDropped(drop int) int {
+	if f.narrow {
+		return min(drop, 2)
+	}
+	return max(0, min(drop-1, 2))
+}
+
+func (f footerParts) factsKept(drop int) bool {
+	if f.narrow {
+		return drop < 3
+	}
+	return drop == 0
 }
 
 // footerAt is the footer after drop steps, and whether it fits; the last
 // step always does, its left side cut to leave F1 help its room.
 func (m *Model) footerAt(f footerParts, drop, w int) (string, bool) {
-	right := footerKeys(drop)
+	right := footerKeys(f.keysDropped(drop))
 	room := w - ansi.StringWidth(right) - 2
 	left, at := f.join(drop)
 	used := ansi.StringWidth(left)
@@ -56,10 +73,9 @@ func (m *Model) footerAt(f footerParts, drop, w int) (string, bool) {
 	return left + strings.Repeat(" ", max(2, w-used-ansi.StringWidth(right))) + right, true
 }
 
-// footerKeys are the hints left after drop steps: the first step drops
-// the agents count, each next one a hint.
-func footerKeys(drop int) string {
-	return bandMuted.Render(strings.Join(footerHints[max(0, min(drop-1, 2)):], " · "))
+// footerKeys are the hints left with the first dropped of them gone.
+func footerKeys(dropped int) string {
+	return bandMuted.Render(strings.Join(footerHints[dropped:], " · "))
 }
 
 // join is the left side's parts joined, and where the files notice sits.
@@ -68,7 +84,7 @@ func (f footerParts) join(drop int) (string, [2]int) {
 	if f.files != "" {
 		parts = append(parts, f.files)
 	}
-	if drop == 0 && f.facts != "" {
+	if f.factsKept(drop) && f.facts != "" {
 		parts = append(parts, f.facts)
 	}
 	left, used, at := "", 0, [2]int{}

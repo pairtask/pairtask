@@ -7,6 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
+	"strings"
 )
 
 func formattingLuminance(c color.Color) float64 {
@@ -101,7 +103,17 @@ func TestChatFormattingSelectedConversationUsesReadableBand(t *testing.T) {
 		if name != "All" {
 			v2Command(h, "/chat "+name)
 		}
-		row := formattingRow(t, h, "1 All")
+		h.input(chatKey('g', tea.ModCtrl)) // the open conversation is Go to's highlighted row (§3)
+		var row string
+		for _, r := range strings.Split(h.m.View().Content, "\n") {
+			if strings.Contains(ansi.Strip(r), " "+name) && strings.Contains(r, "48;2;49;51;55") {
+				row = r
+			}
+		}
+		if row == "" {
+			t.Fatalf("%s isn't highlighted in Go to", name)
+		}
 		formattingSelectedStyle(t, "selected conversation "+name, v3StyleAt(t, row, name))
+		h.input(chatKey(tea.KeyEscape, 0))
 	}
 }
