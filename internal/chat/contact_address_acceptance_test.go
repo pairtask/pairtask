@@ -41,7 +41,9 @@ func addressChatHarness(t *testing.T, supported, dials bool) (*chatHarness, prot
 func contactInfo(h *chatHarness) string {
 	h.t.Helper()
 	v2Command(h, "/info")
-	return h.m.State().Status
+	shown := strings.Join(strings.Fields(ansi.Strip(h.m.View().Content)), " ") // its panel, wrapped rows joined
+	h.input(chatKey(tea.KeyEscape, 0))
+	return shown
 }
 
 func TestContactAddressAcceptanceTargetsSelectedIdentityAndWaitsForVerification(t *testing.T) {
