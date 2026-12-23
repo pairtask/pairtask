@@ -2,13 +2,16 @@
 # publish-release.sh: publish the files in release/ as one workspace release.
 #
 # Which release (from GitHub Actions' environment):
-#   - a push to main publishes release N as vN, N the workflow run number;
+#   - a push to main publishes release N as vN, N from RELEASE_N: the
+#     last published vN plus one, as the release-number job allocated it
+#     (scripts/release_number.py), checked again here before any write;
 #   - a pushed tag vN.P publishes that hotfix; a bare vN tag is refused,
-#     since vN belongs to main's run N;
+#     since vN belongs to main;
 #   - a pushed legacy tag workspace-vX.Y.Z publishes under that tag.
 # Rules:
 #   - a published release is never replaced: a rerun of the same run may
-#     finish its release only while that release is still a draft;
+#     finish its release only while that release is still its own draft,
+#     marked by the last line of its notes (run and commit);
 #   - the triggering tag is never deleted, and an existing tag must point
 #     at the commit being released;
 #   - "latest" only moves forward: a release older than the current latest
@@ -19,7 +22,7 @@
 #     for any reason but "not found" stops the release.
 set -euo pipefail
 
-: "${GITHUB_REPOSITORY:?}" "${GITHUB_REF:?}" "${GITHUB_REF_NAME:?}" "${GITHUB_SHA:?}" "${GITHUB_RUN_NUMBER:?}"
+: "${GITHUB_REPOSITORY:?}" "${GITHUB_REF:?}" "${GITHUB_REF_NAME:?}" "${GITHUB_SHA:?}" "${GITHUB_RUN_ID:?}"
 repo="$GITHUB_REPOSITORY"
 
 fail() { echo "::error::$*" >&2; exit 1; }
@@ -66,11 +69,12 @@ build_of() {
 
 release_tag() {
   if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-    echo "v${GITHUB_RUN_NUMBER}"
+    [[ "${RELEASE_N:-}" =~ ^[1-9][0-9]{0,8}$ ]] || fail "a main release needs RELEASE_N from the release-number job"
+    echo "v${RELEASE_N}"
   elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
     case "$GITHUB_REF_NAME" in
       workspace-v*) [[ "$GITHUB_REF_NAME" =~ ^workspace-v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || fail "bad tag $GITHUB_REF_NAME" ;;
-      *) [[ "$GITHUB_REF_NAME" =~ ^v[1-9][0-9]{0,8}\.[1-9][0-9]{0,3}$ ]] || fail "only hotfix tags vN.P may be pushed; vN is published by main's run N" ;;
+      *) [[ "$GITHUB_REF_NAME" =~ ^v[1-9][0-9]{0,8}\.[1-9][0-9]{0,3}$ ]] || fail "only hotfix tags vN.P may be pushed; vN is published by main" ;;
     esac
     echo "$GITHUB_REF_NAME"
   else
@@ -81,9 +85,15 @@ release_tag() {
 # existing_draft says whether the release is an unpublished draft to redo
 # (yes), absent (no), and stops at a published one.
 existing_draft() {
-  local draft
-  draft=$(found release view "$1" --repo "$repo" --json isDraft -q .isDraft) || { status=$?; [[ $status == 1 ]] && { echo no; return; }; exit "$status"; }
-  [[ "$draft" == true ]] || fail "$1 is already published and is never replaced; start a new workflow run for a new number"
+  local view
+  view=$(found release view "$1" --repo "$repo" --json isDraft,isPrerelease,body) || { status=$?; [[ $status == 1 ]] && { echo no; return; }; exit "$status"; }
+  if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+    # Read on the same answer that lets it be replaced: only this run's own
+    # draft, on this commit (the marker, the last line of its notes).
+    python3 "$(dirname "$0")"/release_number.py draft "$1" <<<"$view" >&2 || fail "$1 exists and isn't this run's draft; it is left untouched"
+  else
+    python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get("isDraft") is True else 1)' <<<"$view" || fail "$1 is already published and is never replaced"
+  fi
   echo yes
 }
 
@@ -118,20 +128,30 @@ latest_flag() {
 
 # Every check first; only then any write.
 tag=$(release_tag)
+if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+  # Under the release lock: still the latest plus one, this commit after it,
+  # and nothing called vN but this run's own draft.
+  python3 "$(dirname "$0")"/release_number.py verify "$RELEASE_N" || fail "v$RELEASE_N can't be published by this run"
+fi
 check_tag "$tag"
 redo=$(existing_draft "$tag")
 latest=$(latest_flag "$tag")
-# Keep the array nonempty even without a summary. macOS Bash treats an
-# empty array as unset under set -u.
-notes=(--generate-notes)
+# The notes: GitHub's generated ones, our summary, and the run marker as the
+# last line, which lets only this run resume its draft.
+generated=$(found api "repos/$repo/releases/generate-notes" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -q .body) || fail "GitHub didn't generate the release notes"
 summary=$(python3 "$(dirname "$0")/release_notes.py" "$GITHUB_SHA" "$tag")
-if [[ -n "$summary" ]]; then notes+=(--notes "$summary"); fi
+notes_file=$(mktemp)
+{
+  printf '%s\n' "$generated"
+  if [[ -n "$summary" ]]; then printf '\n%s\n' "$summary"; fi
+  printf '\n<!-- pairtask-release run=%s sha=%s -->\n' "$GITHUB_RUN_ID" "$GITHUB_SHA"
+} >"$notes_file"
 if [[ "$redo" == yes ]]; then
   gh release delete "$tag" --repo "$repo" --yes
 fi
 # The bundles live in their bundles-<digest> releases, named by each bundle manifest.
 rm -f release/collab-ai-bundle-*.tar.gz release/collab-ai-bundle-inputs-linux-*.json
-gh release create "$tag" release/* --repo "$repo" --target "$GITHUB_SHA" --draft --title "$tag" "${notes[@]}"
+gh release create "$tag" release/* --repo "$repo" --target "$GITHUB_SHA" --draft --title "$tag" --notes-file "$notes_file"
 # Keep incomplete uploads out of latest. Published assets are never overwritten.
 gh release edit "$tag" --repo "$repo" --draft=false "$latest"
 echo "published $tag"
