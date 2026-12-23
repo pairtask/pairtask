@@ -10,6 +10,10 @@ the number; publication checks it again under the release lock.
                                  the latest release)
     release_number.py verify N   exits 0 when this run may publish vN, 1
                                  with the reason on stderr otherwise
+    release_number.py draft TAG  reads `gh release view --json isDraft,
+                                 isPrerelease,body` on stdin and exits 0
+                                 only when it is this run's own draft:
+                                 the answer that lets a draft be replaced
 
 Reads GITHUB_REPOSITORY, GITHUB_SHA and GITHUB_RUN_ID. Every lookup that
 fails for a reason other than "not found" stops it: a failure never reads
@@ -139,9 +143,23 @@ def _own_draft(release, tag, sha, run_id):
         raise ApiError("the draft %s belongs to another run" % tag)
 
 
+def _own_view(tag, answer, sha, run_id):
+    """Raises unless answer, a release view of tag, is this run's draft."""
+    try:
+        view = json.loads(answer)
+    except ValueError:
+        raise ApiError("the release %s doesn't read back" % tag)
+    if not isinstance(view, dict):
+        raise ApiError("the release %s doesn't read back" % tag)
+    _own_draft(dict(draft=view.get("isDraft"), prerelease=view.get("isPrerelease"), body=view.get("body")), tag, sha, run_id)
+
+
 def main(argv):
     repo, sha, run_id = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"]
     try:
+        if len(argv) == 3 and argv[1] == "draft":
+            _own_view(argv[2], sys.stdin.read(), sha, run_id)
+            return 0
         if argv[1:] == ["allocate"]:
             n = allocate(Api(), repo, sha)
             if n is not None:

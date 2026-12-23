@@ -85,9 +85,15 @@ release_tag() {
 # existing_draft says whether the release is an unpublished draft to redo
 # (yes), absent (no), and stops at a published one.
 existing_draft() {
-  local draft
-  draft=$(found release view "$1" --repo "$repo" --json isDraft -q .isDraft) || { status=$?; [[ $status == 1 ]] && { echo no; return; }; exit "$status"; }
-  [[ "$draft" == true ]] || fail "$1 is already published and is never replaced; the next main release takes the next number"
+  local view
+  view=$(found release view "$1" --repo "$repo" --json isDraft,isPrerelease,body) || { status=$?; [[ $status == 1 ]] && { echo no; return; }; exit "$status"; }
+  if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+    # Read on the same answer that lets it be replaced: only this run's own
+    # draft, on this commit (the marker, the last line of its notes).
+    python3 "$(dirname "$0")"/release_number.py draft "$1" <<<"$view" >&2 || fail "$1 exists and isn't this run's draft; it is left untouched"
+  else
+    python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get("isDraft") is True else 1)' <<<"$view" || fail "$1 is already published and is never replaced"
+  fi
   echo yes
 }
 
