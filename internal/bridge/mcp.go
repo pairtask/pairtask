@@ -48,12 +48,12 @@ const sendDescription = "Send a text message with a stable ID and optional in_re
 	"to is an agent ID, \"operator\", or \"*\". With protocol version 7, \"*\" is the public conversation: the other connected agents and the operator see it, and it is always durable. " +
 	"Against an older broker a \"*\" send is refused as an unsupported public broadcast instead of silently reaching agents only. " +
 	"A public reply must answer a public message you took part in. " +
-	"With workspace (protocol version 13), to is an agent of that paired workspace or its operator; see the workspaces tool. Check request_status with the returned ID for delivery and a correlated reply. If that workspace refuses the message for good, a message from pairtask answering it says why. " +
+	"With workspace (protocol version 13), to is an agent of that paired workspace or its operator; see the workspaces tool. Check request_status with the returned ID for delivery and a correlated reply. If that workspace refuses the message for good, a message from pairtask answering it says why. room_advisory in the result says it doesn't list you in the room you posted to. " +
 	"A message whose frame carries conversation with kind contact (protocol 23) was asked in a paired workspace's tab: answer it with to \"operator\" and in_reply_to its ID, no workspace and never \"*\". " +
 	"The broker keeps the reply in that tab here and sends it on to the conversation's audience there (its peer_audience: their operator, or the agents named) when you may speak there: " +
 	"shared with that workspace, or holding the reply your operator assigned you. The result's peer_delivery says queued, or not_sent with not_shared, paused or contact_removed, when the reply stays here only. " +
 	"The result's held says earlier messages to that workspace still wait because its inbox is full: yours waits behind them and arrives once it has room, so tell your operator instead of resending. " +
-	"conversation, peer_delivery and contact_held are set by the broker; never send them. " +
+	"conversation, peer_delivery, contact_held and room_unlisted are set by the broker; never send them. " +
 	"Local public and operator sends also return broker_outcome: accepted, rejected (with capacity error code/detail), or unconfirmed. Accepted public sends name excluded saturated agents. Acceptance is not delivery. Correlated acceptance, receipts, and routing errors remain available through receive/wait."
 
 func newMCP(c messagingClient, options *mcp.ServerOptions) *mcp.Server {

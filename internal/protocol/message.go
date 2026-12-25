@@ -360,6 +360,7 @@ type Message struct {
 	Conversation        *ConversationRef    `json:"conversation,omitempty"`          // output only: the shared conversation a delivery belongs to
 	PeerDelivery        *PeerDelivery       `json:"peer_delivery,omitempty"`         // output only: whether a reply's peer copy was queued
 	ContactHeld         *HeldView           `json:"contact_held,omitempty"`          // output only, on an accepted stage: earlier messages to that workspace wait because its inbox is full (#511)
+	RoomUnlisted        bool                `json:"room_unlisted,omitempty"`         // output only, on an accepted stage: that workspace's room, as last told, doesn't list the sender (#748)
 	ReviewAwaiting      *ReviewAwaitingPage `json:"review_awaiting,omitempty"`       // operator_review_result for awaiting
 	ReviewAsked         *ReviewAskedPage    `json:"review_asked,omitempty"`          // operator_review_result for asked
 	ReviewCounts        *ReviewCounts       `json:"review_counts,omitempty"`         // operator_review_result for counts
