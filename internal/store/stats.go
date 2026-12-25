@@ -248,10 +248,13 @@ type pairedRow struct {
 }
 
 // pairedTo is the agents a paired message names. One received before its
-// row kept them (#222) has them in the local copy it became; a room's
-// message is told by its room and keeps its row's.
+// row kept them (#222) has them in its import, or in the local copy it
+// became; a room's message is told by its room and keeps its row's.
 const pairedTo = `CASE WHEN pm.to_agents IS NULL AND pm.direction = 'in' AND COALESCE(pr.room, '') = ''
-    THEN (SELECT ri.recipients FROM remote_imports ri WHERE ri.contact = pm.contact AND ri.pairing_epoch = pm.pairing_epoch AND ri.remote_id = pm.message_id)
+    THEN (SELECT CASE WHEN json_array_length(ri.recipients) > 0 THEN ri.recipients
+            WHEN lm.recipient NOT IN ('', '*') AND lm.recipient NOT LIKE 'group:%' THEN json_array(lm.recipient) END
+        FROM remote_imports ri LEFT JOIN message_metadata lmm ON lmm.message_id = ri.local_id LEFT JOIN messages lm ON lm.seq = lmm.seq
+        WHERE ri.contact = pm.contact AND ri.pairing_epoch = pm.pairing_epoch AND ri.remote_id = pm.message_id)
     ELSE pm.to_agents END`
 
 // countPaired counts the messages to and from paired workspaces, by when
