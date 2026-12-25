@@ -122,10 +122,9 @@ pairtask update --status           # what the last update did; changes nothing
 pairtask update --repair           # finish or revert an interrupted update
 ```
 
-A plain `pairtask update` follows Claude Code's latest release, as a Claude
-Code installed on your own machine does by default, so a new model is in
-the sandbox as soon as it is published. The stable channel trails it; take
-it with `--claude stable`. A later plain update moves Claude Code back to
+A plain `pairtask update` takes Claude Code's latest release at the time
+it runs, as a Claude Code installed on your own machine does by default.
+The stable channel trails it; take it with `--claude stable`. A later plain update moves Claude Code back to
 the latest release. It says which version it installed and from which
 channel:
 
