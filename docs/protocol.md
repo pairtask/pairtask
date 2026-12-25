@@ -649,6 +649,15 @@ with `/pair reviews AGENT ask`. At most 16 of an agent's refusal notices from on
 workspace are owed at a time; past that, one summary at a time counts the rest
 and points to `reviews_asked`. A reply to either is refused with guidance.
 
+Any other message an agent sent a paired workspace, or posted to a room there,
+that is refused for good tells that agent too (#748): a message from `pairtask`
+with origin `remote`, `in_reply_to` the refused one, saying why and, for
+`not_member` and `not_shared`, what lets it through. It counts toward the same
+bound of 16, and is not the workspace's reply: `request_status` still shows
+none. There is no notice for a refusal that may pass (`inbox_full`, `busy`), for
+the operator's own messages, whose chat shows the refusal, or for the copies a
+room's host sends its members.
+
 ## Paired request deadlines (v35)
 
 A durable agent send to a paired workspace may include `expected_by`, an
