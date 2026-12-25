@@ -204,23 +204,55 @@ func (m *Model) localPresenceRows(here, gone []agentLine) []string {
 	return rows
 }
 
-// agentsPairedMachines shows connection state for each paired machine.
-// Its advertised names identify agents on that machine without implying
-// that any particular agent is connected.
+// Keep room for local status even when a workspace has many paired machines.
+const pairedMachinesInAgentSummary = 3
+
+// agentsPairedMachines shows a few connected machines with their shared
+// names. The connection describes the machine, not any individual agent.
 func (m *Model) agentsPairedMachines() []string {
 	var rows []string
+	var remaining pairedMachineCounts
 	for _, contact := range m.contactsNow() {
 		if !contact.Confirmed || unpairedHere(contact) {
 			continue
 		}
 		state := stateOf(contact)
-		row := titleStyle.Render(safe(navMachineName(contact))) + "  " + state.style.Render(state.word)
-		if thread := m.contacts.threads[contact.IdentityKey]; thread != nil && len(thread.directory) > 0 {
-			row += " · shared " + safe(strings.Join(thread.directory, ", "))
+		switch {
+		case state.word != wordConnected:
+			remaining.withoutLiveConnection++
+		case len(rows) == pairedMachinesInAgentSummary:
+			remaining.moreConnected++
+		default:
+			rows = append(rows, m.agentPairedMachineRow(contact, state))
 		}
-		rows = append(rows, ansi.Truncate(row, m.pairWidth(), "…"))
 	}
-	return rows
+	return append(rows, remaining.rows()...)
+}
+
+func (m *Model) agentPairedMachineRow(contact protocol.PairingContactView, state machineState) string {
+	row := titleStyle.Render(safe(navMachineName(contact))) + "  " + state.style.Render(state.word)
+	if thread := m.contacts.threads[contact.IdentityKey]; thread != nil && len(thread.directory) > 0 {
+		row += " · shared " + safe(strings.Join(thread.directory, ", "))
+	}
+	return ansi.Truncate(row, m.pairWidth(), "…")
+}
+
+type pairedMachineCounts struct {
+	moreConnected, withoutLiveConnection int
+}
+
+func (c pairedMachineCounts) rows() []string {
+	var parts []string
+	if c.moreConnected > 0 {
+		parts = append(parts, fmt.Sprintf("+%d more connected", c.moreConnected))
+	}
+	if c.withoutLiveConnection > 0 {
+		parts = append(parts, fmt.Sprintf("%d without a confirmed live connection", c.withoutLiveConnection))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return []string{mutedStyle.Render(strings.Join(parts, " · "))}
 }
 
 // waitingRows are the agents waiting on you, each with what it asks and
