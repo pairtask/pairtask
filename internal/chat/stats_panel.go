@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,20 +38,21 @@ func (m *Model) statsGate(argument) error {
 
 func (m *Model) statsCommand(argument) tea.Cmd {
 	m.stats = nil
-	m.panel = &panel{kind: panelStats}
-	return m.request(kindStats, protocol.Message{Type: protocol.TypeOperatorStats})
+	m.panel = &panel{kind: panelStats, id: "count " + strconv.Itoa(m.nextReq+1)} // its own request's answer alone is drawn
+	return m.request(kindStats, protocol.Message{Type: protocol.TypeOperatorStats}, m.panel.id)
 }
 
 // statsResult keeps the counts for the screen that asked for them; one
-// closed meanwhile stays closed.
-func (m *Model) statsResult(_ pendingRequest, resp protocol.Message) tea.Cmd {
+// closed meanwhile stays closed, and one opened since waits for its own.
+func (m *Model) statsResult(req pendingRequest, resp protocol.Message) tea.Cmd {
+	if m.panel == nil || m.panel.kind != panelStats || !req.is(kindStats, m.panel.id) {
+		return nil
+	}
 	if resp.Type == protocol.TypeOperatorStatsResult && resp.Stats != nil {
 		m.stats = resp.Stats
 		return nil
 	}
-	if m.panel != nil && m.panel.kind == panelStats {
-		m.panel = nil
-	}
+	m.panel = nil
 	m.status = "no stats: " + brokerReason(resp)
 	return nil
 }
@@ -77,13 +79,35 @@ func (m *Model) statsRoutes(s *protocol.Stats) []string {
 	names := m.partyNames(s.Routes)
 	from := statsNameWidth
 	for _, r := range s.Routes {
-		from = max(from, min(ansi.StringWidth(names.of(r.From))+2, m.pairWidth()/2))
+		if w := ansi.StringWidth(names.of(r.From)) + 2; w <= m.pairWidth()/2 {
+			from = max(from, w)
+		}
 	}
 	for _, r := range s.Routes {
-		left := padCell(names.of(r.From), from) + mutedStyle.Render("→") + "  " + names.of(r.To)
-		rows = append(rows, m.agentRowFit(left, thousands(r.Messages)))
+		to := mutedStyle.Render("→") + "  " + names.of(r.To)
+		rows = append(rows, m.countedRow(namedRow(names.of(r.From), from, to), thousands(r.Messages))...)
 	}
 	return append(append(rows, moreRows(s.RoutesTotal-len(s.Routes))...), "")
+}
+
+// namedRow is a name and what follows in the next column; a name too long
+// for its column stays whole on a line of its own.
+func namedRow(name string, column int, rest string) []string {
+	if ansi.StringWidth(name) < column {
+		return []string{padCell(name, column) + rest}
+	}
+	return []string{name, strings.Repeat(" ", column) + rest}
+}
+
+// countedRow puts the count at the right of the last row, or below it when
+// a long name leaves no room.
+func (m *Model) countedRow(rows []string, count string) []string {
+	last := len(rows) - 1
+	if ansi.StringWidth(rows[last])+ansi.StringWidth(count)+3 > m.pairWidth() {
+		rows, last = append(rows, ""), last+1
+	}
+	rows[last] = rightAligned(rows[last], count, m.pairWidth())
+	return rows
 }
 
 // partyNames names the ends of routes, telling two machines of one name
@@ -139,7 +163,7 @@ func (m *Model) statsInboxes(s *protocol.Stats) []string {
 			look = mutedStyle
 		}
 		cells := rightCell(fmt.Sprintf("%d / %d", in.Pending, s.InboxLimit), 18) + rightCell(waited(in.OldestAt, s.Until), 18)
-		rows = append(rows, padCell(safe(in.AgentID), statsNameWidth)+look.Render(cells))
+		rows = append(rows, namedRow(safe(in.AgentID), statsNameWidth, look.Render(cells))...)
 	}
 	rows = append(rows, moreRows(s.InboxesTotal-len(shown))...)
 	outbox := mutedStyle.Render("nothing waits")
@@ -160,11 +184,12 @@ func (m *Model) statsDay(s *protocol.Stats) []string {
 		mutedStyle.Render(padCell("By agent", statsNameWidth) + statsCells("sent", "received", "acked", "payload"))}
 	shown := s.Agents[:min(len(s.Agents), statsRowsShown)]
 	for _, a := range shown {
-		rows = append(rows, padCell(safe(a.AgentID), statsNameWidth)+statsCells(thousands(a.Sent), thousands(a.Received), thousands(a.Acked), byteSize(a.PayloadBytes)))
+		cells := statsCells(thousands(a.Sent), thousands(a.Received), thousands(a.Acked), byteSize(a.PayloadBytes))
+		rows = append(rows, namedRow(safe(a.AgentID), statsNameWidth, cells)...)
 	}
 	rows = append(rows, moreRows(s.AgentsTotal-len(shown))...)
 	rows = append(rows, youStyle.Render(padCell("you", statsNameWidth))+statsCells(thousands(s.OperatorSent), "—", "—", "—"), "")
-	total := titleStyle.Render(byteSize(s.PayloadBytes)) + mutedStyle.Render(" of message text to the agents here")
+	total := titleStyle.Render(byteSize(s.PayloadBytes)) + mutedStyle.Render(" of message payload to the agents here")
 	if s.Archived > 0 {
 		total += mutedStyle.Render(fmt.Sprintf(" · %s archived since, not counted", thousands(s.Archived)))
 	}

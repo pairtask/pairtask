@@ -114,3 +114,39 @@ func TestStatsLateOrRefusedAnswer(t *testing.T) {
 		t.Error("a refused request still counts")
 	}
 }
+
+func TestStatsErrorFromClosedPanelDoesNotCloseNewPanel(t *testing.T) {
+	h := statsHarness(t, protocol.SessionCapabilities)
+	v2Command(h, "/stats")
+	old := h.take(protocol.TypeOperatorStats)
+	h.input(chatKey(tea.KeyEscape, 0))
+	v2Command(h, "/stats")
+	fresh := h.take(protocol.TypeOperatorStats)
+	h.reply(old, protocol.Message{Type: protocol.TypeError, Code: protocol.ErrInternal, Detail: "old request timed out"})
+	h.await(func() bool { return h.m.State().InFlight == 1 })
+	v3Contains(t, ansi.Strip(h.m.View().Content), "counting…")
+	h.reply(fresh, protocol.Message{Type: protocol.TypeOperatorStatsResult, Stats: statsAnswer()})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	v3Contains(t, ansi.Strip(h.m.View().Content), "TOP ROUTES")
+}
+
+// Names that differ only at the end stay whole, in every section, and a
+// long route keeps its count.
+func TestStatsKeepsLongNamesWhole(t *testing.T) {
+	h := statsHarness(t, protocol.SessionCapabilities)
+	h.input(tea.WindowSizeMsg{Width: 70, Height: 60})
+	v2Command(h, "/stats")
+	data := statsAnswer()
+	first, second := "pairtask-workspace-implementation-agent-a", "pairtask-workspace-implementation-agent-b"
+	data.Agents[0].AgentID, data.Agents[1].AgentID = first, second
+	data.Inboxes[0].AgentID, data.Inboxes[1].AgentID = first, second
+	data.Routes[0].From.ID, data.Routes[0].To.ID = first, second
+	h.reply(h.take(protocol.TypeOperatorStats), protocol.Message{Type: protocol.TypeOperatorStatsResult, Stats: data})
+	h.await(func() bool { return h.m.State().InFlight == 0 })
+	view := ansi.Strip(h.m.View().Content)
+	for _, id := range []string{first, second} {
+		chatEqual(t, "times shown "+id, strings.Count(view, id), 3)
+	}
+	statsRow(t, view, "1,048")
+	statsRow(t, view, "32", "/", "32", "2h", "14m")
+}
