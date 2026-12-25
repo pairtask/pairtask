@@ -71,7 +71,7 @@ func (m *Model) agentLines() []agentLine {
 	for id, st := range m.statuses.byAgent {
 		get(id).st = &st
 	}
-	for _, id := range append(m.conversationIDs(""), m.claimHolders()...) {
+	for _, id := range append(m.localAgentHistory(), m.claimHolders()...) {
 		get(id)
 	}
 	lines := make([]agentLine, 0, len(byID))
@@ -89,12 +89,26 @@ func (m *Model) agentLines() []agentLine {
 	return lines
 }
 
-// claimHolders is every agent holding a claim or an assignment.
+// localAgentHistory counts local participants without treating remote
+// senders as agents on this broker.
+func (m *Model) localAgentHistory() []string {
+	var ids []string
+	for _, e := range m.timeline.order {
+		if cameFrom(e.msg) == nil {
+			ids = append(ids, e.msg.From)
+		}
+		ids = append(ids, e.msg.To)
+		ids = append(ids, e.msg.Group...)
+	}
+	return pickable(ids, "", nil)
+}
+
+// claimHolders is every local agent holding a claim or an assignment.
 func (m *Model) claimHolders() []string {
 	var ids []string
 	for _, page := range m.claims.byMessage {
 		for _, c := range page.Claims {
-			if c.State != protocol.ClaimReleased {
+			if c.Remote == nil && c.State != protocol.ClaimReleased {
 				ids = append(ids, c.AgentID)
 			}
 		}
@@ -169,25 +183,40 @@ func (m *Model) agentsPresenceSummary(here, gone []agentLine) []string {
 			offline = append(offline, a.id)
 		}
 	}
+	onlineLabel := fmt.Sprintf("%d online here", len(online))
+	offlineRow := titleStyle.Render(fmt.Sprintf("%d offline here", len(offline))) + "  " + safe(strings.Join(offline, ", "))
 	if m.agents.partial {
-		return []string{
-			m.agentPresenceRow("online shown", online),
-			mutedStyle.Render("Offline status unavailable (partial presence list)"),
-		}
+		onlineLabel += " shown"
+		offlineRow = mutedStyle.Render("Offline status unavailable (partial presence list)")
 	}
-	rows := []string{m.agentPresenceRow("online", online), m.agentPresenceRow("offline here", offline)}
-	if len(gone) > 0 {
+	onlineRow := titleStyle.Render(onlineLabel) + "  " + safe(strings.Join(online, ", "))
+	rows := []string{
+		ansi.Truncate(onlineRow, m.pairWidth(), "…"),
+		ansi.Truncate(offlineRow, m.pairWidth(), "…"),
+	}
+	if len(gone) > 0 && !m.agents.partial {
 		rows = append(rows, mutedStyle.Render(fmt.Sprintf("%d not seen for 2h+", len(gone))))
 	}
-	return rows
+	return append(rows, m.agentsPairedMachines()...)
 }
 
-func (m *Model) agentPresenceRow(label string, ids []string) string {
-	count := titleStyle.Render(fmt.Sprintf("%d %s", len(ids), label))
-	if len(ids) == 0 {
-		return count
+// agentsPairedMachines shows connection state for each paired machine.
+// Its advertised names identify agents on that machine without implying
+// that any particular agent is connected.
+func (m *Model) agentsPairedMachines() []string {
+	var rows []string
+	for _, contact := range m.contactsNow() {
+		if !contact.Confirmed || unpairedHere(contact) {
+			continue
+		}
+		state := stateOf(contact)
+		row := titleStyle.Render(safe(navMachineName(contact))) + "  " + state.style.Render(state.word)
+		if thread := m.contacts.threads[contact.IdentityKey]; thread != nil && len(thread.directory) > 0 {
+			row += " · shared " + safe(strings.Join(thread.directory, ", "))
+		}
+		rows = append(rows, ansi.Truncate(row, m.pairWidth(), "…"))
 	}
-	return ansi.Truncate(count+"  "+safe(strings.Join(ids, ", ")), m.pairWidth(), "…")
+	return rows
 }
 
 // waitingRows are the agents waiting on you, each with what it asks and
@@ -305,7 +334,10 @@ func (m *Model) agentRowFit(left, right string) string {
 
 // agentStepPreview is one short line for a connected agent's current step.
 func (m *Model) agentStepPreview(a agentLine) []string {
-	if !a.online || a.st == nil || !a.st.Connected {
+	if a.st == nil {
+		return nil
+	}
+	if !a.online || !a.st.Connected {
 		return nil
 	}
 	width := max(1, m.pairWidth()-len(m.detailIndent())-agentDetail)

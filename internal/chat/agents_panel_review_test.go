@@ -113,3 +113,24 @@ func TestAgentsReviewPartialPresenceKeepsUnlistedAgentsUnknown(t *testing.T) {
 		t.Errorf("summary treated incomplete presence as offline in %q", summary)
 	}
 }
+
+func TestAgentsReviewNamesSharedAgentsWithTheirMachine(t *testing.T) {
+	m := reviewAgentsModel(120)
+	m.baseline, m.conn = true, Connected
+	m.pairing.snapshot = &protocol.PairingSnapshot{Contacts: []protocol.PairingContactView{{
+		IdentityKey: homeKey, LocalName: "home-mac", Confirmed: true,
+		Summary: &protocol.PairingContactSummary{Sync: protocol.ContactSyncView{Live: true}},
+	}}}
+	m.contacts.thread(homeKey).directory = []string{"claude-code", "claude-desktop"}
+	m.claims.byMessage = map[string]protocol.ClaimPage{"msg": {
+		Claims: []protocol.Claim{{AgentID: "claude-code", State: protocol.ClaimActive, Remote: &protocol.ClaimRemote{Workspace: homeKey}}},
+	}}
+
+	panel := ansi.Strip(strings.Join(m.agentsPanelRows(), "\n"))
+	if !strings.Contains(panel, "home-mac  connected · shared claude-code, claude-desktop") {
+		t.Errorf("missing the machine and its shared agents: %s", panel)
+	}
+	for _, a := range m.agentLines() {
+		t.Errorf("remote claimant %q was counted as local", a.id)
+	}
+}
