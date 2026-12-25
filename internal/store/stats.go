@@ -20,7 +20,8 @@ import (
 // which says who and where it was for. Neither a copy this side sends of a
 // post in a room here, nor pairtask's own notice, is anyone's message.
 
-// statsIndexes keep the window's reads from walking the whole history.
+// statsIndexes keep the window's reads from walking the whole history. Like
+// requestStatusIndexes they come after the schema's transitions.
 const statsIndexes = `
 CREATE INDEX IF NOT EXISTS messages_ts ON messages(ts);
 CREATE INDEX IF NOT EXISTS receipts_adapter ON message_receipts(adapter_received_at) WHERE adapter_received_at IS NOT NULL;

@@ -78,7 +78,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("read schema: %w", err)
 	}
-	if _, err := db.Exec("PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;" + schema + durableSchema + statsIndexes + operatorSchema + agentStatusSchema + claimsSchema + roomsSchema + peerPairingSchema + peerIdentitySchema + peerJoinsSchema + peerContactsSchema + reviewsSchema + operatorContactSchema + contactAddressSchema + contactPauseSchema + assignmentsSchema + refusalNoticesSchema + pairedSchema + consentSchema + consentOwnerSchema + schemaStepsSchema); err != nil {
+	if _, err := db.Exec("PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;" + schema + durableSchema + operatorSchema + agentStatusSchema + claimsSchema + roomsSchema + peerPairingSchema + peerIdentitySchema + peerJoinsSchema + peerContactsSchema + reviewsSchema + operatorContactSchema + contactAddressSchema + contactPauseSchema + assignmentsSchema + refusalNoticesSchema + pairedSchema + consentSchema + consentOwnerSchema + schemaStepsSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
@@ -104,7 +104,7 @@ func Open(path string) (*Store, error) {
 // refused transition leaves no new schema object behind; then the
 // one-time and every-open steps that need them.
 func afterTransition(db *sql.DB) error {
-	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + roomRemoteMembersSchema + peerRoomsSchema + roomJoinsSchema + roomLeavesSchema + roomMembersSchema + roomCopiesSchema + roomPeopleSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema + inboundHoldsSchema + spaceLabelsSchema + peerPresenceSchema + machineNamesSchema + givenNamesSchema + fileSettingsSchema + fileOffersSchema + requestStatusIndexes); err != nil {
+	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + roomRemoteMembersSchema + peerRoomsSchema + roomJoinsSchema + roomLeavesSchema + roomMembersSchema + roomCopiesSchema + roomPeopleSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema + inboundHoldsSchema + spaceLabelsSchema + peerPresenceSchema + machineNamesSchema + givenNamesSchema + fileSettingsSchema + fileOffersSchema + requestStatusIndexes + statsIndexes); err != nil {
 		return fmt.Errorf("apply classifier schema: %w", err)
 	}
 	for _, step := range afterSchemaSteps {
