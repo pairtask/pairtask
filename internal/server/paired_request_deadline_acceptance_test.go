@@ -105,27 +105,38 @@ func TestFullRequesterInboxDoesNotBlockPeerReminder(t *testing.T) {
 func TestPausedRequestDeadlineDoesNotCrossPairingEpoch(t *testing.T) {
 	f := pairedClaimSetup(t)
 	const request = "paused-question"
+	// Far enough off that the broker's own timer can't send the reminder
+	// before the pause, however slow the machine.
+	due := time.Now().UTC().Add(time.Hour)
 	msg := roomMessage(request, "worker")
-	msg["workspace"], msg["expected_by"] = f.sender.key, time.Now().UTC().Add(time.Second).Format(time.RFC3339Nano)
+	msg["workspace"], msg["expected_by"] = f.sender.key, due.Format(time.RFC3339Nano)
 	operatorEqual(t, "request accepted", roomSend(f.asker, msg).text("stage"), "accepted")
 	requireWorkspaceAgent(t, f.worker.read(), f.receiver.key, "asker")
 	pauseServerContact(t, f.sender.f, f.sender.key, true)
-	operatorEqual(t, "requester receives reminder while paused", f.asker.read().From, protocol.SystemSenderID)
-	var sent int
-	operatorNoError(t, f.sender.f.db.QueryRow("SELECT remote_done FROM paired_request_deadlines").Scan(&sent))
-	operatorEqual(t, "remote reminder postponed", sent, 0)
+	notices := notifyOnlyDeadline(t, f.sender.f.st, due.Add(time.Second))
+	operatorEqual(t, "requester is reminded while paused", notices.Local != nil, true)
+	operatorEqual(t, "no reminder to a paused pairing", notices.Contact, "")
+	operatorEqual(t, "remote reminder postponed", f.sender.f.count("paired_request_deadlines WHERE local_done=1 AND remote_done=0"), 1)
 	_, err := f.sender.f.db.Exec("UPDATE peer_contacts SET pairing_epoch=pairing_epoch+1 WHERE identity_key=?", f.sender.key)
 	operatorNoError(t, err)
-	later := time.Now().UTC().Add(time.Minute)
-	ids, err := f.sender.f.st.DueRequestDeadlines(context.Background(), later)
-	operatorNoError(t, err)
-	operatorEqual(t, "one pending peer", len(ids), 1)
-	notices, err := f.sender.f.st.NotifyRequestDeadline(context.Background(), ids[0], store.DeadlineDelivery{Now: later})
-	operatorNoError(t, err)
+	notices = notifyOnlyDeadline(t, f.sender.f.st, due.Add(time.Minute))
 	operatorEqual(t, "no reminder to new pairing", notices.Contact, "")
-	var queued int
-	operatorNoError(t, f.sender.f.db.QueryRow("SELECT COUNT(*) FROM paired_request_deadlines WHERE remote_done=1").Scan(&queued))
-	operatorEqual(t, "original deadline settled without a peer send", queued, 1)
+	operatorEqual(t, "original deadline settled without a peer send", f.sender.f.count("paired_request_deadlines WHERE remote_done=1"), 1)
+}
+
+// notifyOnlyDeadline runs the one deadline due at now, as the broker's
+// timer would then.
+func notifyOnlyDeadline(t *testing.T, st *store.Store, now time.Time) store.DeadlineNotices {
+	t.Helper()
+	ctx := context.Background()
+	ids, err := st.DueRequestDeadlines(ctx, now)
+	operatorNoError(t, err)
+	operatorEqual(t, "one due deadline", len(ids), 1)
+	seq, err := st.LastSeq(ctx)
+	operatorNoError(t, err)
+	notices, err := st.NotifyRequestDeadline(ctx, ids[0], store.DeadlineDelivery{Seq: seq + 1, Now: now})
+	operatorNoError(t, err)
+	return notices
 }
 
 func TestNewRequestDeadlineMustFallWithinRetention(t *testing.T) {
