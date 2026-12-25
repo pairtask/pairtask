@@ -46,13 +46,23 @@ def encoded(lock):
 
 
 def wanted_versions(requested, clients, latest=versions.latest):
-    """An exact version for each client: the one asked for, else the
-    publisher's default (Claude Code's stable channel; the latest release
-    of the others)."""
+    """An exact version for each client: the one asked for (or a channel,
+    "latest" or Claude Code's "stable"), else its latest release."""
     unknown = sorted(set(requested) - set(LANE_TOOLS))
     if unknown:
         raise ValueError("update changes only {}; not {}".format(", ".join(LANE_TOOLS), ", ".join(unknown)))
-    return {name: versions.exact(requested[name], "--" + name) if requested.get(name) else latest(name) for name in clients}
+    return {name: wanted_version(name, requested.get(name), latest) for name in clients}
+
+
+def wanted_version(name, asked, latest):
+    """One client's exact version: its latest release when nothing is asked
+    or "latest" is, Claude Code's stable channel for "stable", else the
+    version asked for."""
+    if asked in (None, "", "latest"):
+        return latest(name)
+    if asked == "stable":
+        return versions.stable(name)
+    return versions.exact(asked, "--" + name)
 
 
 def override_lock(base, wanted, checksum=versions.resolver):

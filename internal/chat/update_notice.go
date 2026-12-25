@@ -83,6 +83,10 @@ func hostStep(n *protocol.UpdateNotice) string {
 		return "on the host: pk version with the same --project/--remote/--repo shows the command"
 	case n.Action == protocol.UpdateActionUpgradeApp:
 		return "host: pk upgrade"
+	case n.Action == protocol.UpdateActionUpdateHost && n.State == protocol.UpdateUnknown:
+		// The app couldn't be named, so only the host's tools are
+		// refreshed: the installer without provisioning (#743).
+		return "host: refresh the host tools (pk version shows how)"
 	case n.Action == protocol.UpdateActionUpdateHost:
 		return "host: rerun the installer (pk version shows it)"
 	}

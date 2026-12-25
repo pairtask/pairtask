@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """pairtask update: move the agent clients (Claude Code, Codex and the
 CodeScene MCP server) in the running sandbox to selected versions, without
-replacing the containers. Claude Code's stable channel can be older than
-the version installed: an update then moves it back to stable.
+replacing the containers. Each moves to its latest release unless a version
+is named; `--claude stable` takes Claude Code's stable channel, which
+trails its latest release.
 
 Both containers change together or neither does; sessions already running
 keep the client they started with, and no new session starts while the two
@@ -26,7 +27,8 @@ import sandbox_tools_update as update
 
 CLIENT_FLAGS = {"claude": "--claude", "codex": "--codex", "cs-mcp": "--cs-mcp"}
 # What each client moves to when its flag is left out.
-DEFAULTS = {"claude": "its publisher's stable channel", "codex": "its latest release", "cs-mcp": "its latest release"}
+DEFAULTS = {"claude": "its latest release", "codex": "its latest release", "cs-mcp": "its latest release"}
+CHANNEL_HELP = {"claude": ", or `latest` or `stable` for that channel", "codex": ", or `latest`", "cs-mcp": ", or `latest`"}
 
 
 def identifier(value):
@@ -38,7 +40,8 @@ def identifier(value):
 def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name, flag in CLIENT_FLAGS.items():
-        parser.add_argument(flag, dest=name, metavar="VERSION", help="this exact version of {}; {} if left out".format(name, DEFAULTS[name]))
+        parser.add_argument(flag, dest=name, metavar="VERSION",
+                            help="this exact version of {}{}; {} if left out".format(name, CHANNEL_HELP[name], DEFAULTS[name]))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--rollback", action="store_true", help="return to the clients from before the last update; no download")
     mode.add_argument("--status", action="store_true", help="what the last update did and whether sessions can start; changes nothing")
@@ -136,6 +139,35 @@ def versions_of(record):
     return ", ".join("{} {}".format(name, requested[name]) for name in sorted(requested))
 
 
+def channel_of(args):
+    """The channel an update took Claude Code from: latest unless stable
+    was asked for. None when an exact version was named, and for an action
+    that selects nothing."""
+    if any((args.rollback, args.status, args.repair, args.retained)):
+        return None
+    asked = args.requested.get("claude", "latest")
+    return asked if asked in CHANNEL_NOTES else None
+
+
+# What an update says of the channel it took, and how to take the other.
+CHANNEL_NOTES = {
+    "latest": "Claude Code {} is its latest release. Its stable channel: pairtask update --claude stable",
+    "stable": "Claude Code {} is its stable channel. Its latest release: pairtask update",
+}
+
+
+def channel_note(record, channel):
+    """After an update that took a channel: which one the installed Claude
+    Code came from, and the command for the other. Siamion, 2026-12-25: an
+    update installed a version older than the one on his Mac and nothing
+    said which channel it came from. From the record alone: nothing more is
+    looked up once the update is done."""
+    installed = ((record or {}).get("requested") or {}).get("claude")
+    if not installed or channel not in CHANNEL_NOTES:
+        return ""
+    return CHANNEL_NOTES[channel].format(installed)
+
+
 def located(args):
     """The deployment's state directory. Nothing is ever created here: an
     update is for a sandbox that exists. Without one, --status has nothing
@@ -163,6 +195,9 @@ def main(argv=None):
         return 1
     message, code = describe(record)
     print(message)
+    note = channel_note(record, channel_of(args)) if code == 0 else ""
+    if note:
+        print(note)
     if args.status:
         report_retained(args)
     return code

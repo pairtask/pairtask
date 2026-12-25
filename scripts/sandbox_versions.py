@@ -102,15 +102,17 @@ def exact(value, source):
 
 
 def claude_latest():
-    """Claude Code's newest release. Not what an update takes by default
-    (claude_stable is); kept for telling the two channels apart."""
+    """Claude Code's newest release: what an update takes by default
+    (Siamion, 2026-12-25: "follow latest", when a new model was out and not
+    yet in the stable channel). An answer that isn't an exact version is an
+    error: there is no falling back to another channel."""
     return exact(publisher_text("https://downloads.claude.ai/claude-code-releases/latest"), "Claude Code's latest release")
 
 
 def claude_stable():
     """The version on Claude Code's stable channel, which trails its newest
-    release. An answer that isn't an exact version is an error: there is no
-    falling back to the newest."""
+    release: `--claude stable` asks for it. An answer that isn't an exact
+    version is an error: there is no falling back to the newest."""
     return exact(publisher_text("https://downloads.claude.ai/claude-code-releases/stable"), "Claude Code's stable channel")
 
 
@@ -133,11 +135,19 @@ def cs_mcp_latest():
 
 
 def latest(name):
-    """The version an update moves an agent client to when none is named:
-    Claude Code's stable channel, and the latest full release of Codex and
-    of the CodeScene MCP server, which publish no stable channel. Looked up
-    at call time; the checksum for it comes from resolver(name), separately."""
-    return {"claude": claude_stable, "codex": codex_latest, "cs-mcp": cs_mcp_latest}[name]()
+    """The version an update moves an agent client to when none is named,
+    and what `--NAME latest` asks for: the newest release of Claude Code,
+    of Codex and of the CodeScene MCP server. Looked up at call time; the
+    checksum for it comes from resolver(name), separately."""
+    return {"claude": claude_latest, "codex": codex_latest, "cs-mcp": cs_mcp_latest}[name]()
+
+
+def stable(name):
+    """A client's stable channel: what `--NAME stable` asks for. Only
+    Claude Code publishes one."""
+    if name != "claude":
+        raise ValueError(f"--{name} stable: only Claude Code has a stable channel; name a version, or latest")
+    return claude_stable()
 
 
 def resolve_lock(path, architecture, args):
