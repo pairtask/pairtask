@@ -168,6 +168,7 @@ var commands = []command{
 	{name: "forget", usage: "[AGENT]", help: "remove this group or 1:1 from the bar until /chat reopens it (its messages stay in All); with an agent, drop one not seen for 2h+ from /agents", check: oneWordOrNone, run: (*Model).forgetCommand},
 	{name: "stages", usage: "#n", help: "delivery stages of a sent message", check: targetArg, run: (*Model).stagesCommand, available: (*Model).hasSent},
 	{name: "claims", usage: "#n", help: "which agents claimed which tasks of a sent message (never an approval)", check: targetArg, run: (*Model).claimsCommand, available: (*Model).hasSent},
+	{name: "stats", help: "the last 24 hours: top routes, inboxes filling up, messages by agent", check: noArgs, gate: (*Model).statsGate, run: (*Model).statsCommand},
 	{name: "to", usage: `["id", …]`, help: "address IDs literally; /to alone clears", check: toArg, run: (*Model).toCommand},
 	{name: "find", usage: "[text]", help: "find a message; /find again continues", check: anyArg, run: (*Model).findCommand},
 	{name: "copy", usage: "#n | ref AGENT", help: "ask the terminal to copy a message's text, or an agent's status ref", check: copyArg, run: (*Model).copyCommand},

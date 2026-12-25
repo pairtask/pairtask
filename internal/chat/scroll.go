@@ -244,6 +244,7 @@ var panelBuilders = map[string]func(*Model) []string{
 	panelClaims:      (*Model).claimRows,
 	panelRooms:       (*Model).roomRows,
 	panelMembers:     (*Model).memberRows,
+	panelStats:       (*Model).statsRows,
 	panelPairing:     (*Model).pairPanelRows,
 	panelFind:        (*Model).discoveryRows,
 	panelUnpair:      (*Model).unpairRows,

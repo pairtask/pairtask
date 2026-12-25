@@ -171,6 +171,7 @@ type Model struct {
 	// that machine, or is refused if the label moved.
 	roomPicks map[string]string
 	roomsCut  bool                               // the snapshot left rooms out
+	stats     *protocol.Stats                    // /stats, as last counted
 	hosted    map[string]protocol.HostedRoomList // hosted rooms for this person and local agents (#663, #713)
 	pairing   pairingView                        // the last /pair snapshot, never its code
 	discovery discoveryView                      // the last /pair find snapshot (#284)

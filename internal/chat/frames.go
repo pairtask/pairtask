@@ -167,6 +167,7 @@ var responseHandlers = map[string]responseHandler{
 	kindAckMany:            (*Model).ackManyResponse,
 	kindRoom:               (*Model).roomResult,
 	kindRoomDelete:         (*Model).roomDeleted,
+	kindStats:              (*Model).statsResult,
 	kindPairing:            (*Model).pairingResult,
 	kindPairingQuiet:       (*Model).quietPairingResult,
 	kindContactFind:        (*Model).discoveryResult,
