@@ -175,7 +175,11 @@ func (m *Model) agentsPresenceSummary(here, gone []agentLine) []string {
 	if m.conn != Connected || !m.baseline {
 		return []string{mutedStyle.Render("Agent presence unavailable")}
 	}
-	return append(m.localPresenceRows(here, gone), m.agentsPairedMachines()...)
+	rows := m.localPresenceRows(here, gone)
+	if machines := m.agentsPairedMachines(); len(machines) > 0 {
+		rows = append(append(rows, ""), machines...) // a gap between the agents here and the other machines
+	}
+	return rows
 }
 
 func (m *Model) localPresenceRows(here, gone []agentLine) []string {
