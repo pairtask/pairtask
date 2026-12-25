@@ -112,3 +112,50 @@ func TestStatsInboxes(t *testing.T) {
 	pairEqual(t, s.Inboxes[0].Pending, store.MaxPendingMessages)
 	pairEqual(t, s.Inboxes[0].OldestAt.Equal(messageAt), true)
 }
+
+func destinationsText(s protocol.Stats) string {
+	var out []string
+	for _, d := range s.Destinations {
+		name := d.To.Kind
+		if d.To.ID != "" {
+			name += ":" + d.To.ID
+		}
+		if d.To.Contact != "" {
+			name += "@" + d.To.Label
+		}
+		out = append(out, fmt.Sprintf("%s=%d", name, d.Messages))
+	}
+	return strings.Join(out, " ")
+}
+
+// Each message of an agent here counts once per destination, however many
+// it names there; the operator's own are left out.
+func TestStatsDestinations(t *testing.T) {
+	f := workspaceStore(t)
+	refusedSend(t, f, f.request("to-agent"))
+	refusedSend(t, f, refusedPost(f, "to-room", "design"))
+	at := messageAt
+	statsLocal(t, f.db, statsSend{"here", "sender", "target", "", at, []string{"target"}})
+	statsLocal(t, f.db, statsSend{"to-operator", "sender", "operator", "", at, []string{"operator"}})
+	statsLocal(t, f.db, statsSend{"from-operator", "operator", "sender", "", at, []string{"sender"}})
+	s := statsNow(t, f.db, messageAt.Add(time.Hour))
+	pairEqual(t, destinationsText(s), "operator=1 workspace=1 workspace@Alice=1 room:design@Alice=1")
+	pairEqual(t, s.DestinationsTotal, 4)
+	pairEqual(t, s.Days, 1)
+}
+
+func TestStatsRanges(t *testing.T) {
+	f := workspaceStore(t)
+	now := messageAt.Add(40 * 24 * time.Hour)
+	for i, days := range []int{0, 3, 20, 35} {
+		statsLocal(t, f.db, statsSend{fmt.Sprintf("d-%d", days), "sender", fmt.Sprintf("target-%d", i), "", now.Add(-time.Duration(days) * 24 * time.Hour), []string{"target"}})
+	}
+	for days, want := range map[int]int{1: 1, 7: 2, 30: 3} {
+		s, err := f.db.StatsFor(context.Background(), protocol.StatsRequest{Days: days, Routes: 2}, now)
+		pairOK(t, err)
+		pairEqual(t, s.Accepted, want)
+		pairEqual(t, s.RoutesTotal, want)
+		pairEqual(t, len(s.Routes), min(want, 2))
+		pairEqual(t, s.Until.Sub(s.Since), time.Duration(days)*24*time.Hour)
+	}
+}

@@ -28,16 +28,21 @@ CREATE INDEX IF NOT EXISTS receipts_adapter ON message_receipts(adapter_received
 CREATE INDEX IF NOT EXISTS durable_acked ON durable_inbox(acknowledged_at) WHERE acknowledged_at IS NOT NULL;
 `
 
-// Stats counts the window that ends at until.
+// Stats counts the day that ends at until.
 func (s *Store) Stats(ctx context.Context, until time.Time) (protocol.Stats, error) {
+	return s.StatsFor(ctx, protocol.StatsRequest{Days: 1, Routes: protocol.StatsRoutesListed}, until)
+}
+
+// StatsFor counts the range a resolved request asks for, ending at until.
+func (s *Store) StatsFor(ctx context.Context, want protocol.StatsRequest, until time.Time) (protocol.Stats, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return protocol.Stats{}, err
 	}
 	defer tx.Rollback()
 	until = until.UTC()
-	c := &statsCount{ctx: ctx, tx: tx, since: until.Add(-protocol.StatsWindow), until: until,
-		routes: map[routeKey]int{}, agents: map[string]*protocol.StatsAgent{}, labels: map[string]string{}}
+	c := &statsCount{ctx: ctx, tx: tx, since: until.Add(-want.Window()), until: until, want: want,
+		routes: map[routeKey]int{}, destinations: map[party]int{}, agents: map[string]*protocol.StatsAgent{}, labels: map[string]string{}}
 	for _, step := range []func() error{c.readLabels, c.readAgents, c.countLocal, c.countPaired, c.countReceived, c.countAcked, c.readInboxes, c.readOutbox} {
 		if err := step(); err != nil {
 			return protocol.Stats{}, err
@@ -63,7 +68,9 @@ type statsCount struct {
 	ctx          context.Context
 	tx           *sql.Tx
 	since, until time.Time
+	want         protocol.StatsRequest
 	routes       map[routeKey]int
+	destinations map[party]int
 	agents       map[string]*protocol.StatsAgent
 	labels       map[string]string
 	out          protocol.Stats
@@ -130,6 +137,25 @@ func (c *statsCount) route(from party, to []party) {
 	for _, p := range to {
 		c.routes[routeKey{from, p}]++
 	}
+	if from.kind != protocol.PartyAgent || from.contact != "" {
+		return
+	}
+	reached := map[party]bool{}
+	for _, p := range to {
+		reached[p.destination()] = true
+	}
+	for p := range reached {
+		c.destinations[p]++
+	}
+}
+
+// destination is where a message to p counts: with everyone at a paired
+// workspace, with the agents here, or p itself.
+func (p party) destination() party {
+	if p.kind == protocol.PartyAgent || p.kind == protocol.PartyOperator && p.contact != "" {
+		return party{kind: protocol.PartyWorkspace, contact: p.contact}
+	}
+	return p
 }
 
 // ownOut is an outbound row that is a message of this side's own: not a
@@ -221,6 +247,13 @@ type pairedRow struct {
 	authorPerson                   bool
 }
 
+// pairedTo is the agents a paired message names. One received before its
+// row kept them (#222) has them in the local copy it became; a room's
+// message is told by its room and keeps its row's.
+const pairedTo = `CASE WHEN pm.to_agents IS NULL AND pm.direction = 'in' AND COALESCE(pr.room, '') = ''
+    THEN (SELECT ri.recipients FROM remote_imports ri WHERE ri.contact = pm.contact AND ri.pairing_epoch = pm.pairing_epoch AND ri.remote_id = pm.message_id)
+    ELSE pm.to_agents END`
+
 // countPaired counts the messages to and from paired workspaces, by when
 // this broker kept them, never by the other side's clock.
 func (c *statsCount) countPaired() error {
@@ -242,7 +275,7 @@ func (c *statsCount) countPaired() error {
 			c.out.Refused++
 		}
 		return nil
-	}, `SELECT pm.contact, pm.direction, pm.state, COALESCE(pm.from_agent, ''), pm.to_agents, pm.to_operator, COALESCE(pr.room, ''), COALESCE(pr.person_to, 0),
+	}, `SELECT pm.contact, pm.direction, pm.state, COALESCE(pm.from_agent, ''), `+pairedTo+`, pm.to_operator, COALESCE(pr.room, ''), COALESCE(pr.person_to, 0),
     COALESCE(pr.author_contact, ''), COALESCE(pr.author_agent, ''), COALESCE(pr.author_person, 0)
 FROM peer_messages pm `+pairedRoom+`
 WHERE pm.stored_at > ? AND pm.stored_at <= ? AND (`+keptIn+` OR `+ownOut+`)`,
@@ -362,7 +395,14 @@ WHERE pm.direction = 'out' AND pm.state = 'queued'`).Scan(&c.out.Outbox.Queued, 
 // result orders the lists and cuts them to what an answer carries.
 func (c *statsCount) result() protocol.Stats {
 	out := c.out
-	out.Since, out.Until = c.since, c.until
+	out.Since, out.Until, out.Days = c.since, c.until, c.want.Days
+	out.Destinations = make([]protocol.StatsDestination, 0, len(c.destinations))
+	for p, n := range c.destinations {
+		out.Destinations = append(out.Destinations, protocol.StatsDestination{To: c.named(p), Messages: n})
+	}
+	slices.SortFunc(out.Destinations, func(a, b protocol.StatsDestination) int {
+		return cmp.Or(b.Messages-a.Messages, compareParties(a.To, b.To))
+	})
 	out.Routes = make([]protocol.StatsRoute, 0, len(c.routes))
 	for k, n := range c.routes {
 		out.Routes = append(out.Routes, protocol.StatsRoute{From: c.named(k.from), To: c.named(k.to), Messages: n})
@@ -380,8 +420,9 @@ func (c *statsCount) result() protocol.Stats {
 	slices.SortFunc(out.Inboxes, func(a, b protocol.StatsInbox) int {
 		return cmp.Or(b.Pending-a.Pending, cmp.Compare(a.AgentID, b.AgentID))
 	})
-	out.RoutesTotal, out.AgentsTotal, out.InboxesTotal = len(out.Routes), len(out.Agents), len(out.Inboxes)
-	out.Routes = out.Routes[:min(len(out.Routes), protocol.StatsRoutesListed)]
+	out.RoutesTotal, out.AgentsTotal, out.InboxesTotal, out.DestinationsTotal = len(out.Routes), len(out.Agents), len(out.Inboxes), len(out.Destinations)
+	out.Routes = out.Routes[:min(len(out.Routes), c.want.Routes)]
+	out.Destinations = out.Destinations[:min(len(out.Destinations), protocol.StatsDestinationsListed)]
 	out.Agents = out.Agents[:min(len(out.Agents), protocol.StatsAgentsListed)]
 	out.Inboxes = append([]protocol.StatsInbox{}, out.Inboxes[:min(len(out.Inboxes), protocol.StatsAgentsListed)]...)
 	return out

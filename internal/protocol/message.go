@@ -361,6 +361,7 @@ type Message struct {
 	PeerDelivery        *PeerDelivery       `json:"peer_delivery,omitempty"`         // output only: whether a reply's peer copy was queued
 	ContactHeld         *HeldView           `json:"contact_held,omitempty"`          // output only, on an accepted stage: earlier messages to that workspace wait because its inbox is full (#511)
 	RoomUnlisted        bool                `json:"room_unlisted,omitempty"`         // output only, on an accepted stage: that workspace's room, as last told, doesn't list the sender (#748)
+	StatsRequest        *StatsRequest       `json:"stats_request,omitempty"`         // operator_stats: the range and how many routes
 	Stats               *Stats              `json:"stats,omitempty"`                 // operator_stats_result
 	ReviewAwaiting      *ReviewAwaitingPage `json:"review_awaiting,omitempty"`       // operator_review_result for awaiting
 	ReviewAsked         *ReviewAskedPage    `json:"review_asked,omitempty"`          // operator_review_result for asked

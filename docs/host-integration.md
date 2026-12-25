@@ -81,6 +81,14 @@ Pairtask app and run it again.
 - For `hosted`, the answer is that machine's rooms you are in: `{"contact": …, "pairing": …, "rooms": [{"room", "gen", "since"}], "total": …, "truncated": …}`, for the current pairing only. It is what this Mac knows from the room copies that came: a removal on the host's side may not show here until a post is refused. The host checks every post.
 - A refusal is `{"error": …}`, with a non-zero exit.
 
+### Stats for the app
+
+`pairtask-desktop stats` answers the app's Stats page. Like `rooms`, it is not an MCP tool: who writes to whom is yours to see, not every agent's.
+
+- The request is `{"days": 1 | 7 | 30, "routes": 1–200}`; left out, it is the last day and 10 routes.
+- The answer is `{"stats": …}`, the counts `/stats` in the chat shows, with `destinations`: what the agents here sent to each paired machine, room, and to each other, each message counted once.
+- A refusal is `{"error": …, "code": …}` with a non-zero exit. `stats_timeout` means the range holds too much to count in a second; there is never a partial count.
+
 Call `local_agents` from a Desktop agent session to find local agent IDs for
 `send`. A `listening` entry has an active channel with delivery to the host
 unconfirmed.
