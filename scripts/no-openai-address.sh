@@ -1,41 +1,52 @@
 #!/usr/bin/env bash
-# Fails if any commit in BASE..HEAD carries an openai.com address in its
-# author, committer, message or a trailer, or an agent's sandbox name
-# (an agent name followed by a number, e.g. codex-example-1) or account as
-# its author or committer: those
-# names exist only inside our sandbox and stay out of public history (the
-# operator, 2026-12-07). A range git can't read fails.
+# Fails if any commit in BASE..HEAD was written or committed by anyone but
+# the owner, or carries an openai.com address in its message or a trailer.
+#
+# An allowlist (the owner, 2026-12-25): GitHub credits NAME@users.noreply
+# .github.com to whoever owns that name, so an address made up for an agent
+# named a stranger as a contributor. Only an exact match passes. A merge
+# made on GitHub is committed by GitHub itself. A pull request from anyone
+# else fails here until the owner decides otherwise. A range git can't read
+# fails.
 set -euo pipefail
 base=${1:?usage: no-openai-address.sh BASE HEAD}
 head=${2:?usage: no-openai-address.sh BASE HEAD}
 commits=$(git rev-list "$base..$head")
-agent='(^|[^[:alnum:]])(codex|claude|gemini|cursor)(-[[:alnum:]]+)*-?[0-9]+([^[:alnum:]]|$)'
-openai=()
-agents=()
+authors=("code@makarski.dev" "1299674+makarski@users.noreply.github.com")
+committers=("${authors[@]}" "noreply@github.com")
+# A name an agent has only inside our sandbox, with the owner's address.
+agent='(^|[^[:alnum:]])(codex|claude|gemini|cursor)([^[:alnum:]]|$)'
+
+allowed() {
+  local address=$1 one
+  shift
+  for one in "$@"; do [ "$address" = "$one" ] && return 0; done
+  return 1
+}
+
+failed=0
+refuse() {
+  git log -1 --format="  %h  author %an <%ae>  committer %cn <%ce>  ($2)" "$1" >&2
+  failed=1
+}
+
 for c in $commits; do
-  metadata=$(git log -1 --format='%an <%ae>%n%cn <%ce>%n%B' "$c")
-  if grep -qi 'openai\.com' <<<"$metadata"; then
-    openai+=("$c")
+  author=$(git log -1 --format='%ae' "$c")
+  committer=$(git log -1 --format='%ce' "$c")
+  if ! allowed "$author" "${authors[@]}"; then
+    refuse "$c" "author address"
+  elif ! allowed "$committer" "${committers[@]}"; then
+    refuse "$c" "committer address"
+  elif git log -1 --format='%an%n%cn' "$c" | grep -qiE "$agent"; then
+    refuse "$c" "an agent's name"
   fi
-  people=$(git log -1 --format='%an <%ae>%n%cn <%ce>' "$c")
-  if grep -qiE "$agent" <<<"$people"; then
-    agents+=("$c")
+  if git log -1 --format='%B' "$c" | grep -qi 'openai\.com'; then
+    refuse "$c" "openai.com in the message"
   fi
 done
-failed=0
-if [ ${#openai[@]} -gt 0 ]; then
-  echo "These commits carry an openai.com address (author, committer, message or trailer):" >&2
-  for c in "${openai[@]}"; do git log -1 --format='  %h  author %an <%ae>  committer %cn <%ce>' "$c" >&2; done
-  failed=1
-fi
-if [ ${#agents[@]} -gt 0 ]; then
-  echo "These commits name a sandbox agent as author or committer:" >&2
-  for c in "${agents[@]}"; do git log -1 --format='  %h  author %an <%ae>  committer %cn <%ce>' "$c" >&2; done
-  failed=1
-fi
 if [ "$failed" = 1 ]; then
-  echo "Commit as the repository's agreed identity instead, e.g. git commit --amend --reset-author with it configured." >&2
+  echo "Only the owner's own identity may write or commit here. Set it, then: git commit --amend --reset-author" >&2
   exit 1
 fi
 count=$(git rev-list --count "$base..$head")
-echo "No openai.com address and no agent identity in $count commits."
+echo "The owner's identity on all $count commits."

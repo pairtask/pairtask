@@ -1,9 +1,9 @@
 name: Commit identity
 
-# No commit in a pull request may carry an openai.com address, in its
-# author, its committer, its message or a trailer (the operator's rule).
-# A check, so it never depends on anyone remembering it. It fails closed:
-# a range it can't read is a failure, never a pass.
+# Only the owner may write or commit what a pull request brings, and no
+# commit message may carry an openai.com address (the owner's rules). A
+# check, so it never depends on anyone remembering it. It fails closed: a
+# range it can't read is a failure, never a pass.
 on:
   pull_request:
     # edited: a stacked PR whose base changes is checked again.
@@ -20,7 +20,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: No openai.com address, and no sandbox agent as author or committer
+      - name: Only the owner writes and commits, and no openai.com address
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
