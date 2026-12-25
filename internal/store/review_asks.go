@@ -621,13 +621,17 @@ func collectAsks(ctx context.Context, tx *sql.Tx, contact string, now time.Time)
 
 var _ messaging.OutcomeStore = (*PeerMessages)(nil)
 
+// plainNotice: the notice is about no review request, being a summary of
+// refusals (#302) or this side's own notice of a refused message (#748).
+func (imp RemoteImport) plainNotice() bool {
+	return imp.ReplyTo.ID == "" || imp.Sender == messaging.SystemSender
+}
+
 // dispatchOutcome delivers an outcome's notice to the agent that sent the
 // request: from the reviewer, origin remote, answering that agent's
 // request, with the outcome as data.
 func dispatchOutcome(ctx context.Context, tx *sql.Tx, imp RemoteImport, at importSlot) (ImportResult, error) {
-	if imp.ReplyTo.ID == "" || imp.Sender == messaging.SystemSender {
-		// A summary of refusals (#302), or this side's own notice of a
-		// refused message (#748): neither is about a review request.
+	if imp.plainNotice() {
 		return persistImport(ctx, tx, imp, at)
 	}
 	a, _, found, err := loadAsk(ctx, tx, imp.source(), imp.ReplyTo.ID)
