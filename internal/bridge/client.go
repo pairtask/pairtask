@@ -66,6 +66,18 @@ type Inbox struct {
 	ReceiptsDropped          uint64             `json:"receipts_dropped,omitempty"`
 }
 
+// forModel is the inbox as a tool hands it to a model: each frame without
+// the seals this adapter has checked (protocol.ForModel). The adapter's
+// own inbox, which a delegated read serves, keeps them.
+func (in Inbox) forModel() Inbox {
+	messages := make([]protocol.Message, len(in.Messages))
+	for i, msg := range in.Messages {
+		messages[i] = protocol.ForModel(msg)
+	}
+	in.Messages = messages
+	return in
+}
+
 type ClientConfig struct {
 	SocketPath        string
 	AgentID           string

@@ -60,7 +60,7 @@ func (p *Proxy) Publish(ctx context.Context, msg protocol.Message) error {
 	if id == "" {
 		return errNoThread
 	}
-	data, err := json.Marshal(protocol.WithDisplayOrigin(msg))
+	data, err := json.Marshal(protocol.ForModel(protocol.WithDisplayOrigin(msg)))
 	if err != nil {
 		return err
 	}

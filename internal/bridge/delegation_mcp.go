@@ -18,6 +18,9 @@ func addDelegationTools(s *mcp.Server, c messagingClient) {
 	mcp.AddTool(s, &mcp.Tool{Name: "wait_delegated", Description: "Read the parent's inbox using its explicit local capability, without connecting this adapter to the broker or consuming the parent's copy. Relay every frame and disconnection/error to the parent. Never acknowledges. One outstanding wait per grant; keep next_cursor only after relaying the whole batch."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, args delegatedWaitArgs) (*mcp.CallToolResult, any, error) {
 			out, err := WaitDelegated(ctx, args.SocketPath, args.Token, delegatedRead{AfterCursor: args.AfterCursor, Limit: args.Limit, TimeoutSeconds: args.TimeoutSeconds})
+			// The delegated read itself carries the parent's copy, seals
+			// included; only what this tool hands the child's model drops them.
+			out.Inbox = out.Inbox.forModel()
 			return nil, out, err
 		})
 	// Host listeners already consume the raw client's inbox. Keep the manual

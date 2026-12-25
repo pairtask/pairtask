@@ -97,7 +97,7 @@ func newMCP(c messagingClient, options *mcp.ServerOptions) *mcp.Server {
 				limit = 20
 			}
 			out, err := c.Receive(ctx, limit, 0)
-			return nil, out, err
+			return nil, out.forModel(), err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "wait", Description: "Consume queued frames, or wait up to 30 seconds for incoming messages or broker errors. Returns as soon as a frame arrives; does not poll the database."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, args waitArgs) (*mcp.CallToolResult, any, error) {
@@ -112,7 +112,7 @@ func newMCP(c messagingClient, options *mcp.ServerOptions) *mcp.Server {
 				return nil, nil, fmt.Errorf("timeout_seconds must be between 1 and 30")
 			}
 			out, err := c.Receive(ctx, limit, time.Duration(timeout)*time.Second)
-			return nil, out, err
+			return nil, out.forModel(), err
 		})
 	return s
 }

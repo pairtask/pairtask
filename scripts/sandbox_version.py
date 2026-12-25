@@ -111,10 +111,20 @@ def decide(app, host, available):
     members = [parse_build(t) for t in app["members"]]
     host_build = parse_build(host["release"])
     if not comparable(app, members, host_build):
-        return verdict("unknown", "none")
+        return decide_unknown(host_build, target)
     if app["state"] == "mixed":
         return decide_mixed(app, members, host_build, target)
     return decide_single(max(members), host_build, target)
+
+
+def decide_unknown(host_build, target):
+    """An app that can't be named is never rolled: it may be newer than
+    what is published. A host known to be older is still refreshed, which
+    can't be a downgrade, and whose newer tooling may then name the app
+    (#743: a host from before v1805 can't read a later release's manifest)."""
+    if host_build is not None and host_build < target:
+        return verdict("unknown", "update_host", "update_host_only")
+    return verdict("unknown", "none")
 
 
 def comparable(app, members, host_build):
@@ -216,6 +226,7 @@ def report(scope, refresh=False, network=True, budget=OBSERVE_BUDGET):
     instances = observer.app()
     observed_at = stamp(now())
     app = app_summary(instances, installed_releases(None, cache, instances), observed_at)
+    app["error"] = lookup.problem_of(instances) if lookup is not None and app["state"] == "unknown" else ""
     host = observer.host()
     update, step = within_rollout(*decide(app, host, available), scope)
     app.pop("members")
@@ -271,6 +282,16 @@ def with_commit(name, commit, suffix=""):
     return name + (" (commit %s%s)" % (commit[:12], suffix) if commit else "")
 
 
+def app_line(app):
+    """The app's release, or why it has none: a release check that failed
+    is said, never shown as a bare unknown."""
+    name = build_name(app["release"]) if app["state"] == "known" else app["state"]
+    line = with_commit(name, app["commit"])
+    if app.get("error"):
+        line += "; its release could not be checked: " + app["error"]
+    return line
+
+
 def no_step(data):
     if data["update"]["state"] == "current":
         if needs_refresh(data["available"]):
@@ -278,16 +299,17 @@ def no_step(data):
         return "up to date"
     if data["rollout"] == "unsupported":
         return "no step suggested: pairtask upgrade only takes a local or Colima remote and a project of letters, digits, - and _"
+    if data["app"]["state"] == "unknown":
+        return "no step suggested: the app's release is not known, so it can't be compared with the available one"
     return "no step suggested"
 
 
 def lines(data):
     app, host, available, update = data["app"], data["host"], data["available"], data["update"]
-    app_name = build_name(app["release"]) if app["state"] == "known" else app["state"]
     host_name = build_name(host["release"]) if host["state"] == "known" else "unknown"
     error = "; " + available["error"] if available["error"] else ""
     step = data["guidance"] or no_step(data)
-    return ["app:       " + with_commit(app_name, app["commit"]),
+    return ["app:       " + app_line(app),
             "host:      " + with_commit(host_name, host["commit"], ", modified" if host["dirty"] else ""),
             "available: %s (%s%s)" % (build_name(available["release"]), check_text(data), error),
             "update:    " + step]

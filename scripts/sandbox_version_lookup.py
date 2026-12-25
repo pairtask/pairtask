@@ -32,10 +32,15 @@ NUMBERED_RE = re.compile(r"^v([1-9][0-9]{0,8})(?:\.([1-9][0-9]{0,3}))?$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 FINGERPRINT_RE = re.compile(r"^[0-9a-f]{64}$")
 PROVENANCE_KEYS = ("collab", "recipe_commit", "files_sha256")  # sandbox_tools_install's rollout check
-DOCUMENT_MAX = 256 * 1024  # a build source or release manifest, with its file digests
-# One page of releases with their asset lists: about 13 KB a release on
-# GitHub today (626 KB for 50), so twice what even 100 would take.
-PAGE_MAX = 2 * 1024 * 1024
+# A build source or release manifest, with a digest for every source file:
+# about 118 bytes a file, so 264 KB at v1805's 2,238 files. The limit was
+# 256 KB until then, and from v1805 on no release's manifest could be read:
+# every app showed as unknown and no step was suggested (#743). Eight times
+# today's size; test_sandbox_versions fails once half of it is used.
+DOCUMENT_MAX = 2 * 1024 * 1024
+# One page of releases with their asset lists: about 21 KB a release on
+# GitHub today (1 MB for 50), so four times that.
+PAGE_MAX = 4 * 1024 * 1024
 CACHE_MAX = 64 * 1024
 MAPPINGS_MAX = 32
 CANDIDATES_MAX = 3
@@ -146,6 +151,7 @@ class Lookup:
     def __init__(self, repo, budget=LOOKUP_BUDGET):
         self.repo, self.base, self.deadline = repository(repo), api_base(), now() + budget
         self.page, self.manifests = None, {}
+        self.problems = {}  # image fingerprint: why its release could not be checked
 
     def get(self, path, accept=None, limit=DOCUMENT_MAX):
         remaining = self.deadline - now()
@@ -194,6 +200,15 @@ class Lookup:
         if ids[0] not in self.manifests:
             self.manifests[ids[0]] = self.get("/releases/assets/%d" % ids[0], accept="application/octet-stream")
         return self.manifests[ids[0]]
+
+    def problem_of(self, instances):
+        """Why the release of a container seen now could not be checked: a
+        failure belongs to the image it was about, never to one a rollout
+        put in its place since."""
+        for instance in instances.values():
+            if instance["image"] in self.problems:
+                return self.problems[instance["image"]]
+        return ""
 
     def unique_release(self, proof):
         """The one release, among at most CANDIDATES_MAX at the proof's
@@ -295,7 +310,8 @@ def installed_release(lookup, cache, proof):
         return tag
     try:
         tag = lookup.unique_release(proof)
-    except LookupFailed:
+    except LookupFailed as error:
+        lookup.problems[proof.image] = str(error)  # shown beside the unknown app: a failure is not an absence
         return None
     if tag:
         remember(cache, proof, tag)
