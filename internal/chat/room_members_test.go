@@ -132,3 +132,45 @@ func TestMembersFollowTheTheme(t *testing.T) {
 		}
 	}
 }
+
+// Names that differ only past the column stay whole, with what is known of
+// them below.
+func TestMembersKeepLongNamesWhole(t *testing.T) {
+	m := membersModel()
+	first, second := "pairtask-workspace-implementation-agent-a", "pairtask-workspace-implementation-agent-b"
+	machine := "the-build-machine-in-the-back-office"
+	r := &m.rooms[slices.IndexFunc(m.rooms, func(r protocol.RoomInfo) bool { return r.ID == "studio" })]
+	r.Members = []string{first, second}
+	r.RemoteMembers[0].Agent, r.RemoteMembers[0].Workspace = first, machine
+	m.runCommand("rooms", "studio members")
+	shown := membersShown(t, m)
+	rowHas(t, shown, "○", first)
+	rowHas(t, shown, "○", second)
+	rowHas(t, shown, "   offline")
+	rowHas(t, shown, machine+"  ")
+}
+
+// A partial list is no proof that a room, or a membership, isn't there.
+func TestMembersNeverDeniesWhatAPartialListLeavesOut(t *testing.T) {
+	says := func(m *Model, name string, wants string) {
+		t.Helper()
+		m.status = ""
+		m.runCommand("rooms", argument(name+" members"))
+		if !strings.Contains(m.status, wants) || m.panel != nil {
+			t.Errorf("%s: %q, panel %+v; want %q", name, m.status, m.panel, wants)
+		}
+	}
+	m := membersModel()
+	says(m, "omitted", "no room #omitted here")
+	m.roomsCut = true
+	says(m, "omitted", "partial")
+
+	hostedWithAgents(t, m, "[]", "[]")
+	says(m, "omitted@home", "you aren't in #omitted")
+	list := m.hosted[homeKey]
+	list.Truncated = true
+	m.hosted[homeKey] = list
+	says(m, "omitted@home", "missing or partial")
+	delete(m.hosted, homeKey)
+	says(m, "omitted@home", "missing or partial")
+}

@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -62,17 +63,40 @@ func (m *Model) membersOf(name string) tea.Cmd {
 func (m *Model) namedRoom(name string) (viewKey, string) {
 	room, machine, remote := strings.Cut(name, "@")
 	if !remote {
-		if m.roomInfo(room).ID == "" {
-			return viewKey{}, "no room #" + safe(room) + " here; /rooms lists them"
-		}
-		return roomKey(room), ""
+		return roomKey(room), m.missingRoom(roomKey(room))
 	}
 	contact := m.machineNamed(machine)
 	k := m.listedTab(contact, room)
 	if k.contact == "" {
 		k = hostedKey(contact, room) // for the refusal: no such machine, or not in it
 	}
+	if !m.current(k) && m.listingPartial(k) {
+		return k, "the chat doesn't know whether you are in #" + safe(room) + " on " + contactLabel(contact) + ": that machine's room list is missing or partial"
+	}
 	return k, m.openProblem(k, machine)
+}
+
+// missingRoom is why a room here has no listing, "" when it has one. A
+// cut room list can leave out a room that exists.
+func (m *Model) missingRoom(k viewKey) string {
+	switch {
+	case m.roomInfo(k.room).ID != "":
+		return ""
+	case m.roomsCut:
+		return "#" + safe(k.room) + " isn't in the room list the chat got, which is partial; its members can't be shown now"
+	}
+	return "no room #" + safe(k.room) + " here; /rooms lists them"
+}
+
+// listingPartial: what a current pairing's machine told of its rooms is
+// missing, or leaves some out.
+func (m *Model) listingPartial(k viewKey) bool {
+	c, ok := m.contact(k.contact)
+	if !ok || unpairedHere(c) {
+		return false
+	}
+	list := m.hosted[k.contact]
+	return !m.knowsHosted(k) || list.Truncated || list.AgentRoomsTruncated
 }
 
 // memberRows are the panel: the room as the chat knows it now.
@@ -82,17 +106,17 @@ func (m *Model) memberRows() []string {
 		return m.hostedMemberRows(k)
 	}
 	title := "Members of #" + safe(k.room)
-	r := m.roomInfo(k.room)
-	if r.ID == "" {
-		return []string{titleStyle.Render(title), "this room is no longer listed here"}
+	if problem := m.missingRoom(k); problem != "" {
+		return []string{titleStyle.Render(title), problem}
 	}
+	r := m.roomInfo(k.room)
 	left := titleStyle.Render(title) + mutedStyle.Render("   "+memberCount(r))
 	rows := []string{rightAligned(left, mutedStyle.Render("Esc closes"), m.pairWidth()), "", mutedStyle.Render("ON THIS MACHINE")}
 	rows = append(rows, m.localMembers(r.Members)...)
 	rows = append(rows, moreMembers(r.MembersTotal-len(r.Members))...)
 	host := you()
 	host.note = "host"
-	rows = append(rows, host.row())
+	rows = append(rows, host.rows()...)
 	rows = append(rows, m.agentsElsewhere(r)...)
 	rows = append(rows, m.peopleElsewhere(r)...)
 	change := codeStyle.Render("/rooms "+safe(k.room)+" add @agent") + mutedStyle.Render(" · ") + codeStyle.Render("/rooms "+safe(k.room)+" remove @agent")
@@ -109,9 +133,13 @@ func (m *Model) hostedMemberRows(k viewKey) []string {
 		return append(rows, "this tab is from an earlier membership of the room")
 	}
 	rows = append(rows, mutedStyle.Render("FROM THIS MACHINE"))
-	rows = append(rows, m.localMembers(m.roomAgentsHere(k))...)
+	agents := m.roomAgentsHere(k)
+	rows = append(rows, m.localMembers(agents)...)
+	if len(agents) == 0 && m.listingPartial(k) {
+		rows = append(rows, mutedStyle.Render("   your agents in it aren't known: that machine's room list is missing or partial"))
+	}
 	if !k.agentsOnly {
-		rows = append(rows, you().row())
+		rows = append(rows, you().rows()...)
 	}
 	return append(rows, "", mutedStyle.Render("The room's host doesn't tell who else is in it."))
 }
@@ -131,12 +159,24 @@ func absent() machineState  { return machineState{"○", navDown, "offline"} }
 func unseen() machineState  { return machineState{"○", navDown, wordUnknown} }
 func you() member           { return member{name: "you", look: titleStyle, dot: present()} }
 
-func (p member) row() string {
-	row := p.dot.style.Render(p.dot.glyph) + strings.Repeat(" ", memberNameAt-1) + p.look.Render(padCell(safe(p.name), memberWhereAt-memberNameAt))
-	if p.machine == "" {
-		return row + mutedStyle.Render(p.note)
+// rows are the member's line; a name too long for its column keeps its
+// full length, and what is known of it goes on a line below.
+func (p member) rows() []string {
+	name, column := safe(p.name), memberWhereAt-memberNameAt
+	who := p.dot.style.Render(p.dot.glyph) + strings.Repeat(" ", memberNameAt-1)
+	if ansi.StringWidth(name) < column {
+		return []string{who + p.look.Render(padCell(name, column)) + p.known()}
 	}
-	return row + padCell(safe(p.machine), memberStateAt-memberWhereAt) + p.dot.style.Render(p.dot.word)
+	return []string{who + p.look.Render(name), strings.Repeat(" ", memberWhereAt) + p.known()}
+}
+
+// known is the machine, at full length, and its link; else the note.
+func (p member) known() string {
+	if p.machine == "" {
+		return mutedStyle.Render(p.note)
+	}
+	name := safe(p.machine)
+	return name + strings.Repeat(" ", max(2, memberStateAt-memberWhereAt-ansi.StringWidth(name))) + p.dot.style.Render(p.dot.word)
 }
 
 // localMembers are agents here, each online or offline now.
@@ -144,7 +184,7 @@ func (m *Model) localMembers(ids []string) []string {
 	rows := make([]string, 0, len(ids))
 	for _, id := range ids {
 		state := m.agentPresence(id)
-		rows = append(rows, member{name: id, look: agentNameStyle(id).Bold(true), dot: state, note: state.word}.row())
+		rows = append(rows, member{name: id, look: agentNameStyle(id).Bold(true), dot: state, note: state.word}.rows()...)
 	}
 	return rows
 }
@@ -173,7 +213,7 @@ func (m *Model) agentsElsewhere(r protocol.RoomInfo) []string {
 	owners := labelOwners(agents)
 	rows := []string{"", elsewhereHead("AGENTS ELSEWHERE")}
 	for _, a := range agents {
-		rows = append(rows, member{name: a.agent, look: agentNameStyle(a.agent).Bold(true), dot: m.linkOf(a), machine: a.barLabel(owners)}.row())
+		rows = append(rows, member{name: a.agent, look: agentNameStyle(a.agent).Bold(true), dot: m.linkOf(a), machine: a.barLabel(owners)}.rows()...)
 	}
 	return append(rows, moreMembers(r.RemoteMembersTotal-len(r.RemoteMembers))...)
 }
@@ -186,7 +226,7 @@ func (m *Model) peopleElsewhere(r protocol.RoomInfo) []string {
 	owners := labelOwners(append(slices.Clone(machines), m.pairedMachines()...))
 	rows := []string{"", elsewhereHead("PEOPLE ELSEWHERE")}
 	for i, p := range r.People {
-		rows = append(rows, member{name: cmp.Or(p.PersonName, "their operator"), look: titleStyle, dot: m.linkOf(machines[i]), machine: personName(p, owners)}.row())
+		rows = append(rows, member{name: cmp.Or(p.PersonName, "their operator"), look: titleStyle, dot: m.linkOf(machines[i]), machine: personName(p, owners)}.rows()...)
 	}
 	return append(rows, moreMembers(r.PeopleTotal-len(r.People))...)
 }
