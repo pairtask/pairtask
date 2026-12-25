@@ -197,9 +197,9 @@ func pairedRow(c protocol.PairingContactView) []string {
 }
 
 // nameHint is how this workspace gets a name of its own (#277): on a
-// managed install with pairtask pairing on --name, else in the broker's
-// environment. The chat can't tell which install it talks to, so it says both.
-const nameHint = "pairtask pairing on --name NAME, or set PAIRTASK_PAIRING_NAME"
+// managed install. A broker run by hand takes PAIRTASK_PAIRING_NAME instead,
+// which docs/pairing.md says: few need it, and it hid the command.
+const nameHint = "pairtask pairing on --name NAME"
 
 // selfNamed: this workspace pairs under a name of its own, or isn't
 // known yet to pair under none.

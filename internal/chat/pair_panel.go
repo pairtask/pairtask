@@ -267,7 +267,8 @@ func (m *Model) pairPanelRows() []string {
 	rows = append(rows, m.waitingForYou()...)
 	rows = append(rows, m.machineTable()...)
 	rows = append(rows, m.waitingForThem()...)
-	rows = append(rows, "", m.inviteHistoryRow(), m.selfShortRow())
+	rows = append(rows, "", m.inviteHistoryRow())
+	rows = append(rows, m.selfShortRows()...)
 	if m.panel != nil && m.panel.history {
 		rows = append(rows, m.settledRows()...)
 	}
@@ -560,25 +561,30 @@ func (m *Model) historyWords(n int) string {
 	return fmt.Sprintf("%d entries · ", n) + codeStyle.Render("h "+verb)
 }
 
-// selfShortRow is this machine: its name and its key, short.
-func (m *Model) selfShortRow() string {
+// selfShortRows are this machine: its name and its key, short; without a
+// name, also the command that gives it one, on a line of its own.
+func (m *Model) selfShortRows() []string {
 	s := m.pairing.snapshot
 	if s == nil || s.IdentityError != "" {
-		return m.selfRow()
+		return []string{m.selfRow()}
 	}
 	key := s.SelfIdentity
 	if k, ok := strings.CutPrefix(key, "sha256:"); ok && len(k) > 16 {
 		key = k[:8] + "…" + k[len(k)-8:]
 	}
-	name := shownName(s.SelfName)
+	name, named := shownName(s.SelfName), true
+	shown := titleStyle.Render(safe(name))
 	if name == "" {
-		name = "unnamed (" + nameHint + ")"
+		shown, named = "unnamed", false
 	}
-	row := mutedStyle.Render("This machine") + "  " + titleStyle.Render(safe(name))
+	row := mutedStyle.Render("This machine") + "  " + shown
 	if key != "" {
 		row += mutedStyle.Render(" · " + key)
 	}
-	return row
+	if named {
+		return []string{row}
+	}
+	return []string{row, mutedStyle.Render("  name it on its host: ") + codeStyle.Render(nameHint)}
 }
 
 // pairEntry is one selectable line of the screen: an attention item, or
