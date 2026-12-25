@@ -13,7 +13,7 @@ import (
 const messageColumns = `cursor, pairing_epoch, contact, direction, message_id, n, created_at, COALESCE(text, ''), text_hash, hash,
     state, class, reason, COALESCE(delivered_at, ''), COALESCE(read_at, ''), receipt,
     COALESCE(from_agent, ''), to_agents, COALESCE(reply_id, ''), COALESCE(reply_author, 0), review_ask,
-    ` + ackStateColumn + `, COALESCE(acked_at, ''), to_operator`
+    ` + ackStateColumn + `, COALESCE(acked_at, ''), to_operator, stored_at`
 
 // storedRow is a row with what only the store compares.
 type storedRow struct {
@@ -59,11 +59,11 @@ func queryRows(ctx context.Context, q rowsQuerier, where string, args ...any) ([
 func scanMessage(row rowScanner) (storedRow, error) {
 	var r storedRow
 	var n int64
-	var created, delivered, read, acked string
+	var created, delivered, read, acked, stored string
 	var to, ask sql.NullString
 	err := row.Scan(&r.Cursor, &r.PairingEpoch, &r.Contact, &r.Direction, &r.ID, &n, &created, &r.Text, &r.textHash, &r.hash,
 		&r.State, &r.Refusal.Class, &r.Refusal.Reason, &delivered, &read, &r.Receipt,
-		&r.From, &to, &r.ReplyTo.ID, &r.ReplyTo.Author, &ask, &r.AckState, &acked, &r.Operator)
+		&r.From, &to, &r.ReplyTo.ID, &r.ReplyTo.Author, &ask, &r.AckState, &acked, &r.Operator, &stored)
 	if err != nil {
 		return storedRow{}, err
 	}
@@ -83,7 +83,10 @@ func scanMessage(row rowScanner) (storedRow, error) {
 	if r.ReadAt, err = optionalMessageTime(read); err != nil {
 		return storedRow{}, err
 	}
-	r.AckedAt, err = optionalMessageTime(acked)
+	if r.AckedAt, err = optionalMessageTime(acked); err != nil {
+		return storedRow{}, err
+	}
+	r.StoredAt, err = time.Parse(time.RFC3339Nano, stored)
 	return r, err
 }
 

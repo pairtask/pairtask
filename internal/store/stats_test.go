@@ -159,3 +159,18 @@ func TestStatsRanges(t *testing.T) {
 		pairEqual(t, s.Until.Sub(s.Since), time.Duration(days)*24*time.Hour)
 	}
 }
+
+// A message written before the range and received in it is counted, and its
+// row carries the time it was counted by.
+func TestStatsAndTheMessageRowShareOneClock(t *testing.T) {
+	db, key := messageFixture(t)
+	s, now := db.PeerMessages(), messageAt
+	late := messageWire("late", 1)
+	late.CreatedAt = now.Add(-3 * 24 * time.Hour)
+	ackReceive(t, s, key, late) // stored at messageAt
+	pairEqual(t, statsNow(t, db, now.Add(time.Hour)).Accepted, 1)
+	rows := messagePage(t, s, key)
+	pairEqual(t, len(rows), 1)
+	pairEqual(t, rows[0].StoredAt.Equal(now), true)
+	pairEqual(t, rows[0].CreatedAt.Equal(late.CreatedAt), true)
+}

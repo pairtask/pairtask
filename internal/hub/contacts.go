@@ -401,6 +401,9 @@ func contactMessageView(r messaging.Row) protocol.ContactMessageView {
 		From: r.From, To: r.To, ToOperator: r.Operator, ReplyID: r.ReplyTo.ID, ReplySide: replySides[r.ReplyTo.Author], AckState: r.AckState, AckedAt: r.AckedAt,
 		PairingEpoch: r.PairingEpoch, SealDowngraded: r.SealDowngraded, Files: r.Files, Offers: r.Offers, Room: r.Room, Author: r.Author, Assigned: r.Assigned,
 		Person: r.Person}
+	if !r.StoredAt.Equal(r.CreatedAt) {
+		view.StoredAt = optionalTime(r.StoredAt)
+	}
 	if len(r.Seal) > 0 {
 		view.Seal = base64.StdEncoding.EncodeToString(r.Seal)
 	}

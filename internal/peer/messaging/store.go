@@ -52,11 +52,12 @@ var SessionLimit = Limit{Count: SessionMessages, Bytes: SessionBytes}
 
 // Row is one message as a side holds it, either direction.
 type Row struct {
-	PairingEpoch int64  // the pairing it was sent or received under (#276)
-	Cursor       int64  // local insertion order; Page pages by it
-	Contact      string // the peer's identity key
-	Direction    string // DirOut or DirIn
-	Message             // Text is empty once collected
+	PairingEpoch int64     // the pairing it was sent or received under (#276)
+	Cursor       int64     // local insertion order; Page pages by it
+	Contact      string    // the peer's identity key
+	Direction    string    // DirOut or DirIn
+	Message                // Text is empty once collected
+	StoredAt     time.Time // when this side stored it; CreatedAt is its writer's clock
 	State        string
 	Refusal      Refusal // the last refusal: terminal for StateRefused, transient on a queued row
 	DeliveredAt  *time.Time
