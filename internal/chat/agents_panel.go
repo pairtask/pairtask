@@ -211,22 +211,22 @@ const pairedMachinesInAgentSummary = 3
 // names. The connection describes the machine, not any individual agent.
 func (m *Model) agentsPairedMachines() []string {
 	var rows []string
-	var remaining pairedMachineCounts
+	others := map[string]int{}
 	for _, contact := range m.contactsNow() {
 		if !contact.Confirmed || unpairedHere(contact) {
 			continue
 		}
 		state := stateOf(contact)
-		switch {
-		case state.word != wordConnected:
-			remaining.withoutLiveConnection++
-		case len(rows) == pairedMachinesInAgentSummary:
-			remaining.moreConnected++
-		default:
+		if state.word == wordConnected && len(rows) < pairedMachinesInAgentSummary {
 			rows = append(rows, m.agentPairedMachineRow(contact, state))
+			continue
 		}
+		others[state.word]++
 	}
-	return append(rows, remaining.rows()...)
+	if line := otherMachines(others); line != "" {
+		rows = append(rows, ansi.Truncate(line, m.pairWidth(), "…"))
+	}
+	return rows
 }
 
 func (m *Model) agentPairedMachineRow(contact protocol.PairingContactView, state machineState) string {
@@ -237,22 +237,24 @@ func (m *Model) agentPairedMachineRow(contact protocol.PairingContactView, state
 	return ansi.Truncate(row, m.pairWidth(), "…")
 }
 
-type pairedMachineCounts struct {
-	moreConnected, withoutLiveConnection int
-}
-
-func (c pairedMachineCounts) rows() []string {
+// otherMachines counts the machines without a row of their own by /pair's
+// word for each state, on one line; empty when there are none. Only "sync
+// cut" is gold: an idle machine synced fine and needs nobody.
+func otherMachines(counts map[string]int) string {
 	var parts []string
-	if c.moreConnected > 0 {
-		parts = append(parts, fmt.Sprintf("+%d more connected", c.moreConnected))
+	for _, word := range []string{wordConnected, wordSyncCut, wordIdle, wordNotSeen, wordUnknown} {
+		n := counts[word]
+		switch {
+		case n == 0:
+		case word == wordConnected:
+			parts = append(parts, mutedStyle.Render(fmt.Sprintf("+%d more connected", n)))
+		case word == wordSyncCut:
+			parts = append(parts, queueStyle.Render(fmt.Sprintf("%d %s", n, word)))
+		default:
+			parts = append(parts, mutedStyle.Render(fmt.Sprintf("%d %s", n, word)))
+		}
 	}
-	if c.withoutLiveConnection > 0 {
-		parts = append(parts, fmt.Sprintf("%d without a confirmed live connection", c.withoutLiveConnection))
-	}
-	if len(parts) == 0 {
-		return nil
-	}
-	return []string{mutedStyle.Render(strings.Join(parts, " · "))}
+	return strings.Join(parts, mutedStyle.Render(" · "))
 }
 
 // waitingRows are the agents waiting on you, each with what it asks and
@@ -315,7 +317,7 @@ func (m *Model) goneRows(gone []agentLine, before int) []string {
 		}
 		m.panel.focus[0] = len(rows)
 		rows = append(append(rows, m.picked(row)), m.agentDetails(a)...)
-		rows = append(rows, m.detailIndent()+cmdStyle.Render("/forget "+a.id)+mutedStyle.Render("  removes it from this list"))
+		rows = append(rows, m.detailIndent()+codeStyle.Render("/forget "+a.id)+mutedStyle.Render("  removes it from this list"))
 		m.panel.focus[1] = len(rows)
 	}
 	return rows
@@ -390,7 +392,7 @@ func (m *Model) agentDetails(a agentLine) []string {
 			rows = append(rows, m.detailRows("waits", "on "+a.st.WaitingOn)...)
 		}
 		if a.st.Ref != "" {
-			rows = append(rows, m.detailRows("ref", cmdStyle.Render(safe(status.ShortRef(a.st.Ref))))...)
+			rows = append(rows, m.detailRows("ref", codeStyle.Render(safe(status.ShortRef(a.st.Ref))))...)
 		}
 		rows = append(rows, m.detailRows("seen", mutedStyle.Render(seenWords(*a.st)))...)
 	}

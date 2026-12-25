@@ -154,7 +154,7 @@ func TestAgentsReviewCapsConnectedMachineRows(t *testing.T) {
 		t.Fatalf("want three machines and one count row, got %q", rows)
 	}
 	summary := ansi.Strip(rows[3])
-	if summary != "+2 more connected · 1 without a confirmed live connection" {
+	if summary != "+2 more connected · 1 unknown" {
 		t.Errorf("incorrect remaining machine counts: %q", summary)
 	}
 }
