@@ -174,3 +174,45 @@ func TestMembersNeverDeniesWhatAPartialListLeavesOut(t *testing.T) {
 	delete(m.hosted, homeKey)
 	says(m, "omitted@home", "missing or partial")
 }
+
+// An open list of a room on another machine, as later listings come: a cut
+// or missing one leaves the membership unknown; a complete one, another
+// generation or a new pairing ends it.
+func TestOpenMembersOfAHostedRoomAsListingsChange(t *testing.T) {
+	const unknown, ended = "doesn't know who is in it now", "earlier membership"
+	list := func(pairing int64, gen uint64) protocol.HostedRoomList {
+		l := protocol.HostedRoomList{Contact: homeKey, Pairing: pairing}
+		if gen != 0 {
+			l.Rooms = []protocol.HostedRoom{{Room: "studio", Gen: gen}}
+		}
+		return l
+	}
+	cut := func(l protocol.HostedRoomList) protocol.HostedRoomList {
+		l.Truncated = true
+		return l
+	}
+	for name, tc := range map[string]struct {
+		lists   []protocol.HostedRoomList
+		pairing int64
+		want    string
+	}{
+		"cut":                   {[]protocol.HostedRoomList{cut(list(3, 0))}, 3, unknown},
+		"missing":               {nil, 3, unknown},
+		"complete, not in it":   {[]protocol.HostedRoomList{list(3, 0)}, 3, ended},
+		"cut, another member":   {[]protocol.HostedRoomList{cut(list(3, 2))}, 3, ended},
+		"cut, in a new pairing": {[]protocol.HostedRoomList{cut(list(4, 0))}, 4, ended},
+		"cut, still listed":     {[]protocol.HostedRoomList{cut(list(3, 1))}, 3, "FROM THIS MACHINE"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := membersModel()
+			hostedWithAgents(t, m, `[{"room":"studio","gen":1}]`, "[]")
+			m.runCommand("rooms", "studio@home members")
+			for i := range m.pairing.snapshot.Contacts {
+				m.pairing.snapshot.Contacts[i].PairingEpoch = tc.pairing
+			}
+			m.keepHosted(tc.lists)
+			m.refreshDirectory()
+			rowHas(t, membersShown(t, m), tc.want)
+		})
+	}
+}

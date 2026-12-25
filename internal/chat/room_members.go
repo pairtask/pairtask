@@ -91,12 +91,33 @@ func (m *Model) missingRoom(k viewKey) string {
 // listingPartial: what a current pairing's machine told of its rooms is
 // missing, or leaves some out.
 func (m *Model) listingPartial(k viewKey) bool {
-	c, ok := m.contact(k.contact)
-	if !ok || unpairedHere(c) {
+	if _, paired := m.pairedNow(k); !paired {
 		return false
 	}
 	list := m.hosted[k.contact]
 	return !m.knowsHosted(k) || list.Truncated || list.AgentRoomsTruncated
+}
+
+// pairedNow is the tab's machine while its pairing stands.
+func (m *Model) pairedNow(k viewKey) (protocol.PairingContactView, bool) {
+	c, ok := m.contact(k.contact)
+	return c, ok && c.Confirmed && !unpairedHere(c) && c.State != "unpaired"
+}
+
+// leftOut: the tab's membership isn't listed, and that proves nothing: the
+// pairing is still the tab's, no other membership of yours is listed, and
+// the part of the listing that would hold it is missing or cut.
+func (m *Model) leftOut(k viewKey) bool {
+	c, paired := m.pairedNow(k)
+	if !paired || c.PairingEpoch != k.hostEpoch || m.hostedTab(k.contact, k.room).isHosted() {
+		return false
+	}
+	list := m.hosted[k.contact]
+	cut := list.Truncated
+	if k.agentsOnly {
+		cut = list.AgentRoomsTruncated
+	}
+	return cut || !m.knowsHosted(k)
 }
 
 // memberRows are the panel: the room as the chat knows it now.
@@ -129,7 +150,11 @@ func (m *Model) hostedMemberRows(k viewKey) []string {
 	host, _ := m.roomHost(k)
 	left := titleStyle.Render("Members of #" + safe(k.room) + " · " + strings.TrimPrefix(host, "@"))
 	rows := []string{rightAligned(left, mutedStyle.Render("Esc closes"), m.pairWidth()), ""}
-	if !m.current(k) {
+	switch {
+	case m.current(k):
+	case m.leftOut(k):
+		return append(rows, "the chat doesn't know who is in it now: that machine's room list is missing or partial")
+	default:
 		return append(rows, "this tab is from an earlier membership of the room")
 	}
 	rows = append(rows, mutedStyle.Render("FROM THIS MACHINE"))
