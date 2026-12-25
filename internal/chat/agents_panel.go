@@ -14,8 +14,8 @@ import (
 )
 
 // The /agents screen (#673): who waits on you, one row per agent on this
-// machine with what it is doing, and the ones not seen for two hours. Only
-// the selected agent shows its details.
+// machine with what it is doing, and the ones not seen for two hours. Each
+// connected agent shows its step. The selected agent shows the full details.
 
 const (
 	agentNameAt  = 3                           // after the dot
@@ -71,7 +71,7 @@ func (m *Model) agentLines() []agentLine {
 	for id, st := range m.statuses.byAgent {
 		get(id).st = &st
 	}
-	for _, id := range append(m.conversationIDs(""), m.claimHolders()...) {
+	for _, id := range append(m.localAgentHistory(), m.claimHolders()...) {
 		get(id)
 	}
 	lines := make([]agentLine, 0, len(byID))
@@ -89,12 +89,26 @@ func (m *Model) agentLines() []agentLine {
 	return lines
 }
 
-// claimHolders is every agent holding a claim or an assignment.
+// localAgentHistory counts local participants without treating remote
+// senders as agents on this broker.
+func (m *Model) localAgentHistory() []string {
+	var ids []string
+	for _, e := range m.timeline.order {
+		if cameFrom(e.msg) == nil {
+			ids = append(ids, e.msg.From)
+		}
+		ids = append(ids, e.msg.To)
+		ids = append(ids, e.msg.Group...)
+	}
+	return pickable(ids, "", nil)
+}
+
+// claimHolders is every local agent holding a claim or an assignment.
 func (m *Model) claimHolders() []string {
 	var ids []string
 	for _, page := range m.claims.byMessage {
 		for _, c := range page.Claims {
-			if c.State != protocol.ClaimReleased {
+			if c.Remote == nil && c.State != protocol.ClaimReleased {
 				ids = append(ids, c.AgentID)
 			}
 		}
@@ -132,8 +146,10 @@ func agentSections(lines []agentLine) (here, gone []agentLine) {
 func (m *Model) agentsPanelRows() []string {
 	lines := m.agentLines()
 	here, gone := agentSections(lines)
-	m.panel.focus = [2]int{}                                              // set again by the section holding the selected agent
-	rows := append([]string{m.agentsTitle(), ""}, m.waitingRows(here)...) // one not seen for 2h waits on nobody now
+	m.panel.focus = [2]int{} // set again by the section holding the selected agent
+	rows := append([]string{m.agentsTitle()}, m.agentsPresenceSummary(here, gone)...)
+	rows = append(rows, "")
+	rows = append(rows, m.waitingRows(here)...) // one not seen for 2h waits on nobody now
 	rows = m.appendFocused(rows, m.hereRows(here), m.panel.selected < len(here))
 	rows = m.appendFocused(rows, m.goneRows(gone, len(here)), m.panel.selected >= len(here))
 	return append(rows, m.agentsNotes(lines)...)
@@ -150,8 +166,99 @@ func (m *Model) appendFocused(rows, section []string, focused bool) []string {
 }
 
 func (m *Model) agentsTitle() string {
-	left := titleStyle.Render("Agents") + mutedStyle.Render("   who is doing what, and who waits on you")
-	return rightAligned(left, mutedStyle.Render("Esc closes · ⏎ details"), m.pairWidth())
+	return rightAligned(titleStyle.Render("Agents"), mutedStyle.Render("Esc closes · ⏎ details"), m.pairWidth())
+}
+
+// agentsPresenceSummary names the agents connected here and the known
+// agents without a current connection here.
+func (m *Model) agentsPresenceSummary(here, gone []agentLine) []string {
+	if m.conn != Connected || !m.baseline {
+		return []string{mutedStyle.Render("Agent presence unavailable")}
+	}
+	rows := m.localPresenceRows(here, gone)
+	if machines := m.agentsPairedMachines(); len(machines) > 0 {
+		rows = append(append(rows, ""), machines...) // a gap between the agents here and the other machines
+	}
+	return rows
+}
+
+func (m *Model) localPresenceRows(here, gone []agentLine) []string {
+	var online, offline []string
+	for _, a := range here {
+		if a.online {
+			online = append(online, a.id)
+		} else {
+			offline = append(offline, a.id)
+		}
+	}
+	onlineLabel := fmt.Sprintf("%d online here", len(online))
+	offlineRow := titleStyle.Render(fmt.Sprintf("%d offline here", len(offline))) + "  " + safe(strings.Join(offline, ", "))
+	if m.agents.partial {
+		onlineLabel += " shown"
+		offlineRow = mutedStyle.Render("Offline status unavailable (partial presence list)")
+	}
+	onlineRow := titleStyle.Render(onlineLabel) + "  " + safe(strings.Join(online, ", "))
+	rows := []string{
+		ansi.Truncate(onlineRow, m.pairWidth(), "…"),
+		ansi.Truncate(offlineRow, m.pairWidth(), "…"),
+	}
+	if len(gone) > 0 && !m.agents.partial {
+		rows = append(rows, mutedStyle.Render(fmt.Sprintf("%d not seen for 2h+", len(gone))))
+	}
+	return rows
+}
+
+// Keep room for local status even when a workspace has many paired machines.
+const pairedMachinesInAgentSummary = 3
+
+// agentsPairedMachines shows a few connected machines with their shared
+// names. The connection describes the machine, not any individual agent.
+func (m *Model) agentsPairedMachines() []string {
+	var rows []string
+	others := map[string]int{}
+	for _, contact := range m.contactsNow() {
+		if !contact.Confirmed || unpairedHere(contact) {
+			continue
+		}
+		state := stateOf(contact)
+		if state.word == wordConnected && len(rows) < pairedMachinesInAgentSummary {
+			rows = append(rows, m.agentPairedMachineRow(contact, state))
+			continue
+		}
+		others[state.word]++
+	}
+	if line := otherMachines(others); line != "" {
+		rows = append(rows, ansi.Truncate(line, m.pairWidth(), "…"))
+	}
+	return rows
+}
+
+func (m *Model) agentPairedMachineRow(contact protocol.PairingContactView, state machineState) string {
+	row := titleStyle.Render(safe(navMachineName(contact))) + "  " + state.style.Render(state.word)
+	if thread := m.contacts.threads[contact.IdentityKey]; thread != nil && len(thread.directory) > 0 {
+		row += " · shared " + safe(strings.Join(thread.directory, ", "))
+	}
+	return ansi.Truncate(row, m.pairWidth(), "…")
+}
+
+// otherMachines counts the machines without a row of their own by /pair's
+// word for each state, on one line; empty when there are none. Only "sync
+// cut" is gold: an idle machine synced fine and needs nobody.
+func otherMachines(counts map[string]int) string {
+	var parts []string
+	for _, word := range []string{wordConnected, wordSyncCut, wordIdle, wordNotSeen, wordUnknown} {
+		n := counts[word]
+		switch {
+		case n == 0:
+		case word == wordConnected:
+			parts = append(parts, mutedStyle.Render(fmt.Sprintf("+%d more connected", n)))
+		case word == wordSyncCut:
+			parts = append(parts, queueStyle.Render(fmt.Sprintf("%d %s", n, word)))
+		default:
+			parts = append(parts, mutedStyle.Render(fmt.Sprintf("%d %s", n, word)))
+		}
+	}
+	return strings.Join(parts, mutedStyle.Render(" · "))
 }
 
 // waitingRows are the agents waiting on you, each with what it asks and
@@ -188,6 +295,7 @@ func (m *Model) hereRows(here []agentLine) []string {
 		row := m.agentRowFit(m.agentLeft(a), m.agentRight(a))
 		if i != m.panel.selected {
 			rows = append(rows, row)
+			rows = append(rows, m.agentStepPreview(a)...)
 			continue
 		}
 		m.panel.focus[0] = len(rows)
@@ -213,7 +321,7 @@ func (m *Model) goneRows(gone []agentLine, before int) []string {
 		}
 		m.panel.focus[0] = len(rows)
 		rows = append(append(rows, m.picked(row)), m.agentDetails(a)...)
-		rows = append(rows, m.detailIndent()+cmdStyle.Render("/forget "+a.id)+mutedStyle.Render("  removes it from this list"))
+		rows = append(rows, m.detailIndent()+codeStyle.Render("/forget "+a.id)+mutedStyle.Render("  removes it from this list"))
 		m.panel.focus[1] = len(rows)
 	}
 	return rows
@@ -266,6 +374,18 @@ func (m *Model) agentRowFit(left, right string) string {
 	return rightAligned(ansi.Truncate(left, room, "…"), right, m.pairWidth())
 }
 
+// agentStepPreview is one short line for a connected agent's current step.
+func (m *Model) agentStepPreview(a agentLine) []string {
+	if a.st == nil {
+		return nil
+	}
+	if !a.online || !a.st.Connected {
+		return nil
+	}
+	width := max(1, m.pairWidth()-len(m.detailIndent())-agentDetail)
+	return m.detailRows("step", ansi.Truncate(safe(a.st.Step), width, "…"))
+}
+
 // agentDetails are the selected agent's step, wait, ref, how fresh its
 // status is, and its claims: three unless ⏎ opened them all.
 func (m *Model) agentDetails(a agentLine) []string {
@@ -276,7 +396,7 @@ func (m *Model) agentDetails(a agentLine) []string {
 			rows = append(rows, m.detailRows("waits", "on "+a.st.WaitingOn)...)
 		}
 		if a.st.Ref != "" {
-			rows = append(rows, m.detailRows("ref", cmdStyle.Render(safe(status.ShortRef(a.st.Ref))))...)
+			rows = append(rows, m.detailRows("ref", codeStyle.Render(safe(status.ShortRef(a.st.Ref))))...)
 		}
 		rows = append(rows, m.detailRows("seen", mutedStyle.Render(seenWords(*a.st)))...)
 	}
