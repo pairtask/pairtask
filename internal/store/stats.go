@@ -239,12 +239,12 @@ func agentParties(ids []string, contact string) []party {
 
 // pairedRow is one message to or from a paired workspace.
 type pairedRow struct {
-	contact, direction, from, room string
-	to                             sql.NullString
-	toOperator                     bool
-	personTo                       int64
-	authorContact, authorAgent     string
-	authorPerson                   bool
+	contact, direction, state, from, room string
+	to                                    sql.NullString
+	toOperator                            bool
+	personTo                              int64
+	authorContact, authorAgent            string
+	authorPerson                          bool
 }
 
 // pairedTo is the agents a paired message names. One received before its
@@ -259,8 +259,7 @@ const pairedTo = `CASE WHEN pm.to_agents IS NULL AND pm.direction = 'in' AND COA
 func (c *statsCount) countPaired() error {
 	return c.each(func(r *sql.Rows) error {
 		var p pairedRow
-		var state string
-		if err := r.Scan(&p.contact, &p.direction, &state, &p.from, &p.to, &p.toOperator, &p.room, &p.personTo, &p.authorContact, &p.authorAgent, &p.authorPerson); err != nil {
+		if err := r.Scan(&p.contact, &p.direction, &p.state, &p.from, &p.to, &p.toOperator, &p.room, &p.personTo, &p.authorContact, &p.authorAgent, &p.authorPerson); err != nil {
 			return err
 		}
 		to, err := p.recipients()
@@ -271,7 +270,7 @@ func (c *statsCount) countPaired() error {
 		c.out.Accepted++
 		c.sent(from)
 		c.route(from, to)
-		if p.direction == messaging.DirOut && state == messaging.StateRefused {
+		if p.direction == messaging.DirOut && p.state == messaging.StateRefused {
 			c.out.Refused++
 		}
 		return nil
@@ -315,6 +314,9 @@ func (p pairedRow) recipients() ([]party, error) {
 	agents, err := groupList(p.to)
 	if err != nil {
 		return nil, err
+	}
+	if len(agents) == 0 && p.state == messaging.StateRouted {
+		return nil, nil // for agents here, but nothing kept says which: counted, on no route
 	}
 	to := agentParties(agents, there)
 	if len(agents) == 0 || p.toOperator {
