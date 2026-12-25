@@ -46,7 +46,7 @@ func (t *ChannelTransport) Publish(ctx context.Context, msg protocol.Message) er
 	// also cover a host that has stopped reading.
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
-	msg = protocol.WithDisplayOrigin(msg)
+	msg = protocol.ForModel(protocol.WithDisplayOrigin(msg))
 	content, err := json.Marshal(msg)
 	if err != nil {
 		return err

@@ -25,6 +25,7 @@ func addReplyTool(s *mcp.Server, c messagingClient) {
 				return nil, nil, errors.New("timeout_seconds must be between 1 and 30")
 			}
 			out, err := c.WaitReply(ctx, args.MessageID, args.From, time.Duration(seconds)*time.Second)
+			out.Inbox = out.Inbox.forModel()
 			return nil, out, err
 		})
 }
