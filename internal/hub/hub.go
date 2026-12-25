@@ -739,6 +739,7 @@ var operatorOnly = map[string]string{
 	protocol.TypeOperatorContact:   "contact messages are operator-only",
 	protocol.TypeOperatorFiles:     "files are the operator's",
 	protocol.TypeOperatorSpace:     "spaces are operator-only",
+	protocol.TypeOperatorStats:     "stats are operator-only",
 	protocol.TypeOperatorAttention: "do-not-disturb is set by the operator",
 }
 
