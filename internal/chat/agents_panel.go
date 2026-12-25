@@ -14,8 +14,8 @@ import (
 )
 
 // The /agents screen (#673): who waits on you, one row per agent on this
-// machine with what it is doing, and the ones not seen for two hours. Only
-// the selected agent shows its details.
+// machine with what it is doing, and the ones not seen for two hours. Each
+// connected agent shows its step. The selected agent shows the full details.
 
 const (
 	agentNameAt  = 3                           // after the dot
@@ -132,8 +132,10 @@ func agentSections(lines []agentLine) (here, gone []agentLine) {
 func (m *Model) agentsPanelRows() []string {
 	lines := m.agentLines()
 	here, gone := agentSections(lines)
-	m.panel.focus = [2]int{}                                              // set again by the section holding the selected agent
-	rows := append([]string{m.agentsTitle(), ""}, m.waitingRows(here)...) // one not seen for 2h waits on nobody now
+	m.panel.focus = [2]int{} // set again by the section holding the selected agent
+	rows := append([]string{m.agentsTitle()}, m.agentsPresenceSummary(here, gone)...)
+	rows = append(rows, "")
+	rows = append(rows, m.waitingRows(here)...) // one not seen for 2h waits on nobody now
 	rows = m.appendFocused(rows, m.hereRows(here), m.panel.selected < len(here))
 	rows = m.appendFocused(rows, m.goneRows(gone, len(here)), m.panel.selected >= len(here))
 	return append(rows, m.agentsNotes(lines)...)
@@ -150,8 +152,42 @@ func (m *Model) appendFocused(rows, section []string, focused bool) []string {
 }
 
 func (m *Model) agentsTitle() string {
-	left := titleStyle.Render("Agents") + mutedStyle.Render("   who is doing what, and who waits on you")
-	return rightAligned(left, mutedStyle.Render("Esc closes · ⏎ details"), m.pairWidth())
+	return rightAligned(titleStyle.Render("Agents"), mutedStyle.Render("Esc closes · ⏎ details"), m.pairWidth())
+}
+
+// agentsPresenceSummary names the agents connected here and the known
+// agents without a current connection here.
+func (m *Model) agentsPresenceSummary(here, gone []agentLine) []string {
+	if m.conn != Connected || !m.baseline {
+		return []string{mutedStyle.Render("Agent presence unavailable")}
+	}
+	var online, offline []string
+	for _, a := range here {
+		if a.online {
+			online = append(online, a.id)
+		} else {
+			offline = append(offline, a.id)
+		}
+	}
+	if m.agents.partial {
+		return []string{
+			m.agentPresenceRow("online shown", online),
+			mutedStyle.Render("Offline status unavailable (partial presence list)"),
+		}
+	}
+	rows := []string{m.agentPresenceRow("online", online), m.agentPresenceRow("offline here", offline)}
+	if len(gone) > 0 {
+		rows = append(rows, mutedStyle.Render(fmt.Sprintf("%d not seen for 2h+", len(gone))))
+	}
+	return rows
+}
+
+func (m *Model) agentPresenceRow(label string, ids []string) string {
+	count := titleStyle.Render(fmt.Sprintf("%d %s", len(ids), label))
+	if len(ids) == 0 {
+		return count
+	}
+	return ansi.Truncate(count+"  "+safe(strings.Join(ids, ", ")), m.pairWidth(), "…")
 }
 
 // waitingRows are the agents waiting on you, each with what it asks and
@@ -188,6 +224,7 @@ func (m *Model) hereRows(here []agentLine) []string {
 		row := m.agentRowFit(m.agentLeft(a), m.agentRight(a))
 		if i != m.panel.selected {
 			rows = append(rows, row)
+			rows = append(rows, m.agentStepPreview(a)...)
 			continue
 		}
 		m.panel.focus[0] = len(rows)
@@ -264,6 +301,15 @@ func (m *Model) agentRowFit(left, right string) string {
 		return left
 	}
 	return rightAligned(ansi.Truncate(left, room, "…"), right, m.pairWidth())
+}
+
+// agentStepPreview is one short line for a connected agent's current step.
+func (m *Model) agentStepPreview(a agentLine) []string {
+	if !a.online || a.st == nil || !a.st.Connected {
+		return nil
+	}
+	width := max(1, m.pairWidth()-len(m.detailIndent())-agentDetail)
+	return m.detailRows("step", ansi.Truncate(safe(a.st.Step), width, "…"))
 }
 
 // agentDetails are the selected agent's step, wait, ref, how fresh its
