@@ -207,6 +207,7 @@ type panel struct {
 	// follow asks the next render to scroll it into view (/agents, #673).
 	focus  [2]int
 	follow bool
+	room   viewKey // whose members show (/members)
 }
 
 // followFocus scrolls once so the focused block, as wrapped (at maps a
@@ -242,6 +243,7 @@ var panelBuilders = map[string]func(*Model) []string{
 	panelStages:      (*Model).stageRows,
 	panelClaims:      (*Model).claimRows,
 	panelRooms:       (*Model).roomRows,
+	panelMembers:     (*Model).memberRows,
 	panelPairing:     (*Model).pairPanelRows,
 	panelFind:        (*Model).discoveryRows,
 	panelUnpair:      (*Model).unpairRows,

@@ -163,7 +163,7 @@ func (m *Model) roomRows() []string {
 // roomHints are the lines under the room list: what /rooms takes, and in
 // a paired machine's tab how to post to or leave a room of its.
 func (m *Model) roomHints() []string {
-	hints := []string{mutedStyle.Render("  /rooms NAME opens a room · /rooms NAME add @a @b@machine · /rooms NAME add-person MACHINE · /rooms NAME remove @a")}
+	hints := []string{mutedStyle.Render("  /rooms NAME opens a room · /rooms NAME members · /rooms NAME add @a @b@machine · /rooms NAME add-person MACHINE · /rooms NAME remove @a")}
 	if m.conv.selected.isContact() && !m.conv.selected.agentsOnly {
 		hints = append(hints, mutedStyle.Render("  this machine's rooms you're in: /rooms post ROOM TEXT · /rooms leave ROOM"))
 	}
@@ -187,18 +187,19 @@ func roomArg(a argument) error {
 	return protocol.ValidateRoomID(fields[0])
 }
 
-const roomUsage = "usage: /rooms NAME, /rooms open NAME, /rooms add NAME @a, /rooms remove NAME @a, /rooms add-person NAME MACHINE, /rooms delete NAME, /rooms post NAME TEXT, /rooms leave NAME"
+const roomUsage = "usage: /rooms NAME, /rooms open NAME, /rooms NAME members, /rooms add NAME @a, /rooms remove NAME @a, /rooms add-person NAME MACHINE, /rooms delete NAME, /rooms post NAME TEXT, /rooms leave NAME"
 
 // roomVerbArgs is how many words each /rooms verb needs, itself included;
 // add and remove take any number of members after the room, add-person
 // and remove-person any number of machines, and leave any number of
 // your agents, none for you (#643).
-var roomVerbArgs = map[string]int{"add": 3, "remove": 3, "delete": 2, actionOpen: 2, actionAddPerson: 3, actionRemovePerson: 3, actionLeave: 2, actionPost: 3}
+var roomVerbArgs = map[string]int{"add": 3, "remove": 3, "delete": 2, actionMembers: 2, actionOpen: 2, actionAddPerson: 3, actionRemovePerson: 3, actionLeave: 2, actionPost: 3}
 
 // roomVerbUsage is how a verb's line is written, for its refusal.
 var roomVerbUsage = map[string]string{
 	"delete":           "usage: /rooms delete NAME",
 	actionOpen:         "usage: /rooms open NAME, or NAME@MACHINE for a room on a paired machine",
+	actionMembers:      "usage: /rooms NAME members, or NAME@MACHINE members for a room on a paired machine",
 	actionAddPerson:    "usage: /rooms NAME add-person MACHINE …",
 	actionRemovePerson: "usage: /rooms NAME remove-person MACHINE …",
 	actionLeave:        "usage: /rooms leave NAME [@agent …], in the tab of the machine whose room it is",
@@ -210,18 +211,19 @@ func roomVerbArg(fields []string) error {
 	if !roomVerbCount(verb, len(fields)) {
 		return errors.New(cmp.Or(roomVerbUsage[verb], "usage: /rooms "+verb+" ROOM @agent …"))
 	}
-	if verb == actionOpen {
+	if verb == actionOpen || verb == actionMembers {
 		room, _, _ := strings.Cut(fields[1], "@") // a room on a paired machine: ROOM@MACHINE (#663)
 		return protocol.ValidateRoomID(room)
 	}
 	return protocol.ValidateRoomID(fields[1])
 }
 
-// roomVerbCount: n words are enough for verb, and for delete and open
-// exactly so.
+// roomVerbCount: n words are enough for verb, and for delete, open and
+// members exactly so.
 func roomVerbCount(verb string, n int) bool {
 	want := roomVerbArgs[verb]
-	if verb == "delete" || verb == actionOpen {
+	switch verb {
+	case "delete", actionOpen, actionMembers:
 		return n == want
 	}
 	return n >= want
