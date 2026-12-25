@@ -113,3 +113,22 @@ func TestMembersRefusals(t *testing.T) {
 		}
 	}
 }
+
+// The rows follow a theme change: none keeps a style from before it.
+func TestMembersFollowTheTheme(t *testing.T) {
+	m := membersModel()
+	m.runCommand("rooms", "studio members")
+	dark := strings.Join(m.memberRows(), "\n")
+	applyTheme(lightPalette)
+	defer applyTheme(darkPalette)
+	light := strings.Join(m.memberRows(), "\n")
+	if ansi.Strip(dark) != ansi.Strip(light) {
+		t.Fatal("the theme changed the words")
+	}
+	was := strings.Split(dark, "\n")
+	for i, row := range strings.Split(light, "\n") {
+		if strings.Contains(row, "●") && row == was[i] {
+			t.Errorf("row kept the dark look: %q", ansi.Strip(row))
+		}
+	}
+}
