@@ -56,8 +56,10 @@ func noticeRefusedMessage(ctx context.Context, tx *sql.Tx, row messaging.Row, at
 // pairtask; not a copy of a post in a room here, whose sender reached the
 // room; and not the automatic follow-up of a request past its deadline.
 func tellsSender(ctx context.Context, tx *sql.Tx, row messaging.Row) (bool, error) {
-	roomCopy := row.Room != "" && len(row.To) > 0
-	if row.From == "" || row.From == messaging.SystemSender || roomCopy {
+	if row.From == "" || row.From == messaging.SystemSender {
+		return false, nil
+	}
+	if roomCopy := row.Room != "" && len(row.To) > 0; roomCopy {
 		return false, nil
 	}
 	followUp, err := deadlineFollowUp(ctx, tx, row)
