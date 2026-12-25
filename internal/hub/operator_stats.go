@@ -21,7 +21,7 @@ func (h *Hub) operatorStats(ctx context.Context, _ map[string]*Client, req opera
 	defer cancel()
 	stats, err := h.store.Stats(read, h.authority.now())
 	if read.Err() != nil && ctx.Err() == nil {
-		rerr := &routingError{protocol.ErrInternal, "too many messages in the last 24 hours to count quickly"}
+		rerr := &routingError{protocol.ErrInternal, "stats took too long to count"}
 		h.auditRejected(ctx, "stats", req, rerr)
 		return rerr.frame(id)
 	}
