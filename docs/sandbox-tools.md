@@ -114,16 +114,25 @@ Each container has its own root-owned (`0755`, `security.shifted=false`,
 selected versions in a running sandbox, without replacing the containers:
 
 ```sh
-pairtask update                    # Claude Code's stable channel; the latest Codex and CodeScene MCP
+pairtask update                    # the latest Claude Code, Codex and CodeScene MCP
 pairtask update --claude 2.1.327   # this exact version of Claude Code; the others as above
+pairtask update --claude stable    # Claude Code's stable channel, which trails its latest release
 pairtask update --rollback         # back to the clients from before; no download
 pairtask update --status           # what the last update did; changes nothing
 pairtask update --repair           # finish or revert an interrupted update
 ```
 
-The stable channel may be older than the Claude Code a release ships or
-that you installed with an exact version: a plain `pairtask update` then
-moves Claude Code back to stable, and says which version it installed.
+A plain `pairtask update` follows Claude Code's latest release, as a Claude
+Code installed on your own machine does by default, so a new model is in
+the sandbox as soon as it is published. The stable channel trails it; take
+it with `--claude stable`. A later plain update moves Claude Code back to
+the latest release. It says which version it installed and from which
+channel:
+
+```
+Updated: both containers now run claude 2.1.358, codex 0.180.0, cs-mcp 1.5.28.
+Claude Code 2.1.358 is its latest release. Its stable channel: pairtask update --claude stable
+```
 
 What it does, and what it never does:
 
