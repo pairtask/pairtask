@@ -362,7 +362,7 @@ func sentTo(m protocol.ContactMessageView) string {
 	case len(m.To) == 0 && !toPerson(m):
 		return "#" + m.Room
 	}
-	return theirNames(m.To) + " in #" + m.Room
+	return theirNames(m.To) + " · #" + m.Room
 }
 
 // agentHere: an agent on this Mac has the ID.

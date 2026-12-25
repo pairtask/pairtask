@@ -16,8 +16,8 @@ func TestRouteNamesTheRoom(t *testing.T) {
 	}{
 		"a post to a room there":      {protocol.ContactMessageView{Direction: "out", From: "helper", Room: "dev"}, "helper → #dev"},
 		"your own post there":         {protocol.ContactMessageView{Direction: "out", Room: "dev", Person: &messaging.RoomPerson{Post: true, Gen: 1}}, "You → #dev"},
-		"a copy of a post here":       {protocol.ContactMessageView{Direction: "out", From: "helper", To: []string{"builder"}, Room: "dev"}, "helper → builder in #dev"},
-		"a copy for their person":     {protocol.ContactMessageView{Direction: "out", From: "helper", Room: "dev", Person: &messaging.RoomPerson{To: true, Gen: 1}}, "helper → their operator in #dev"},
+		"a copy of a post here":       {protocol.ContactMessageView{Direction: "out", From: "helper", To: []string{"builder"}, Room: "dev"}, "helper → builder · #dev"},
+		"a copy for their person":     {protocol.ContactMessageView{Direction: "out", From: "helper", Room: "dev", Person: &messaging.RoomPerson{To: true, Gen: 1}}, "helper → their operator · #dev"},
 		"a copy from a room there":    {protocol.ContactMessageView{Direction: "in", From: "builder", LocalAgents: []string{"helper"}, Room: "dev"}, "builder → #dev"},
 		"a message to their operator": {protocol.ContactMessageView{Direction: "out", From: "helper"}, "helper → their operator"},
 	} {
