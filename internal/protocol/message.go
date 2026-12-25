@@ -158,6 +158,23 @@ func WithDisplayOrigin(msg Message) Message {
 	return msg
 }
 
+// ForModel is a delivered frame as a model reads it: without the seals its
+// adapter has already checked. A seal is about 1 KB of base64 that code
+// verifies and no model can; the verdict the adapter computed from it
+// (Verification) stays, and says who signed. Measured over one session's
+// 2,542 sealed messages, the seal was 48% of each message as received and
+// its text 17% (#745). The broker, the store and the adapter's own copies
+// keep both seals: this is the copy handed to a model, nothing else.
+func ForModel(msg Message) Message {
+	msg.Seal = ""
+	if msg.Remote != nil && msg.Remote.Origin != "" {
+		remote := *msg.Remote // never the caller's: its copy keeps the author's seal
+		remote.Origin = ""
+		msg.Remote = &remote
+	}
+	return msg
+}
+
 // DisplayOrigin renders a missing origin as unknown, never as operator or agent.
 func DisplayOrigin(origin string) string {
 	switch origin {
