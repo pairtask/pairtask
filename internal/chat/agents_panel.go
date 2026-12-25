@@ -175,6 +175,10 @@ func (m *Model) agentsPresenceSummary(here, gone []agentLine) []string {
 	if m.conn != Connected || !m.baseline {
 		return []string{mutedStyle.Render("Agent presence unavailable")}
 	}
+	return append(m.localPresenceRows(here, gone), m.agentsPairedMachines()...)
+}
+
+func (m *Model) localPresenceRows(here, gone []agentLine) []string {
 	var online, offline []string
 	for _, a := range here {
 		if a.online {
@@ -197,7 +201,7 @@ func (m *Model) agentsPresenceSummary(here, gone []agentLine) []string {
 	if len(gone) > 0 && !m.agents.partial {
 		rows = append(rows, mutedStyle.Render(fmt.Sprintf("%d not seen for 2h+", len(gone))))
 	}
-	return append(rows, m.agentsPairedMachines()...)
+	return rows
 }
 
 // agentsPairedMachines shows connection state for each paired machine.
