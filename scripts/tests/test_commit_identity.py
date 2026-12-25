@@ -34,7 +34,7 @@ class CommitIdentity(unittest.TestCase):
                               capture_output=True, text=True)
 
     def test_the_owner_and_a_merge_made_on_github_pass(self):
-        self.commit(OWNER, OWNER, "fix\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+        self.commit(OWNER, OWNER, "fix\n\nCo-authored-by: Simon Makarski <code@makarski.dev>")
         self.commit(OWNER, GITHUB)
         self.commit(("makarski", "1299674+makarski@users.noreply.github.com"), GITHUB)
         result = self.check()
@@ -54,6 +54,19 @@ class CommitIdentity(unittest.TestCase):
     def test_github_commits_but_never_writes(self):
         self.commit(GITHUB, GITHUB)
         self.assertEqual(self.check().returncode, 1)
+
+    def test_a_co_author_who_is_not_the_owner_is_refused(self):
+        for line in ("Co-authored-by: codex-1 <codex-1@users.noreply.github.com>",
+                     "CO-AUTHORED-BY: Someone <someone@example.com>", "co-authored-by : Someone <someone@example.com>",
+                     "Co-Authored-By: Claude <noreply@anthropic.com>", "Co-authored-by: nobody",
+                     "Co-authored-by: Simon Makarski <code@makarski.dev>\nCo-authored-by: x <x@example.com>",
+                     "Co-authored-by: Simon <code@makarski.dev> <x@example.com>"):
+            with self.subTest(line=line):
+                before = self.git("rev-parse", "HEAD")
+                self.commit(OWNER, OWNER, "fix\n\n" + line)
+                result = self.check(before)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("a co-author", result.stderr)
 
     def test_an_openai_address_in_the_message_is_refused(self):
         self.commit(OWNER, OWNER, "fix\n\nCo-Authored-By: Codex <codex@openai.com>")
