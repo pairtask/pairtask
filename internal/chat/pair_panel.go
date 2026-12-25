@@ -27,18 +27,6 @@ type machineState struct {
 	word  string
 }
 
-// The /pair screen's colours, the frame's classes in this build's palette
-// (#673): yellow for what needs attention, grey for not seen, teal for a
-// command to type, dim for explanations, bold names, and the nav's
-// selected-row background for the cursor.
-var (
-	attnTitle    = needStyle
-	attnStyle    = queueStyle
-	greyStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
-	cmdStyle     = codeStyle
-	selectedName = pickStyle
-)
-
 // The words a machine's state takes.
 const (
 	wordConnected = "connected"
@@ -50,14 +38,20 @@ const (
 	wordUnknown   = "unknown"
 )
 
+// The /pair and /agents screens use the chat's shared styles where they
+// draw (#673): needStyle and queueStyle for what needs attention,
+// mutedStyle for not seen and for explanations, codeStyle for a command to
+// type, and pickStyle, the sidebar's open row, for the cursor. A
+// package-level copy of one would keep the colours from before applyTheme.
+
 // stateOf is how a paired machine stands: rounds failing is "sync cut",
 // never having synced is "not seen".
 func stateOf(c protocol.PairingContactView) machineState {
 	switch {
 	case unpairedHere(c):
-		return machineState{"○", greyStyle, wordUnpaired}
+		return machineState{"○", mutedStyle, wordUnpaired}
 	case c.Summary == nil:
-		return machineState{"○", greyStyle, wordUnknown}
+		return machineState{"○", mutedStyle, wordUnknown}
 	case !c.Confirmed:
 		return machineState{"●", queueStyle, wordPending}
 	}
@@ -67,7 +61,7 @@ func stateOf(c protocol.PairingContactView) machineState {
 // whatStyle is how an item's first line reads: yellow when rounds fail.
 func (s machineState) whatStyle() lipgloss.Style {
 	if s.word == wordSyncCut {
-		return attnStyle
+		return queueStyle
 	}
 	return lipgloss.NewStyle()
 }
@@ -78,11 +72,11 @@ func syncState(s protocol.ContactSyncView) machineState {
 	case s.Live:
 		return machineState{"●", doneStyle, wordConnected}
 	case s.LastFailure != "" || s.Failures > 0:
-		return machineState{"◐", attnStyle, wordSyncCut}
+		return machineState{"◐", queueStyle, wordSyncCut}
 	case s.LastSuccess != nil:
 		return machineState{"●", doneStyle, wordIdle}
 	}
-	return machineState{"○", greyStyle, wordNotSeen}
+	return machineState{"○", mutedStyle, wordNotSeen}
 }
 
 // machineName is the one name a paired machine has here; the first four
@@ -306,7 +300,7 @@ func (m *Model) attentionRows() []string {
 	if len(items) == 0 {
 		return nil
 	}
-	rows := []string{"", attnTitle.Render(fmt.Sprintf("NEEDS ATTENTION (%d)", len(items)))}
+	rows := []string{"", needStyle.Render(fmt.Sprintf("NEEDS ATTENTION (%d)", len(items)))}
 	for i, it := range items {
 		rows = append(rows, m.pickedIf(m.attentionRow(it), i)...)
 	}
@@ -351,9 +345,9 @@ func meansAndAction(it attention, width int) []string {
 	case it.action == "":
 		return []string{means}
 	case ansi.StringWidth(means)+ansi.StringWidth(it.action)+3 <= width:
-		return []string{rightAligned(means, cmdStyle.Render(it.action), width)}
+		return []string{rightAligned(means, codeStyle.Render(it.action), width)}
 	}
-	return []string{means, "    " + cmdStyle.Render(it.action)}
+	return []string{means, "    " + codeStyle.Render(it.action)}
 }
 
 // machineTable is every paired machine, one row each, then the note on
@@ -397,7 +391,7 @@ func spaceNote(contacts []protocol.PairingContactView) []string {
 		return nil
 	}
 	return []string{"", mutedStyle.Render("\"via\" a space: the pairing lasts while that space includes both machines."),
-		cmdStyle.Render("/pair invite --repair NAME") + mutedStyle.Render(" here and ") + cmdStyle.Render("/pair redeem --repair") + mutedStyle.Render(" there make it direct.")}
+		codeStyle.Render("/pair invite --repair NAME") + mutedStyle.Render(" here and ") + codeStyle.Render("/pair redeem --repair") + mutedStyle.Render(" there make it direct.")}
 }
 
 // The table's columns: machine, owner, link, state, agents you see.
@@ -429,7 +423,7 @@ func (m *Model) pickedIf(rows []string, i int) []string {
 
 func (m *Model) picked(row string) string {
 	plain := ansi.Truncate(ansi.Strip(row), m.pairWidth(), "…")
-	return selectedName.Render(plain + strings.Repeat(" ", max(0, m.pairWidth()-ansi.StringWidth(plain))))
+	return pickStyle.Render(plain + strings.Repeat(" ", max(0, m.pairWidth()-ansi.StringWidth(plain))))
 }
 
 // padCell is s cut or padded to width cells, styles kept.
@@ -539,7 +533,7 @@ func machineDetails(c protocol.PairingContactView) []string {
 // right, each in a few words.
 func (m *Model) inviteHistoryRow() string {
 	s := m.pairing.snapshot
-	invite := mutedStyle.Render("Invite") + "  none open · " + cmdStyle.Render("/pair open")
+	invite := mutedStyle.Render("Invite") + "  none open · " + codeStyle.Render("/pair open")
 	if s != nil && s.Invitation != nil {
 		invite = mutedStyle.Render("Invite") + "  " + s.Invitation.Summary() + " · expires " + when(s.Invitation.ExpiresAt)
 		if m.panel != nil && m.panel.code != "" {
@@ -563,7 +557,7 @@ func (m *Model) historyWords(n int) string {
 	if m.panel != nil && m.panel.history {
 		verb = "hides"
 	}
-	return fmt.Sprintf("%d entries · ", n) + cmdStyle.Render("h "+verb)
+	return fmt.Sprintf("%d entries · ", n) + codeStyle.Render("h "+verb)
 }
 
 // selfShortRow is this machine: its name and its key, short.
