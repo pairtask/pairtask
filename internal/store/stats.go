@@ -105,7 +105,8 @@ func (c *statsCount) readAgents() error {
 
 // agent is an agent here's counts; the operator and pairtask have none.
 func (c *statsCount) agent(id string) *protocol.StatsAgent {
-	if id == "" || id == protocol.OperatorID || id == protocol.SystemSenderID {
+	switch id {
+	case "", protocol.OperatorID, protocol.SystemSenderID:
 		return &protocol.StatsAgent{}
 	}
 	if c.agents[id] == nil {
@@ -255,22 +256,23 @@ func (p pairedRow) sender() party {
 	return agentParty(p.authorAgent, cmp.Or(p.authorContact, p.contact))
 }
 
-// copied: an inbound copy of a post in a room there.
-func (p pairedRow) copied() bool { return p.to.Valid || p.personTo != 0 }
+// copied: a copy of a post in a room there, which names who here it is for.
+func (p pairedRow) copied() bool {
+	if p.room == "" {
+		return false
+	}
+	return p.to.Valid || p.personTo != 0
+}
 
 // recipients are who it was for: a room, by the side that hosts it, or the
 // agents and operator it names.
 func (p pairedRow) recipients() ([]party, error) {
-	out := p.direction == messaging.DirOut
-	if p.room != "" {
-		if out || p.copied() {
-			return []party{{protocol.PartyRoom, p.room, p.contact}}, nil
-		}
-		return []party{{kind: protocol.PartyRoom, id: p.room}}, nil // a guest's post in a room here
-	}
 	there := ""
-	if out {
-		there = p.contact
+	if p.direction == messaging.DirOut || p.copied() {
+		there = p.contact // else it was for this side: a guest's post in a room here, or a message to those here
+	}
+	if p.room != "" {
+		return []party{{protocol.PartyRoom, p.room, there}}, nil
 	}
 	agents, err := groupList(p.to)
 	if err != nil {

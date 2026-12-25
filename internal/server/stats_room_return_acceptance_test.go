@@ -17,11 +17,15 @@ func TestOperatorStatsCountsOwnHostedRoomPostOnlyOnceWhenACopyReturns(t *testing
 	})
 	nextMessage(local)
 	copy := mcpMessage(t, reader)
-	if copy.Remote == nil || copy.Remote.Route == nil || copy.Remote.Route.Author == nil {
+	if copy.Remote == nil || copy.Remote.Route == nil {
+		t.Fatalf("no route in returned copy: %+v", copy.Remote)
+	}
+	author := copy.Remote.Route.Author
+	if author == nil {
 		t.Fatalf("no room author in returned copy: %+v", copy.Remote)
 	}
-	operatorEqual(t, "copy author is on this workspace", copy.Remote.Route.Author.Contact, host.key)
-	operatorEqual(t, "copy author is writer", copy.Remote.Route.Author.Agent, "writer")
+	operatorEqual(t, "copy author is on this workspace", author.Contact, host.key)
+	operatorEqual(t, "copy author is writer", author.Agent, "writer")
 
 	stats := readOperatorStats(t, sessionOpen(guest.f.operatorFixture))
 	operatorEqual(t, "one accepted post", stats.Accepted, 1)

@@ -45,7 +45,7 @@ func (m *Model) statsCommand(argument) tea.Cmd {
 // statsResult keeps the counts for the screen that asked for them; one
 // closed meanwhile stays closed, and one opened since waits for its own.
 func (m *Model) statsResult(req pendingRequest, resp protocol.Message) tea.Cmd {
-	if m.panel == nil || m.panel.kind != panelStats || !req.is(kindStats, m.panel.id) {
+	if m.panel == nil || !req.is(m.panel.kind, m.panel.id) {
 		return nil
 	}
 	if resp.Type == protocol.TypeOperatorStatsResult && resp.Stats != nil {
