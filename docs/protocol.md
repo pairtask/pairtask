@@ -660,11 +660,11 @@ room's host sends its members.
 
 An agent that a paired workspace no longer lists in one of its rooms is told
 too, in the same way and within the same bound, but only while it is shared with
-that workspace: it left, was removed, or the room was deleted. A post to a room
-there that doesn't list the sender is still queued; its accepted `ack` carries
-`room_unlisted: true`, and the `send` tool's result a `room_advisory`. A
-workspace whose pairtask doesn't tell memberships (peer messaging before version
-19) gets neither. Only the broker sets `room_unlisted`.
+that workspace: it left, was removed, or the room was deleted. A post or an
+answer to a room there that doesn't list the sender is still queued; its
+accepted `ack` carries `room_unlisted: true`, and the `send` tool's result a
+`room_advisory`. A workspace whose pairtask doesn't tell memberships (peer
+messaging before version 19) gets neither. Only the broker sets `room_unlisted`.
 
 ## Paired request deadlines (v35)
 
