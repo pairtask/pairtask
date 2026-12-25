@@ -160,16 +160,15 @@ const localGroup = `CASE WHEN m.recipient != '*' AND mm.origin = 'operator' THEN
 // to a paired workspace has a row here too, which countPaired counts.
 func (c *statsCount) countLocal() error {
 	return c.each(func(r *sql.Rows) error {
-		var sender, recipient, room string
-		var group sql.NullString
-		if err := r.Scan(&sender, &recipient, &room, &group); err != nil {
+		var l localRow
+		if err := r.Scan(&l.sender, &l.recipient, &l.room, &l.group); err != nil {
 			return err
 		}
-		to, err := localParties(recipient, room, group)
+		to, err := l.recipients()
 		if err != nil {
 			return err
 		}
-		from := agentParty(sender, "")
+		from := agentParty(l.sender, "")
 		c.out.Accepted++
 		c.sent(from)
 		c.route(from, to)
@@ -180,20 +179,26 @@ WHERE m.ts > ? AND m.ts <= ? AND m.sender != 'pairtask' AND mm.remote_contact IS
 		c.since, c.until)
 }
 
-// localParties are who a message kept here was for.
-func localParties(recipient, room string, group sql.NullString) ([]party, error) {
-	if recipient == protocol.Broadcast {
-		if room != "" {
-			return []party{{kind: protocol.PartyRoom, id: room}}, nil
+// localRow is one message between parties here.
+type localRow struct {
+	sender, recipient, room string
+	group                   sql.NullString
+}
+
+// recipients are who it was for: a room, everyone, or the agents it names.
+func (l localRow) recipients() ([]party, error) {
+	if l.recipient == protocol.Broadcast {
+		if l.room != "" {
+			return []party{{kind: protocol.PartyRoom, id: l.room}}, nil
 		}
 		return []party{{kind: protocol.PartyEveryone}}, nil
 	}
-	members, err := groupList(group)
+	members, err := groupList(l.group)
 	if err != nil {
 		return nil, err
 	}
 	if len(members) == 0 {
-		members = []string{recipient}
+		members = []string{l.recipient}
 	}
 	return agentParties(members, ""), nil
 }
