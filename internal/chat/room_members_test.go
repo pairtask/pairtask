@@ -1,0 +1,115 @@
+package chat
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/pairtask/pairtask/internal/protocol"
+)
+
+// membersModel is hostedModel, connected, whose room "studio" here has an
+// agent online, one offline, and an agent and a person of the machine home.
+func membersModel() *Model {
+	m := hostedModel()
+	m.conn = Connected
+	m.agents.list = []protocol.AgentPresence{{AgentID: "alpha"}}
+	for i := range m.rooms {
+		if m.rooms[i].ID == "studio" {
+			m.rooms[i] = protocol.RoomInfo{ID: "studio", Members: []string{"alpha", "worker"}, MembersTotal: 2,
+				RemoteMembers: []protocol.RoomRemoteMember{{Agent: "builder", Contact: homeKey, Workspace: "home"}}, RemoteMembersTotal: 1,
+				People: []protocol.RoomPerson{{Contact: homeKey, Workspace: "home", PersonName: "Sam Lee"}}, PeopleTotal: 1}
+		}
+	}
+	m.refreshDirectory()
+	return m
+}
+
+func membersShown(t *testing.T, m *Model) string {
+	t.Helper()
+	if m.panel == nil || m.panel.kind != panelMembers {
+		t.Fatalf("no member list: %+v, status %q", m.panel, m.status)
+	}
+	return ansi.Strip(strings.Join(m.memberRows(), "\n"))
+}
+
+// rowHas: one row holds all the words.
+func rowHas(t *testing.T, shown string, words ...string) {
+	t.Helper()
+	if !slices.ContainsFunc(strings.Split(shown, "\n"), func(row string) bool {
+		return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(row, w) })
+	}) {
+		t.Errorf("no row with %q in:\n%s", words, shown)
+	}
+}
+
+func TestMembersListsEveryoneInTheRoomsTab(t *testing.T) {
+	m := membersModel()
+	m.selectView(roomKey("studio"))
+	m.runCommand("members", "")
+	shown := membersShown(t, m)
+	rowHas(t, shown, "Members of #studio", "5 members")
+	rowHas(t, shown, "●", "alpha", "online")
+	rowHas(t, shown, "○", "worker", "offline")
+	rowHas(t, shown, "you", "host")
+	rowHas(t, shown, "builder", "home")
+	rowHas(t, shown, "Sam Lee", "home")
+}
+
+func TestRoomsNameMembersWorksFromAnywhere(t *testing.T) {
+	m := membersModel()
+	m.selectView(viewKey{})
+	m.runCommand("rooms", "studio members")
+	rowHas(t, membersShown(t, m), "Members of #studio")
+	if m.conv.selected != (viewKey{}) {
+		t.Errorf("looking at a room's members opened %+v", m.conv.selected)
+	}
+}
+
+// A partial list of who is connected can't say that someone is offline.
+func TestMembersNeverGuessesOffline(t *testing.T) {
+	m := membersModel()
+	m.agents.partial = true
+	m.runCommand("rooms", "studio members")
+	shown := membersShown(t, m)
+	rowHas(t, shown, "worker", "unknown")
+	rowHas(t, shown, "alpha", "online")
+}
+
+func TestMembersOfARoomOnAnotherMachine(t *testing.T) {
+	m := membersModel()
+	hostedWithAgents(t, m, `[{"room":"studio","gen":1}]`, teamMembers)
+	m.runCommand("rooms", "studio@home members")
+	shown := membersShown(t, m)
+	rowHas(t, shown, "Members of #studio · home")
+	rowHas(t, shown, "alpha", "online")
+	rowHas(t, shown, "you")
+	rowHas(t, shown, "host doesn't tell who else")
+	if strings.Contains(shown, "builder") {
+		t.Error("the room of the same name here was shown")
+	}
+	m.panel = nil
+	m.selectView(m.listedTab(homeKey, "studio"))
+	m.runCommand("members", "")
+	rowHas(t, membersShown(t, m), "Members of #studio · home")
+}
+
+// Looking never makes a room, and /members alone needs a room's tab.
+func TestMembersRefusals(t *testing.T) {
+	for _, tc := range []struct{ command, arg, want string }{
+		{"members", "", "works in a room's tab"},
+		{"rooms", "nowhere members", "no room #nowhere here"},
+		{"rooms", "nowhere@home members", "nowhere"},
+	} {
+		m := membersModel()
+		m.selectView(viewKey{})
+		if cmd := m.runCommand(argument(tc.command), argument(tc.arg)); cmd != nil {
+			t.Errorf("/%s %s sent a request", tc.command, tc.arg)
+		}
+		if m.panel != nil || !strings.Contains(m.status, tc.want) {
+			t.Errorf("/%s %s: panel %+v, status %q", tc.command, tc.arg, m.panel, m.status)
+		}
+	}
+}
