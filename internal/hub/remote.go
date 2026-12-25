@@ -371,11 +371,26 @@ func (h *Hub) sendRemote(ctx context.Context, clients map[string]*Client, in Inb
 	}
 	if out.AckRequested {
 		h.enqueue(clients, in.From, protocol.Message{Type: protocol.TypeAck, MessageID: out.MessageID, Stage: protocol.StageAccepted,
-			Seq: out.Seq, Durable: out.Durable, Repeated: out.Repeated, ReviewAdvisories: result.Advisories, ContactHeld: h.heldFor(ctx, route.contact)})
+			Seq: out.Seq, Durable: out.Durable, Repeated: out.Repeated, ReviewAdvisories: result.Advisories, ContactHeld: h.heldFor(ctx, route.contact),
+			RoomUnlisted: h.roomUnlisted(ctx, route.contact, out)})
 	}
 	h.SyncMessages(route.contact)
 	h.MessagesChanged(route.contact)
 	return nil
+}
+
+// roomUnlisted: msg posts to a room of contact's that, as last told,
+// doesn't list its sender (#748). Advice on the accepted stage: the post is
+// queued either way, and the host decides.
+func (h *Hub) roomUnlisted(ctx context.Context, contact string, msg protocol.Message) bool {
+	if msg.Room == "" || msg.InReplyTo != "" {
+		return false
+	}
+	unlisted, err := h.store.RoomUnlisted(ctx, contact, msg.Room, msg.From)
+	if err != nil {
+		h.log.Warn("room membership unreadable", "err", err)
+	}
+	return unlisted
 }
 
 // payloadText is a {"text": …} payload's text.
