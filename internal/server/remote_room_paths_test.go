@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,8 +33,15 @@ func mcpAgent(t *testing.T, socket, id string) *mcp.ClientSession {
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, clientT, nil)
 	operatorNoError(t, err)
 	t.Cleanup(func() { cs.Close() })
+	mcpAdapters.Store(cs, c)
+	t.Cleanup(func() { mcpAdapters.Delete(cs) })
 	return cs
 }
+
+// mcpAdapters maps an MCP session of mcpAgent to the adapter behind it.
+// These tests check seals, which the adapter keeps and a tool's result,
+// the copy a model reads, leaves out (#745).
+var mcpAdapters sync.Map
 
 // mcpTool calls a tool and returns its structured result.
 func mcpTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) map[string]any {
@@ -51,16 +59,17 @@ func mcpTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]a
 	return out
 }
 
-// mcpMessage waits for the next message frame the agent gets.
+// mcpMessage waits for the next message frame the agent's adapter gets:
+// its own copy, seals included, from the inbox the tools read.
 func mcpMessage(t *testing.T, cs *mcp.ClientSession) protocol.Message {
 	t.Helper()
+	adapter, _ := mcpAdapters.Load(cs)
+	c := adapter.(*bridge.Client)
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		out := mcpTool(t, cs, "wait", map[string]any{"timeout_seconds": 1, "limit": 20})
-		data, _ := json.Marshal(out["messages"])
-		var frames []protocol.Message
-		operatorNoError(t, json.Unmarshal(data, &frames))
-		for _, f := range frames {
+		out, err := c.Receive(context.Background(), 20, time.Second)
+		operatorNoError(t, err)
+		for _, f := range out.Messages {
 			if f.Type == protocol.TypeMsg {
 				return f
 			}
