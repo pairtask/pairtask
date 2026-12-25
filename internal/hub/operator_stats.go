@@ -3,16 +3,28 @@ package hub
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/store"
 )
 
+// statsBudget bounds the counting: messages wait while the broker counts,
+// so a workspace too busy to count in time gets no stats, not a stall.
+const statsBudget = time.Second
+
 // operatorStats answers what went through this broker in the last day and
 // what waits now. It reads only, and is audited like any operator read.
 func (h *Hub) operatorStats(ctx context.Context, _ map[string]*Client, req operatorRequest) protocol.Message {
 	id := req.msg.MessageID
-	stats, err := h.store.Stats(ctx, h.authority.now())
+	read, cancel := context.WithTimeout(ctx, statsBudget)
+	defer cancel()
+	stats, err := h.store.Stats(read, h.authority.now())
+	if read.Err() != nil && ctx.Err() == nil {
+		rerr := &routingError{protocol.ErrInternal, "too many messages in the last 24 hours to count quickly"}
+		h.auditRejected(ctx, "stats", req, rerr)
+		return rerr.frame(id)
+	}
 	if err != nil {
 		rerr := h.inboxError("stats", err)
 		h.auditRejected(ctx, "stats", req, rerr)

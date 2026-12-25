@@ -138,8 +138,21 @@ const ownOut = `pm.direction = 'out' AND pm.state != 'not_sent' AND COALESCE(pm.
     AND NOT EXISTS (SELECT 1 FROM peer_messages o WHERE o.contact = pm.contact AND o.pairing_epoch = pm.pairing_epoch
         AND o.direction = 'out' AND o.message_id = pm.local_id AND o.cursor != pm.cursor)`
 
+// keptIn is an inbound row this side accepted: one it refused stays only so
+// the refusal is answered again (#302), and a post from here that its
+// room's host copies back to another agent here was counted as it left.
+const keptIn = `pm.direction = 'in' AND pm.state != 'refused' AND COALESCE(pm.from_agent, '') != 'pairtask'
+    AND (COALESCE(pr.author_contact, '') = '' OR pr.author_contact != COALESCE((SELECT fingerprint FROM peer_identity WHERE id = 1), ''))`
+
 const pairedRoom = `LEFT JOIN peer_message_rooms pr ON pr.contact = pm.contact AND pr.pairing_epoch = pm.pairing_epoch
     AND pr.direction = pm.direction AND pr.message_id = pm.message_id`
+
+// localGroup is the agents a message kept here names, as groupColumn has
+// them, without the imports: those are counted as paired messages.
+const localGroup = `CASE WHEN m.recipient != '*' AND mm.origin = 'operator' THEN
+    COALESCE((SELECT o.members FROM operator_requests o WHERE o.message_id = mm.message_id AND o.scope_kind = 'group'),
+        CASE WHEN m.recipient = 'group:' || mm.message_id THEN
+            (SELECT json_group_array(agent_id) FROM (SELECT r.agent_id FROM message_receipts r WHERE r.message_id = mm.message_id ORDER BY r.agent_id)) END) END`
 
 // countLocal counts the messages between parties here. An agent's message
 // to a paired workspace has a row here too, which countPaired counts.
@@ -159,7 +172,7 @@ func (c *statsCount) countLocal() error {
 		c.sent(from)
 		c.route(from, to)
 		return nil
-	}, `SELECT m.sender, m.recipient, COALESCE(mm.room, ''), `+groupColumn+` FROM messages m JOIN message_metadata mm ON mm.seq = m.seq
+	}, `SELECT m.sender, m.recipient, COALESCE(mm.room, ''), `+localGroup+` FROM messages m JOIN message_metadata mm ON mm.seq = m.seq
 WHERE m.ts > ? AND m.ts <= ? AND m.sender != 'pairtask' AND mm.remote_contact IS NULL
     AND NOT EXISTS (SELECT 1 FROM peer_messages pm `+pairedRoom+` WHERE pm.local_id = mm.message_id AND COALESCE(pm.from_agent, '') != '' AND `+ownOut+`)`,
 		c.since, c.until)
@@ -225,7 +238,7 @@ func (c *statsCount) countPaired() error {
 	}, `SELECT pm.contact, pm.direction, pm.state, COALESCE(pm.from_agent, ''), pm.to_agents, pm.to_operator, COALESCE(pr.room, ''), COALESCE(pr.person_to, 0),
     COALESCE(pr.author_contact, ''), COALESCE(pr.author_agent, ''), COALESCE(pr.author_person, 0)
 FROM peer_messages pm `+pairedRoom+`
-WHERE pm.stored_at > ? AND pm.stored_at <= ? AND (pm.direction = 'in' AND COALESCE(pm.from_agent, '') != 'pairtask' OR `+ownOut+`)`,
+WHERE pm.stored_at > ? AND pm.stored_at <= ? AND (`+keptIn+` OR `+ownOut+`)`,
 		msgStamp(c.since), msgStamp(c.until))
 }
 
@@ -269,7 +282,7 @@ func (p pairedRow) recipients() ([]party, error) {
 	return to, nil
 }
 
-// countReceived counts the copies each agent's adapter first got in the
+// countReceived counts the durable copies each agent's adapter first got in the
 // window, once each however often one was replayed, and their payloads.
 func (c *statsCount) countReceived() error {
 	return c.each(func(r *sql.Rows) error {
@@ -286,7 +299,8 @@ func (c *statsCount) countReceived() error {
 		return nil
 	}, `SELECT r.agent_id, COUNT(*), COUNT(mm.archived_at), COALESCE(SUM(CASE WHEN mm.archived_at IS NULL THEN length(CAST(m.payload AS BLOB)) END), 0)
 FROM message_receipts r JOIN message_metadata mm ON mm.message_id = r.message_id JOIN messages m ON m.seq = mm.seq
-WHERE r.adapter_received_at > ? AND r.adapter_received_at <= ? AND r.agent_id != 'operator' GROUP BY r.agent_id`, c.since, c.until)
+WHERE r.adapter_received_at > ? AND r.adapter_received_at <= ? AND r.agent_id != 'operator'
+    AND (mm.archived_at IS NOT NULL OR EXISTS (SELECT 1 FROM durable_inbox i WHERE i.message_id = r.message_id AND i.agent_id = r.agent_id)) GROUP BY r.agent_id`, c.since, c.until)
 }
 
 func (c *statsCount) countAcked() error {
