@@ -1073,6 +1073,7 @@ verifies.
   An unsigned send still passes. The broker keeps the seal on the frame and in `message_metadata.seal`, so replays carry it.
 - **Agents' own sends** carrying `seal` or `verification` are refused: agents don't sign in this phase. All agents share one Unix user, so an agent key would be readable by every agent.
 - **The welcome** gives a v29 agent the `signing_roots`: this workspace's key, once it has one, and the person keys its operator registered.
+- **What a model reads** has no seal. Once the bridge has computed the verdict, the copy of a frame it hands to a model leaves out `seal` and, on a room copy, the author's own seal in `remote.origin`: by a host's push (a Claude channel notification, a Codex turn) and in the results of `receive`, `wait`, `wait_reply` and `wait_delegated`. A seal is about 1 KB of base64 that code checks and no model can; `verification` says who signed. The broker, the store, the bridge's own inbox and the delegated read between a parent and its child keep both seals.
 - **`verification`** is the recipient's own verdict, and senders can't set it. The bridge computes it for every `msg` frame from a v29 broker:
   - `unsigned` without a seal;
   - otherwise the seal is verified against the welcome's roots, then the frame is checked against the header: same ID, sender and text; addressed to this agent or `*`; same room.
