@@ -20,6 +20,7 @@ func polishedStatusHarness(t *testing.T, truncated bool) *chatHarness {
 	alice, beta := agentStatusDeclaration("active"), agentStatusDeclaration("waiting")
 	alice.Ref = polishedStatusRef
 	beta.AgentID, beta.SessionID, beta.Ref = "beta", "session-beta", "PR #138 / verify-status-surfaces"
+	beta.Step = "reviewing the status panel"
 	response := agentStatusSnapshot(1, alice, beta)
 	response.Snapshot.Agents = append(response.Snapshot.Agents,
 		protocol.AgentPresence{AgentID: "beta", SessionID: "session-beta", ProtocolVersion: protocol.Version},
@@ -59,6 +60,13 @@ func TestStatusPolishAcceptanceTruncatedAbsenceDoesNotInventMissingDeclaration(t
 	if strings.Contains(panel, "no status declared") {
 		t.Fatal("truncated absence presented as no declaration")
 	}
+}
+
+func TestStatusPolishAcceptanceShowsCurrentStepsOnOpen(t *testing.T) {
+	h := polishedStatusHarness(t, false)
+	panel := ansi.Strip(h.m.View().Content)
+	v3Contains(t, panel, "acceptance tests")
+	v3Contains(t, panel, "reviewing the status panel")
 }
 
 // Only the selected agent opens, right under its row; ↓ moves the

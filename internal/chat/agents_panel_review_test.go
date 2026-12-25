@@ -80,3 +80,36 @@ func TestAgentsReviewForgottenDeclaration(t *testing.T) {
 		t.Error("ignored recent activity")
 	}
 }
+
+func TestAgentsReviewSummarizesPresenceAboveStatusRows(t *testing.T) {
+	m := reviewAgentsModel(120)
+	m.baseline, m.conn = true, Connected
+	m.agents.list = []protocol.AgentPresence{{AgentID: "present"}}
+	m.statuses.byAgent["away"] = protocol.AgentStatus{AgentID: "away", DeclaredAt: time.Now()}
+	m.statuses.byAgent["old"] = protocol.AgentStatus{AgentID: "old", DeclaredAt: time.Now().Add(-3 * time.Hour)}
+
+	panel := ansi.Strip(strings.Join(m.agentsPanelRows(), "\n"))
+	summary, _, _ := strings.Cut(panel, "ON THIS MACHINE")
+	for _, text := range []string{"1 online", "present", "1 offline here", "away", "1 not seen"} {
+		if !strings.Contains(summary, text) {
+			t.Errorf("summary is missing %q in %q", text, summary)
+		}
+	}
+}
+
+func TestAgentsReviewPartialPresenceKeepsUnlistedAgentsUnknown(t *testing.T) {
+	m := reviewAgentsModel(120)
+	m.baseline, m.conn = true, Connected
+	m.agents.list = []protocol.AgentPresence{{AgentID: "present"}}
+	m.agents.total, m.agents.partial = 2, true
+	m.statuses.byAgent["unlisted"] = protocol.AgentStatus{AgentID: "unlisted", DeclaredAt: time.Now()}
+
+	panel := ansi.Strip(strings.Join(m.agentsPanelRows(), "\n"))
+	summary, _, _ := strings.Cut(panel, "ON THIS MACHINE")
+	if !strings.Contains(summary, "partial presence list") {
+		t.Errorf("summary does not explain partial presence in %q", summary)
+	}
+	if strings.Contains(summary, "offline here") || strings.Contains(summary, "unlisted") {
+		t.Errorf("summary treated incomplete presence as offline in %q", summary)
+	}
+}
