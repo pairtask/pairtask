@@ -108,8 +108,10 @@ func (m *Model) pairedNow(k viewKey) (protocol.PairingContactView, bool) {
 // pairing is still the tab's, no other membership of yours is listed, and
 // the part of the listing that would hold it is missing or cut.
 func (m *Model) leftOut(k viewKey) bool {
-	c, paired := m.pairedNow(k)
-	if !paired || c.PairingEpoch != k.hostEpoch || m.hostedTab(k.contact, k.room).isHosted() {
+	if c, paired := m.pairedNow(k); !paired || c.PairingEpoch != k.hostEpoch {
+		return false
+	}
+	if m.hostedTab(k.contact, k.room).isHosted() {
 		return false
 	}
 	list := m.hosted[k.contact]
