@@ -75,8 +75,14 @@ func TestAgentsLookLeavesOutZeroCounts(t *testing.T) {
 func TestAgentsLookCutsTheCountsFromTheRight(t *testing.T) {
 	m := lookModel(40)
 	got := ansi.Strip(lastMachineRow(m))
-	if !strings.HasPrefix(got, "+2 more connected") || !strings.HasSuffix(got, "…") || ansi.StringWidth(got) > m.pairWidth() {
-		t.Errorf("counts at 40 columns are %q (at most %d wide)", got, m.pairWidth())
+	if !strings.HasPrefix(got, "+2 more connected") {
+		t.Errorf("counts at 40 columns lost the first count: %q", got)
+	}
+	if !strings.HasSuffix(got, "…") {
+		t.Errorf("counts at 40 columns need an ellipsis: %q", got)
+	}
+	if ansi.StringWidth(got) > m.pairWidth() {
+		t.Errorf("counts at 40 columns exceed %d cells: %q", m.pairWidth(), got)
 	}
 }
 
@@ -112,5 +118,21 @@ func checkOneSelectedRow(t *testing.T, rows []string, sel string) {
 	}
 	if ansi.StringWidth(picked[0]) != 100 {
 		t.Errorf("the selected row is %d columns wide, want the panel's 100", ansi.StringWidth(picked[0]))
+	}
+}
+
+// A blank line parts this machine's agents from the other machines, and
+// there is none when no machine is paired.
+func TestAgentsLookSeparatesTheOtherMachines(t *testing.T) {
+	m := lookModel(110)
+	here, gone := agentSections(m.agentLines())
+	local := len(m.localPresenceRows(here, gone))
+	rows := m.agentsPresenceSummary(here, gone)
+	if rows[local] != "" {
+		t.Errorf("no blank line before the machines: %q", rows)
+	}
+	m.pairing.snapshot = nil
+	if alone := m.agentsPresenceSummary(here, gone); len(alone) != local {
+		t.Errorf("rows after the agents here with no machine paired: %q", alone[local:])
 	}
 }
