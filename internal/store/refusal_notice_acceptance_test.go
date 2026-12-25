@@ -110,26 +110,22 @@ func TestRefusalNoticeAcceptanceReplayStagesExactlyOneNotice(t *testing.T) {
 	pairEqual(t, result.Msg.To, "sender")
 }
 
-func TestRefusalNoticeAcceptanceOperatorAndOrdinaryRequestsDoNotCreateAgentNotices(t *testing.T) {
-	for _, operator := range []bool{false, true} {
-		t.Run(fmt.Sprint(operator), func(t *testing.T) {
-			f := workspaceStore(t)
-			if operator {
-				m := remoteAsk("operator-review")
-				_, err := f.db.PeerMessages().Queue(context.Background(), messaging.Outgoing{Contact: f.key, ID: m.ID, Text: m.Text, To: m.To, Review: m.Review, Now: messageAt})
-				pairOK(t, err)
-				pairOK(t, f.db.PeerMessages().Refused(context.Background(), f.key, messaging.Refused{ID: m.ID, Refusal: messaging.Refuse(messaging.ReasonNotShared)}))
-			} else {
-				w := f.request("ordinary")
-				_, err := f.db.QueueWorkspaceSend(context.Background(), w)
-				pairOK(t, err)
-				pairOK(t, f.db.PeerMessages().Refused(context.Background(), f.key, messaging.Refused{ID: "ordinary", Refusal: messaging.Refuse(messaging.ReasonNotShared)}))
-			}
-			imports, err := f.db.PendingImports(context.Background(), 100)
-			pairOK(t, err)
-			pairEqual(t, len(imports), 0)
-		})
+// The operator's own request tells no agent. An agent's ordinary message
+// does (#748): see refused_message_notices_test.go.
+func TestRefusalNoticeAcceptanceOperatorRequestsDoNotCreateAgentNotices(t *testing.T) {
+	f := workspaceStore(t)
+	m := remoteAsk("operator-review")
+	for _, o := range []messaging.Outgoing{
+		{Contact: f.key, ID: m.ID, Text: m.Text, To: m.To, Review: m.Review, Now: messageAt},
+		{Contact: f.key, ID: "operator-message", Text: "hello", To: m.To, Now: messageAt},
+	} {
+		_, err := f.db.PeerMessages().Queue(context.Background(), o)
+		pairOK(t, err)
+		pairOK(t, f.db.PeerMessages().Refused(context.Background(), f.key, messaging.Refused{ID: o.ID, Refusal: messaging.Refuse(messaging.ReasonNotShared)}))
 	}
+	imports, err := f.db.PendingImports(context.Background(), 100)
+	pairOK(t, err)
+	pairEqual(t, len(imports), 0)
 }
 
 func TestRefusalNoticeAcceptanceOtherReasonDoesNotOfferUnrelatedGrantFix(t *testing.T) {
