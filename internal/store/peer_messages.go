@@ -640,26 +640,41 @@ func (p *PeerMessages) Refused(ctx context.Context, contact string, refused mess
 		state = messaging.StateRefused
 	}
 	return p.inTx(ctx, contact, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE peer_messages SET state = ?3, class = ?4, reason = ?5
-WHERE `+currentOutbound+` AND state = 'queued'`, contact, id, state, r.Class, r.Reason); err != nil {
+		res, err := tx.ExecContext(ctx, `UPDATE peer_messages SET state = ?3, class = ?4, reason = ?5
+WHERE `+currentOutbound+` AND state = 'queued'`, contact, id, state, r.Class, r.Reason)
+		if err != nil || state != messaging.StateRefused {
 			return err
 		}
-		if state != messaging.StateRefused {
-			return nil
+		changed, err := res.RowsAffected()
+		if err != nil {
+			return err
 		}
-		return settleCurrentRefusal(ctx, tx, contact, refused)
+		return settleCurrentRefusal(ctx, tx, contact, settledRefusal{refused, changed > 0})
 	})
 }
 
-// settleCurrentRefusal ends a review request refused for good, and tells the
-// agent that sent it (#302); a held one waits. An ID the contact's current
-// pairing doesn't hold refuses nothing (#276).
-func settleCurrentRefusal(ctx context.Context, tx *sql.Tx, contact string, refused messaging.Refused) error {
-	_, found, err := messageRow(ctx, tx, messageKey{contact, messaging.DirOut, refused.ID})
-	if err != nil || !found {
+// settledRefusal is a terminal refusal; ended when it ended the message
+// now, and not a repeat of it or one of a message already settled.
+type settledRefusal struct {
+	messaging.Refused
+	ended bool
+}
+
+// settleCurrentRefusal tells the agent whose message was refused for good:
+// a review request ends as well (#302), and a held one waits; any other
+// message is told once (#748). An ID the contact's current pairing doesn't
+// hold refuses nothing (#276).
+func settleCurrentRefusal(ctx context.Context, tx *sql.Tx, contact string, refused settledRefusal) error {
+	row, found, err := messageRow(ctx, tx, messageKey{contact, messaging.DirOut, refused.ID})
+	switch {
+	case err != nil || !found:
 		return err
+	case row.Review != nil:
+		return settleRefusedAsk(ctx, tx, contact, refused.Refused)
+	case !refused.ended:
+		return nil
 	}
-	return settleRefusedAsk(ctx, tx, contact, refused)
+	return noticeRefusedMessage(ctx, tx, row.Row, time.Now())
 }
 
 // PeerRead records the peer's Read of one of this side's messages to it,
