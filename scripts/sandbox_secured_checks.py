@@ -205,4 +205,5 @@ def verify(args, directory, project):
     check_persistence(deployment)
     sandbox_installed_checks.verify(deployment)
     sandbox_broker_checks.verify(deployment)
+    sandbox_broker_checks.check_history_upgrade(deployment)
     print("PASS: isolated runtimes, private persistent state, shared broker, read-only status, stop/start and secured replacement.")
