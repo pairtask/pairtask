@@ -1,25 +1,69 @@
 package protocol
 
-import "time"
+import (
+	"errors"
+	"slices"
+	"time"
+)
 
 // What went through this workspace's broker lately, and what waits now
 // (/stats). Counts and sizes of messages the broker keeps, never their
 // text; read when asked, stored nowhere, sent to no one else.
 const (
-	TypeOperatorStats       = "operator_stats"        // operator → broker, operator-only: takes no fields
+	TypeOperatorStats       = "operator_stats"        // operator → broker, operator-only: stats_request, or none
 	TypeOperatorStatsResult = "operator_stats_result" // broker → operator: stats
 
 	// CapabilityStats: the broker answers operator_stats.
 	CapabilityStats = "stats"
 
-	// StatsWindow is how far back the counts go, by the broker's clock.
+	// StatsWindow is how far back the counts go unless the request says
+	// otherwise, by the broker's clock.
 	StatsWindow = 24 * time.Hour
 
 	// At most this many of each are listed, the busiest first; the totals
-	// say how many there are.
-	StatsRoutesListed = 10
-	StatsAgentsListed = 32
+	// say how many there are. A request may ask for more routes.
+	StatsRoutesListed       = 10
+	StatsRoutesMax          = 200
+	StatsDestinationsListed = 200
+	StatsAgentsListed       = 32
+
+	// ErrStatsTimeout: the range holds more than the broker counts in the
+	// time it takes for it. It never answers with a part of the counts.
+	ErrStatsTimeout = "stats_timeout"
 )
+
+// StatsDays are the ranges a request may ask for.
+var StatsDays = []int{1, 7, 30}
+
+// StatsRequest is what operator_stats may ask for; the zero value is the
+// last day with StatsRoutesListed routes.
+type StatsRequest struct {
+	Days   int `json:"days,omitempty"`
+	Routes int `json:"routes,omitempty"`
+}
+
+var errStatsRequest = errors.New("stats_request takes days 1, 7 or 30, and routes from 1 to 200")
+
+// Resolve is the request with its defaults filled in.
+func (r *StatsRequest) Resolve() (StatsRequest, error) {
+	out := StatsRequest{Days: 1, Routes: StatsRoutesListed}
+	if r == nil {
+		return out, nil
+	}
+	if r.Days != 0 {
+		out.Days = r.Days
+	}
+	if r.Routes != 0 {
+		out.Routes = r.Routes
+	}
+	if !slices.Contains(StatsDays, out.Days) || out.Routes != min(max(out.Routes, 1), StatsRoutesMax) {
+		return StatsRequest{}, errStatsRequest
+	}
+	return out, nil
+}
+
+// Window is how far back the request goes.
+func (r StatsRequest) Window() time.Duration { return time.Duration(r.Days) * StatsWindow }
 
 // Kinds of a route's end.
 const (
@@ -27,6 +71,9 @@ const (
 	PartyOperator = "operator"
 	PartyRoom     = "room"
 	PartyEveryone = "everyone" // the Square
+	// PartyWorkspace is a whole paired workspace, its agents and operator
+	// together, or, without a contact, the agents here; a destination only.
+	PartyWorkspace = "workspace"
 )
 
 // StatsParty is one end of a route. Contact is the paired workspace's
@@ -45,6 +92,14 @@ type StatsParty struct {
 // pairtask's own notices, are no routes.
 type StatsRoute struct {
 	From     StatsParty `json:"from"`
+	To       StatsParty `json:"to"`
+	Messages int        `json:"messages"`
+}
+
+// StatsDestination counts the messages agents here sent to one destination,
+// each message once, however many agents it names there. The operator's own
+// messages aren't in it.
+type StatsDestination struct {
 	To       StatsParty `json:"to"`
 	Messages int        `json:"messages"`
 }
@@ -79,6 +134,10 @@ type StatsAgent struct {
 type Stats struct {
 	Since time.Time `json:"since"`
 	Until time.Time `json:"until"`
+	Days  int       `json:"days"`
+
+	Destinations      []StatsDestination `json:"destinations"`
+	DestinationsTotal int                `json:"destinations_total"`
 
 	Routes      []StatsRoute `json:"routes"`
 	RoutesTotal int          `json:"routes_total"`

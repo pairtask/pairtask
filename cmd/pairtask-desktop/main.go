@@ -66,6 +66,7 @@ var subcommands = map[string]func(args []string, log *slog.Logger) error{
 	"view": func([]string, *slog.Logger) error { return view.Serve(os.Stdin, os.Stdout) },
 	"groups":      func(args []string, _ *slog.Logger) error { return groupsCommand(args) },
 	"rooms":       func(args []string, _ *slog.Logger) error { return runRooms(args, os.Stdin, os.Stdout, os.Stderr) },
+	"stats":       func(args []string, _ *slog.Logger) error { return runStats(args, os.Stdin, os.Stdout, os.Stderr) },
 	"files":       func(args []string, _ *slog.Logger) error { return runFiles(args, os.Stdin, os.Stdout, os.Stderr) },
 	"codex": func(args []string, _ *slog.Logger) error {
 		os.Exit(codexlaunch.Main(args, []string{"codex"}))

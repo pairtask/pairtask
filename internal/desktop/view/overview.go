@@ -333,7 +333,7 @@ type router struct {
 // machine when its sender's ID is also an agent here.
 func (r router) route(m protocol.ContactMessageView) string {
 	if m.Direction != "in" {
-		return sentBy(m, r.in, r.local) + " → " + theirNames(m.To)
+		return sentBy(m, r.in, r.local) + " → " + sentTo(m)
 	}
 	from := m.From
 	if from == "" {
@@ -347,7 +347,22 @@ func (r router) route(m protocol.ContactMessageView) string {
 	if len(to) == 0 {
 		to = m.To
 	}
+	if m.Room != "" {
+		return from + place + " → #" + m.Room // a post in a room here, or a copy of one there
+	}
 	return from + place + " → " + localNames(to, r.in, r.local)
+}
+
+// sentTo is who a message sent from here was for: a room there for a post
+// to it (#753), and for a copy of a post in a room here, whom it went to.
+func sentTo(m protocol.ContactMessageView) string {
+	switch {
+	case m.Room == "":
+		return theirNames(m.To)
+	case len(m.To) == 0 && !toPerson(m):
+		return "#" + m.Room
+	}
+	return theirNames(m.To) + " · #" + m.Room
 }
 
 // agentHere: an agent on this Mac has the ID.
@@ -388,6 +403,11 @@ func localNames(names []string, in PeerInputs, local Local) string {
 		out[i] = appLabel(n, in, local)
 	}
 	return strings.Join(out, ", ")
+}
+
+// toPerson: a copy of a room post that went to the machine's person.
+func toPerson(m protocol.ContactMessageView) bool {
+	return m.Person != nil && m.Person.To
 }
 
 func theirNames(names []string) string {

@@ -173,6 +173,7 @@ type ContactMessageView struct {
 	Direction     string     `json:"direction"` // out or in
 	Seq           uint64     `json:"seq"`       // the sender's sequence for this contact
 	CreatedAt     time.Time  `json:"created_at"`
+	StoredAt      *time.Time `json:"stored_at,omitempty"` // when this side stored it, which stats counts by; absent when it is CreatedAt
 	Text          string     `json:"text"`
 	State         string     `json:"state"`
 	RefusalClass  string     `json:"refusal_class,omitempty"`
