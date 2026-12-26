@@ -75,8 +75,15 @@ Both machines need v1652 or later. Open **F2** or `/file list` for IDs.
 | Give a local agent access | `/file share ID @agent` (**H**) |
 
 Wait for **Ready to save**. **Fetching** shows progress or a sync problem.
-For a project file in `/workspace`, ask the agent to offer it and check the
-recipient before allowing it. Chat sees the secured container's filesystem.
+Chat sees the secured container's filesystem. For a project file in
+`/workspace`, check the recipient and send policy **before** asking an
+agent to offer it.
+
+On the sandbox host, `pairtask secured pairtask files settings` shows
+the policy. For agent offers, `--send ask` (default) waits for **Allow**
+on every file. `--send others` skips the prompt for a machine whose
+person key you marked as your own. **`--send never` never asks for approval.**
+It sends agent offers immediately.
 
 ## Keyboard and history
 

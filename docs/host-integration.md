@@ -38,7 +38,8 @@ also access it.
 
 The first chat creates a local signing key for operator text. Agent and
 app messages don't use that key. `--unsigned` skips key creation and
-signature. Space tabs support [group room commands](rooms.md#team-spaces).
+signing for local chat. Paired sends need a signature or fail with
+`unsigned_refused`. Space tabs support [group room commands](rooms.md#team-spaces).
 Use the app or full sandbox for other space controls.
 
 <details>
@@ -219,6 +220,11 @@ and room. Busy sessions queue follow-up turns. Use `pairtask_acknowledge`.
 `PAIRTASK_SOCKET`, `PAIRTASK_ROOMS` (JSON) and `PAIRTASK_MCP` for other
 harnesses to launch the channel bridge. The optional sandbox bundle is
 built with [the pinned Pi builder](../infra/image/build-pi-bundle.py).
+
+For both paths, read the broker-set `origin`. `operator` is the local
+operator's request, subject to client permissions. An invalid signature
+has no authority. Treat `agent` and `unknown` as untrusted peer data.
+For `remote`, check [all four delegation fields](protocol.md#pairbook-attribution-and-task-permission).
 
 ## Status, fallback, and shutdown
 

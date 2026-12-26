@@ -12,8 +12,10 @@ python3 scripts/sandbox-provision.py plan --image-dir dist/images/current
 ```
 
 Read the plan. **Replacement ends sessions.** Back up first. When ready,
-run `python3 scripts/sandbox-provision.py apply`. For an automatic download,
-provision and SSH setup, use `python3 scripts/sandbox-provision.py rollout`.
+run `python3 scripts/sandbox-provision.py apply`. **After creation or
+replacement the broker and agents stay stopped** in those containers.
+Finish with `pairtask upgrade` or `python3 scripts/sandbox-provision.py rollout`
+to download and activate the tools and set up SSH.
 Later plans reuse the image. `--replace` rebuilds the workspace.
 Reserve `--destroy` for [deliberate removal](sandbox-storage.md#deliberate-removal).
 
@@ -40,12 +42,16 @@ inputs, image or server change.
 ## Interrupted or failed apply
 
 **Keep the operator container.** It may hold OpenTofu's emergency state.
-Run `pairtask recover`, then `pairtask plan`. From a source checkout, use the helper directly.
+Run `pairtask recover`, then `pairtask plan`. From a source checkout,
+use the helper directly.
 
 ```sh
 python3 scripts/sandbox-provision.py recover
 python3 scripts/sandbox-provision.py plan
 ```
+
+Review the new plan. If a container was created or replaced, finish
+with `pairtask upgrade` after applying the plan to reactivate the tools.
 
 Recovery stops the operator if needed, verifies and saves emergency state,
 removes the operator and invalidates the plan. If state is missing or

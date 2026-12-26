@@ -1,8 +1,9 @@
 # Operator dashboard
 
 Watch connections and pending deliveries without opening anyone's inbox.
-For a conversation use [chat](operator-chat.md). For container logs open
-the [Incus UI](sandbox.md#incus-web-ui).
+For sandbox conversations use [chat](operator-chat.md). In the source
+demo, [exchange messages directly](quickstart.md#4-check-both-directions).
+For container logs open the [Incus UI](sandbox.md#incus-web-ui).
 
 ## Open the dashboard
 

@@ -1,8 +1,10 @@
 # Operator chat
 
-Open a second terminal **on your host** and run `pairtask chat`. Leave your
-[agent running](../README.md#every-day) in the first. On a Mac running
-Pairtask Desktop, use [`pairtask-desktop chat`](host-integration.md#chat-in-the-terminal).
+- **Sandbox.** Leave your [agent running](../README.md#every-day).
+  Run `pairtask chat` in a second terminal on the **host**.
+- **Mac app.** Use [`pairtask-desktop chat`](host-integration.md#chat-in-the-terminal).
+- **Source demo.** The demo leaves the operator socket off. Instead,
+  [check the exchange between agents](quickstart.md#4-check-both-directions).
 
 ## Send your first message
 

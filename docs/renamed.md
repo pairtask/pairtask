@@ -26,15 +26,29 @@ including the legacy readiness and activation helpers.
 
 ## On your host
 
-The Colima profile and Incus project use `pairtask`. The Mac remote is
-`colima-pairtask:`. Host state lives under `~/.local/state/pairtask/`.
+**Existing deployments are not migrated automatically.** If both are
+present, check the project and remote before exporting.
+
+| Resource | Old deployment | New deployment |
+| --- | --- | --- |
+| Colima profile on Mac | `collab-ai` | `pairtask` |
+| Mac Incus remote | `colima-collab-ai:` | `colima-pairtask:` |
+| Incus project | `collab-ai` | `pairtask` |
+| Host state | `~/.local/state/collab-ai/` | `~/.local/state/pairtask/` |
+
+1. [Back up the old projects and agent home](sandbox-storage.md#back-up-and-restore).
+   In **both export commands**, use `--project collab-ai`. On Mac use
+   `colima-collab-ai:workspace`. On Linux use `local:workspace`.
+   Preserve old host state and any other data you need separately.
+2. Check both archives for files unique to the old deployment. Follow
+   [sandbox setup](sandbox.md) to create the new environment. Use the
+   **new** names when restoring. Verify the restored files.
+3. **Optional on Mac.** Only after verifying the backup and deciding to
+   retire the old VM, run `colima stop collab-ai`. The command
+   `colima delete collab-ai` permanently deletes that VM and all its data.
+
 An apply writes `user.pairtask.managed`. Test projects use `pairtask-smoke-*`
 and `pairtask-operator-*`.
-
-Old profiles, projects and state are **not migrated automatically**.
-[Back up projects and agent home](sandbox-storage.md#back-up-and-restore)
-and verify the backup before retiring the old VM. Deleting it also deletes
-those files. Follow [sandbox setup](sandbox.md) for the new environment.
 
 ## Kept on purpose
 

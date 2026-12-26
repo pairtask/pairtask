@@ -154,8 +154,8 @@ queueing. Unsharing stops updates. [Visibility and limits](protocol.md#claims-on
 
 | Tool | Arguments | Use |
 | --- | --- | --- |
-| `request_review` | `workspace`, `to`, `target`, `base`, `head`, [`scope`, `publish`, `formal`, `message_id`, `supersedes`] | Request a paired review at verified commits. Post-send warnings leave the request unchanged. |
-| `reviews_asked` | [`before`] or [`workspace`, `ask_id`, `pairing_epoch`, `check`] | Page with `next`. For one request include its epoch when shown. `check` reports `current`, `moved` or `unknown`. |
+| `request_review` | `workspace`, `to`, `target`, `base`, `head`, [`scope`, `publish`, `formal`, `message_id`, `supersedes`] | Request a paired review. Pin checks run before sending for up to 5s. Warnings leave the request unchanged. |
+| `reviews_asked` | [`before`] or [`workspace`, `ask_id`, `pairing_epoch`, `check`] | Page with `next`. Pass `workspace` and `ask_id` for all received findings (up to 24). Include the epoch when shown. `check` reports `current`, `moved` or `unknown`. |
 | `review_requests` | [`review_id`] | List assigned reviews or read one. |
 | `accept_review` | `review_id` | Check pins and start an attempt. Check `accepted` before work. |
 | `decline_review` | `review_id`, [`reason`] | Decline before starting. |

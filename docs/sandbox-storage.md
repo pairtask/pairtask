@@ -32,8 +32,8 @@ Check the listed old home caches before removing anything.
 
 1. Check available host and VM capacity. On Mac, [grow the VM](#mac-vm-size)
    first if necessary.
-2. Run `pairtask size plan --agent-home 10`. Inspect the affected resources
-   and check for replacements.
+2. Run `pairtask size plan --agent-home 10`. This **saves** the requested size
+   for the next apply. Check the plan for replacements.
 3. Save work before `pairtask size apply`. Sessions can end. Check
    `pairtask size show` again.
 
@@ -108,9 +108,16 @@ substitute `--default-dns` in both plan and apply, then verify again.
 
 ## Back up and restore
 
-**These exports cover projects and agent home only.** Keep separate backups of [secured state](secured-runtime.md#shared-broker-and-dashboard) and [host state](sandbox-operator.md#what-stays-where). For Docker, stop its workloads
-and daemon first, then use [Incus volume backup](https://linuxcontainers.org/incus/docs/main/howto/storage_backup_volume/)
-for `docker-data`; keep its numeric ownership. Do not restore it with `--no-same-owner`.
+**Confirm the source before exporting.** Migrating an old `collab-ai`
+installation? Use the [old project and remote names](renamed.md#on-your-host)
+in both exports. The examples below target `pairtask`.
+
+These archives cover projects and agent home only. Back up
+[secured state](secured-runtime.md#shared-broker-and-dashboard) and
+[host state](sandbox-operator.md#what-stays-where) separately. Stop Docker
+workloads and the daemon, then use [Incus volume backup](https://linuxcontainers.org/incus/docs/main/howto/storage_backup_volume/)
+for `docker-data`. Preserve numeric ownership. Never restore Docker data
+with `--no-same-owner`.
 
 Close agents, editors and other writers. [Detach host mounts](sandbox-mounts.md)
 so the exports contain only sandbox files. Leave the container running.
@@ -170,12 +177,16 @@ error before restarting. You may need [state recovery](sandbox-operator.md).
 
 ## Deliberate removal
 
-`prevent_destroy = true` in [storage.tf](../infra/incus/storage.tf) blocks plans
-that would delete or replace the dev volumes, including a full destroy. Changing
-the project or storage pool must not silently replace them.
+`prevent_destroy = true` protects the dev volumes in
+[storage.tf](../infra/incus/storage.tf) and the `secured-tools` volume in
+[secured.tf](../infra/incus/secured.tf) when secured is enabled. Both
+block a full destroy. Changes to the project or pool can also require
+volume replacement.
 
-After backing up and deciding to delete the data, change that literal to `false`
-in the deployment directory printed by the helper. Review the plan separately before deciding whether to delete anything.
+Only for a deliberate deletion, verify backups of **all** data and
+identify the deployment directory printed by the helper. Change the
+guard to `false` there only for resources you intend to delete.
+Review the deletion plan before applying it.
 
 ```sh
 python3 scripts/sandbox-provision.py plan --destroy
@@ -185,7 +196,7 @@ python3 scripts/sandbox-provision.py plan --destroy
 `python3 scripts/sandbox-provision.py apply` to delete the containers
 and their managed data.
 
-Restore the guard to `true` before creating another deployment. The host VM and
+Restore every changed guard to `true` before creating another deployment. The host VM and
 shared storage pool remain. Removing resources or state from OpenTofu or using
 Incus directly can bypass this safeguard.
 [OpenTofu lifecycle behavior](https://opentofu.org/docs/language/meta-arguments/lifecycle/).

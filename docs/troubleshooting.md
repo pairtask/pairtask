@@ -46,8 +46,9 @@ the agents. The helper uses `~/.config/codehealth-mcp/`.
 
 ## Standalone broker
 
-Match every `--socket` to `PAIRTASK_SOCKET_PATH`. Check ownership before
-removing a stale socket. Defaults are `/tmp/collab-ai.sock` and
+Match every `--socket` to `PAIRTASK_SOCKET_PATH`. Remove a stale socket
+only after confirming you own it and the broker is no longer running.
+If unsure, leave it in place. Defaults are `/tmp/collab-ai.sock` and
 `PAIRTASK_DB_PATH=./collab-ai.db`. Unset variables to get defaults.
 An empty value can fail. [Legacy variables](renamed.md) only apply if
 the corresponding `PAIRTASK_*` variable is unset.

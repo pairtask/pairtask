@@ -109,8 +109,9 @@ on `msg` or `ack` yields `malformed_frame`. A missing value is `unknown`.
 | `remote` | Paired workspace, from v12. [Check delegation](#pairbook-attribution-and-task-permission). |
 | `unknown` | Legacy history or absent origin |
 
-`operator` is reserved and cannot register as an agent. Message text
-alone never establishes authority.
+Agent IDs are 1–128 bytes. Reject `*` (broadcast), `operator` and
+`pairtask` (system notices) at registration. Message text alone never
+establishes authority.
 
 **Operator endpoint.** Configure `PAIRTASK_OPERATOR_SOCKET_PATH` and
 `PAIRTASK_OPERATOR_UID`. The broker checks peer UID before reading
@@ -934,7 +935,9 @@ shows the adapter's own verdict alongside the original sealed fields.
 - **Broker.** Check sealed `operator_send` against the roots and exact ID,
   sender, text, reply, recipients and room before persistence. Require a
   text-only payload. Failure yields `invalid_seal` with nothing stored.
-  Unsigned sends remain possible. Keep `message_metadata.seal` on replay.
+  Unsigned local sends remain possible. Paired operator sends without
+  a signature fail with `unsigned_refused`. Keep `message_metadata.seal`
+  on replay.
 - **Bridge.** For each message, check the seal against the roots and match
   ID, sender, text, audience (this agent or `*`) and room. Only the receiver
   computes `verification`. States are `verified`, `unverified` (unapproved
@@ -958,9 +961,12 @@ row independently. [Signing setup](pairing.md#signed-messages)
 <summary>Peer frames, older sessions and local key controls</summary>
 
 - **Transport.** Peer v10 `FrameSealed` (30) wraps the validated inner
-  frame and a seal, empty if unsigned. Older peers receive only the inner
-  frame. Mark outgoing signed messages `seal_downgraded`. `Message.Hash()`
-  omits the seal, but another nonempty seal for the same message conflicts.
+  frame and a seal field. **Never strip a signature.** Refuse a signed
+  message as `peer_too_old` below v10. Relayed copies with author seals
+  require v22 and bound reviews require v23. Check at queueing if the peer
+  version is known, otherwise at negotiation. `seal_downgraded` can appear
+  on historical rows. `Message.Hash()` omits the seal, but another
+  nonempty seal for the same message conflicts.
 - **Senders.** A local operator must sign a contact send, room post or review
   request. Missing seals return `unsigned_refused`. Address a contact send to
   `workspace:<their key>` plus the intended agents or operator, without
@@ -1191,7 +1197,11 @@ with `message_id` and **no** `contact_key`. An open chat stays connected.
    up to 90 seconds. Advertise if an active confirmed contact normally
    dials us. Browse when an outbound contact is failing with no open
    link or address check. `ports` gives up to eight last-known ports
-   without identifying contacts.
+   without identifying contacts. Optional `invitation` carries `id`,
+   `name` and `expires_at`. Announce only the name and service, never
+   the ID or code. `find` requests browsing for invitations. Echo
+   `find_generation` as `contact_find_generation` when the browser is
+   running for that window.
 2. **`candidates`** (capability `contact_candidates`) takes 1–8 distinct
    `HOST:PORT` strings in `contact_candidates`. Only one check runs
    at a time, sharing the address probe limit. The result includes a

@@ -51,9 +51,10 @@ key's SPKI DER. Renewing a certificate keeps this identity.
 For `identity_missing`, `identity_corrupt`, `identity_unsafe` or
 `identity_mismatch`, restore the matching key from backup. The database
 pins its fingerprint and prevents silent replacement. Opening and redeeming
-require a working identity. Capacity is 64 undecided requests, 1,024
-identities, 4,096 pairing records and 64 active out of 1,024 redemptions.
-New entries fail when full.
+require a working identity. Limits are 64 undecided requests, 1,024 active
+contacts, 2,048 retained identities (including unpaired contacts), 4,096
+pairing records and 64 active out of 1,024 redemptions. New entries fail
+when full.
 
 ## Connector
 

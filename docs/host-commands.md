@@ -114,12 +114,12 @@ a unique name or an unambiguous prefix of at least four hex characters.
 
 | Task | Host command |
 | --- | --- |
-| Create | `pairtask space create NAME --pairbook URL` |
+| Create | `pairtask space create NAME --pairbook URL`. `NAME` is your own display name. Omit it to use the machine name. |
 | Invite privately | `pairtask space invite` |
 | Request membership | `pairtask space join LINK`. `--json` distinguishes `joined` and `awaiting_approval`. |
 | Admit someone | `pairtask space requests` then `pairtask space approve PERSON` |
 | Refresh or inspect | `pairtask space sync`, `pairtask space members` |
-| Leave | `pairtask space leave`. Check the space and affected machines first. |
+| Preview leaving | `pairtask space leave` lists who and which machines would leave. Only `pairtask space leave --yes` removes you and all your machines from that space. |
 
 Membership creates contacts. You still decide which agents to share.
 Maps expire after 14 days without renewal. Desktop is a separate node
@@ -136,7 +136,8 @@ and needs its own approval. For legacy machine spaces use `pairtask space v0 COM
   `pairtask share setup` and `pairtask share run` take `--mounts-file FILE`.
   Setup creates a dedicated account and ACLs with an administrator prompt.
 - [Capacity](sandbox-storage.md#resize) — `pairtask size show --json` lists
-  usage. `pairtask size plan --memory 6 --agent-home 10` previews growth.
+  usage. `pairtask size plan --memory 6 --agent-home 10` saves requested
+  sizes for the next apply and previews growth.
   `pairtask size apply` ends sessions. On macOS `pairtask size vm --memory 16 --disk 80`
   previews the VM change. Adding `--apply` restarts it. Disk can only grow.
 
@@ -144,8 +145,8 @@ and needs its own approval. For legacy machine spaces use `pairtask space v0 COM
 
 | Need | On the host |
 | --- | --- |
-| Preview changes | `pairtask plan`. `--replace` replaces the container. `--destroy` plans [removal](sandbox-storage.md#deliberate-removal). |
-| Apply a reviewed plan | `pairtask apply`. Replacing or destroying ends sessions. |
+| Preview changes | `pairtask plan`. `--replace` plans a container replacement. `--destroy` plans [removal](sandbox-storage.md#deliberate-removal). |
+| Apply a reviewed plan | `pairtask apply`. Replacement or removal ends sessions. After creating or replacing containers, finish with `pairtask upgrade` to activate tools and start the broker. |
 | Repair interrupted provisioning | `pairtask recover`, then plan again. |
 | Retry pinned tools | `pairtask tools` |
 | Preview or start the macOS VM | `pairtask vm plan`, `pairtask vm apply` |
