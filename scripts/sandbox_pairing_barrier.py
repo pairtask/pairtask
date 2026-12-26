@@ -25,6 +25,7 @@ UNITS = ("pairtask-pairing-setup.service", "pairtask-secured-broker.service")
 OPERATOR_SOCKET = "/run/collab-ai-operator/operator.sock"
 DEFAULT_NAME = "workspace"
 WAIT = 120
+LOG_LINE = 500  # characters of the broker's log line an error repeats
 
 
 class NameBarrier:
@@ -114,8 +115,19 @@ class NameBarrier:
         deadline = time.monotonic() + WAIT
         while not self.serving():
             if time.monotonic() >= deadline:
-                raise ValueError(f"{INSTANCE} didn't start its broker under the released pairing name")
+                raise ValueError(f"{INSTANCE} didn't start its broker under the released pairing name{self.last_words()}")
             time.sleep(1)
+
+    def last_words(self):
+        """The broker's own last log line, to end an error with: it says why
+        it stopped (#759). Best effort: "" when there is none to read."""
+        result = self.run(["incus", "--project", self.project, "exec", f"{self.remote}{INSTANCE}", "--",
+                           "journalctl", "-b", "--no-pager", "-o", "cat", "-n", "1", f"_SYSTEMD_UNIT={UNITS[1]}"],
+                          capture_output=True, check=False)
+        line = "".join(c if c.isprintable() else " " for c in decoded(result.stdout or b"")).strip()
+        if result.returncode != 0 or not line:
+            return ""
+        return f"; its log ends with: {line[:LOG_LINE]}"
 
     def serving(self):
         for unit in UNITS:

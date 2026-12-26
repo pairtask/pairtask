@@ -25,6 +25,9 @@ CapabilityBoundingSet=
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/lib/collab-ai-secured/broker /mnt/collab-ipc
+# SQLite sorts a large index in a temporary file, and stops the broker when
+# it may write none (#759).
+PrivateTmp=yes
 Restart=on-failure
 
 [Install]

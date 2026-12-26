@@ -11,7 +11,8 @@ import (
 
 	"github.com/pairtask/pairtask/internal/protocol"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const schema = `
@@ -104,8 +105,10 @@ func Open(path string) (*Store, error) {
 // refused transition leaves no new schema object behind; then the
 // one-time and every-open steps that need them.
 func afterTransition(db *sql.DB) error {
-	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + roomRemoteMembersSchema + peerRoomsSchema + roomJoinsSchema + roomLeavesSchema + roomMembersSchema + roomCopiesSchema + roomPeopleSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spacePeopleSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema + inboundHoldsSchema + spaceLabelsSchema + peerPresenceSchema + machineNamesSchema + givenNamesSchema + fileSettingsSchema + fileOffersSchema + requestStatusIndexes + statsIndexes); err != nil {
-		return fmt.Errorf("apply classifier schema: %w", err)
+	for _, s := range laterSchemas {
+		if _, err := db.Exec(s.sql); err != nil {
+			return fmt.Errorf("apply %s: %w", s.what, noTempFolder(err))
+		}
 	}
 	for _, step := range afterSchemaSteps {
 		if err := step.run(db); err != nil {
@@ -113,6 +116,58 @@ func afterTransition(db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// laterSchemas are afterTransition's tables and indexes, in order, each
+// by the name its failure says: one name for all of them hid which failed
+// (#759).
+var laterSchemas = []struct{ what, sql string }{
+	{"predictions schema", predictionsSchema},
+	{"decisions schema", decisionsSchema},
+	{"agent roles schema", agentRolesSchema},
+	{"signing roots schema", signingRootsSchema},
+	{"peer seals schema", peerSealsSchema},
+	{"space pins schema", spacePinsSchema},
+	{"paired claims schema", pairedClaimsSchema},
+	{"peer files schema", peerFilesSchema},
+	{"room remote members schema", roomRemoteMembersSchema},
+	{"peer rooms schema", peerRoomsSchema},
+	{"room joins schema", roomJoinsSchema},
+	{"room leaves schema", roomLeavesSchema},
+	{"room members schema", roomMembersSchema},
+	{"room copies schema", roomCopiesSchema},
+	{"room people schema", roomPeopleSchema},
+	{"attention schema", attentionSchema},
+	{"identity schema", identitySchema},
+	{"space maps schema", spaceMapsSchema},
+	{"space attempts schema", spaceAttemptsSchema},
+	{"space contacts schema", spaceContactsSchema},
+	{"space people schema", spacePeopleSchema},
+	{"space outbox schema", spaceOutboxSchema},
+	{"space addresses schema", spaceAddressesSchema},
+	{"space shares schema", spaceSharesSchema},
+	{"broadcast exclusions schema", broadcastExclusionsSchema},
+	{"contact allow schema", contactAllowSchema},
+	{"inbound holds schema", inboundHoldsSchema},
+	{"space labels schema", spaceLabelsSchema},
+	{"peer presence schema", peerPresenceSchema},
+	{"machine names schema", machineNamesSchema},
+	{"given names schema", givenNamesSchema},
+	{"file settings schema", fileSettingsSchema},
+	{"file offers schema", fileOffersSchema},
+	{"request status indexes", requestStatusIndexes},
+	{"stats indexes", statsIndexes},
+}
+
+// noTempFolder says what SQLite's IOERR_GETTEMPPATH means, which it only
+// calls a disk I/O error: sorting a large index needs a temporary file, and
+// no folder for one can be written to (#759).
+func noTempFolder(err error) error {
+	var e *sqlite.Error
+	if errors.As(err, &e) && e.Code() == sqlite3.SQLITE_IOERR_GETTEMPPATH {
+		return fmt.Errorf("no folder for SQLite's temporary files can be written to: %w", err)
+	}
+	return err
 }
 
 // afterSchemaSteps run in order once afterTransition's tables exist.
