@@ -40,11 +40,18 @@ func (e *BrokerError) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.De
 // Socket is the operator socket file operations go over.
 type Socket string
 
+// OpenError is the failure to open the file to offer. The broker's socket
+// can be missing too, so fs.ErrNotExist alone doesn't say which of them is.
+type OpenError struct{ Err error }
+
+func (e *OpenError) Error() string { return e.Err.Error() }
+func (e *OpenError) Unwrap() error { return e.Err }
+
 // Open opens a regular file of at most 25 MiB to offer.
 func Open(path string) (*os.File, os.FileInfo, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, &OpenError{err}
 	}
 	info, err := f.Stat()
 	if err == nil && !info.Mode().IsRegular() {
