@@ -339,10 +339,14 @@ var errOtherWorkspace = &routingError{protocol.ErrInvalidReply,
 var errReviewNotice = &routingError{protocol.ErrMalformedFrame,
 	"a synthetic review notice is not a chat reply target; use its review_id with accept_review, decline_review or submit_review; review outcomes are queued to the requester"}
 
+// workspaceHint is the way out of a name that didn't match: an app may show
+// a name given there or by Pairbook, which the broker doesn't know.
+const workspaceHint = "; call workspaces and send to the exact key it lists, since an app may show another name"
+
 // workspaceError is what an agent hears of a workspace it can't name.
 func workspaceError(err error) *routingError {
 	if errors.Is(err, store.ErrNoWorkspace) || errors.Is(err, store.ErrAmbiguousWorkspace) {
-		return &routingError{protocol.ErrRecipientUnavailable, err.Error()}
+		return &routingError{protocol.ErrRecipientUnavailable, err.Error() + workspaceHint}
 	}
 	return &routingError{protocol.ErrInternal, "paired workspaces unavailable"}
 }
