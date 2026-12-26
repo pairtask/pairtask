@@ -17,6 +17,19 @@ func SyncClass(err error) string {
 	return classifySync(err)
 }
 
+// SyncFields say why a session ended, for its log line: its class, the
+// broken rule when it broke one, and for a round that failed the phase it
+// stopped in and the agreed version. Fixed tokens and a number, never the
+// error's text.
+func SyncFields(err error) []any {
+	fields := []any{"class", SyncClass(err), "detail", SyncDetail(err)}
+	var at *messaging.PhaseError
+	if errors.As(err, &at) {
+		fields = append(fields, "phase", at.Phase, "version", at.Version)
+	}
+	return fields
+}
+
 // protocolDetails are the fixed phrases a protocol error is raised with
 // ("refusal class or reason"). Only these are ever logged: a phrase built
 // from data (an ID, a name, a number) is not in the set and logs as "".

@@ -33,6 +33,24 @@ func TestSyncDetailIsAFixedProtocolPhraseOnly(t *testing.T) {
 	}
 }
 
+// The log line of a failed round names the phase and the version (#727);
+// one that failed before any phase has neither.
+func TestSyncFieldsNameThePhase(t *testing.T) {
+	broke := fmt.Errorf("%w: refusal class or reason", messaging.ErrProtocol)
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{broke, "[class protocol detail refusal class or reason]"},
+		{&messaging.PhaseError{Phase: "reads", Version: 31, Err: broke}, "[class protocol detail refusal class or reason phase reads version 31]"},
+		{nil, "[class none detail ]"},
+	} {
+		if got := fmt.Sprint(SyncFields(c.err)); got != c.want {
+			t.Errorf("%v: got %s, want %s", c.err, got, c.want)
+		}
+	}
+}
+
 var fixedProtocolPhrase = regexp.MustCompile(`Errorf\("%w: ([^"%]*)", *(?:messaging\.)?ErrProtocol`)
 
 // Every fixed phrase a protocol error is raised with is in protocolDetails,
