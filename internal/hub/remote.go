@@ -269,7 +269,7 @@ func (h *Hub) replyRoute(in Inbound, parent store.RemoteImport) remoteRoute {
 func (h *Hub) workspaceRoute(ctx context.Context, in Inbound) (remoteRoute, *routingError) {
 	contact, err := h.store.ResolveWorkspace(ctx, in.Msg.Workspace)
 	if err != nil {
-		return remoteRoute{}, workspaceError(err)
+		return remoteRoute{}, h.workspaceError(ctx, in.From.ID, err)
 	}
 	if in.Msg.InReplyTo == "" {
 		return remoteRoute{contact, func(ctx context.Context, out protocol.Message, text string, at time.Time) (store.RemoteReplyResult, error) {
@@ -338,18 +338,6 @@ var errOtherWorkspace = &routingError{protocol.ErrInvalidReply,
 // lifecycle, whose outcomes go back on their own.
 var errReviewNotice = &routingError{protocol.ErrMalformedFrame,
 	"a synthetic review notice is not a chat reply target; use its review_id with accept_review, decline_review or submit_review; review outcomes are queued to the requester"}
-
-// workspaceHint is the way out of a name that didn't match: an app may show
-// a name given there or by Pairbook, which the broker doesn't know.
-const workspaceHint = "; call workspaces and send to the exact key it lists, since an app may show another name"
-
-// workspaceError is what an agent hears of a workspace it can't name.
-func workspaceError(err error) *routingError {
-	if errors.Is(err, store.ErrNoWorkspace) || errors.Is(err, store.ErrAmbiguousWorkspace) {
-		return &routingError{protocol.ErrRecipientUnavailable, err.Error() + workspaceHint}
-	}
-	return &routingError{protocol.ErrInternal, "paired workspaces unavailable"}
-}
 
 // sendRemote queues the message by its route, then confirms it and wakes
 // the link.

@@ -76,6 +76,9 @@ type Options struct {
 	// Files moves files shared with paired machines (#640); nil offers no
 	// /file.
 	Files FileTransfer
+	// FilesApart: the chat runs in a container of its own, whose disk isn't
+	// the person's machine's nor the agents' (#721), so /file send says so.
+	FilesApart bool
 	// Sidebar starts the chat with the conversations in a sidebar instead
 	// of the tab bar, on a terminal wide enough for it; SidebarChanged
 	// hears Ctrl+B turning it off or on, to keep the choice.

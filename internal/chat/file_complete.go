@@ -631,7 +631,7 @@ func (m *Model) saveDestinationHint(id string) string {
 // in.
 func (m *Model) sendMissing() string {
 	if m.sendsHere() {
-		return filePathNote
+		return m.pathNote()
 	}
 	return fileTabNote
 }

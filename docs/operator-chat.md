@@ -274,6 +274,11 @@ The path completes as you type, including folders, `~/` and names with spaces.
 The recipient is the person on that machine unless you tag agents there with
 `@agent`. Picking a path or an agent fills in the line. Press Enter to send.
 
+In the sandbox, the chat runs in its own container. `/file send` sees only
+that container's files, not your Mac's folders or the agents' `/workspace`.
+To send one of those, ask an agent to send it. It then waits for your
+`/file allow`, unless your file settings let agents send at once.
+
 ## Reviews
 
 `/review [--no-publish] [--no-formal] TARGET AGENT [SCOPE]` asks `AGENT` to
