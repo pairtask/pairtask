@@ -158,7 +158,8 @@ func TestRemoteNoticeGuidanceAcceptanceUnknownWorkspaceKeepsItsReason(t *testing
 	before := f.snapshot()
 	response := f.reply(f.notice.MessageID, unknown)
 	operatorEqual(t, "unknown workspace rejected", response.Code, protocol.ErrRecipientUnavailable)
-	operatorEqual(t, "workspace failure not hidden by notice prefix", response.Detail, err.Error())
+	// The reason comes first and whole; what to do about it may follow.
+	operatorEqual(t, "workspace failure not hidden by notice prefix", strings.HasPrefix(response.Detail, err.Error()), true)
 	noticeGuidanceUnchanged(f, before)
 }
 
