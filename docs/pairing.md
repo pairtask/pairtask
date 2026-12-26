@@ -658,7 +658,7 @@ Everything shared lives with one pairing. What happens to it when the pairing is
 - unpaired or blocked the machine, or left the space that made the connection
 - repaired the pairing, or paired again with a code or link
 
-An agent you had unshared stays unshared, and an agent this workspace no longer has isn't shared again. The same holds when the space now names another person for that machine, or when the pairing ended before you updated to a version that does this.
+An agent you had unshared stays unshared, and an agent this workspace no longer has isn't shared again. The same holds when the space now names another person for that machine, or when the pairing was made before you updated to a version that records who it was made with.
 
 Only shared agents come back. Accepted person keys, allowed tasks, review permissions and rooms start over.
 
