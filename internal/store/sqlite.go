@@ -105,14 +105,22 @@ func Open(path string) (*Store, error) {
 // refused transition leaves no new schema object behind; then the
 // one-time and every-open steps that need them.
 func afterTransition(db *sql.DB) error {
-	for _, s := range laterSchemas {
-		if _, err := db.Exec(s.sql); err != nil {
-			return fmt.Errorf("apply %s: %w", s.what, noTempFolder(err))
-		}
+	if err := applyLaterSchemas(db); err != nil {
+		return err
 	}
 	for _, step := range afterSchemaSteps {
 		if err := step.run(db); err != nil {
 			return fmt.Errorf("%s: %w", step.what, err)
+		}
+	}
+	return nil
+}
+
+// applyLaterSchemas creates what laterSchemas lists; a failure names its step.
+func applyLaterSchemas(db *sql.DB) error {
+	for _, s := range laterSchemas {
+		if _, err := db.Exec(s.sql); err != nil {
+			return fmt.Errorf("apply %s: %w", s.what, noTempFolder(err))
 		}
 	}
 	return nil
