@@ -359,6 +359,9 @@ func (p *PeerMessages) ReceiveRoomMember(ctx context.Context, contact string, m 
 		case m.Rev == held:
 			return nil // told again: kept already
 		}
+		if err := noticeRoomLost(ctx, tx, memberArrival{h, m, at}); err != nil {
+			return err
+		}
 		if err := keepMemberState(ctx, tx, memberArrival{h, m, at}); err != nil {
 			return err
 		}

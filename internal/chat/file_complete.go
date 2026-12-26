@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -268,12 +267,17 @@ func sendPathOf(l argLine) sendPath {
 type folder string
 
 // folder is the folder the typed one names: none is the chat's own, and
-// ~/ the home folder.
+// ~/ the home folder. It is read as typed, never cleaned: "link/../" is
+// the folder above where the link points, as the send itself opens it.
 func (p sendPath) folder() folder {
 	if p.dir == "" {
 		return "."
 	}
-	return folder(filepath.Clean(expandHome(p.dir)))
+	dir := expandHome(p.dir)
+	if len(dir) > 1 {
+		dir = strings.TrimSuffix(dir, "/")
+	}
+	return folder(dir)
 }
 
 // wholeFragment: a choice replaces the whole fragment, so it may differ
@@ -336,10 +340,30 @@ func (m *Model) pathChoices(p sendPath) []string {
 	}
 	line.files.paths = map[string]string{}
 	var out []string
-	for _, e := range p.matching(read.entries) {
+	for _, e := range append(p.moves(read.entries != nil), p.matching(read.entries)...) {
 		item, name := p.choice(e)
 		line.files.paths[item] = name
 		out = append(out, item)
+	}
+	return out
+}
+
+// moves are the ways out of the folder offered before its entries, while
+// nothing of a name is typed yet: up to its parent, and from the chat's
+// own folder also to the top of the disk and the home folder. Any folder
+// can then be reached by picking alone (the chat may start in a folder
+// with little in it, as a sandbox's home is). A folder that can't be
+// read offers none.
+func (p sendPath) moves(readable bool) []dirEntry {
+	if p.fragment != "" || !readable {
+		return nil
+	}
+	var out []dirEntry
+	if p.dir == "" {
+		out = append(out, dirEntry{name: "", dir: true}, dirEntry{name: "~", dir: true})
+	}
+	if p.folder() != "/" {
+		out = append(out, dirEntry{name: "..", dir: true})
 	}
 	return out
 }
@@ -463,7 +487,7 @@ func (dir folder) holdsFolder(e os.DirEntry) bool {
 	if e.Type()&os.ModeSymlink == 0 {
 		return e.IsDir()
 	}
-	info, err := os.Stat(filepath.Join(string(dir), e.Name()))
+	info, err := os.Stat(string(dir) + "/" + e.Name()) // as typed: never cleaned through a link's ..
 	return err == nil && info.IsDir()
 }
 

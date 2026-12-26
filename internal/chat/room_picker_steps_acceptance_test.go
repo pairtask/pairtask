@@ -25,7 +25,7 @@ func TestRoomsPickerStartsWithRoomsThenOffersTheirActions(t *testing.T) {
 	m.conv.selected = spaceKey("0123456789abcdef0123456789abcdef")
 	for line, want := range map[string][]string{
 		"rooms ":               {"studio", "groups"},
-		"rooms studio ":        {"add", "add-person", "delete", "offer", "remove", "remove-person"},
+		"rooms studio ":        {"add", "add-person", "delete", "members", "offer", "remove", "remove-person"},
 		"rooms studio remove ": {"@worker", "@worker@home"},
 	} {
 		got := choices(line)

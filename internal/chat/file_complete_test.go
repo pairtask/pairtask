@@ -420,7 +420,7 @@ func TestFileSendOffersAFoldersEntries(t *testing.T) {
 	c.line("file send " + dir + "/")
 	// A name starting with a space is kept inside a path; alone it would
 	// lose the space, so the chat's own folder never offers it.
-	c.offered(dir+"/ lead.txt", dir+"/alpha.txt", dir+"/Beta notes.txt", dir+"/Beta plan.txt", dir+"/linked/", dir+"/My Docs/")
+	c.offered(dir+"/../", dir+"/ lead.txt", dir+"/alpha.txt", dir+"/Beta notes.txt", dir+"/Beta plan.txt", dir+"/linked/", dir+"/My Docs/")
 	if row := c.m.argumentLabel(dir + "/My Docs/"); row != "  My Docs/" {
 		t.Fatalf("row %q", row)
 	}
@@ -435,8 +435,8 @@ func TestFileSendCompletesThroughFoldersAndSpaces(t *testing.T) {
 	c.line("file send " + dir + "/my")
 	c.offered(dir + "/My Docs/") // whatever its case, when nothing matches exactly
 	c.tab()
-	c.lineIs("file send " + dir + "/My Docs/") // a folder's path goes on: no space
-	c.offered("Docs/deep/", "Docs/inner.txt")  // each replaces the word after the last space
+	c.lineIs("file send " + dir + "/My Docs/")            // a folder's path goes on: no space
+	c.offered("Docs/../", "Docs/deep/", "Docs/inner.txt") // each replaces the word after the last space
 	if row := c.m.argumentLabel("Docs/inner.txt"); row != "  inner.txt" {
 		t.Fatalf("row %q", row)
 	}
@@ -459,7 +459,7 @@ func TestFileSendCompletesHomeAndTheChatsFolder(t *testing.T) {
 	c.line("file send ~/al")
 	c.offered("~/alpha.txt")
 	c.line("file send ")
-	c.offered("deep/", "inner.txt")
+	c.offered("/", "~/", "../", "deep/", "inner.txt")
 	c.line("file send no such folder/")
 	c.offered()
 }
@@ -472,7 +472,7 @@ func TestFileSendPickNeverSends(t *testing.T) {
 	c.line("file send " + dir + "/")
 	c.pick(dir + "/My Docs/")
 	c.held(c.enter())
-	c.offered("Docs/deep/", "Docs/inner.txt")
+	c.offered("Docs/../", "Docs/deep/", "Docs/inner.txt")
 	c.pick("Docs/inner.txt")
 	c.held(c.enter())
 	c.says(fileSendNote)
@@ -524,13 +524,13 @@ func TestFileSendAloneOffersTheChatsFolder(t *testing.T) {
 	c.line("file send")
 	c.held(c.enter())
 	c.lineIs("file send ")
-	c.offered("alpha.txt", "Beta notes.txt", "Beta plan.txt", "linked/", "My Docs/")
+	c.offered("/", "~/", "../", "alpha.txt", "Beta notes.txt", "Beta plan.txt", "linked/", "My Docs/")
 
 	c.line("file ")
 	c.pick("send")
 	c.held(c.enter())
 	c.says(filePathNote)
-	c.offered("alpha.txt", "Beta notes.txt", "Beta plan.txt", "linked/", "My Docs/")
+	c.offered("/", "~/", "../", "alpha.txt", "Beta notes.txt", "Beta plan.txt", "linked/", "My Docs/")
 
 	c.m.conv.selected = roomKey("studio")
 	c.line("file send")

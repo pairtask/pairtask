@@ -104,7 +104,7 @@ func Open(path string) (*Store, error) {
 // refused transition leaves no new schema object behind; then the
 // one-time and every-open steps that need them.
 func afterTransition(db *sql.DB) error {
-	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + roomRemoteMembersSchema + peerRoomsSchema + roomJoinsSchema + roomLeavesSchema + roomMembersSchema + roomCopiesSchema + roomPeopleSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema + inboundHoldsSchema + spaceLabelsSchema + peerPresenceSchema + machineNamesSchema + givenNamesSchema + fileSettingsSchema + fileOffersSchema + requestStatusIndexes); err != nil {
+	if _, err := db.Exec(predictionsSchema + decisionsSchema + agentRolesSchema + signingRootsSchema + peerSealsSchema + spacePinsSchema + pairedClaimsSchema + peerFilesSchema + roomRemoteMembersSchema + peerRoomsSchema + roomJoinsSchema + roomLeavesSchema + roomMembersSchema + roomCopiesSchema + roomPeopleSchema + attentionSchema + identitySchema + spaceMapsSchema + spaceAttemptsSchema + spaceContactsSchema + spaceOutboxSchema + spaceAddressesSchema + spaceSharesSchema + broadcastExclusionsSchema + contactAllowSchema + inboundHoldsSchema + spaceLabelsSchema + peerPresenceSchema + machineNamesSchema + givenNamesSchema + fileSettingsSchema + fileOffersSchema + requestStatusIndexes + statsIndexes); err != nil {
 		return fmt.Errorf("apply classifier schema: %w", err)
 	}
 	for _, step := range afterSchemaSteps {
