@@ -30,6 +30,16 @@ from release_github import Api, ApiError  # ApiError is part of this module's in
 BASE = re.compile(r"v([1-9][0-9]{0,8})")
 TOP = 999999999
 
+# For the attribution rewrite, keep the published tag at the commit that
+# built its assets and anchor the next release to the corrected history.
+# Once the next release is published, its own tag supplies the base again.
+HISTORY_HANDOVER = {
+    ("pairtask/pairtask", 1831): (
+        "8507c8fd97097cac2788c1a8613d4f10e5f924a0",
+        "b380c08e82c52feccebe98b02132fe9b388fcaf7",
+    ),
+}
+
 
 def marker(run_id, sha):
     """The last line of a draft's notes: the run that made it, on which commit."""
@@ -37,11 +47,19 @@ def marker(run_id, sha):
 
 
 def _published_base(api, repo):
-    """The highest published vN and the commit its tag names."""
+    """The highest published vN and the commit anchoring its ancestry."""
     n = _highest_base(api.releases(repo))
     sha = api.tag_commit(repo, "v%d" % n)
     if not sha:
         raise ApiError("the tag v%d of the latest release is missing" % n)
+    handover = HISTORY_HANDOVER.get((repo, n))
+    if handover is not None:
+        published, rewritten = handover
+        if sha != published:
+            raise ApiError("the published v%d tag moved during the history handover" % n)
+        if api.commit_tree(repo, published) != api.commit_tree(repo, rewritten):
+            raise ApiError("the history handover for v%d changed the released tree" % n)
+        sha = rewritten
     return n, sha
 
 

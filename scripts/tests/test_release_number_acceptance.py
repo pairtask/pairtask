@@ -4,7 +4,7 @@ import importlib
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 REPO = "example/workspace"
@@ -31,7 +31,7 @@ class SequentialReleaseTests(unittest.TestCase):
     def setUp(self):
         self.items = [release("v999")]
         self.tags = {"v999": BASE}
-        self.api = Mock(spec_set=["releases", "tag_commit", "compare"])
+        self.api = Mock(spec_set=["releases", "tag_commit", "compare", "commit_tree"])
         self.api.releases.side_effect = lambda repo: self.items.copy()
         self.api.tag_commit.side_effect = lambda repo, tag: self.tags.get(tag)
         self.api.compare.return_value = "ahead"
@@ -48,6 +48,33 @@ class SequentialReleaseTests(unittest.TestCase):
             action()
         self.assertNotIsInstance(caught.exception, (AssertionError, AttributeError, KeyError, TypeError))
         self.assertTrue(str(caught.exception).strip())
+
+    def test_history_handover_anchors_only_the_next_release_to_an_equivalent_commit(self):
+        self.api.commit_tree.return_value = "d" * 40
+        self.api.compare.side_effect = lambda repo, base, head: "ahead" if base == OTHER else "diverged"
+        with patch.dict(self.numbers.HISTORY_HANDOVER, {(REPO, 999): (BASE, OTHER)}):
+            self.assertEqual(self.allocate(), 1000)
+            self.verify()
+            self.api.tag_commit.assert_any_call(REPO, "v999")
+            self.api.compare.assert_called_with(REPO, OTHER, HEAD)
+            self.items.append(release("v1000"))
+            self.tags["v1000"] = HEAD
+            self.api.commit_tree.reset_mock()
+            self.allocate()
+            self.api.compare.assert_called_with(REPO, HEAD, HEAD)
+            self.api.commit_tree.assert_not_called()
+
+    def test_history_handover_refuses_a_moved_release_tag_or_changed_tree(self):
+        with patch.dict(self.numbers.HISTORY_HANDOVER, {(REPO, 999): (BASE, OTHER)}):
+            self.tags["v999"] = OTHER
+            self.refused(self.allocate)
+            self.refused(self.verify)
+            self.api.commit_tree.assert_not_called()
+            self.tags["v999"] = BASE
+            self.api.commit_tree.side_effect = lambda repo, commit: commit
+            self.refused(self.allocate)
+            self.refused(self.verify)
+            self.api.compare.assert_not_called()
 
     def test_numeric_highest_base_across_an_unsorted_release_history(self):
         self.items = [release(f"v{n}.1") for n in range(1010, 1111)]

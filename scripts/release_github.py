@@ -55,6 +55,15 @@ class Api:
             raise ApiError("the tag %s is there but doesn't read back as a commit" % tag)
         return sha
 
+    def commit_tree(self, repo, commit):
+        """Read the exact file tree named by a commit."""
+        answer = self._object("repos/%s/git/commits/%s" % (repo, commit), "the commit " + commit)
+        tree = None if answer is None else answer.get("tree")
+        sha = tree.get("sha") if isinstance(tree, dict) else None
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ApiError("the tree of %s is unreadable" % commit)
+        return sha
+
     def compare(self, repo, base, head):
         answer = self._object("repos/%s/compare/%s...%s" % (repo, base, head), "the comparison")
         status = None if answer is None else answer.get("status")
