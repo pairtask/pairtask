@@ -90,3 +90,37 @@ def verify(deployment):
         raise ValueError("Broker restart lost persisted pending messages")
     exercise(deployment)
     print("PASS: one broker/SQLite, shared socket groups, read-only mount, private DB, no fallback and crash restart.", flush=True)
+
+
+def check_history_upgrade(deployment):
+    """Rebuild the Stats indexes with the installed unit's filesystem limits."""
+    unit = "pairtask-secured-broker.service"
+    override = "/run/systemd/system/" + unit + ".d/90-smoke-history.conf"
+    fixture = str(Path(DATABASE).with_name("smoke-history.db"))
+    source = Path(__file__).parent / "broker/upgrade_history.py"
+    target = "/opt/smoke-upgrade-history.py"
+
+    def secured(*command):
+        return run(deployment.execute("secured", *command))
+
+    def history(*command):
+        return secured("runuser", "-u", "broker", "--", "python3", target, *command)
+
+    run(deployment.base + ["file", "push", str(source), deployment.remote + "secured" + target])
+    secured("systemctl", "stop", unit)
+    try:
+        history("seed", DATABASE, fixture)
+        secured("install", "-d", str(Path(override).parent))
+        secured("sh", "-c", 'printf "[Service]\\nEnvironment=PAIRTASK_DB_PATH=%s\\n" "$1" > "$2"',
+                "write-smoke-override", fixture, override)
+        secured("systemctl", "daemon-reload")
+        secured("systemctl", "start", unit)
+        await_broker(deployment)
+        history("check", fixture)
+    finally:
+        secured("systemctl", "stop", unit)
+        secured("rm", "-f", override, fixture, fixture + "-wal", fixture + "-shm", fixture + "-journal")
+        secured("systemctl", "daemon-reload")
+        secured("systemctl", "start", unit)
+    await_broker(deployment)
+    print("PASS: secured broker rebuilds both Stats indexes over a large history.", flush=True)
