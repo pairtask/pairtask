@@ -649,13 +649,22 @@ Changes that cross are refused, never merged:
 
 ### When a pairing was made again
 
-Everything shared lives with one pairing. A pairing made again starts with nothing shared, on both sides. That happens when you repair it by hand, and also without you doing anything: a team space ends a connection it made when its member list no longer grants it, when the other side ended it, or when its Pairbook refused this machine, and connects the two again later.
+Everything shared lives with one pairing. What happens to it when the pairing is made again depends on who ended it.
 
-Nothing is shared again by itself. A share is your decision about one pairing.
+**A team space ended it.** A space ends a connection it made when its member list no longer grants it, when the other side ended it, or when its Pairbook refused this machine. When the space connects the two again later, the agents you had shared are shared again by themselves. This needs the same machine key and the same person behind it.
+
+**You ended it, or made it again by hand.** Nothing is shared again by itself after you:
+
+- unpaired or blocked the machine, or left the space that made the connection
+- repaired the pairing, or paired again with a code or link
+
+An agent you had unshared stays unshared, and an agent this workspace no longer has isn't shared again. The same holds when the space now names another person for that machine, or when the pairing was made before you updated to a version that records who it was made with.
+
+Only shared agents come back. Accepted person keys, allowed tasks, review permissions and rooms start over.
 
 - `/pair status` shows both dates for such a pairing: "first paired …" and "made again …".
 - While agents you shared before aren't shared now, its row and its ⇄ tab name them: "shared before it, not shared now: …". That is a record, not advice. If you still want one shared, `/pair share AGENT` in its ⇄ tab does it; the note then names only the rest, and goes when none is left. The dates stay.
-- The other side has to do the same for what it shared with you. Its agents show as not shared until it does.
+- The other side decides the same way for what it shared with you. An older version there shares nothing again by itself: its agents show as not shared until its operator shares them.
 - When a team space ends a pairing it made, the broker's log says so, with the reason.
 
 ### Versions

@@ -6,12 +6,12 @@ import (
 )
 
 // A pairing made again (#638). Everything shared lives with one pairing:
-// when two workspaces are paired anew, by hand or by a team space ending
-// and remaking its connection, the new pairing starts with nothing
-// shared. Nothing is carried over, and nothing is shared again by itself:
-// a share is the operator's decision about one pairing. What this keeps
-// in view is that it happened, when, and what this side shared before, so
-// the operator can share again on purpose.
+// when two workspaces are paired anew by hand, or by a team space for
+// another person, the new pairing starts with nothing shared. A pairing a
+// space ended and made again for the same machine and person shares the
+// same agents again (space_share_restore.go). What this keeps in view is
+// that it happened, when, and what this side shared before and doesn't
+// now, so the operator can share it again on purpose.
 
 // RemadePairing is a contact's current pairing when it is not its first.
 type RemadePairing struct {

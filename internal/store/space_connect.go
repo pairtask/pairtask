@@ -107,6 +107,9 @@ func retireEndedByPeer(ctx context.Context, tx *sql.Tx, c contactAuthority, in i
 	if _, err := retireEpoch(ctx, tx, r); err != nil {
 		return err
 	}
+	if err := markSpaceEnded(ctx, tx, r.contact, r.epoch); err != nil {
+		return err
+	}
 	return refuseAddressMoves(ctx, tx, r.contact)
 }
 

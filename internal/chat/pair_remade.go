@@ -5,9 +5,10 @@ import (
 )
 
 // A pairing made again (#638): by hand, or by a team space ending its
-// connection and making it anew. The new pairing starts with nothing
-// shared, on both sides. The chat says when that happened and which
-// agents this side shared before and doesn't now. It never shares
+// connection and making it anew. The broker shares the same agents again
+// over one a space ended and remade for the same machine and person; any
+// other starts with nothing shared. The chat says when that happened and
+// which agents this side shared before and doesn't now. It never shares
 // anything itself, and doesn't suggest that it should be shared again.
 
 // pairedSince is when the pairing was made: the first time, and for one

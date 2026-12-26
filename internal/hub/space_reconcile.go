@@ -19,8 +19,9 @@ import (
 // no space grants any more, and dials the granted workspaces it isn't paired
 // with yet (only those it is the one to dial). It runs after every map
 // change or lapse and on a tick, one pass at a time. It never touches a
-// manual contact, never dials a workspace the operator refused, and shares
-// nothing.
+// manual contact and never dials a workspace the operator refused. It
+// shares nothing new: only what was shared over a pairing a space ended
+// comes back when the space makes it again (#638).
 
 const (
 	reconcileEvery = time.Minute
@@ -243,7 +244,7 @@ func (h *Hub) retireIfUngranted(ctx context.Context, self, w string, epoch int64
 	if retired && err == nil {
 		// What was shared over the pairing ends with it, and nothing else on
 		// this machine says why (#638).
-		h.log.Warn("a team space ended a pairing it made; what was shared over it is no longer shared",
+		h.log.Warn("a team space ended a pairing it made; what was shared over it is off, and comes back by itself only if a space pairs the same machine and person again",
 			"contact", protocol.ShortKey(w), "epoch", epoch, "why", "no space that made it grants it now")
 	}
 	return retired, err

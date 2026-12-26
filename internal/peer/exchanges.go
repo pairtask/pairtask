@@ -95,12 +95,14 @@ type ExchangeRecord struct {
 // this call installed it (false for a replay or an exchange that installs
 // nothing), and the pairing epoch and ID it answers: the installed ones, a
 // retired row's historical ones, or, for an address move, the contact's
-// current ones.
+// current ones. SharedAgain is how many agents are shared again over a
+// pairing a space made again (#638).
 type InstallResult struct {
-	Exchange  ExchangeRecord
-	Changed   bool
-	Epoch     int64
-	PairingID []byte
+	Exchange    ExchangeRecord
+	Changed     bool
+	Epoch       int64
+	PairingID   []byte
+	SharedAgain int
 }
 
 // ExchangeDelivery is the joiner's acknowledgement of one exchange's
