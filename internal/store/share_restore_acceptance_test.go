@@ -128,6 +128,44 @@ func TestStoreShareRestoreDoesNotApplyToPairingByCode(t *testing.T) {
 	f.assertShared(t)
 }
 
+func TestStoreShareRestoreHonorsBlockRecordedByAnOlderBroker(t *testing.T) {
+	f := newShareRestoreStore(t)
+	f.keepMap(t)
+	old := f.installSpace(t, 1)
+	f.shareWorker(t)
+	f.retireSpace(t, old.Epoch)
+
+	f.withOlderBroker(t, func() {
+		endPairing(t, f.operatorContactFixture, blockRequest(t, f.operatorContactFixture, "older-broker-block"))
+		pairEqual(t, allow(t, f.operatorContactFixture, "operator-allows-reconnect"), true)
+	})
+	f.installSpace(t, 2)
+	f.assertShared(t)
+}
+
+func TestStoreShareRestoreHonorsLeavingAndRejoiningWithAnOlderBroker(t *testing.T) {
+	ctx := t.Context()
+	f := newShareRestoreStore(t)
+	f.keepMap(t)
+	old := f.installSpace(t, 1)
+	f.shareWorker(t)
+	f.retireSpace(t, old.Epoch)
+	pin, found, err := f.db.SpacePin(ctx, f.roster.Space)
+	pairOK(t, err)
+	pairEqual(t, found, true)
+
+	f.withOlderBroker(t, func() {
+		pairOK(t, f.db.UnpinSpace(ctx, f.roster.Space))
+	})
+	pin.JoinedAt = time.Now()
+	pairOK(t, f.db.PinSpace(ctx, pin))
+	signed := pairbook.SignSpaceMap(f.signingKey, f.roster)
+	_, err = f.db.KeepSpaceMap(ctx, f.roster.Space, signed, time.Now())
+	pairOK(t, err)
+	f.installSpace(t, 2)
+	f.assertShared(t)
+}
+
 type shareRestoreStore struct {
 	*operatorContactFixture
 	signingKey ed25519.PrivateKey
@@ -180,6 +218,20 @@ func (f *shareRestoreStore) retireSpace(t *testing.T, epoch int64) {
 	ok, err := f.db.RetireSpaceContact(t.Context(), f.contact, epoch, time.Now())
 	pairOK(t, err)
 	pairEqual(t, ok, true)
+}
+
+// A broker predating space_pairing_people writes the usual operator
+// decisions and leaves the newer table untouched.
+func (f *shareRestoreStore) withOlderBroker(t *testing.T, operation func()) {
+	t.Helper()
+	_, err := f.raw.Exec(`CREATE TRIGGER legacy_broker_keeps_restore_record BEFORE DELETE ON space_pairing_people
+BEGIN SELECT RAISE(IGNORE); END`)
+	pairOK(t, err)
+	defer func() {
+		_, err := f.raw.Exec("DROP TRIGGER legacy_broker_keeps_restore_record")
+		pairOK(t, err)
+	}()
+	operation()
 }
 
 func (f *shareRestoreStore) shareWorker(t *testing.T) {

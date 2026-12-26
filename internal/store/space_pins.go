@@ -67,8 +67,7 @@ func (s *Store) SpacePins(ctx context.Context) ([]space.Pin, error) {
 }
 
 // UnpinSpace forgets id's pin, after leaving or deleting the space; an
-// unknown space is already forgotten. What was shared over its pairings
-// doesn't come back after that (#638): leaving is the operator's own step.
+// unknown space is already forgotten.
 func (s *Store) UnpinSpace(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
