@@ -13,8 +13,9 @@ func TestContactMessageViewSaysWhenItWasStored(t *testing.T) {
 	written := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
 	stored := written.Add(26 * time.Hour)
 	late := contactMessageView(messaging.Row{Message: messaging.Message{CreatedAt: written}, StoredAt: stored})
-	if late.StoredAt == nil || !late.StoredAt.Equal(stored) || !late.CreatedAt.Equal(written) {
-		t.Fatalf("a message stored later: created %v, stored %v", late.CreatedAt, late.StoredAt)
+	messageSyncEqual(t, late.CreatedAt, written)
+	if late.StoredAt == nil || !late.StoredAt.Equal(stored) {
+		t.Fatalf("a message stored later: stored %v", late.StoredAt)
 	}
 	for _, at := range []time.Time{written, {}} {
 		if v := contactMessageView(messaging.Row{Message: messaging.Message{CreatedAt: written}, StoredAt: at}); v.StoredAt != nil {

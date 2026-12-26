@@ -152,8 +152,12 @@ func (c *statsCount) route(from party, to []party) {
 // destination is where a message to p counts: with everyone at a paired
 // workspace, with the agents here, or p itself.
 func (p party) destination() party {
-	if p.kind == protocol.PartyAgent || p.kind == protocol.PartyOperator && p.contact != "" {
-		return party{kind: protocol.PartyWorkspace, contact: p.contact}
+	there := party{kind: protocol.PartyWorkspace, contact: p.contact}
+	switch {
+	case p.kind == protocol.PartyAgent:
+		return there
+	case p.kind == protocol.PartyOperator && p.contact != "":
+		return there
 	}
 	return p
 }
@@ -304,13 +308,19 @@ func (p pairedRow) copied() bool {
 	return p.to.Valid || p.personTo != 0
 }
 
+// side is where it was for: the contact's, or "" for this one, as a guest's
+// post in a room here and a message to those here are.
+func (p pairedRow) side() string {
+	if p.direction == messaging.DirOut || p.copied() {
+		return p.contact
+	}
+	return ""
+}
+
 // recipients are who it was for: a room, by the side that hosts it, or the
 // agents and operator it names.
 func (p pairedRow) recipients() ([]party, error) {
-	there := ""
-	if p.direction == messaging.DirOut || p.copied() {
-		there = p.contact // else it was for this side: a guest's post in a room here, or a message to those here
-	}
+	there := p.side()
 	if p.room != "" {
 		return []party{{protocol.PartyRoom, p.room, there}}, nil
 	}

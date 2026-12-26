@@ -85,6 +85,31 @@ func TestStatsAgentDestinationsCountOnePairedFanoutAndExcludeOperatorAndIncoming
 	stats := statsNow(t, f.db, messageAt.Add(time.Hour))
 	pairEqual(t, stats.Accepted, 8)
 	pairEqual(t, stats.RoutesTotal, 9)
+	counts, total := wireDestinations(t, stats)
+	want := map[string]int{
+		"workspace/" + f.key + "/":       2,
+		"room/" + f.key + "/engineering": 1,
+		"workspace//":                    1,
+		"operator//":                     1,
+		"everyone//":                     1,
+	}
+	pairEqual(t, total, len(want))
+	if !maps.Equal(counts, want) {
+		t.Fatalf("destinations = %v, want %v", counts, want)
+	}
+	for _, to := range []string{"target-a", "target-b"} {
+		if !slices.ContainsFunc(stats.Routes, func(route protocol.StatsRoute) bool {
+			return route.From.ID == "sender" && route.To.Contact == f.key && route.To.ID == to && route.Messages == 1
+		}) {
+			t.Errorf("missing route to %s in %+v", to, stats.Routes)
+		}
+	}
+}
+
+// wireDestinations are the destinations as a client reads them, each once,
+// by kind/contact/ID, and how many there are in all.
+func wireDestinations(t *testing.T, stats protocol.Stats) (map[string]int, int) {
+	t.Helper()
 	counts := map[string]int{}
 	raw, err := json.Marshal(stats)
 	pairOK(t, err)
@@ -104,22 +129,5 @@ func TestStatsAgentDestinationsCountOnePairedFanoutAndExcludeOperatorAndIncoming
 		}
 		counts[key] = destination.Messages
 	}
-	want := map[string]int{
-		"workspace/" + f.key + "/":       2,
-		"room/" + f.key + "/engineering": 1,
-		"workspace//":                    1,
-		"operator//":                     1,
-		"everyone//":                     1,
-	}
-	pairEqual(t, wire.DestinationsTotal, len(want))
-	if !maps.Equal(counts, want) {
-		t.Fatalf("destinations = %v, want %v", counts, want)
-	}
-	for _, to := range []string{"target-a", "target-b"} {
-		if !slices.ContainsFunc(stats.Routes, func(route protocol.StatsRoute) bool {
-			return route.From.ID == "sender" && route.To.Contact == f.key && route.To.ID == to && route.Messages == 1
-		}) {
-			t.Errorf("missing route to %s in %+v", to, stats.Routes)
-		}
-	}
+	return counts, wire.DestinationsTotal
 }

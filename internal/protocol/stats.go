@@ -56,7 +56,7 @@ func (r *StatsRequest) Resolve() (StatsRequest, error) {
 	if r.Routes != 0 {
 		out.Routes = r.Routes
 	}
-	if !slices.Contains(StatsDays, out.Days) || out.Routes < 1 || out.Routes > StatsRoutesMax {
+	if !slices.Contains(StatsDays, out.Days) || out.Routes != min(max(out.Routes, 1), StatsRoutesMax) {
 		return StatsRequest{}, errStatsRequest
 	}
 	return out, nil
