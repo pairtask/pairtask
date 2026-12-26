@@ -43,6 +43,7 @@ var usedCapabilities = map[string]string{
 	"CapabilityReviewSupersede":     protocol.CapabilityReviewSupersede,
 	"CapabilityRoomAcks":            protocol.CapabilityRoomAcks,
 	"CapabilitySpaceTabs":           protocol.CapabilitySpaceTabs,
+	"CapabilityStats":               protocol.CapabilityStats,
 	"CapabilityUpdateNotice":        protocol.CapabilityUpdateNotice}
 
 // The broker offers a capability only to a session opened at the version

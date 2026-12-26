@@ -138,6 +138,7 @@ var operatorHandlers = map[string]operatorHandler{
 		return h.operatorInboxStatus(ctx, req)
 	},
 	protocol.TypeOperatorAgentReads: (*Hub).operatorAgentReads,
+	protocol.TypeOperatorStats:      (*Hub).operatorStats,
 	protocol.TypeOperatorMessageStages: func(h *Hub, ctx context.Context, _ map[string]*Client, req operatorRequest) protocol.Message {
 		return h.messageStages(ctx, req)
 	},

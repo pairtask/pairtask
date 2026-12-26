@@ -116,10 +116,11 @@ func (m *Model) fileSend(rest string) tea.Cmd {
 		m.status = fileFolderNote
 		return nil
 	}
-	o := filexfer.Offer{Contact: key.contact, Path: expandHome(path), To: to}
+	o := filexfer.Offer{Contact: key.contact, To: to}
 	seal := m.opts.Seal
 	m.status = "sending " + safe(filepath.Base(path)) + "…"
 	return m.fileRun("", func(ctx context.Context, f FileTransfer) fileDoneMsg {
+		o.Path = expandHome(typedPath(path).pasted()) // reads the disk: off Update
 		res, err := f.Offer(ctx, o, seal)
 		return fileDoneMsg{done: "sent " + filepath.Base(path) + offeredState(res), err: err}
 	})
@@ -143,8 +144,8 @@ func splitTagged(rest string) (string, []string) {
 	var to []string
 	for {
 		i := strings.LastIndexAny(path, " \t")
-		agent, ok := taggedWord(path[i+1:])
-		if i < 0 || !ok {
+		agent, ok := typedPath(path).tagAt(i)
+		if !ok {
 			break
 		}
 		to = append([]string{agent}, to...)
@@ -169,7 +170,7 @@ func expandHome(path string) string {
 	if err != nil {
 		return path
 	}
-	return filepath.Join(home, rest)
+	return strings.TrimSuffix(home, "/") + "/" + rest // as typed: never cleaned through a link's ..
 }
 
 // offeredState is what became of an offer: waiting to be allowed or out.

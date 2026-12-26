@@ -281,7 +281,13 @@ type SendResult struct {
 	// full, so this one waits behind them (#511). They stay queued and
 	// arrive once it has room; resending adds nothing.
 	Held *protocol.HeldView `json:"held,omitempty"`
+	// RoomAdvisory: the room of that workspace, as last told here, doesn't
+	// list this agent, so the post will likely be refused (#748).
+	RoomAdvisory string `json:"room_advisory,omitempty"`
 }
+
+// roomUnlistedAdvice is SendResult.RoomAdvisory's one text.
+const roomUnlistedAdvice = "that workspace doesn't list you in this room now, so it will likely refuse the post; list_rooms shows the rooms you are in. A message from pairtask follows if it is refused"
 
 // SendMessage assigns an ID before writing. Acceptance and receipt events arrive
 // through Receive; neither a successful write nor a timeout implies delivery.
@@ -346,6 +352,9 @@ func (c *Client) SendMessage(ctx context.Context, request SendRequest) (SendResu
 // broker admission from a recipient's acknowledgement.
 func (out *SendResult) applySendAnswer(frame protocol.Message, report bool) {
 	out.PeerDelivery, out.Held = frame.PeerDelivery, frame.ContactHeld
+	if frame.RoomUnlisted {
+		out.RoomAdvisory = roomUnlistedAdvice
+	}
 	if !report {
 		return
 	}

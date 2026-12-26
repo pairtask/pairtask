@@ -765,5 +765,7 @@ WHERE pm.cursor = ? AND pm.local_id = ?`, held.Cursor, o.localID).Scan(&seq, &se
 	case sender != o.m.From:
 		return RemoteReplyResult{}, messaging.ErrConflict
 	}
-	return RemoteReplyResult{Row: row, Seq: seq, Repeated: true}, nil
+	rows := []messaging.Row{row}
+	err = withRooms(ctx, tx, rows) // where it went, as when first queued
+	return RemoteReplyResult{Row: rows[0], Seq: seq, Repeated: true}, err
 }

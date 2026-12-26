@@ -24,7 +24,9 @@ func TestPairingSelfNameAcceptanceUnnamedHintCoversManagedAndUnmanaged(t *testin
 	for _, name := range []string{"", "workspace"} {
 		view := selfNameStatus(t, name)
 		v3Contains(t, view, "pairtask pairing on --name NAME")
-		v3Contains(t, view, "PAIRTASK_PAIRING_NAME")
+		if strings.Contains(view, "PAIRTASK_PAIRING_NAME") {
+			t.Error("the hint names the environment variable, which docs/pairing.md explains")
+		}
 	}
 }
 
