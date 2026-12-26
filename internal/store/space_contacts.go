@@ -489,8 +489,10 @@ func retireManaged(ctx context.Context, tx *sql.Tx, r retiring) (bool, error) {
 	if err != nil || !c.liveAt(r.epoch) {
 		return false, err // a newer pairing, or already ended
 	}
-	_, err = unpairNow(ctx, tx, ContactUnpair{Contact: r.workspace, At: r.at}, &c)
-	return err == nil, err
+	if _, err := unpairNow(ctx, tx, ContactUnpair{Contact: r.workspace, At: r.at}, &c); err != nil {
+		return false, err
+	}
+	return true, markSpaceEnded(ctx, tx, r.workspace, r.epoch)
 }
 
 // markedAt: the workspace is marked managed at the retire's epoch.
@@ -523,8 +525,9 @@ func refusedFor(ctx context.Context, tx *sql.Tx, in peer.SpaceInstall) error {
 	return ErrSpaceRefused
 }
 
-// installSpaceManaged is installSpace for a refused workspace's refusal
-// and the managed mark, in the same transaction.
+// installSpaceManaged is installSpace for a refused workspace's refusal,
+// the managed mark, and the shares that come back over a pairing made
+// again (#638), in the same transaction.
 func installSpaceManaged(ctx context.Context, tx *sql.Tx, in peer.SpaceInstall, at time.Time) (peer.InstallResult, error) {
 	if err := refusedFor(ctx, tx, in); err != nil {
 		return peer.InstallResult{}, err
@@ -533,5 +536,13 @@ func installSpaceManaged(ctx context.Context, tx *sql.Tx, in peer.SpaceInstall, 
 	if err != nil || result.Exchange.State != peer.ExchangeInstalled {
 		return result, err
 	}
-	return result, markManaged(ctx, tx, in.Contact.IdentityKey, at)
+	if err := markManaged(ctx, tx, in.Contact.IdentityKey, at); err != nil || !result.Changed {
+		return result, err
+	}
+	person, err := personIn(ctx, tx, in.Space, in.Contact.IdentityKey)
+	if err != nil {
+		return result, err
+	}
+	result.SharedAgain, err = restoreShares(ctx, tx, spacePairing{in.Contact.IdentityKey, result.Epoch, in.Space, person}, at)
+	return result, err
 }

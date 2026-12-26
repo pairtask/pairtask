@@ -111,7 +111,11 @@ func unpairIn(ctx context.Context, tx *sql.Tx, r ContactUnpair) (ContactUnpairRe
 // refuses the workspace in every one; an unpair is a detach, which no
 // space undoes until the operator connects through one (#585), and it
 // replaces the pause the pairing had, so no old pause lingers (#507).
+// Either way nothing shared before comes back by itself (#638).
 func spaceAfterUnpair(ctx context.Context, tx *sql.Tx, r ContactUnpair) error {
+	if err := forgetSpacePerson(ctx, tx, r.Contact); err != nil {
+		return err
+	}
 	if r.Block {
 		return blockSpace(ctx, tx, r.Contact, r.At)
 	}

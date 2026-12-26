@@ -199,8 +199,10 @@ func installExchangeOwnership(ctx context.Context, tx *sql.Tx, in installing, ep
 	if in.x.SpacePairingID != nil {
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, "DELETE FROM space_contacts WHERE workspace = ?", in.x.IdentityKey)
-	return err
+	if _, err := tx.ExecContext(ctx, "DELETE FROM space_contacts WHERE workspace = ?", in.x.IdentityKey); err != nil {
+		return err
+	}
+	return forgetSpacePerson(ctx, tx, in.x.IdentityKey)
 }
 
 // admitReactivation refuses to pair an unpaired contact again beyond the

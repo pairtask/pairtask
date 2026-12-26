@@ -123,8 +123,9 @@ type PairingContactView struct {
 	// was made again (by hand, or by a team space ending and remaking its
 	// connection): EstablishedAt stays the first time the two were paired
 	// (#638). SharedBefore are the agents this side shared under the
-	// pairing before it and doesn't share now. Nothing is shared again by
-	// itself; the list is for the operator to share again on purpose.
+	// pairing before it and doesn't share now: what came back by itself
+	// over a pairing a space remade isn't in it. The list is for the
+	// operator to share again on purpose.
 	MadeAt       *time.Time `json:"made_at,omitempty"`
 	SharedBefore []string   `json:"shared_before,omitempty"`
 	Joined       bool       `json:"joined"`

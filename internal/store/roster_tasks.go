@@ -34,24 +34,39 @@ func rosterFor(ctx context.Context, tx *sql.Tx, contact, requiredSpace string) (
 	if err != nil || !known {
 		return rosterLink{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT p.space,p.owner,m.map,m.version,m.digest
- FROM space_pins p JOIN space_maps m USING(space)
- LEFT JOIN space_map_suspensions s USING(space) WHERE s.space IS NULL AND (?1='' OR p.space=?1) ORDER BY p.space`, requiredSpace)
+	maps, err := currentRosters(ctx, tx, requiredSpace)
 	if err != nil {
 		return rosterLink{}, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		v, err := verifiedRoster(rows)
-		if err != nil {
-			return rosterLink{}, err
-		}
+	for _, v := range maps {
 		p, ok := v.BoundTo(own)
 		if ok && slices.Contains(p.Workspaces, contact) {
 			return rosterLink{v.Space, p.Selector(), own, v.ExpiresAt}, nil
 		}
 	}
-	return rosterLink{}, rows.Err()
+	return rosterLink{}, nil
+}
+
+// currentRosters are the maps in force of space, or of every pinned space
+// for "": verified against the pin and the mark, neither expired nor
+// suspended.
+func currentRosters(ctx context.Context, tx *sql.Tx, space string) ([]pairbook.VerifiedMap, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT p.space,p.owner,m.map,m.version,m.digest
+ FROM space_pins p JOIN space_maps m USING(space)
+ LEFT JOIN space_map_suspensions s USING(space) WHERE s.space IS NULL AND (?1='' OR p.space=?1) ORDER BY p.space`, space)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []pairbook.VerifiedMap
+	for rows.Next() {
+		v, err := verifiedRoster(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 func verifiedRoster(rows *sql.Rows) (pairbook.VerifiedMap, error) {

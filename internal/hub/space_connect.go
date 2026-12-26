@@ -11,6 +11,7 @@ import (
 
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/firstcontact"
+	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/space"
 	"github.com/pairtask/pairtask/internal/store"
 	"github.com/pairtask/pairtask/pairbook"
@@ -22,7 +23,8 @@ import (
 // grants, the responder only accepts one its own map grants, and each
 // checks again inside the install. Of a pair, only the lower key ID dials,
 // in the lowest space ID that grants them, so both converge on one
-// pairing. Nothing is shared: agent access stays a separate step.
+// pairing. A first pairing shares nothing: agent access stays a separate
+// step. One a space ended and makes again shares what it did (#638).
 
 // grantedPeer is a workspace this one may connect to: its key and the
 // spaces that grant it, sorted.
@@ -259,6 +261,10 @@ func installSpace(ctx context.Context, h *Hub, in spaceInstall) error {
 	}
 	if result.Exchange.State != peer.ExchangeInstalled {
 		return errRetiredAttempt
+	}
+	if result.SharedAgain > 0 {
+		h.log.Info("a team space made a pairing again; the agents shared over it before are shared again",
+			"contact", protocol.ShortKey(in.contact.IdentityKey), "epoch", result.Epoch, "agents", result.SharedAgain)
 	}
 	h.PairingChanged()
 	return nil

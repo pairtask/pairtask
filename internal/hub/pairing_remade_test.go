@@ -15,7 +15,7 @@ import (
 
 // remadeFixture is a hub whose one space made a pairing, with an agent
 // shared over it; remake ends that pairing as a refused refresh does and
-// lets the space make it again (#638).
+// lets the space make it again (#638), after what the operator did between.
 type remadeFixture struct {
 	h            *Hub
 	dir          *refusingMapDirectory
@@ -35,16 +35,37 @@ func newRemadeFixture(t *testing.T) remadeFixture {
 	f := remadeFixture{h: h, m: m, self: self, target: target,
 		dir: &refusingMapDirectory{maps: map[string]pairbook.SignedSpaceMap{m.Space: m}, fail: map[string]error{}}}
 	h.SetSpaces(SpaceConfig{Maps: func(string, crypto.Signer) (space.MapDirectory, error) { return f.dir, nil }})
-	retirementCandidate(t, h, self, target)
-	messageWorkerOK(t, h.store.PinSpace(ctx, space.Pin{Space: m.Space, Owner: pairbook.KeyID(m.Owner), Base: hubDirectory, JoinedAt: time.Now()}))
-	messageWorkerOK(t, h.RefreshSpace(ctx, m.Space))
+	f.join(t)
+	f.install(t, 1)
 	remoteHubClient(t, h, "builder", protocol.Version)
 	remoteHubClient(t, h, "tester", protocol.Version)
 	remoteHubShare(t, h, target, "builder", "tester")
 	return f
 }
 
-func (f remadeFixture) remake(t *testing.T) {
+// join pins the space and reads its map.
+func (f remadeFixture) join(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	messageWorkerOK(t, f.h.store.PinSpace(ctx, space.Pin{Space: f.m.Space, Owner: pairbook.KeyID(f.m.Owner), Base: hubDirectory, JoinedAt: time.Now()}))
+	messageWorkerOK(t, f.h.RefreshSpace(ctx, f.m.Space))
+}
+
+// rejoin leaves the space and joins it again, both the operator's steps.
+func (f remadeFixture) rejoin(t *testing.T) {
+	t.Helper()
+	messageWorkerOK(t, f.h.store.UnpinSpace(context.Background(), f.m.Space))
+	f.join(t)
+}
+
+func (f remadeFixture) shared(t *testing.T) []string {
+	t.Helper()
+	shared, err := f.h.store.PeerMessages().SharedAgents(context.Background(), f.target)
+	messageWorkerOK(t, err)
+	return shared
+}
+
+func (f remadeFixture) remake(t *testing.T, between ...func(*testing.T)) {
 	t.Helper()
 	ctx := context.Background()
 	f.dir.fail[f.m.Space] = &space.Refusal{Status: 403}
@@ -54,9 +75,18 @@ func (f remadeFixture) remake(t *testing.T) {
 	messageWorkerOK(t, f.h.retireUngranted(ctx, f.self))
 	delete(f.dir.fail, f.m.Space)
 	messageWorkerOK(t, f.h.RefreshSpace(ctx, f.m.Space))
-	messageWorkerOK(t, f.h.installGranted(ctx, spaceInstall{
+	for _, step := range between {
+		step(t)
+	}
+	f.install(t, 8)
+}
+
+// install pairs the two through the space, as connect attempt id.
+func (f remadeFixture) install(t *testing.T, id byte) {
+	t.Helper()
+	messageWorkerOK(t, f.h.installGranted(context.Background(), spaceInstall{
 		contact: peer.Contact{IdentityKey: f.target, Name: "Peer", Invited: true, EstablishedAt: time.Now()},
-		req:     space.ConnectRequest{Space: f.m.Space, ConnectID: [16]byte{8}}, own: f.self, role: "inviter"}))
+		req:     space.ConnectRequest{Space: f.m.Space, ConnectID: [16]byte{id}}, own: f.self, role: "inviter"}))
 }
 
 // view is the pairing as the operator's listing shows it.
@@ -81,36 +111,51 @@ func TestAFirstPairingIsNotShownAsMadeAgain(t *testing.T) {
 	}
 }
 
-// When a space ends a pairing and makes it again, nothing is shared, and
-// the listing says when it was made again and what was shared before.
-func TestARemadePairingSaysSoAndListsWhatWasShared(t *testing.T) {
+// When a space ends a pairing and makes it again for the same machine and
+// person, the same agents are shared again, and nothing is left to offer.
+func TestARemadePairingSharesTheSameAgentsAgain(t *testing.T) {
 	f := newRemadeFixture(t)
 	before := time.Now().Add(-time.Second)
 	f.remake(t)
-	shared, err := f.h.store.PeerMessages().SharedAgents(context.Background(), f.target)
-	messageWorkerOK(t, err)
-	if len(shared) != 0 {
-		t.Fatalf("shares were carried to the new pairing: %v", shared)
+	if shared := f.shared(t); !slices.Equal(shared, []string{"builder", "tester"}) {
+		t.Fatalf("shared again: %v", shared)
 	}
 	v := f.view(t)
 	if v.MadeAt == nil || v.MadeAt.Before(before) {
 		t.Fatalf("made again at %v", v.MadeAt)
 	}
-	if !slices.Equal(v.SharedBefore, []string{"builder", "tester"}) {
-		t.Fatalf("shared before: %v", v.SharedBefore)
+	if len(v.SharedBefore) != 0 {
+		t.Fatalf("offered to share again what is shared: %v", v.SharedBefore)
 	}
 }
 
-// What the operator shares again leaves the list; the rest stays offered.
-func TestSharingAgainLeavesOnlyWhatIsStillUnshared(t *testing.T) {
+// An agent the operator had unshared stays unshared.
+func TestAnUnsharedAgentStaysUnsharedOverARemadePairing(t *testing.T) {
 	f := newRemadeFixture(t)
+	_, err := f.h.store.PeerMessages().Unshare(context.Background(), f.target, []string{"tester"}, time.Now())
+	messageWorkerOK(t, err)
 	f.remake(t)
-	remoteHubShare(t, f.h, f.target, "builder")
-	if v := f.view(t); !slices.Equal(v.SharedBefore, []string{"tester"}) {
-		t.Fatalf("shared before, after sharing one again: %v", v.SharedBefore)
+	if shared := f.shared(t); !slices.Equal(shared, []string{"builder"}) {
+		t.Fatalf("shared again: %v", shared)
 	}
-	remoteHubShare(t, f.h, f.target, "tester")
-	if v := f.view(t); len(v.SharedBefore) != 0 || v.MadeAt == nil {
-		t.Fatalf("after sharing all again: %+v", v.SharedBefore)
+}
+
+// Leaving the space is the operator's own step: joining it again shares
+// nothing, and the listing says when and what was shared before. What the
+// operator shares again leaves the list; the rest stays offered.
+func TestRejoiningASpaceSharesNothingAndOffersWhatWasShared(t *testing.T) {
+	f := newRemadeFixture(t)
+	f.remake(t, f.rejoin)
+	if shared := f.shared(t); len(shared) != 0 {
+		t.Fatalf("shares came back after the operator left the space: %v", shared)
+	}
+	for _, want := range [][]string{{"builder", "tester"}, {"tester"}, nil} {
+		v := f.view(t)
+		if v.MadeAt == nil || !slices.Equal(v.SharedBefore, want) {
+			t.Fatalf("made again at %v, shared before %v, want %v", v.MadeAt, v.SharedBefore, want)
+		}
+		if len(want) > 0 {
+			remoteHubShare(t, f.h, f.target, want[0])
+		}
 	}
 }

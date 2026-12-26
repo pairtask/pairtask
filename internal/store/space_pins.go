@@ -67,14 +67,15 @@ func (s *Store) SpacePins(ctx context.Context) ([]space.Pin, error) {
 }
 
 // UnpinSpace forgets id's pin, after leaving or deleting the space; an
-// unknown space is already forgotten.
+// unknown space is already forgotten. What was shared over its pairings
+// doesn't come back after that (#638): leaving is the operator's own step.
 func (s *Store) UnpinSpace(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"roster_tasks", "space_maps", "space_map_suspensions", "space_addresses", "space_shares", "space_labels", "space_given_names"} {
+	for _, table := range []string{"roster_tasks", "space_maps", "space_map_suspensions", "space_addresses", "space_shares", "space_labels", "space_given_names", "space_pairing_people"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE space = ?`, id); err != nil {
 			return err
 		}
