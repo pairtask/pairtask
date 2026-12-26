@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -235,8 +236,8 @@ type phase func(context.Context, *Result) error
 func (s Session) phases(ctx context.Context, dialer bool) (Result, error) {
 	var r Result
 	for i, step := range s.steps(dialer) {
-		if err := step(ctx, &r); err != nil {
-			return r, err
+		if err := step.run(ctx, &r); err != nil {
+			return r, &PhaseError{Phase: step.name, Version: s.Version, Err: err}
 		}
 		// Identity statements still owed either way: no application frame
 		// in this round, so none is judged before them (#392). The next
@@ -250,29 +251,37 @@ func (s Session) phases(ctx context.Context, dialer bool) (Result, error) {
 
 // steps are the phases in this side's order: in each pair, the dialer
 // sends first.
-func (s Session) steps(dialer bool) []phase {
-	steps := make([]phase, 0, 16)
+func (s Session) steps(dialer bool) []step {
+	steps := make([]step, 0, 24)
 	for _, pair := range s.phasePairs() {
+		first, then := pair.send, pair.receive
 		if !dialer {
-			pair[0], pair[1] = pair[1], pair[0]
+			first, then = then, first
 		}
-		steps = append(steps, pair[0], pair[1])
+		steps = append(steps, step{pair.name, first}, step{pair.name, then})
 	}
 	return steps
 }
 
-// optionalPhase is a pair of phases the agreed version and the store may
-// or may not carry.
-type optionalPhase struct {
-	on    bool
-	pairs [][2]phase
+// step is one side of a named phase.
+type step struct {
+	name string
+	run  phase
 }
 
-// phasePairs is the session's phases in order, each pair sender first.
+// phasePair is a phase both ways, which the agreed version and the store
+// may or may not carry. Its name is for the log.
+type phasePair struct {
+	name          string
+	on            bool
+	send, receive phase
+}
+
+// phasePairs is the session's phases in order.
 // Identity statements come first (#392): a revocation is judged before any
 // message from the device it revokes. Names come next (#557), still before
 // any message, so a message is never shown under a stale name.
-func (s Session) phasePairs() [][2]phase {
+func (s Session) phasePairs() []phasePair {
 	_, identity := s.identity()
 	_, names := s.names()
 	_, routing := s.routing()
@@ -282,24 +291,20 @@ func (s Session) phasePairs() [][2]phase {
 	_, claims := s.claims()
 	_, joins := s.roomJoins()
 	_, offers := s.offers()
-	var pairs [][2]phase
-	for _, o := range []optionalPhase{
-		{identity, [][2]phase{{s.sendIdentity, s.receiveIdentity}}},
-		{names, [][2]phase{{s.sendName, s.receiveName}}},
-		{true, [][2]phase{{s.sendMessages, s.receiveMessages}, {s.sendReads, s.receiveReads}}},
-		{routing, [][2]phase{{s.sendAgentReads, s.receiveAgentReads}, {s.sendDirectory, s.receiveDirectory}}},
-		{presence, [][2]phase{{s.sendPresence, s.receivePresence}}},
-		{outcomes, [][2]phase{{s.sendOutcomes, s.receiveOutcomes}}},
-		{consent, [][2]phase{{s.sendConsentOutcomes, s.receiveConsentOutcomes}}},
-		{claims, [][2]phase{{s.sendClaimNotices, s.receiveClaimNotices}}},
-		{joins, [][2]phase{{s.sendRoomJoins, s.receiveRoomJoins}}},
-		{offers, [][2]phase{{s.sendPulls, s.servePulls}}},
-	} {
-		if o.on {
-			pairs = append(pairs, o.pairs...)
-		}
-	}
-	return pairs
+	return slices.DeleteFunc([]phasePair{
+		{"identity", identity, s.sendIdentity, s.receiveIdentity},
+		{"names", names, s.sendName, s.receiveName},
+		{"messages", true, s.sendMessages, s.receiveMessages},
+		{"reads", true, s.sendReads, s.receiveReads},
+		{"agent reads", routing, s.sendAgentReads, s.receiveAgentReads},
+		{"directory", routing, s.sendDirectory, s.receiveDirectory},
+		{"presence", presence, s.sendPresence, s.receivePresence},
+		{"review outcomes", outcomes, s.sendOutcomes, s.receiveOutcomes},
+		{"consent outcomes", consent, s.sendConsentOutcomes, s.receiveConsentOutcomes},
+		{"claims", claims, s.sendClaimNotices, s.receiveClaimNotices},
+		{"rooms", joins, s.sendRoomJoins, s.receiveRoomJoins},
+		{"files", offers, s.sendPulls, s.servePulls},
+	}, func(p phasePair) bool { return !p.on })
 }
 
 func (s Session) offerHello(max byte) (byte, error) {
