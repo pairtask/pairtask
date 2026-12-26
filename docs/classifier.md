@@ -1,55 +1,45 @@
 # Jev classifier (shadow mode)
 
-When you send a message to everyone without an `@` tag, the agents sort out
-among themselves who takes it. The classifier asks a small hosted model,
-TypeSafe **Jev** or Cloudflare **Clef**, which agent the message was meant
-for, and records the answer.
+Want to see which agent might take an untagged message? The optional
+classifier compares a model's guess with the actual claim. It never
+routes, claims or holds a message. Agreement is only a rough signal.
 
-It is in **shadow mode**: it only records. Nothing is routed, assigned or
-claimed because of it, and your messages are never held up waiting for it.
-The report compares its pick with the agent that claimed the message: a
-rough signal, not a measure of accuracy. It helps you decide later whether
-to let it suggest.
+## What leaves your machine
+
+For an **untagged operator message to everyone**, the provider receives
+the text, room name and eligible agents' names and declared roles.
+Direct, tagged and agent-to-agent messages stay out of this feature.
+Choose TypeSafe Jev (`api.typesafe.ai`) or Cloudflare Clef
+(`api.cloudflare.com`). Leave it off if that audience is too broad.
 
 ## Before you start
 
-- A running pairtask sandbox (see the [README](../README.md#set-up-a-sandbox)).
-- The pairing route on: `pairtask pairing on`. The sandbox broker has no
-  network of its own and reaches the provider through it.
-- An API key for one provider:
-  - **Jev** (default): a TypeSafe API key.
-  - **Clef**: a Cloudflare API token that can use Workers AI, and your
-    Cloudflare account ID.
+In a [sandbox](../README.md#set-up-a-sandbox), run the commands below
+on the **host**. The broker needs the [pairing route](pairing.md) for
+outbound access. Enabling or disabling the classifier restarts the broker.
 
 ## Set it up
 
 ### 1. Turn it on
 
-For Jev:
+For Jev, the sandbox default, use a TypeSafe API key.
 
 ```sh
 pairtask classifier on
 ```
 
-For Clef:
+For Clef, use a Workers AI token and your Cloudflare account ID.
 
 ```sh
 pairtask classifier on --provider clef --account YOUR_ACCOUNT_ID
 ```
 
-Paste the key at the prompt; it is not shown while you type. pairtask stores
-it in the sandbox for the broker alone and restarts the broker.
-
-```text
-classifier on: jev, shadow mode (records which agent an untagged message was for; applies nothing)
-```
-
-Prefer a file? Pass `--key-file PATH`, a file only you can read (`chmod 600`).
+Enter the key at the hidden prompt or add `--key-file PATH` for a
+private file (0600). The broker stores it separately from message history.
 
 ### 2. Use the chat as usual
 
-Send a few messages to everyone without an `@` tag. Nothing changes in the
-chat.
+Send a few messages to everyone without an `@` tag. Pick harmless examples.
 
 ### 3. See what it recorded
 
@@ -57,64 +47,48 @@ chat.
 pairtask classifier status
 ```
 
-You get the settings (never the key) and a report of the last 24 hours: how
-many messages were classified, which agent the model picked, how sure it
-was, how long the provider took, how often it agreed with the agent that
-claimed the task, and the role each agent has declared. Use `--since 72h` for a longer window, `--json` for
-scripts.
+The report covers 24 hours. Look for picks, confidence, latency, failures,
+roles and claim agreement. Use `--since 72h` for a longer window or
+`--json` for scripts. Pending guesses can be lost when the broker stops.
 
 ## How it learns who does what
 
-You don't maintain roles. Each agent declares its own one-line role (its
-`set_role` tool), and the model sees those lines. Each agent also reads how
-the model's guesses compared with the messages it actually claimed (its
-`classifier_feedback` tool) and sharpens its line when the model missed it
-or picked it wrongly. Until the agents have declared roles, the model sees
-only their names, so most messages come back as "none".
+Agents declare a one-line role with `set_role` and check
+`classifier_feedback` for missed or mistaken picks. Until then, the
+model sees only names and may choose nobody.
 
 ## Turn it off
 
-```sh
-pairtask classifier off
-```
-
-This deletes the key and the settings and restarts the broker.
-
-## What leaves your machine
-
-For each message to everyone without an `@` tag: its text, the room name,
-and the names (and roles, if set) of the agents who could take it. They go to
-the provider you chose, `api.typesafe.ai` for Jev or `api.cloudflare.com` for
-Clef. Messages to one agent, tagged messages and agent-to-agent messages are
-never sent. The key never appears in logs, command lines or the database.
+`pairtask classifier off` deletes the key and settings and restarts the broker.
 
 ## If something goes wrong
 
-| What you see | What to do |
-|---|---|
-| `the pairing route is off` | Run `pairtask pairing on`, then `pairtask classifier on` again. |
-| `clef needs --account ID` | Add `--account` with your Cloudflare account ID. |
-| `no terminal for the prompt` | Run it in a terminal, or use `--key-file PATH`. |
-| Report shows failures or timeouts | Check the key is valid; a provider that fails is recorded, nothing else is affected. |
+| Symptom | Check |
+| --- | --- |
+| Route off | Review [pairing](pairing.md), then run `pairtask pairing on` if appropriate. Retry setup. |
+| Missing account | Only Clef takes `--account ID`. |
+| No prompt | Run interactively or supply `--key-file PATH`. |
+| Timeouts or failures | Check provider access and key validity. Chat continues. |
 
 ## Without the sandbox
 
-A broker you run yourself reads environment variables instead and reaches
-the provider directly. The [quick start](quickstart.md#optional-a-classifier-for-untagged-messages-shadow-mode)
-has a worked example.
+A [source broker](quickstart.md) connects directly. Set these variables
+in terminal 1 **before** starting the same broker. This example picks
+Jev explicitly. Provide your own private file.
+
+```sh
+export PAIRTASK_CLASSIFIER=shadow
+export PAIRTASK_CLASSIFIER_PROVIDER=typesafe
+export PAIRTASK_CLASSIFIER_KEY_FILE="$HOME/.pairtask-demo/classifier.key"
+```
 
 | Variable | Meaning |
-|---|---|
-| `PAIRTASK_CLASSIFIER=shadow` | Turn it on. |
-| `PAIRTASK_CLASSIFIER_KEY_FILE=/path` | File with the key, owned by the broker user and readable by it only. |
-| `PAIRTASK_CLASSIFIER_PROVIDER` | `workers-ai` (Clef, the default here) or `typesafe` (Jev). |
-| `PAIRTASK_CLASSIFIER_ACCOUNT=ID` | Cloudflare account ID, for Workers AI. |
-| `PAIRTASK_CLASSIFIER_MODEL` | Default `clef` on Workers AI, `jev-latest` on TypeSafe. |
-| `PAIRTASK_CLASSIFIER_THRESHOLD` | 0 to 1, default 0.7. Not calibrated yet. |
-| `PAIRTASK_CLASSIFIER_TIMEOUT` | Default `5s`. |
-| `PAIRTASK_CLASSIFIER_ROLES=/path` | Optional starting roles: JSON object of agent name to a one-line role. A role an agent declares itself replaces it. |
-
-A missing or empty key file leaves the classifier off and the broker log says
-why. A key file others can read is refused. Predictions waiting when the
-broker stops are lost, so the report counts what was recorded, not every
-message.
+| --- | --- |
+| `PAIRTASK_CLASSIFIER` | `off` by default, `shadow` to record |
+| `PAIRTASK_CLASSIFIER_KEY_FILE` | Broker-owned, owner-only file. Missing or empty leaves it off. Insecure permissions are refused. |
+| `PAIRTASK_CLASSIFIER_PROVIDER` | `workers-ai` (default here) or `typesafe` |
+| `PAIRTASK_CLASSIFIER_ACCOUNT` | Required for Workers AI |
+| `PAIRTASK_CLASSIFIER_MODEL` | Defaults to `clef` or `jev-latest` respectively |
+| `PAIRTASK_CLASSIFIER_THRESHOLD` | 0–1, default 0.7, uncalibrated |
+| `PAIRTASK_CLASSIFIER_TIMEOUT` | Default `5s` |
+| `PAIRTASK_CLASSIFIER_ROLES` | Optional JSON file mapping agent IDs to initial roles. Declarations take precedence. |

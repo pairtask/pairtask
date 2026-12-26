@@ -1,56 +1,53 @@
 # Provision without host Terraform
 
-For automatic download and deployment, run `python3 scripts/sandbox-provision.py rollout`.
-To preview changes separately, run from the repository on your host:
+Most operators can use [the installer](sandbox.md#2-install-or-upgrade).
+Use this path to review a plan from a checkout. Work on the **host** with
+Incus running. The helper uses a disposable container with pinned OpenTofu
+and provider versions. It needs network access and administrative Incus
+access. Use trusted configuration only.
 
 ```sh
 python3 scripts/sandbox-download.py --release latest
 python3 scripts/sandbox-provision.py plan --image-dir dist/images/current
-# Review, then apply the saved plan:
-python3 scripts/sandbox-provision.py apply
 ```
 
-Later plans reuse the selected image unless you pass another `--image-dir`. `--replace` rebuilds dev;
-`--destroy` is only for [deliberate removal](sandbox-storage.md#deliberate-removal).
+Read the plan. **Replacement ends sessions.** Back up first. When ready,
+run `python3 scripts/sandbox-provision.py apply`. For an automatic download,
+provision and SSH setup, use `python3 scripts/sandbox-provision.py rollout`.
+Later plans reuse the image. `--replace` rebuilds the workspace.
+Reserve `--destroy` for [deliberate removal](sandbox-storage.md#deliberate-removal).
 
 ## What stays where
 
-| Host | Disposable operator | Agent workspace |
-| --- | --- | --- |
-| State + backup, settings, plan, SSH keys | Pinned OpenTofu, provider, configuration/image copies | Projects and agent home |
+| Location | Contents |
+| --- | --- |
+| Host | State and backup, settings, plan, SSH keys and selected image |
+| Temporary operator | OpenTofu, provider and copies of configuration and image |
+| Workspace | Projects and shared agent home |
 
-The helper prints and remembers the state directory. New deployments use
-`~/.local/state/pairtask/operator/PROJECT/`; `PAIRTASK_OPERATOR_HOME` changes the base.
-Existing Git worktree state is discovered without moving it. Ambiguous matches need
-one `--state-dir` selection. Keep the entire state directory and selected image.
+Keep the entire printed state directory and selected image. New state
+uses `~/.local/state/pairtask/operator/PROJECT/`. `PAIRTASK_OPERATOR_HOME`
+changes the base. Existing worktree state stays in place. If discovery
+is ambiguous, select it once with `--state-dir`.
 
-`rollout` refreshes provisioning code from your checkout, backing up old copies.
-Your `.tfvars` settings, state and SSH keys stay in place.
-
-State writes go directly to the host over an authenticated private connection,
-with atomic writes, backups and a deployment lock. Plans are bound to their inputs,
-image and Incus server; changed inputs require a new plan. Use this helper consistently,
-not concurrent native Terraform commands against the same state.
-
-The operator has Incus administration access and runs only trusted provisioning
-configuration. It is separate from dev/control; neither receives its admin socket
-or state connection. No state directory is mounted into the containers. On Mac,
-the helper uses Colima's SSH configuration for a temporary private state tunnel;
-no agent keys are forwarded. Internet access is needed for pinned tools/providers.
+Rollout backs up and refreshes provisioning code, preserving state, keys
+and `.tfvars`. The host writes state atomically over an authenticated
+private connection with a deployment lock. On Mac this uses a temporary
+Colima SSH tunnel. The workspace and secured container receive no state
+mount or admin socket. Serialize changes through one helper. Re-plan if
+inputs, image or server change.
 
 ## Interrupted or failed apply
 
-The helper keeps host state and retains the stopped operator if an apply fails.
-If the helper was forcibly killed, recovery stops the operator first. Do not delete
-it manually: it may contain OpenTofu's emergency state file.
+**Keep the operator container.** It may hold OpenTofu's emergency state.
+Run `pairtask recover`, then `pairtask plan`. From a source checkout, use the helper directly.
 
 ```sh
 python3 scripts/sandbox-provision.py recover
 python3 scripts/sandbox-provision.py plan
 ```
 
-Recovery validates and saves emergency state if present, then removes the operator
-and invalidates the old plan. Missing or inconsistent state stops recovery for inspection;
-it never silently starts from empty state. Review the next plan before applying.
-
-Operator code and checksums: [infra/operator](../infra/operator).
+Recovery stops the operator if needed, verifies and saves emergency state,
+removes the operator and invalidates the plan. If state is missing or
+inconsistent, inspect it before proceeding. Never initialize empty state
+for an existing deployment. [Operator code and checksums](../infra/operator)

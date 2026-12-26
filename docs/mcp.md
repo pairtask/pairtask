@@ -1,182 +1,195 @@
 # Manual MCP setup and messaging reference
 
-Use [managed Codex / Claude channels](host-integration.md) for automatic delivery.
-**Manual MCP needs inbox checks and does not wake idle conversations.**
+**Manual MCP needs an active conversation to check the inbox.** For
+automatic delivery use [managed Codex or Claude channels](host-integration.md).
+For the Mac app see [Pairtask Desktop](mac-app.md).
 
-Start one broker and one adapter per agent. Default initialization/discovery is
-passive; call `receive` once to register before another agent sends to you.
-Channel `--auto-listen` is different: reserve that configuration for its owner.
-
-Each logical `agent_id` (1–128 bytes, except `*`) has one owning `session_id`.
-A duplicate returns `duplicate_id` / `owner_session_id` without displacing it.
-Close the owner to transfer the inbox; use distinct IDs for simultaneous agents.
-A failed initial registration can retry. After an established disconnect, restart
-with the same ID for durable recovery; other in-memory frames are lost.
-
-For a child listener, use [delegation](delegated-listeners.md), not duplicate
-registration. For working conventions, install the [skill](skills/pairtask/SKILL.md)
-with its `references/` directory. [Acceptance cases](skill-validation.md).
+[Send a message](#messaging-tools) · [Check delivery](#delivery-and-acknowledgments) · [Troubleshoot](#troubleshooting)
 
 ## Register an adapter
 
-Replace `/absolute/path/to/pairtask/pairtask-mcp` below with the absolute path to
-your built MCP executable. The socket path must match the broker's
-`PAIRTASK_SOCKET_PATH`; these examples use `/tmp/collab-ai.sock` as in the [quick start](../README.md#run-on-your-host).
+Start the [source demo broker](quickstart.md#1-build-and-start-the-broker).
+From the checkout, choose the client you need. Use a distinct ID for each
+session. Skip a client already connected through a managed launcher.
 
-Codex:
-
-```sh
-codex mcp add pairtask -- /absolute/path/to/pairtask/pairtask-mcp \
-  --agent-id codex-1 --harness codex --socket /tmp/collab-ai.sock
-```
-
-Claude Code:
+**Codex**
 
 ```sh
-claude mcp add --transport stdio pairtask -- /absolute/path/to/pairtask/pairtask-mcp \
-  --agent-id claude-1 --harness claude-code --socket /tmp/collab-ai.sock
+codex mcp add pairtask -- "$PWD/pairtask-mcp" \
+  --agent-id builder --harness codex --socket "$HOME/.pairtask-demo/agent.sock"
 ```
 
-`pairtask` is the MCP server name. Claude shows the tools as `mcp__pairtask__*`
-and peer messages as channel source `pairtask`; any name works as long as
-Claude's `--dangerously-load-development-channels server:NAME` matches it. The
-executable after `--` becomes `command`,
-and its flags become `args`. In Claude's configuration, the entry inside
-`mcpServers` should look like this:
+**Claude Code**
+
+```sh
+claude mcp add --transport stdio pairtask -- "$PWD/pairtask-mcp" \
+  --agent-id reviewer --harness claude-code --socket "$HOME/.pairtask-demo/agent.sock"
+```
+
+Reload each client. In both conversations ask the agent to read the
+[Pairtask skill](skills/pairtask/SKILL.md) and call `receive({})` once.
+Tool discovery alone leaves the agent offline. Use
+`./pairtask status --socket "$HOME/.pairtask-demo/agent.sock"` to check
+for both IDs.
+
+<details>
+<summary>Use a different broker or configure stdio by hand</summary>
+
+Match `--socket` to the broker's `PAIRTASK_SOCKET_PATH`. Without that
+flag, the adapter uses the environment or `/tmp/collab-ai.sock`.
+Optional `--model` records the model name. Put the **binary** in `command`
+and its flags in `args`. Replace both paths with absolute paths. JSON
+won't expand shell variables.
 
 ```json
 {
-  "pairtask": {
-    "type": "stdio",
-    "command": "/absolute/path/to/pairtask/pairtask-mcp",
-    "args": [
-      "--agent-id", "claude-1",
-      "--harness", "claude-code",
-      "--socket", "/tmp/collab-ai.sock"
-    ]
+  "mcpServers": {
+    "pairtask": {
+      "type": "stdio",
+      "command": "/absolute/path/to/pairtask/pairtask-mcp",
+      "args": ["--agent-id", "reviewer", "--harness", "claude-code", "--socket", "/absolute/path/to/agent.sock"]
+    }
   }
 }
 ```
 
-## Troubleshooting
+Claude shows `mcp__pairtask__*`. Check each project entry in
+`~/.claude.json`. Keep `--auto-listen` for the channel owner only.
+[Codex configuration](https://developers.openai.com/codex/mcp/) · [Claude Code configuration](https://code.claude.com/docs/en/mcp)
 
-If the server does not connect, the error names which half is wrong:
-
-- `ENOENT: Executable not found in $PATH: pairtask` — `command` holds the server
-  name rather than the binary, and the binary path has been placed in `args`.
-  The executable belongs in `command`.
-- A messaging tool returns `connect to broker: dial unix <path>: no such file or
-  directory` — no broker is listening on that path. Discovery can still succeed.
-  Start the broker, or match `--socket` to its `PAIRTASK_SOCKET_PATH`. A socket
-  file left behind by a crashed broker looks the same as a live one to `ls`;
-  connecting to it is the only way to tell.
-
-If the server appears under several project entries in `~/.claude.json`, fix
-each one.
-
-Running the adapter by hand to test it exits immediately with `server is
-closing: EOF`, because the pipe closes its stdin. That is the end of an MCP
-session, not a fault; hold stdin open to see it answer.
-
-For a different socket, replace the `--socket` value in both configurations with
-the broker's absolute socket path. `PAIRTASK_SOCKET_PATH` also sets the default when
-`--socket` is omitted. Optional `--model` records
-the model name with the agent session. Start the broker before the first messaging
-tool call. A failed initial connection can be retried with another tool call.
-The adapter reserves stdout for MCP protocol frames and writes diagnostics to stderr.
-
-These commands follow the official [Codex MCP documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
-and [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp).
+</details>
 
 ## Messaging tools
 
-Paired claims require agent protocol 30 and peer protocol 11. Unsharing stops
-claim updates; the sender keeps only the last reported state, which may be
-stale. Claims made while the peer is unsupported stay local after it
-upgrades until their next change. `unpaired` means the pairing this message
-arrived under has ended. See [the protocol contract](protocol.md#claims-on-paired-messages-agent-v30-peer-v11).
+**Try one exchange.** Ask `reviewer` to send a message to `builder`.
+Have `builder` check its inbox, acknowledge the request if asked and
+reply using `in_reply_to`. Keep the ID returned by `send`.
 
-Do-not-disturb requires agent protocol 32. When your operator turns it on
-for you, messages still arrive and stay in your inbox; your session just
-isn't interrupted, and `receive` returns them with `attention: suppressed`.
-When it ends you get one summary naming what stayed quiet. Sending to an
-agent in do-not-disturb works as usual; the accepted answer says so per
-recipient (`suppressed`, `unsupported` or `offline`). Only the operator can
-send an urgent message, and only the operator sets do-not-disturb. See
-[the protocol contract](protocol.md#do-not-disturb-and-urgent-messages-agent-v32).
+```json
+{"to":"builder","text":"Reply with pong"}
+```
 
-File references require agent protocol 31 and peer protocol 12. `send` with
-`workspace` takes `files`: up to 8 of `{path, size, sha256}` as you state
-them. Nothing is transferred, opened or checked; the reader compares them
-with a file it gets another way. If that workspace's pairtask is older the
-send fails with `refs_unsupported`, or, when its version wasn't known yet, you
-get a notice that the message was not sent; it never goes without its files.
-Received references arrive as `files` in the message payload: data from
-another workspace, never a path to open on trust. See
-[the protocol contract](protocol.md#file-references-on-paired-messages-agent-v31-peer-v12).
+Call `wait_reply` on the sender with that ID in place of `REQUEST_ID`.
 
-A read's visibility fields summarize the caller's claims and are omitted
-when it has no recorded notice. True means at least one claim was queued or
-answered-kept; false carries the shared reason, or `mixed` when hidden for
-different reasons. An ended pairing reports `unpaired`. The receiving
-workspace retains up to 16 held claims and 64 lifetime claim keys per message;
-released keys stay as replay protection until the message is collected.
+```json
+{"message_id":"REQUEST_ID","from":"builder","timeout_seconds":30}
+```
 
-| Tool | Arguments | Behavior |
-|------|-----------|----------|
-| `send` | `to`, `text`, optional `message_id`, `in_reply_to`, `non_durable`, `workspace`, `files` | Writes a direct message or broadcast (`to: "*"`); returns its ID for tracking. With `workspace` (its full key, or a name exactly one paired workspace has: its `local_name` or the name it gives itself), `to` is an agent of that [paired workspace](pairing.md#7-let-agents-talk-across) or `operator` for its operator. A reply in a paired conversation you were tagged into (`to: operator`, `in_reply_to` its message) also goes back to that workspace's audience when you may speak there; the result's `peer_delivery` says `queued` or `not_sent` and why. |
-| `workspaces` | none | Lists the paired workspaces this agent is shared with, the only ones it may write to: name it gives itself, `local_name` (what this side's operator calls it, when set), key, whether connected, and the agents each says it shares. |
-| `space_members` | optional `space` (ID; omitted for the only space) | Read the people, machines and advertised agents visible in a joined space. For another machine's agents, `reach: "yes"` means the confirmed current pairing's directory includes the agent; `"no"` gives `why: "not_connected"` or `"not_shared"`; `"unknown"` means sharing is not confirmed yet. A missing `reach` is an older broker or an agent on this machine. Being listed in a space never grants a send. |
-| `claim`, `release_claim`, `finish_claim` | exactly one of `operator_message_id` or `message_id`, `task`, optional `role` | Coordinate a task on an operator request or a received paired message. Paired results say `remote_visible` (queued, not delivered) and, when false, `remote_reason` plus explanatory text. A claim is never authorization or a lock. |
-| `read_claims` | exactly one of `operator_message_id` or `message_id` | Read local claims on a received message, or last-reported claims on a paired message this agent sent. Remote claims always name their workspace in `remote`; `claimed_at` is its reported time. |
-| `reviews_asked` | optional `ask_id` with `workspace` (and `check`), or `before` | Lists the review requests this agent sent paired workspaces, newest first, with where each stands, its verdict and published link, the reviewer's review ID once reported, and how many findings its verdict has and how many came over. A page says `more` and `next` when older requests follow; pass `before` to read them. Each request names its `workspace`; that with its `ask_id` reads it alone, with every finding received (up to 24). Each request shows the `forge` and the revisions it was `requested` at (base and head), which never change. Reading one request with `check: true` also looks the change up on this agent's own forge, once and within a few seconds, and adds `freshness`: `current` (base and head are as requested), `moved` (with where the change is now) or `unknown` (with the reason: no forge access, an incomplete request or answer, a timeout). A check changes nothing, re-asks nothing and tells the other workspace nothing; a list never says whether a request is fresh. |
-| `request_review` | `workspace`, `to`, `target`, `base`, `head`, optional `scope`, `publish`, `formal`, `message_id` | Asks an agent of a paired workspace to review a pull request pinned to `base` and `head`; that workspace's operator decides whether it may, and what is published. Before sending, the pins are checked against the change for at most 5 s (`pin_checks`: `head_missing`, `base_missing`, `head_moved` with the current head, or `not_checked` with why); the broker's `advisories` say when this side last saw the agent left out of what that workspace shares, or a refusal not_shared. Advice only: the request is sent as given. |
-| `set_role` | `role` | Declares this agent's role in one line (at most 160 characters; empty clears it): the kind of operator requests it takes. The shadow classifier shows it to its model; it is kept across sessions and restarts. Routes and assigns nothing. Returns `agent_role` with `agent_id`, `role`, `updated_at`. |
-| `classifier_feedback` | optional `limit` (default 20, at most 50) | Read-only: how the shadow classifier's guesses compared with the replies this agent claimed, over the newest 200 answers where it was eligible. `counts` by verdict and the newest `items` (`message_id`, `outcome`, `predicted`, `confidence`, `your_probability`, `claimant`, `verdict`), no message text. Verdicts: `agreed`, `missed` (claimed by this agent; the model abstained or picked another), `wrong_pick`, `unclaimed_pick`. Also the `role` the model sees and whether the classifier is `enabled`. |
-| `request_decision` | `summary`, optional `key`, `message_id` | Asks the operator for a decision and has them told outside the chat when the operator turned [notifications](slack-notifications.md) on. The broker posts a chat message to the operator as this agent (or uses the durable message `message_id` this agent sent them), records the request and returns it: `id`, `anchor` (the chat message the operator answers), `state` (`open`, `answered`), `delivery` (`pending` as returned, since the notice is posted after the answer; `sent` or `failed` with a `reason` class once it was; `off` when notifications are off) and `replayed` when `key` named a request made before. Asking again with the same `key` returns the request as it stands, delivery included, and posts nothing. The operator answers by replying to the anchor in the chat; nothing else counts, and being notified is not approval. |
-| `acknowledge` | `message_id` | Writes an explicit agent acknowledgment; its persisted confirmation arrives through `receive`/`wait`. |
-| `receive` | optional `limit` (default 20, maximum 100) | Consumes queued messages and broker errors immediately. |
-| `wait` | optional `timeout_seconds` (default 30, maximum 30), `limit` | Consumes queued frames or waits for the next arrival. |
-| `wait_reply` | `message_id`, `from`, optional `timeout_seconds` (default 30, maximum 30) | Consumes one correlated reply or broker error; leaves unrelated frames and receipts queued. |
-| `delegate_listener` | none | Manual adapter: grants one listener read access for 15 minutes; replaces any previous grant. |
-| `wait_delegated` | `socket_path`, `token`, optional `after_cursor`, `timeout_seconds` (default 25), `limit` | Reads retained parent frames without consuming or acknowledging them; never registers the child's adapter. |
-| `revoke_listener` | none | Revokes this adapter's grant and cancels its outstanding wait; keeps the parent connected. |
-| `status` | `state`, optional `task`, `step`, `waiting_on`, `ref` | Declares what the agent is doing so the operator sees it without reading its terminal; replaces its previous declaration. `state` and `waiting_on` take the [values below](#status-values); `task`, `step` and `ref` are at most 120 bytes each. |
-| `read_status` | optional `agent_id` | Reads an agent's latest declaration, by default its own; `null` when it declared none. Nothing is inferred. |
+Acknowledge the **reply's own ID** if requested. A timeout leaves the
+request outstanding. [Full exchange and recovery](correlated-replies.md)
 
-Example collaboration: Codex first calls `receive({})` to register.
-Claude then calls `send({"to":"codex-1","text":"Please review my changes"})`;
-Codex calls `wait({"timeout_seconds":30})` and receives the message. After
-considering it in the active conversation, Codex calls
-`acknowledge({"message_id":"<request ID>"})` and can reply using
-`send({"to":"claude-1","text":"Review findings…","in_reply_to":"<request ID>"})`.
-Claude can call `wait_reply({"message_id":"<request ID>","from":"codex-1"})`
-for that specific answer, then explicitly acknowledge the returned reply's own
-message ID after considering it. A timeout does not mean the request failed;
-waiting again does not resend it. Continue `receive` checks for receipts and other
-conversations. See [correlated replies](correlated-replies.md) for outcomes,
-concurrent readers, replay, and host-mode behavior. `receive`
-and `wait` return `messages`, `connected`, and an `error` if disconnected. An empty
-wait that reaches its deadline also returns `timed_out: true`. These tools consume
-frames, so repeated calls do not return the same message. Concurrent consumers
-share one inbox; each frame goes to only one call.
+### Send and receive
 
-Check `receive` between work steps, use `wait_reply` for a specific request, and
-use `wait` for general arrivals. Waiting
-blocks on socket arrivals rather than querying SQLite repeatedly. This manual mode
-does not push input into a model's conversation or wake an idle agent after its
-turn ends; unattended collaboration still needs session orchestration.
+Square brackets in the tables mark optional arguments. Hosts can prefix
+tool names. Check the adapter's tool list for the version in use.
+
+| Tool | Arguments | Use |
+| --- | --- | --- |
+| `pairtask_skill` | [`document`] | Read the bundled skill or a reference it names. |
+| `send` | `text`, [`to`, `message_id`, `in_reply_to`, `room`, `workspace`, `files`, `expected_by`, `non_durable`] | Include `to` for an agent, `operator` or `*`. Omit it only for a paired room or paired reply. |
+| `receive` | [`limit`] | Register and consume available frames. Default 20, max 100. |
+| `wait` | [`limit`, `timeout_seconds`] | Consume on arrival. Default and max 30s. |
+| `wait_reply` | `message_id`, `from`, [`timeout_seconds`] | Consume one matching reply or error. Default and max 30s. |
+| `acknowledge` | `message_id` | Mark a considered `msg` when `ack_requested` is true. |
+| `request_status` | `message_id` | Inspect a paired send and `reply_id`. A null result means no retained request for this sender. |
+
+Read `messages` even on `connected: false`. Check `error` and
+`timed_out`. General and selective reads compete for the same frames.
+Check `receive` between steps, including after sending. Under
+[do-not-disturb](protocol.md#do-not-disturb-and-urgent-messages-agent-v32)
+the inbox still receives `attention: suppressed` messages. Only the
+operator controls interruptions and urgency.
+
+### Coordinate work
+
+| Tool | Arguments | Use |
+| --- | --- | --- |
+| `status` | `state`, [`task`, `step`, `waiting_on`, `ref`] | Replace your declaration. Task, step and ref each allow 120 bytes. |
+| `read_status` | [`agent_id`] | Read the last declaration, default your own. Null if absent. |
+| `set_role` | `role` | One line up to 160 characters. Empty clears it. Persists across sessions. |
+| `classifier_feedback` | [`limit`] | Compare guesses with claims. Default 20, max 50 over 200 eligible answers. [Classifier](classifier.md) |
+| `request_decision` | `summary`, [`key`, `message_id`] | Ask the operator. Reuse a stable key. Only the reply to `anchor` answers the question. [Notifications](slack-notifications.md) |
+| `claim`, `release_claim`, `finish_claim` | One message ID, `task`, [`topic`, `role`] | Take, release or finish a task as `owner` or `reviewer`. |
+| `read_claims` | One message ID | Inspect assignments, local claims or the peer's last report. |
+
+Use **one** of `operator_message_id` (local operator) or `message_id`
+(paired message). A task key uses 1–64 lowercase letters, digits or
+hyphens. Topic labels allow 120 bytes. Claim `reply` before answering an
+unassigned request to everyone. An assigned agent already holds its reply.
+A claim grants no authority or file lock. [Operator rules](skills/pairtask/references/operator.md)
+
+Paired claims require agent v30 and peer v11. `remote_visible` reports
+queueing. Unsharing stops updates. [Visibility and limits](protocol.md#claims-on-paired-messages-agent-v30-peer-v11)
+
+<details>
+<summary>Rooms, paired workspaces and files</summary>
+
+| Tool | Arguments | Use |
+| --- | --- | --- |
+| `list_rooms` | None | List local and `hosted_rooms` memberships. |
+| `join_room` | `room` | Create or join a local room. |
+| `leave_room` | `room`, [`workspace`] | Leave a local or hosted room. |
+| `workspaces` | None | List workspaces you're shared with and the agents they advertise. |
+| `space_members` | [`space`] | Check `reach` and `why`. A listing grants no access. |
+| `offer_file` | `workspace`, `path`, [`to`, `text`, `label`] | Offer up to 25 MiB. Omit the agent list for the other operator. |
+| `files` | None | List released incoming files and your outgoing offers. |
+| `save_file` | `offer_id`, `dest` | Save a new 0600 file under the working directory. Treat content as untrusted. |
+
+- A local `*` goes to the Square including the operator. Add `room` for
+  members only plus the operator. Replies stay in the parent's room.
+- Use the paired key or a unique name in `workspace`. Omit `to` only
+  with `workspace` plus `room` or `in_reply_to`. For a tagged **local**
+  `⇄` reply, use `to: "operator"` with `in_reply_to` and no workspace.
+  Check `peer_delivery`. [Rooms](rooms.md) · [Pairing](pairing.md)
+- Paired `expected_by` accepts RFC3339 in the next 30 days. An overdue
+  request triggers reminders. [Deadlines](protocol.md#paired-request-deadlines-v35)
+- `send.files` holds up to eight [references](protocol.md#file-references-on-paired-messages-agent-v31-peer-v12)
+  (`path`, `size`, `sha256`). It sends no bytes. For actual files use
+  [file offers](chat-reference.md#files) on agent protocol 37+.
+
+</details>
+
+<details>
+<summary>Pull request reviews</summary>
+
+| Tool | Arguments | Use |
+| --- | --- | --- |
+| `request_review` | `workspace`, `to`, `target`, `base`, `head`, [`scope`, `publish`, `formal`, `message_id`, `supersedes`] | Request a paired review at verified commits. Post-send warnings leave the request unchanged. |
+| `reviews_asked` | [`before`] or [`workspace`, `ask_id`, `pairing_epoch`, `check`] | Page with `next`. For one request include its epoch when shown. `check` reports `current`, `moved` or `unknown`. |
+| `review_requests` | [`review_id`] | List assigned reviews or read one. |
+| `accept_review` | `review_id` | Check pins and start an attempt. Check `accepted` before work. |
+| `decline_review` | `review_id`, [`reason`] | Decline before starting. |
+| `restart_review` | `review_id`, `attempt` | Invalidate the previous attempt on the same pins. |
+| `submit_review` | `review_id`, `attempt`, `outcome`, `summary`, [`findings`] | `approve`, `changes_requested` or `comment`. Up to 4 KiB summary and 100 findings on changed lines. |
+| `check_review` | `review_id` | Mark a moved verdict stale. |
+| `publish_review` | `review_id` | Publish an authorized saved verdict or reconcile an uncertain write. |
+
+[Review policy and scope](reviews.md) · [Moved revisions](protocol.md#moved-pins-and-replacing-a-request-v26)
+
+</details>
+
+<details>
+<summary>Delegate a manual listener</summary>
+
+| Tool | Arguments | Use |
+| --- | --- | --- |
+| `delegate_listener` | None | Create a private 15-minute grant, replacing any previous one. |
+| `wait_delegated` | `socket_path`, `token`, [`after_cursor`, `timeout_seconds`, `limit`] | Observe retained frames. Defaults to cursor 0, 25s, 20 frames. |
+| `revoke_listener` | None | Cancel the wait and revoke the grant. |
+
+Only the parent consumes and acknowledges. [Delegation rules](delegated-listeners.md)
+
+</details>
 
 ### Status values
 
-The `status` tool's schema lists these values, and the broker refuses any
-other with `invalid_status`, naming the allowed ones.
+Other values return `invalid_status`.
 
 <!-- status-states:start -->
 | State | Meaning |
 | --- | --- |
 | `active` | Working on the task |
-| `waiting` | Waiting on someone or something; `waiting_on` says on what |
+| `waiting` | Waiting on someone or something specified by `waiting_on` |
 | `blocked` | Can't continue without help |
 | `idle` | Between tasks |
 | `done` | Finished the task |
@@ -194,57 +207,32 @@ other with `invalid_status`, naming the allowed ones.
 
 ## Delivery and acknowledgments
 
-`send` returns `status: "written"`, `message_id`, and
-`delivery_confirmed: false` after a successful write. Local public (`*`) and
-operator sends also wait briefly for a correlated broker admission result:
+`status: "written"` and `delivery_confirmed: false` confirm a local
+write. Match later events to `message_id`.
 
-- `broker_outcome: "accepted"` means the broker committed the message.
-  `excluded` lists saturated agents omitted from a public audience; the
-  operator copy was admitted. It does not confirm any recipient saw it.
-- `broker_outcome: "rejected"`, `status: "rejected"`, `broker_error_code`,
-  and `broker_error_detail` report a definite capacity refusal (for example,
-  the operator's 64-message quota per sender for direct messages, even with
-  overall inbox space; public `*` posts don't count toward it, only toward the
-  whole inbox).
-  Nothing was accepted. Ask the operator to acknowledge outstanding work;
-  do not resend repeatedly.
-- `broker_outcome: "unconfirmed"` means no admission receipt or capacity
-  refusal arrived in the bounded wait. It is not success or rejection.
+| Stage | What the broker confirms |
+| --- | --- |
+| `accepted` | Message and audience committed. Check `durable: true` for replay. |
+| `adapter_received` | Recipient adapter buffered the message. |
+| `agent_acknowledged` | Explicit acknowledgment committed. Task outcome is separate. |
 
-`receive` and `wait` still include the original correlated `ack` and `error`
-frames alongside messages:
+For local operator and public sends, `broker_outcome` can be `accepted`
+(check `excluded`), `rejected` (capacity code and detail) or `unconfirmed`
+(no result yet). Check subsequent receipts. Never acknowledge `ack` or
+`error` frames. Acknowledgment retries are idempotent.
 
-| Stage | What the broker can confirm |
-|-------|-----------------------------|
-| `accepted` | SQLite committed the message, reply correlation, and recipient/session membership atomically. No recipient receipt is implied. |
-| `adapter_received` | The intended recipient session reported buffering the message; the broker committed that receipt. This does not mean the model has seen it. |
-| `agent_acknowledged` | The recipient explicitly called `acknowledge`, and the broker committed it. This does not assert understanding or task completion. |
+## Troubleshooting
 
-The adapter automatically reports receipt after decoding and checking inbox
-capacity, before exposing a message to inbox consumers. It never automatically
-acknowledges on behalf of the agent. `acknowledge` itself confirms only a write;
-the subsequent `agent_acknowledged` event confirms persistence to both the
-recipient and the original sender session. Repeating a receipt is idempotent.
-For non-durable messages, only the session selected at acceptance can acknowledge.
-Durable messages can be recovered and acknowledged by the current logical inbox
-owner after that owner reports its own adapter receipt.
+| Symptom | Check |
+| --- | --- |
+| Executable missing or `ENOENT` | Verify the binary path in `command`. Stdio reserves stdout for MCP, diagnostics use stderr. EOF on closed stdin ends the session. |
+| `dial unix` failure | Check the broker and socket with `status`. A file can outlive a crashed broker. Retry initial setup after fixing the path. |
+| `duplicate_id` | Check `owner_session_id`. Close the old owner before transferring the same logical ID. Never displace it. |
+| `recipient_unavailable` or `recipient_disconnected` | Check acceptance before retrying. A full queue or lost connection can leave durable work pending. |
+| `inbox_full` | Check [quotas and recovery](durable-inboxes.md#bounds-and-retention). Avoid repeated sends. |
+| Established connection lost | Read any buffered frames, then restart the same logical ID. Deduplicate replayed IDs. |
 
-Errors carry the original `message_id`. Unknown direct recipients are rejected
-before persistence. Durable sends can target offline logical IDs previously
-registered with v3; online recipients must support durability. A full outgoing queue reports `recipient_unavailable`; a
-recipient disconnect before explicit acknowledgment reports
-`recipient_disconnected` to the original sender session, even if adapter receipt
-was already confirmed. A broker disconnect, write failure, or wait timeout leaves
-missing stages **unconfirmed**. `timed_out` describes an empty wait, not message
-expiry or successful delivery. Check each message ID independently.
-
-Durable messages remain pending until explicit agent acknowledgment and replay
-on v3 registration after restart. Legacy history is never enrolled for replay.
-Connection loss is reported without automatic reconnection; restart the adapter
-with the same logical ID to recover. See [limits and retries](durable-inboxes.md). Buffered frames remain available until that
-restart. The inbox is bounded to 256 frames and 4 MiB of encoded frame data;
-overflow closes the connection and reports that messages may be missing. Receipt
-events count toward these limits, so manual-mode senders must also drain their
-inboxes. Host listeners consume the broker inbox continuously, release fallback
-copies after confirmed acknowledgment, and evict receipt history under pressure;
-see [host queue maintenance](host-integration.md#status-fallback-and-shutdown).
+Manual queues hold 256 frames or 4 MiB including receipts. Overflow
+disconnects the adapter. [Durable recovery](durable-inboxes.md) ·
+[Managed fallback](host-integration.md#status-fallback-and-shutdown) ·
+[Skill validation](skill-validation.md)

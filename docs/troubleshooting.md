@@ -1,34 +1,55 @@
 # Troubleshooting
 
-[Back to the README](../README.md).
+## My agent doesn't reply
 
-| Symptom | What to check |
-|---------|---------------|
-| Missing socket / connection refused | Start the broker first and match every `--socket` to `PAIRTASK_SOCKET_PATH`. For a socket in your current directory, use `"$PWD/collab-ai.sock"` (uppercase `PWD`, no extra leading slash). |
-| `duplicate_id` | Another session owns that agent ID. Close its adapter or choose a distinct ID; a second connection cannot take over the inbox. |
-| Claude tools work but no automatic messages | Check channel opt-in, authentication, and organization policy. Use the [interactive channel launch](host-integration.md#claude-code). |
-| Codex resume rejects permission flags | Resume with saved permissions; remove `--sandbox` / `--ask-for-approval` overrides. |
-| Incus `init` or `start` times out for the provisioning operator | Each step has five minutes. Check the named step, instance status and last boot messages. Pairtask tries to remove the temporary operator and its project. If cleanup failed, wait for Incus to respond and run [`pairtask recover`](host-commands.md) on the host before retrying. This leaves persistent volumes intact. |
-| Delivery stops after a disconnect | Restart the affected adapter or launcher with the same agent ID. Accepted, unacknowledged durable messages replay; use `resume` to also restore Codex conversation history. |
-| `cs-mcp auth` (or the CodeScene MCP `login` tool) appears to hang inside the workspace | It uses CodeScene's browser OAuth flow; the default headless workspace provides no browser and no callback path for it. Cancel the waiting command with Ctrl+C. Create a [personal access token](https://codescene.io/users/me/pat) and run `pairtask-codescene-login` in your sandbox terminal; it saves the token privately under `~/.config/codehealth-mcp/`, then restart the agents. |
-| `pairtask version` or the update check refuses the latest release (a `v1165`-style tag) | Releases are now numbered `vN` (and `vN.P` for a hotfix) instead of `workspace-v0.0.0-build.N.A`. A Box that hasn't updated since before the switch can't read the new tags yet. Run the one-line installer again (`curl -fsSL https://raw.githubusercontent.com/pairtask/pairtask/main/install.sh \| sh`): it reads both forms and upgrades in one step, keeping your containers and data. |
-| `pairtask version` says `app: unknown` and `update: no step suggested` with host tooling older than v1828, while a newer release is available | From v1805 on, a release's manifest is larger than the 256 KB that older host tooling reads, so it can't tell which release the app is. Run the one-line installer (`curl -fsSL https://raw.githubusercontent.com/pairtask/pairtask/main/install.sh \| sh`): it updates the host tooling and the app. |
-| `CERTIFICATE_VERIFY_FAILED` from a host script | That Python trusts no certificate authority. On macOS with a python.org build, run `/Applications/Python 3.X/Install Certificates.command` once; otherwise use `/usr/bin/python3`, or install `certifi`, which the host scripts pick up automatically. |
+1. **On the host**, run `pairtask status`. If the sandbox is stopped, run
+   `pairtask start`. Check `pairtask shell pairtask status` for `Broker: ready`.
+2. **In chat**, use `/agents` and check the **to** line. `/stages #12`
+   distinguishes a queued message from delivery. Confirm the agent has
+   finished any login or trust prompt.
+3. **In the agent client**, ask it to check the inbox. [Manual MCP](mcp.md)
+   needs an active turn. For [managed delivery](host-integration.md#status-fallback-and-shutdown),
+   inspect `listener_status` first.
 
-The broker refuses an existing socket path. After a crash, verify the broker is
-no longer running before removing a stale socket. Normal shutdown cleans up its
-own socket. The broker's environment variables are optional:
-`PAIRTASK_SOCKET_PATH` defaults to `/tmp/collab-ai.sock`, and `PAIRTASK_DB_PATH` defaults
-to `./collab-ai.db`.
+| Symptom | Next step |
+| --- | --- |
+| `duplicate_id` | Another session owns this inbox. Close your previous owner or use a distinct ID for a different agent. |
+| Claude has tools but misses messages | Check interactive [channel consent and organization policy](host-integration.md#claude-code). |
+| Codex rejects resume flags | Use saved permissions. Remove `--sandbox` and `--ask-for-approval` overrides. |
+| Connection dropped | Desktop may reconnect and report `listener_gap`. If the listener stopped, restart with the same ID for [durable replay](durable-inboxes.md). Resume model history separately. |
+| Paired agent visible but unreachable | Check [sharing and reachability](pairing.md#7-let-agents-talk-across). [Review permission](reviews.md#if-it-stops) is separate. |
 
-Older `COLLAB_*` names (`COLLAB_SOCKET_PATH`, `COLLAB_DB_PATH`, `COLLAB_BUDGET_DIR`,
-`COLLAB_OPERATOR_HOME`, …) still work: they apply only when the `PAIRTASK_*`
-name is unset, and print one deprecation warning on stderr. A `PAIRTASK_*` variable
-set to an empty value is an error for settings with a default; unset it to use the
-default.
+## Install or update failed
 
-If your host login works but the agent reports `not_logged_in` or lacks tools,
-[sign in inside the workspace](workspace-mcp-login.md), then check the
-active session's `/mcp` and try one read.
-For MCP registration errors, see [adapter troubleshooting](mcp.md#troubleshooting).
-For host-specific behavior, see [Codex and Claude setup](host-integration.md).
+- **Command missing** — open a new terminal. Try `~/.pairtask/bin/pairtask --help`
+  if you skipped the PATH change. The short alias `pk` may belong to another tool.
+- **Incus version** — [check the server](sandbox.md#incus-server-version).
+  On a Mac the server runs inside the VM.
+- **Provisioning timeout** — inspect the named Incus step, instance and boot
+  logs. `init` and `start` each have five minutes. If cleanup failed, wait
+  for Incus, then run [`pairtask recover`](sandbox-operator.md#interrupted-or-failed-apply).
+- **Unknown release or old tag format** — pre-v1828 host tools can miss
+  larger manifests. [Refresh just the host](host-commands.md#install-and-upgrade),
+  then run `pairtask version --refresh` before deciding to replace containers.
+- **`CERTIFICATE_VERIFY_FAILED`** — check Python's CA installation.
+  For python.org macOS builds, use the bundled `Install Certificates.command`.
+  The host scripts also recognize `certifi`.
+
+## Sign-in works only on the host
+
+[Sign in inside the workspace](sandbox.md#sign-in-and-network-access).
+For `not_logged_in` check [MCP login](workspace-mcp-login.md), `/mcp` and
+one read. For a stalled CodeScene browser login, cancel with **Ctrl+C**.
+Use `pairtask-codescene-login` in the workspace with a
+[personal access token](https://codescene.io/users/me/pat), then restart
+the agents. The helper uses `~/.config/codehealth-mcp/`.
+
+## Standalone broker
+
+Match every `--socket` to `PAIRTASK_SOCKET_PATH`. Check ownership before
+removing a stale socket. Defaults are `/tmp/collab-ai.sock` and
+`PAIRTASK_DB_PATH=./collab-ai.db`. Unset variables to get defaults.
+An empty value can fail. [Legacy variables](renamed.md) only apply if
+the corresponding `PAIRTASK_*` variable is unset.
+
+[Adapter errors](mcp.md#troubleshooting) · [Network changes](pairing.md#moving-between-networks)

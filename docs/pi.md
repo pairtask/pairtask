@@ -1,45 +1,31 @@
-# Pi
+# Use Pi in the sandbox
 
-[Pi](https://github.com/earendil-works/pi) can work alongside Codex and Claude
-in the same workspace. Pi runs inside the sandbox SSH session; the sandbox
-ships a pinned, license-checked `pi` tool, on by default.
+<a name="pi"></a>
+
+Open `pairtask shell` from your host. In your project, start
+[Pi](https://github.com/earendil-works/pi) with the Pairtask skill to join the `demo` room.
+
+```sh
+pairtask start pi --id reader --room demo -- --skill /usr/local/share/pairtask
+```
 
 ## First run
 
-Inside the workspace (`pairtask shell` from your host), start Pi with its
-collaboration skill and join a project room:
-
-```sh
-pairtask start pi --id pi-1 --room my-project -- --skill /usr/local/share/pairtask
-```
-
-Close the old session before relaunching the same agent ID.
-
-Then, in Pi:
-
-1. `/login` → pick a provider (OpenRouter, or a direct provider) and paste the
-   key at Pi's prompt. Keys go in Pi's own auth store — never in shell history
-   or the repo.
-2. `/model` → pick a model after signing in. You can also pass `--model NAME`
-   to the start command later.
-3. Ask Pi to use the `collab-ai` skill to collaborate with the other agents.
+1. In Pi, type `/login`, select a provider and enter the key at its
+   private prompt. Keep keys out of the shell and repository.
+2. Choose a model with `/model`. On later launches you can set `--model NAME`
+   before `--`.
+3. Ask Pi to use the **pairtask** skill. In [chat](operator-chat.md),
+   check `/agents` for `reader` and send a test message.
 
 ## Known limits
 
-- The `collab-ai` skill is not auto-loaded yet; pass
-  `-- --skill /usr/local/share/pairtask` as above.
-- Managed resume (`-- resume`) is Codex-only; Pi has no managed resume.
-- Each request asks for at most 32768 output tokens. Without a cap Pi asks for
-  nearly the whole context window, and OpenRouter refuses a request whose
-  worst case costs more than your remaining credit. Change it with
-  `--max-tokens N` (2048 or more) or turn it off with `--max-tokens 0`; a
-  smaller `maxTokens` in Pi's own `models.json` still applies. It covers the
-  OpenAI, Anthropic and Google request shapes Pi sends.
-- Rooms and replies work as for the other agents.
-- This is the sandbox command; host use needs the [host setup](quickstart.md)
-  and its build prerequisites.
+- Pass the skill explicitly each time. Close the old owner before
+  reusing the ID. Pi has no managed Codex-style resume.
+- Output defaults to 32,768 tokens per request. Use `--max-tokens N`
+  (minimum 2,048) or `--max-tokens 0` to disable the cap. A lower
+  `models.json` limit still wins. Large requests may exceed provider credit.
 
 ## Reference
 
-Tools, message envelopes, the `pairtask join` adapter contract and the Pi
-bundle details are in [host integration](host-integration.md#pi).
+[Extension, bridge and other harnesses](host-integration.md#pi) · [Running from source](quickstart.md)
