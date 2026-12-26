@@ -33,6 +33,7 @@ func runOperatorChat(ctx context.Context, args []string, stdout, stderr io.Write
 		UnsignedHint: errUnsignedHint, NoKeysHint: " until you run `pairtask identity init` on the host",
 		HistoryHint: " pairtask operator history shows it if the broker accepted it.",
 		SpaceAction: chatSpaceAction(cfg),
+		FilesApart:  personkey.InSecured(),
 		Background: func(ctx context.Context) func() {
 			return startSpaceAutoSync(ctx, operatorCall{socket: cfg.socket, timeout: cfg.timeout}, spaceAutoSyncEvery)
 		}}

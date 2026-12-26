@@ -86,7 +86,7 @@ func (h *Hub) offerUpload(ctx context.Context, in Inbound) (store.OfferedFile, *
 	o := in.Msg.FileOffer
 	contact, err := h.store.ResolveWorkspace(ctx, o.Workspace)
 	if err != nil {
-		return store.OfferedFile{}, workspaceError(err)
+		return store.OfferedFile{}, h.workspaceError(ctx, in.From.ID, err)
 	}
 	f, err := h.store.PeerMessages().OfferUpload(ctx, o.UploadID, store.OfferFile{Contact: contact, From: in.From.ID, To: o.To, Label: o.Label,
 		Text: o.Text, At: h.contactNow(), Sealer: h.peerSealer(ctx)})

@@ -161,3 +161,17 @@ func assertSameBytes(t *testing.T, path string, want []byte) {
 		t.Fatalf("%s changed during adoption", path)
 	}
 }
+
+func TestOnlyTheOperatorOnTheSecuredVolumeIsInSecured(t *testing.T) {
+	secured := func(path string) bool { return path == SecuredStateDir }
+	elsewhere := func(string) bool { return false }
+	for _, tc := range []struct {
+		euid  int
+		isDir func(string) bool
+		want  bool
+	}{{0, secured, true}, {501, secured, false}, {0, elsewhere, false}} {
+		if got := inSecured(tc.euid, tc.isDir); got != tc.want {
+			t.Errorf("euid %d: %v, want %v", tc.euid, got, tc.want)
+		}
+	}
+}

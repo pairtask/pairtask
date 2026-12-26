@@ -122,7 +122,7 @@ func (m *Model) fileSend(rest string) tea.Cmd {
 	return m.fileRun("", func(ctx context.Context, f FileTransfer) fileDoneMsg {
 		o.Path = expandHome(typedPath(path).pasted()) // reads the disk: off Update
 		res, err := f.Offer(ctx, o, seal)
-		return fileDoneMsg{done: "sent " + filepath.Base(path) + offeredState(res), err: err}
+		return fileDoneMsg{done: "sent " + filepath.Base(path) + offeredState(res), err: m.sendProblem(err, path)}
 	})
 }
 

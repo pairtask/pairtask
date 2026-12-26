@@ -36,12 +36,18 @@ func locate(env func(string) string, euid int, isDir func(string) bool) (string,
 	if dir := env(DirEnv); dir != "" {
 		return dir, false, nil
 	}
-	if euid == 0 && isDir(SecuredStateDir) {
+	if inSecured(euid, isDir) {
 		return filepath.Join(SecuredStateDir, "operator-identity"), true, nil
 	}
 	dir, err := userDir(env)
 	return dir, false, err
 }
+
+// InSecured: this process runs as the operator in the secured runtime,
+// whose disk is neither the host's nor the agents'.
+func InSecured() bool { return inSecured(os.Geteuid(), isDir) }
+
+func inSecured(euid int, isDir func(string) bool) bool { return euid == 0 && isDir(SecuredStateDir) }
 
 // UserDir is $XDG_STATE_HOME/pairtask/identity, else
 // ~/.local/state/pairtask/identity: where keys lived before the secured
