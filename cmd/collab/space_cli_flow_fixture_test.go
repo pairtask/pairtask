@@ -80,14 +80,17 @@ func startConfiguredFlowNode(t *testing.T, cfg hub.SpaceConfig) *flowNode {
 		<-n.h.Done()
 		n.st.Close()
 	})
+	// The socket path appears at bind, before the listener can accept connections.
 	for _, path := range []string{n.socket, pairPath} {
 		deadline := time.Now().Add(3 * time.Second)
 		for {
-			if _, err := os.Stat(path); err == nil {
+			conn, err := net.DialTimeout("unix", path, 100*time.Millisecond)
+			if err == nil {
+				conn.Close()
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("socket never appeared: %s", path)
+				t.Fatalf("socket did not accept connections: %v", err)
 			}
 			time.Sleep(5 * time.Millisecond)
 		}

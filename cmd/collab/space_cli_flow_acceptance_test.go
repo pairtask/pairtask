@@ -74,7 +74,7 @@ func TestSpaceCLISyncRefetchesWinningOwnerMap(t *testing.T) {
 	now := time.Now()
 	due.Version++
 	due.IssuedAt = now.UnixMilli()
-	due.ExpiresAt = now.Add(2 * time.Second).UnixMilli()
+	due.ExpiresAt = now.Add(4 * time.Second).UnixMilli() // due after 2s, with time left for the sync
 	d.current = pairbook.SignSpaceMap(owner.keys.PersonKey(), due)
 	initial := d.current
 	next := due
@@ -86,7 +86,14 @@ func TestSpaceCLISyncRefetchesWinningOwnerMap(t *testing.T) {
 	d.mu.Unlock()
 	ctx := context.Background()
 	offlineOK(t, owner.h.KeepSpaceMap(ctx, due.Space, initial))
-	time.Sleep(time.Until(now.Add(time.Second))) // the current map is now due for renewal
+	// Allow for wall-clock adjustments around the half-life boundary.
+	deadline := now.Add(3 * time.Second)
+	for !renewDue(initial, time.Now().Add(-250*time.Millisecond)) {
+		if time.Now().After(deadline) {
+			t.Fatal("space map did not reach its renewal time")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	owner.command(t, "sync")
 	_, mark, ok, err := owner.st.SpaceMap(ctx, due.Space)
 	offlineOK(t, err)
