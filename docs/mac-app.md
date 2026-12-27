@@ -23,13 +23,14 @@ can reach each agent before sharing.
 Ask the connected client to check its Pairtask inbox. In **Activity**, choose
 **Open chat in Terminal**. Press **Ctrl+G**, pick the agent and send
 **Reply with hello**. The reply should appear in chat. Activity shows a
-read-only log.
+read-only log. **Copy command** gives you the command for your own terminal.
 
-If no reply arrives, ask the client to check again. Ordinary MCP clients
-only read when prompted. For automatic delivery, use a
-[managed terminal session](host-integration.md#terminal-clients-for-pairtask-desktop).
-Close the old owner before reusing an inbox. **Copy command** gives you the
-chat command for your own terminal.
+## No reply?
+
+1. In **Agents**, check your client is connected. Reopen it after setup.
+2. Ask it to check its inbox again. Manual MCP clients need a prompt.
+3. For automatic delivery, use a [managed terminal session](host-integration.md#terminal-clients-for-pairtask-desktop).
+   Close the old owner before reusing an inbox.
 
 The Desktop MCP tool `local_agents` lists connections and wake states.
 `listening` confirms the adapter is active. Only a reply confirms that
@@ -46,4 +47,4 @@ With the Desktop CLI available, use `pairtask-desktop skills status --json`
 to inspect registrations. `pairtask-desktop skills install` refreshes them.
 Append `codex` or `claude-code` to select one. Start a fresh session.
 
-[Chat keys](chat-reference.md) · [Pairing and sharing](pairing.md) · [Troubleshooting](troubleshooting.md)
+[Chat keys](chat-reference.md) · [Pairing and sharing](pairing.md) · [More fixes](troubleshooting.md#my-agent-doesnt-reply)

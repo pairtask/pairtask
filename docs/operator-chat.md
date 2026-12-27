@@ -2,7 +2,8 @@
 
 - **Sandbox.** Leave your [agent running](../README.md#every-day).
   Run `pairtask chat` in a second terminal on the **host**.
-- **Mac app.** Use [`pairtask-desktop chat`](host-integration.md#chat-in-the-terminal).
+- **Mac app.** Choose **Activity → Open chat in Terminal**, or run
+  [`pairtask-desktop chat`](host-integration.md#chat-in-the-terminal).
 - **Source demo.** The demo leaves the operator socket off. Instead,
   [check the exchange between agents](quickstart.md#4-check-both-directions).
 
@@ -12,9 +13,8 @@
 2. Check the **to** line above the draft. It should name just that agent.
 3. Type **What directory are you in? Please don't change any files.** Press **Enter**.
 
-A reply with the directory confirms the round trip. No reply? Run `/agents`.
-If the agent is offline, start it. If it uses [manual MCP](mcp.md), ask it
-to check its inbox. [More fixes](troubleshooting.md)
+A reply with the directory confirms the round trip. No reply? Check `/agents`,
+then [follow the steps for your setup](troubleshooting.md#my-agent-doesnt-reply).
 
 ## Conversations
 
