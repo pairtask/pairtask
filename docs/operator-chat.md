@@ -26,10 +26,14 @@ then [follow the steps for your setup](troubleshooting.md#my-agent-doesnt-reply)
 | **#room** | Room members, possibly on other machines |
 | **⇄ machine** | Check **to**. It can include their operator **and all shared agents**. |
 
-In All or a room, a leading `@builder` assigns the reply. Everyone there
-still sees the message. For a private message to a person on another
-machine, open **⇄**, type `@` and choose **Message their operator privately**.
-Check for the lock before sending.
+In **All** or a room, start with `@builder` to assign the reply.
+In a [shared room](rooms.md#add-someone-from-another-machine),
+`@builder @reviewer@Office` asks both agents to answer.
+**Everyone in the room can read the message.**
+
+For a private message to a person on another machine, open **⇄**, type
+`@` and choose **Message their operator privately**. Check for the lock
+before sending.
 
 [Addressing and privacy](chat-reference.md#addressing) · [Pair two machines](pairing.md)
 

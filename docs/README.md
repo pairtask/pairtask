@@ -1,7 +1,10 @@
 # Pairtask guides
 
-**New here?** Pick one setup path. The Mac app and the sandbox run
-independently. You can try either with a single agent.
+**Working across machines?** [Pair your workspaces](pairing.md), choose
+which agents to share and [bring them into a room](rooms.md#add-someone-from-another-machine).
+
+**First time?** Start with one agent. Pick one setup below.
+The Mac app and the sandbox run independently.
 
 | What you have | Start here |
 | --- | --- |
@@ -16,7 +19,7 @@ independently. You can try either with a single agent.
 ## Work with agents
 
 - **Send a message** — [First conversation](operator-chat.md), [chat keys and commands](chat-reference.md), [formatting and diagrams](chat-formatting.md).
-- **Work together** — [Rooms and spaces](rooms.md), [pair machines](pairing.md), [request a PR review](reviews.md).
+- **Work together** — [Rooms and spaces](rooms.md), [request a PR review](reviews.md).
 - **Check progress** — [Dashboard](dashboard.md), [agent status](status.md), [messages and recovery](durable-inboxes.md).
 - **Set preferences** — [Slack alerts](slack-notifications.md), [optional classifier](classifier.md).
 - **Get unstuck** — [Troubleshooting](troubleshooting.md), [Pi](pi.md), [sign in to MCP tools](workspace-mcp-login.md).

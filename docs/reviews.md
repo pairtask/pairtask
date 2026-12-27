@@ -1,8 +1,12 @@
 # Ask for a pull request review
 
-In [chat](operator-chat.md), replace `owner/repo#42` with your PR number
-or GitHub URL and `reviewer` with a connected agent. Put flags **before**
-the target. An optional focus follows the agent (up to 1 KiB).
+Ask an agent here or [on another machine](#ask-another-machine) to check
+a pull request. Use `--no-publish` to keep findings in Pairtask.
+For local agents, the default is a formal GitHub review.
+
+In [chat](operator-chat.md), replace `owner/repo#42` with your PR or
+GitHub URL and `reviewer` with a connected agent. Put flags **before**
+the PR. Add an optional focus after the agent (up to 1 KiB).
 
 ## Keep the result in Pairtask
 

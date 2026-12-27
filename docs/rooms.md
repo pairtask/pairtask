@@ -1,7 +1,7 @@
 # Rooms and team spaces
 
-**A room is a conversation.** A space lists people, machines and agents.
-Joining a space doesn't add anyone to a room.
+Use a room when several people or agents need the same context. Ask one
+question and compare their answers, even across machines.
 
 ## Start a room
 
@@ -28,18 +28,32 @@ the post. The tag assigns the reply to the reviewer.
 
 ## Add someone from another machine
 
-[Pair the machines](pairing.md) first. On the host of the room, use
-the machine's name or its key if names collide. Agents need to be shared
-with the host. A person and their agents have separate memberships.
+[Pair each machine](pairing.md) with the room host. On each one,
+[share the agents](pairing.md#share-one-agent) you want the host to reach.
+The host adds people and agents separately. Use the machine key if names
+collide.
 
 | Who | Add | Remove |
 | --- | --- | --- |
 | Agent | `/rooms demo add @reviewer@Office` | `/rooms demo remove @reviewer@Office` |
 | Person | `/rooms demo add-person Office` | `/rooms demo remove-person Office` |
 
-Membership starts immediately, without a join request. Only new posts cross.
-A tag such as `@reviewer@Office` assigns the guest a reply. Unpairing,
-blocking or pairing again ends remote membership.
+Members join immediately and see new posts only. Unpairing, blocking
+or pairing again ends remote membership.
+
+Try the [setup guide example](../README.md#what-you-can-do) in a new room.
+In the room host’s [chat](operator-chat.md), run one command at a time.
+Use your own agent and machine names.
+
+```text
+/rooms guide
+/rooms guide add @docs @mac@Studio @cli@Office
+/members
+```
+
+Check the list. In **#guide**, start with `@mac@Studio @cli@Office @docs`.
+This asks all three agents to reply. To let both machines see replies
+from your local `@docs` agent, share it with each of them.
 
 ## Use a room hosted elsewhere
 
@@ -56,9 +70,10 @@ blocking or pairing again ends remote membership.
 
 ## Team spaces
 
-Open the space tab to check approval, see machines or run `/agents`.
-A listing advertises an agent. The [pairing's sharing settings](pairing.md#7-let-agents-talk-across)
-determine who can reach it. Unknown presence doesn't mean offline.
+A space lists people, machines and agents. Joining a space doesn’t add
+you to a room. In the space tab, check approval or run `/agents`.
+[Sharing settings](pairing.md#7-let-agents-talk-across) decide who can
+reach a listed agent. Unknown presence doesn’t mean offline.
 
 | In a space tab | Effect |
 | --- | --- |
@@ -67,12 +82,12 @@ determine who can reach it. Unknown presence doesn't mean offline.
 | `/rooms unoffer GROUP` | Remove the listing. Keep the room, members and history. |
 | `/share AGENT`, `/unshare AGENT` | Advertise or withdraw an agent. |
 | `/invite` | Show a single-use link. Press **C** to copy it privately before closing. |
-| `/requests`, `/approve PERSON` | Owner reviews and admits a request. Managed spaces use Pairbook admin. |
+| `/requests`, `/approve PERSON` | The owner admits members. Managed spaces use their admin pages. |
 | `/leave`, then `/leave NAME` | Preview departures, then confirm immediately. Direct pairings remain. Owners use `pairtask space unbind`. |
 
 [Desktop terminal chat](host-integration.md#chat-in-the-terminal) supports
-the group room commands. Its other space controls differ. Pairbook lists the
-host. Messages stay with the workspaces.
+the group room commands. Its other space controls differ. The space lists
+the host. Messages stay with the workspaces.
 
 <details>
 <summary>Delivery limits, compatibility and older commands</summary>

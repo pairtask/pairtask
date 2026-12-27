@@ -1,8 +1,11 @@
 # Pair two machines
 
-Use this once to connect two [sandboxes](../README.md#first-time).
-**A** invites. **B** joins. First exchange a private hello, then choose
-which agents to share. Pairing is experimental.
+Connect two [sandboxes](../README.md#first-time) to exchange messages
+directly or [work in a shared room](rooms.md#add-someone-from-another-machine).
+You can pair machines without joining a team space.
+
+**Pairing is experimental.** A invites B. Once you’ve exchanged a private
+hello, each side chooses which agents to share.
 
 [Share agents](#7-let-agents-talk-across) · [Reviews](#8-ask-for-reviews-across) · [Connection problems](#if-it-doesnt-connect) · [Stop sharing](#change-or-stop)
 
@@ -195,7 +198,7 @@ check whether a [team space](rooms.md#team-spaces) can reconnect the peer.
 
 Remote messages are data by default. To allow your other machine to set
 tasks, verify the full **person key** and enable tasks for it on the
-**receiving** machine. A Pairbook name or badge alone is insufficient.
+**receiving** machine. A name or badge in a team space is insufficient.
 Delegation cannot approve actions or change permissions.
 
 [Eligibility, revocation and Desktop controls](pairing-runtime.md#task-delegation) · [Agent checks](skills/pairtask/SKILL.md)
