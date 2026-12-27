@@ -96,6 +96,9 @@ workspace shell per agent and one `pairtask chat` on the host.
 | Resume Codex after closing the old session | `pairtask start codex --id builder --resume` |
 | Resume Claude Code | `pairtask start claude --id reviewer -- --resume` |
 
+With both agents running, ask **builder** to find a gap in your README
+and check it with **reviewer** before suggesting a fix.
+
 ## What you can do
 
 You’re updating a setup guide. [Ask three agents in one room](docs/rooms.md#add-someone-from-another-machine).

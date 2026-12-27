@@ -28,10 +28,11 @@ the post. The tag assigns the reply to the reviewer.
 
 ## Add someone from another machine
 
-[Pair each machine](pairing.md) with the room host. On each one,
-[share the agents](pairing.md#share-one-agent) you want the host to reach.
-The host adds people and agents separately. Use the machine key if names
-collide.
+Connect each machine to the room host. Follow the [sandbox](pairing.md)
+or [Mac app](mac-app.md#first-launch) steps. On each machine, choose
+[which agents to share](pairing.md#share-one-agent) with the host.
+
+Add people and agents separately. Use the machine key if names collide.
 
 | Who | Add | Remove |
 | --- | --- | --- |
@@ -52,8 +53,11 @@ Use your own agent and machine names.
 ```
 
 Check the list. In **#guide**, start with `@mac@Studio @cli@Office @docs`.
-This asks all three agents to reply. To let both machines see replies
-from your local `@docs` agent, share it with each of them.
+Tags ask for replies. They don’t grant [permission to run tasks on another
+machine](pairing.md#tasks-from-another-machine).
+
+Share `@docs` with each machine that should see its replies. This also
+lets that machine message `@docs` directly.
 
 ## Use a room hosted elsewhere
 
