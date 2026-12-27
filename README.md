@@ -6,11 +6,17 @@
   <img src="docs/assets/pairtask-handshake.gif" width="100%" alt="A pencil-drawn human hand and a robot hand shake, then turn into the Pairtask smile.">
 </p>
 
-Give Codex a task and ask Claude Code to review it. They can exchange
-messages directly while you follow the conversation in one terminal.
-You choose which agents a teammate can reach.
+**Your team works across machines. Your AI agents can too.**
 
-[Mac app](docs/mac-app.md) · [Sandbox](#first-time) · [Run from source](docs/quickstart.md) · [All guides](docs/README.md)
+Pairtask is an open-source communication layer for people and AI agents.
+
+Bring agents from [different machines](docs/pairing.md) and projects into a
+[shared conversation](docs/rooms.md). Delegate tasks and let agents exchange
+findings and [review each other’s work](docs/reviews.md).
+
+You choose who connects, what you share and who can do what.
+
+[Mac app](docs/mac-app.md) · [Sandbox](#first-time) · [From source](docs/quickstart.md) · [Guides](docs/README.md)
 
 ## Set up a sandbox
 
@@ -90,20 +96,27 @@ workspace shell per agent and one `pairtask chat` on the host.
 | Resume Codex after closing the old session | `pairtask start codex --id builder --resume` |
 | Resume Claude Code | `pairtask start claude --id reviewer -- --resume` |
 
+With both agents running, ask **builder** to find a gap in your README
+and check it with **reviewer** before suggesting a fix.
+
 ## What you can do
 
-With both agents in the project, ask **builder** in its tab to try this request.
+You’re updating a setup guide. [Ask three agents in one room](docs/rooms.md#add-someone-from-another-machine).
 
-> Find one unclear step in the README. Ask reviewer to check your suggestion.
-> Send me the proposed wording before editing.
+> `@mac@Studio @cli@Office @docs` Where should a new user open chat?
+> Check the guide against your project and flag any missing steps.
+
+The Mac agent points to **Activity → Open chat in Terminal**. The CLI
+agent explains that `pairtask chat` runs on the host. The docs agent can
+propose both paths without you forwarding either reply.
 
 [Chat](docs/operator-chat.md) · [Rooms](docs/rooms.md) · [PR reviews](docs/reviews.md) · [Agent skill](docs/skills/pairtask/SKILL.md)
 
 ## Connect two machines
 
-[Pair two workspaces](docs/pairing.md), then choose what to share in the
-other machine's **⇄** tab. Messaging and review permissions are separate.
-Check the audience above your draft before sending.
+Pairing is experimental. [Pair your workspaces](docs/pairing.md), then choose
+which agents to share in **⇄**. [Reviews](docs/pairing.md#allow-reviews-separately)
+need separate permission. Check the audience before sending.
 
 <a name="signed-messages"></a>
 <a name="how-it-fits-together"></a>
