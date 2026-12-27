@@ -23,8 +23,12 @@ func TestMachineAliasesRoomRefusesCrossKindCollisionBeforeFallback(t *testing.T)
 
 			a := drafted(m, "@worker@Workshop please look")
 			problem := strings.ToLower(a.err)
-			if (!strings.Contains(problem, "ambiguous") && !strings.Contains(problem, "more than one") &&
-				!strings.Contains(problem, "several")) || !strings.Contains(problem, "key") {
+			switch {
+			case strings.Contains(problem, "ambiguous"), strings.Contains(problem, "more than one"), strings.Contains(problem, "several"):
+			default:
+				t.Fatalf("cross-kind collision must report ambiguity: %+v", a)
+			}
+			if !strings.Contains(problem, "key") {
 				t.Fatalf("cross-kind collision must ask for a key before dispatch: %+v", a)
 			}
 		})

@@ -1,7 +1,6 @@
 package chat_test
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -58,9 +57,12 @@ func aliasContacts() (protocol.PairingContactView, protocol.PairingContactView) 
 
 func machineAliasAmbiguous(text string) bool {
 	text = strings.ToLower(text)
-	return strings.Contains(text, "ambiguous") || strings.Contains(text, "several paired workspaces") ||
-		strings.Contains(text, "names more than one") ||
-		strings.Contains(text, "names 2 paired workspaces")
+	for _, phrase := range []string{"ambiguous", "several paired workspaces", "names more than one", "names 2 paired workspaces"} {
+		if strings.Contains(text, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestMachineAliasesRefuseCrossKindCollision(t *testing.T) {
@@ -104,24 +106,20 @@ func refuseMachineAliasCommands(t *testing.T, first, second protocol.PairingCont
 	})
 }
 
-func requireAliasCommandTarget(t *testing.T, h *chatHarness, command machineAliasCommand, name, key string) {
-	t.Helper()
+func (command machineAliasCommand) requireTarget(h *chatHarness, name, key string) {
+	h.t.Helper()
 	v2Command(h, command.line(name))
 	state := h.m.State()
 	if command.requestType == "" {
 		token := strings.TrimPrefix(key, "sha256:")[:8]
-		if state.InFlight != 0 || state.Queued != 0 || !strings.Contains(state.Status, "confirm "+token) {
-			t.Fatalf("expected a confirmation preview bound to %s, got %q", key, state.Status)
-		}
+		chatEqual(h.t, "preview dispatches no request", state.InFlight, 0)
+		chatEqual(h.t, "preview queues no request", state.Queued, 0)
+		v3Contains(h.t, state.Status, "confirm "+token)
 		return
 	}
-	if state.InFlight != 1 {
-		t.Fatalf("expected a single request to %s, got %d: %q", key, state.InFlight, state.Status)
-	}
+	chatEqual(h.t, "requests after "+state.Status, state.InFlight, 1)
 	msg := h.take(command.requestType)
-	if got := command.target(msg); got != key {
-		t.Fatalf("request targeted %s, want %s", got, key)
-	}
+	chatEqual(h.t, "request contact key", command.target(msg), key)
 }
 
 func TestMachineAliasesFullKeyWinsOverAnotherContactsName(t *testing.T) {
@@ -130,7 +128,7 @@ func TestMachineAliasesFullKeyWinsOverAnotherContactsName(t *testing.T) {
 	for _, command := range machineAliasCommands() {
 		t.Run(command.name, func(t *testing.T) {
 			h := contactChatHarness(t, shadow, first)
-			requireAliasCommandTarget(t, h, command, first.IdentityKey, first.IdentityKey)
+			command.requireTarget(h, first.IdentityKey, first.IdentityKey)
 		})
 	}
 
@@ -150,9 +148,9 @@ func TestMachineAliasesAcceptAllNamesOfOneContact(t *testing.T) {
 
 	for _, command := range machineAliasCommands() {
 		for _, name := range names {
-			t.Run(fmt.Sprintf("%s/%s", command.name, name), func(t *testing.T) {
+			t.Run(command.name+"/"+name, func(t *testing.T) {
 				h := contactChatHarness(t, first, second)
-				requireAliasCommandTarget(t, h, command, name, first.IdentityKey)
+				command.requireTarget(h, name, first.IdentityKey)
 			})
 		}
 	}
@@ -160,7 +158,7 @@ func TestMachineAliasesAcceptAllNamesOfOneContact(t *testing.T) {
 	t.Run("two names on one contact count once", func(t *testing.T) {
 		first.MachineName = first.GivenName
 		h := contactChatHarness(t, first, second)
-		requireAliasCommandTarget(t, h, machineAliasCommands()[0], first.GivenName, first.IdentityKey)
+		machineAliasCommands()[0].requireTarget(h, first.GivenName, first.IdentityKey)
 	})
 }
 func TestMachineAliasesPairedTabMatchesTheSelectedKey(t *testing.T) {
@@ -190,7 +188,10 @@ func TestMachineAliasesPairedTabRefusesAmbiguousQualification(t *testing.T) {
 	setDraft(h, draft)
 	h.input(chatKey(tea.KeyEnter, 0))
 	state := h.m.State()
-	if state.InFlight != 0 || state.Queued != 0 || state.Draft != draft || !machineAliasAmbiguous(state.Status+" "+state.Hint) {
-		t.Fatalf("ambiguous qualified tag must leave the draft unsent: status=%q, hint=%q, draft=%q, requests=%d", state.Status, state.Hint, state.Draft, state.InFlight)
+	chatEqual(t, "ambiguous qualification dispatches no request", state.InFlight, 0)
+	chatEqual(t, "ambiguous qualification queues no request", state.Queued, 0)
+	chatEqual(t, "ambiguous qualification preserves the draft", state.Draft, draft)
+	if !machineAliasAmbiguous(state.Status + " " + state.Hint) {
+		t.Fatalf("qualification does not report ambiguity: %q", state.Status+" "+state.Hint)
 	}
 }

@@ -25,9 +25,11 @@ func TestMachineAliasesPairedTabRefusesDisplayFallbackCollision(t *testing.T) {
 			h.input(chatKey(tea.KeyEnter, 0))
 
 			state := h.m.State()
-			if state.InFlight != 0 || state.Queued != 0 || state.Draft != draft || !machineAliasAmbiguous(state.Status+" "+state.Hint) {
-				t.Fatalf("ambiguous shown name must leave the draft unsent: requests=%d, queued=%d, draft=%q, status=%q",
-					state.InFlight, state.Queued, state.Draft, state.Status)
+			chatEqual(t, "ambiguous shown name dispatches no request", state.InFlight, 0)
+			chatEqual(t, "ambiguous shown name queues no request", state.Queued, 0)
+			chatEqual(t, "ambiguous shown name preserves the draft", state.Draft, draft)
+			if !machineAliasAmbiguous(state.Status + " " + state.Hint) {
+				t.Fatalf("shown name does not report ambiguity: %q", state.Status+" "+state.Hint)
 			}
 		})
 	}

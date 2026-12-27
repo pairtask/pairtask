@@ -15,10 +15,9 @@ func TestMachineAliasesPairedTabUsesFullKeyBeforeItsDisplayTitle(t *testing.T) {
 	h.input(chatKey(tea.KeyEnter, 0))
 
 	state := h.m.State()
-	if state.InFlight != 0 || state.Queued != 0 || state.Draft != draft {
-		t.Fatalf("the other machine's key was treated as this tab's title: requests=%d, queued=%d, draft=%q, status=%q",
-			state.InFlight, state.Queued, state.Draft, state.Status)
-	}
+	chatEqual(t, "the other machine's key dispatches no request", state.InFlight, 0)
+	chatEqual(t, "the other machine's key queues no request", state.Queued, 0)
+	chatEqual(t, "the other machine's key preserves the draft", state.Draft, draft)
 }
 
 func TestMachineAliasesUnlistedFullKeyNeverFallsThroughToAName(t *testing.T) {
@@ -30,9 +29,10 @@ func TestMachineAliasesUnlistedFullKeyNeverFallsThroughToAName(t *testing.T) {
 			h := contactChatHarness(t, first)
 			v2Command(h, command.line(second.IdentityKey))
 			state := h.m.State()
-			if state.InFlight != 0 || state.Queued != 0 || strings.Contains(state.Status, "unpair confirm ") {
-				t.Fatalf("unlisted full key selected the contact with that display name: requests=%d, queued=%d, status=%q",
-					state.InFlight, state.Queued, state.Status)
+			chatEqual(t, "unlisted key dispatches no request", state.InFlight, 0)
+			chatEqual(t, "unlisted key queues no request", state.Queued, 0)
+			if strings.Contains(state.Status, "unpair confirm ") {
+				t.Fatalf("unlisted key opened an unpair preview: %q", state.Status)
 			}
 		})
 	}
