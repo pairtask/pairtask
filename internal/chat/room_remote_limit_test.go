@@ -30,8 +30,7 @@ func TestRoomTagsAtRemoteListingLimit(t *testing.T) {
 		t.Errorf("count excludes omitted guests: %s", got)
 	}
 	for _, scope := range []string{"study", studyKey} {
-		tag := "worker@" + scope
-		wantMentions(t, sent(t, m, "@"+tag+" check"), tag)
+		wantMentions(t, sent(t, m, "@worker@"+scope+" check"), "worker@"+studyKey)
 	}
 	wantMentions(t, sent(t, m, "@agent-00@home check"), "agent-00@"+homeKey)
 	if a := drafted(m, "@absent check"); a.err == "" {

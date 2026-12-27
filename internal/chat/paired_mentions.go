@@ -80,6 +80,8 @@ func (m *Model) placeWord(a address, t tagWord) address {
 		return m.addTheirs(a, t)
 	case t.scope == hereScope:
 		return m.placeHome(a, t)
+	case m.sharedName(t.scope) != "":
+		a.problem = "@" + safe(t.word) + ": " + m.sharedName(t.scope)
 	case m.isThisContact(t):
 		return m.placeThere(a, t)
 	default:
@@ -122,11 +124,11 @@ func (m *Model) placeHome(a address, t tagWord) address {
 	return a
 }
 
-// isThisContact: the tag's scope names the tab's workspace, by its key or
-// its name.
+// isThisContact: the tag's scope names the tab's workspace, by its key, the
+// name it is shown by, or another of its names that is no other machine's.
 func (m *Model) isThisContact(t tagWord) bool {
 	key := m.conv.selected
-	return t.scope == key.contact || t.scope == m.contactTitle(key)
+	return t.scope == key.contact || t.scope == m.contactTitle(key) || m.machineCalled(t.scope) == key.contact
 }
 
 // hasAgent: the tag names an agent this side knows now.

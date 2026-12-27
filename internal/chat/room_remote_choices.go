@@ -20,7 +20,7 @@ import (
 func (m *Model) remoteChoiceMap(ch roomChange) map[string]string {
 	members := m.roomInfo(ch.room).RemoteMembers
 	if ch.action == "remove" {
-		return memberChoices(members)
+		return m.labelled(remoteAgents(members))
 	}
 	return m.sharedChoices(members)
 }
@@ -32,18 +32,13 @@ type roomChange struct{ op, action, room string }
 // remoteAgent is one agent of a paired machine, with the machine's label.
 type remoteAgent struct{ agent, label, contact string }
 
-// memberChoices are a room's remote members.
-func memberChoices(members []protocol.RoomRemoteMember) map[string]string {
-	return labelled(remoteAgents(members))
-}
-
 // sharedChoices are the agents paired machines share here, less members.
 func (m *Model) sharedChoices(members []protocol.RoomRemoteMember) map[string]string {
 	var agents []remoteAgent
 	for _, c := range m.contactsNow() {
 		agents = append(agents, m.sharedBy(c, members)...)
 	}
-	return labelled(agents)
+	return m.labelled(agents)
 }
 
 // sharedBy are the agents c shares here that aren't members yet.
@@ -68,12 +63,12 @@ func (a remoteAgent) in(members []protocol.RoomRemoteMember) bool {
 }
 
 // labelled names each agent @agent@label, or by the machine's key where
-// its label is shared with another machine, empty, or more than one word.
-func labelled(agents []remoteAgent) map[string]string {
-	owners := labelOwners(agents)
+// its label names another machine too, is empty, or is more than one word.
+func (m *Model) labelled(agents []remoteAgent) map[string]string {
+	owners := m.withNamesakes(labelOwners(agents))
 	out := map[string]string{}
 	for _, a := range agents {
-		out["@"+a.agent+"@"+a.where(owners)] = a.contact
+		out["@"+a.agent+"@"+a.machineWord(owners)] = a.contact
 	}
 	return out
 }

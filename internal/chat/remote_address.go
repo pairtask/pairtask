@@ -35,6 +35,9 @@ func (m *Model) remoteTagProblem(word string) string {
 // remoteContact is the paired workspace a tag's scope names, exactly, and
 // one it can be written to; or why not.
 func (m *Model) remoteContact(scope string) (protocol.PairingContactView, string) {
+	if c, ok := m.contact(scope); ok {
+		return c, unavailable(c)
+	}
 	var contacts []protocol.PairingContactView
 	if s := m.pairing.snapshot; s != nil {
 		contacts = s.Contacts
@@ -49,9 +52,9 @@ func (m *Model) remoteContact(scope string) (protocol.PairingContactView, string
 	return protocol.PairingContactView{}, "ambiguous: " + safe(scope) + " names more than one workspace; use its full key"
 }
 
-// namesExactly: scope is the contact's full key, or one of its names.
+// namesExactly: scope is what the contact is shown by, or one of its names.
 func namesExactly(c protocol.PairingContactView, scope string) bool {
-	return c.IdentityKey == scope || slices.Contains([]string{c.LocalName, shownName(c.Name), contactDisplay(c)}, scope)
+	return contactDisplay(c) == scope || contactNames(c).calls(scope)
 }
 
 // unavailable is why a contact can't be written to, "" when it can.

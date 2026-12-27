@@ -45,10 +45,10 @@ func (m *Model) offersBothSides(q pickQuery) bool { return m.pairedMentions() }
 
 // theirTags are their agents qualified, once the typing names a scope, and
 // their operator: AGENT@WS, operator@WS. A workspace this side calls "here",
-// or by no valid name, is named by its key.
+// by no valid name, or by one another machine has too, is named by its key.
 func (m *Model) theirTags(q pickQuery) []string {
 	qualifier := m.contactTitle(contactKey(q.contact))
-	if qualifier == hereScope || !mentionID.MatchString(qualifier) {
+	if qualifier == hereScope || !mentionID.MatchString(qualifier) || m.sharedName(qualifier) != "" {
 		qualifier = q.contact
 	}
 	var tags []string

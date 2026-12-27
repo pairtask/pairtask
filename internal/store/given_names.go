@@ -70,6 +70,16 @@ ON CONFLICT (space, workspace) DO UPDATE SET name = excluded.name`, g.space, g.w
 	return err
 }
 
+// Calls: a pinned space's Pairbook calls the machine by name.
+func (g GivenNames) Calls(workspace, name string) bool {
+	for _, names := range g {
+		if names[workspace] == name && name != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // GivenNames is every pinned space's central names.
 func (s *Store) GivenNames(ctx context.Context) (GivenNames, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT space, workspace, name FROM space_given_names`)

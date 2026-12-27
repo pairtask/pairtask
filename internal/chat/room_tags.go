@@ -70,6 +70,8 @@ func remoteAgents(members []protocol.RoomRemoteMember) []remoteAgent {
 type roomGuests struct {
 	agents []remoteAgent
 	owners map[string]map[string]bool
+	// called are the paired machines a scope names by any of their names.
+	called func(scope string) []string
 	// cut: the listing left some guests out (#659).
 	cut bool
 }
@@ -79,7 +81,7 @@ type roomGuests struct {
 func (m *Model) guests(key viewKey) roomGuests {
 	r := m.roomInfo(key.room)
 	agents := remoteAgents(r.RemoteMembers)
-	return roomGuests{agents, labelOwners(agents), listingCut(r)}
+	return roomGuests{agents, m.withNamesakes(labelOwners(agents)), m.machinesCalled, listingCut(r)}
 }
 
 // listingCut: the room's listing left guests out. A broker before #659
@@ -95,40 +97,57 @@ func listingCut(r protocol.RoomInfo) bool {
 func (g roomGuests) tags() []string {
 	tags := make([]string, 0, len(g.agents))
 	for _, a := range g.agents {
-		tags = append(tags, a.agent+"@"+a.where(g.owners))
+		tags = append(tags, a.agent+"@"+a.machineWord(g.owners))
 	}
 	slices.Sort(tags)
 	return tags
 }
 
-// named is the guest a tag names: by the word the picker offers it
-// under, or by its machine's whole key.
+// named is the guest a tag names: by the word the picker offers it under,
+// by its machine's whole key, or by another name of that machine.
 func (g roomGuests) named(t tagWord) (remoteAgent, bool) {
+	contact := onlyOne(g.machines(t.scope))
+	i := slices.IndexFunc(g.agents, func(a remoteAgent) bool { return a.agent == t.name && a.contact == contact })
+	if contact == "" || i < 0 {
+		return remoteAgent{}, false
+	}
+	return g.agents[i], true
+}
+
+// machines are the keys a scope names: the paired machines it calls and
+// the guests' machines the room lists under it. Either list may be cut, so
+// a name is shared as soon as both together show two. A full key names its
+// machine alone, whatever another is called.
+func (g roomGuests) machines(scope string) []string {
+	if fullKey(scope) {
+		return []string{scope}
+	}
+	keys := slices.Clone(g.called(scope))
 	for _, a := range g.agents {
-		if a.agent != t.name {
-			continue
-		}
-		if t.scope == a.where(g.owners) || t.scope == a.contact {
-			return a, true
+		if (machineNames{a.label}).calls(scope) {
+			keys = appendOnce(keys, a.contact)
 		}
 	}
-	return remoteAgent{}, false
+	return keys
 }
 
 // wire is the guest a tag names as the broker reads it, AGENT@KEY; ""
-// when it names none.
+// when it names none. One the listing may have left out goes by its
+// machine's key too, and the broker decides whether it is in the room.
 func (g roomGuests) wire(t tagWord) string {
-	a, ok := g.named(t)
-	if !ok {
-		return ""
+	if a, ok := g.named(t); ok {
+		return a.agent + "@" + a.contact
 	}
-	return a.agent + "@" + a.contact
+	if contact := onlyOne(g.machines(t.scope)); contact != "" {
+		return t.name + "@" + contact
+	}
+	return ""
 }
 
 // takes: the tag names a guest, or may name one the listing left out:
 // then the broker decides.
 func (g roomGuests) takes(t tagWord) bool {
-	if g.wire(t) != "" {
+	if _, ok := g.named(t); ok {
 		return true
 	}
 	return t.qualified() && g.cut
@@ -143,7 +162,7 @@ func (g roomGuests) shown(t tagWord) string {
 	}
 	where := t.scope
 	if a, ok := g.named(t); ok {
-		where = a.where(g.owners)
+		where = a.machineWord(g.owners)
 	}
 	if fullKey(where) {
 		where = protocol.ShortKey(where)

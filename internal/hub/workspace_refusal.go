@@ -20,13 +20,44 @@ const workspaceHint = "; call workspaces and send to the exact key it lists, sin
 // lists them all.
 const workspaceNamesMax = 5
 
-// workspaceError is what agent hears of a workspace it can't name: why, the
-// way out, and the names that do work for it (#755).
-func (h *Hub) workspaceError(ctx context.Context, agent string, err error) *routingError {
-	if errors.Is(err, store.ErrNoWorkspace) || errors.Is(err, store.ErrAmbiguousWorkspace) {
-		return &routingError{protocol.ErrRecipientUnavailable, err.Error() + workspaceHint + h.workspaceNames(ctx, agent)}
+// wrongName is a workspace name an agent used that names none, or several.
+type wrongName struct {
+	agent, name string
+	err         error
+}
+
+// workspaceError is what an agent hears of a workspace it can't name: why,
+// the way out, and the names that do work for it (#755).
+func (h *Hub) workspaceError(ctx context.Context, w wrongName) *routingError {
+	switch {
+	case errors.Is(w.err, store.ErrNoWorkspace):
+		return &routingError{protocol.ErrRecipientUnavailable, w.err.Error() + workspaceHint + h.shownAs(ctx, w) + h.workspaceNames(ctx, w.agent)}
+	case errors.Is(w.err, store.ErrAmbiguousWorkspace):
+		return &routingError{protocol.ErrRecipientUnavailable, w.err.Error() + workspaceHint + h.workspaceNames(ctx, w.agent)}
 	}
 	return &routingError{protocol.ErrInternal, "paired workspaces unavailable"}
+}
+
+// shownAs gives the key of the one machine shared with the agent that
+// screens show by the name it used: one the machine signed or a Pairbook
+// gave it. Others can change those at any time, so they never route; the
+// agent sends again, by the key. "" for none, or several.
+func (h *Hub) shownAs(ctx context.Context, w wrongName) string {
+	contacts, err := h.store.AgentWorkspaces(ctx, w.agent)
+	if err != nil || w.name == "" {
+		return ""
+	}
+	signed, given := h.machineNames(ctx), h.givenNames(ctx)
+	var keys []string
+	for _, c := range contacts {
+		if signed[c.IdentityKey] == w.name || given.Calls(c.IdentityKey, w.name) {
+			keys = append(keys, c.IdentityKey)
+		}
+	}
+	if len(keys) != 1 {
+		return ""
+	}
+	return ". " + strconv.Quote(w.name) + " is what screens show for " + keys[0]
 }
 
 // workspaceNames names the machines shared with agent, and no other, as
