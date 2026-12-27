@@ -49,9 +49,13 @@ func (m *Model) remoteContact(scope string) (protocol.PairingContactView, string
 	return protocol.PairingContactView{}, "ambiguous: " + safe(scope) + " names more than one workspace; use its full key"
 }
 
-// namesExactly: scope is the contact's full key, or one of its names.
+// namesExactly: scope is the contact's full key, what it is shown by, or one
+// of its names.
 func namesExactly(c protocol.PairingContactView, scope string) bool {
-	return c.IdentityKey == scope || slices.Contains([]string{c.LocalName, shownName(c.Name), contactDisplay(c)}, scope)
+	if is, settled := byKey(c.IdentityKey, scope); settled {
+		return is
+	}
+	return contactDisplay(c) == scope || contactNames(c).calls(scope)
 }
 
 // unavailable is why a contact can't be written to, "" when it can.

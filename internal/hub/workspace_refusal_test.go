@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/internal/space"
 	"github.com/pairtask/pairtask/internal/store"
 )
 
@@ -47,7 +48,7 @@ func (f refusalFixture) refused(t *testing.T, ref string) string {
 	if err == nil {
 		t.Fatalf("%q names a workspace", ref)
 	}
-	refusal := f.h.workspaceError(context.Background(), "claude", err)
+	refusal := f.h.workspaceError(context.Background(), wrongName{"claude", ref, err})
 	messageSyncEqual(t, refusal.code, protocol.ErrRecipientUnavailable)
 	if !strings.HasPrefix(refusal.detail, err.Error()+workspaceHint) {
 		t.Fatalf("the reason and the way out come first: %q", refusal.detail)
@@ -63,6 +64,36 @@ func TestAnUnknownWorkspaceNameIsRefusedWithTheNamesThatWork(t *testing.T) {
 	for _, name := range []string{"home", "work laptop"} {
 		_, err := f.h.store.ResolveWorkspace(context.Background(), name)
 		messageWorkerOK(t, err)
+	}
+}
+
+// given has a pinned space's Pairbook call the machines by these names.
+func (f refusalFixture) given(t *testing.T, names map[int]string) {
+	t.Helper()
+	ctx := context.Background()
+	const id = "0123456789abcdef0123456789abcdef"
+	messageWorkerOK(t, f.h.store.PinSpace(ctx, space.Pin{Space: id, Owner: "sha256:aa", Base: "https://pairbook.example", JoinedAt: time.Now()}))
+	listed, shown := map[string]string{}, map[string]bool{}
+	for i, name := range names {
+		listed[f.keys[i]], shown[f.keys[i]] = name, true
+	}
+	messageWorkerOK(t, f.h.store.KeepGivenNames(ctx, id, listed, shown))
+}
+
+// A name only screens show never routes; the refusal gives the machine's
+// key, for one machine shared with that agent and never for another.
+func TestANameOnlyScreensShowIsRefusedWithTheMachinesKey(t *testing.T) {
+	f := newRefusalFixture(t, []string{"home", "work laptop", "private"}, 0, 1)
+	f.given(t, map[int]string{0: "Office Mac", 1: "Same", 2: "Hidden Mac"})
+	if got, want := f.refused(t, "Office Mac"), `. "Office Mac" is what screens show for `+f.keys[0]+`. Names you can use:`; !strings.HasPrefix(got, want) {
+		t.Fatalf("got %q, want %q first", got, want)
+	}
+	if got := f.refused(t, "Hidden Mac"); strings.Contains(got, "screens show") || strings.Contains(got, f.keys[2]) {
+		t.Fatalf("tells of a machine not shared: %q", got)
+	}
+	f.given(t, map[int]string{0: "Same", 1: "Same"})
+	if got := f.refused(t, "Same"); strings.Contains(got, "screens show") {
+		t.Fatalf("picks one of two: %q", got)
 	}
 }
 
@@ -93,6 +124,6 @@ func TestALongListOfMachinesIsCut(t *testing.T) {
 // A failure to read the contacts is no advice about names.
 func TestAnUnreadableContactListIsAnInternalError(t *testing.T) {
 	f := newRefusalFixture(t, []string{"home"}, 0)
-	refusal := f.h.workspaceError(context.Background(), "claude", context.DeadlineExceeded)
+	refusal := f.h.workspaceError(context.Background(), wrongName{"claude", "home", context.DeadlineExceeded})
 	messageSyncEqual(t, refusal.code, protocol.ErrInternal)
 }

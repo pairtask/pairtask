@@ -8,8 +8,8 @@ import (
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
-// Naming a paired workspace in AGENT@WORKSPACE (#297): by what this
-// operator calls it, the name it gives itself, its full key, or a key
+// Naming a paired workspace in AGENT@WORKSPACE (#297): by any
+// of its names (contactNames), its full key, or a key
 // prefix of at least 12 hex digits. A name must pick out one workspace
 // among all of them, whatever kind of name it is to the others; the
 // display title, cut to fit, never names one.
@@ -58,10 +58,10 @@ func (m *Model) pairedWorkspace(name pairedName) (identityKey, string) {
 // namesContact: name is one of the contact's names, its key, or a long
 // enough prefix of its key.
 func namesContact(c protocol.PairingContactView, name pairedName) bool {
-	if name == "" {
-		return false
+	if is, settled := byKey(c.IdentityKey, string(name)); settled {
+		return is
 	}
-	if slices.Contains([]string{c.LocalName, c.Name, c.IdentityKey}, string(name)) {
+	if slices.Contains(append(contactNames(c), c.Name), string(name)) {
 		return true
 	}
 	return keyPrefix(name) && strings.HasPrefix(c.IdentityKey, string(name))

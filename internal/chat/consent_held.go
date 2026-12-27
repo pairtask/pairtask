@@ -271,13 +271,16 @@ func (m *Model) contactHits(name consentName) []string {
 // a longer token could pick one of several.
 func (m *Model) namesAny(name consentName) bool { return len(m.contactHits(name)) > 0 }
 
-// namesContact: name is the contact's title, key or a long enough digest
-// prefix.
+// namesContact: name is the contact's title, one of its names, its key or a
+// long enough digest prefix.
 func (m *Model) namesContact(key string, name consentName) bool {
-	if name == "" {
-		return false
+	if is, settled := byKey(key, string(name)); settled {
+		return is
 	}
-	if key == string(name) || m.contactTitle(contactKey(key)) == string(name) {
+	if m.contactTitle(contactKey(key)) == string(name) {
+		return true
+	}
+	if c, ok := m.contact(key); ok && slices.Contains(contactNames(c), string(name)) {
 		return true
 	}
 	digest := protocol.KeyDigest(string(name))

@@ -92,6 +92,10 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 			m.status = safe(id) + ": that workspace's name changed since it was offered; pick it again"
 			return nil
 		}
+		if problem := m.sharedName(req.Workspace); problem != "" {
+			m.status = safe(id) + ": " + problem
+			return nil
+		}
 		reqs = append(reqs, req)
 	}
 	cmds := make([]tea.Cmd, 0, len(reqs))
@@ -238,6 +242,9 @@ func (m *Model) memberRequest(ch roomChange, id string) (protocol.Message, bool)
 		return req, true
 	}
 	contact, ok := m.pickedContact(ch, id)
+	if contact == "" && ok {
+		contact = m.machineCalled(req.Workspace) // typed by hand, by any of its names
+	}
 	if contact != "" {
 		req.ContactKey, req.Workspace = contact, ""
 	}

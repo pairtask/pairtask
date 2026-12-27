@@ -43,14 +43,22 @@ func (m *Model) tagCandidates(q pickQuery) []string {
 // ours and both operators from the first @, whoever is online (#327).
 func (m *Model) offersBothSides(q pickQuery) bool { return m.pairedMentions() }
 
-// theirTags are their agents qualified, once the typing names a scope, and
-// their operator: AGENT@WS, operator@WS. A workspace this side calls "here",
-// or by no valid name, is named by its key.
-func (m *Model) theirTags(q pickQuery) []string {
-	qualifier := m.contactTitle(contactKey(q.contact))
-	if qualifier == hereScope || !mentionID.MatchString(qualifier) {
-		qualifier = q.contact
+// tagScope is how a tag names a workspace: by its title, or by its key when
+// this side calls it "here", by no valid name, or by one another machine has
+// too.
+func (m *Model) tagScope(contact string) string {
+	title := m.contactTitle(contactKey(contact))
+	switch {
+	case title == hereScope, !mentionID.MatchString(title), m.sharedName(title) != "":
+		return contact
 	}
+	return title
+}
+
+// theirTags are their agents qualified, once the typing names a scope, and
+// their operator: AGENT@WS, operator@WS.
+func (m *Model) theirTags(q pickQuery) []string {
+	qualifier := m.tagScope(q.contact)
 	var tags []string
 	if strings.Contains(q.fragment, "@") {
 		for _, id := range taggable(m.sharedByContact(q.contact)) {

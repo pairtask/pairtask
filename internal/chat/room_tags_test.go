@@ -101,7 +101,7 @@ func TestRoomTagsKeepSameNamedMachinesApart(t *testing.T) {
 	if got, want := m.guests(m.conv.selected).tags(), []string{"worker@" + homeKey, "worker@" + studyKey}; !slices.Equal(got, want) {
 		t.Fatalf("offered %v, want %v", got, want)
 	}
-	if a := drafted(m, "@worker@home hello"); !strings.Contains(a.err, "isn't in #studio") {
+	if a := drafted(m, "@worker@home hello"); !strings.Contains(a.err, "names more than one paired machine") {
 		t.Fatalf("a shared name must not pick a machine: %+v", a)
 	}
 }
@@ -116,12 +116,12 @@ func TestRoomTagOutsideTheRoomIsRefusedWithTheNextStep(t *testing.T) {
 	}
 }
 
-// With a partial member list the tag goes as typed, for the broker to
-// read; a member it can place still goes by key.
+// With a partial member list the broker says who is in the room; the tag
+// still names its machine by key.
 func TestRoomTagWithAPartialListIsLeftToTheBroker(t *testing.T) {
 	m := tagModel(worker("home"))
 	m.rooms[0].MembersTruncated = true
-	wantMentions(t, sent(t, m, "@tester@study @worker@home hello"), "tester@study", "worker@"+homeKey)
+	wantMentions(t, sent(t, m, "@tester@study @worker@home hello"), "tester@"+studyKey, "worker@"+homeKey)
 }
 
 // Outside a room an @agent@machine word is no mention, as before: it is

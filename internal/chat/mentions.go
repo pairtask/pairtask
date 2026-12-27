@@ -42,6 +42,9 @@ func (m *Model) checkMentions(ids []string) string {
 	if problem := m.brokerMentionLimit(); problem != "" {
 		return problem
 	}
+	if problem := m.sharedTagName(ids); problem != "" {
+		return problem
+	}
 	members, complete := m.eligibleMembers()
 	if !complete {
 		return "" // a partial list leaves the check to the broker
@@ -49,6 +52,23 @@ func (m *Model) checkMentions(ids []string) string {
 	for _, id := range ids {
 		if problem := m.roomTagProblem(members, parseTag(id)); problem != "" {
 			return problem
+		}
+	}
+	return ""
+}
+
+// sharedTagName is why a room's tag can't say which machine it means, ""
+// when each can. It comes before who is in the room: a name two machines
+// share is refused even when only one of them is there.
+func (m *Model) sharedTagName(ids []string) string {
+	if !m.conv.selected.isRoom() {
+		return ""
+	}
+	g := m.guests(m.conv.selected)
+	for _, id := range ids {
+		t := parseTag(id)
+		if problem := severalMachines(t.scope, g.machines(t.scope)); t.qualified() && problem != "" {
+			return "@" + safe(t.word) + ": " + problem
 		}
 	}
 	return ""

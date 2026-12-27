@@ -269,7 +269,7 @@ func (h *Hub) replyRoute(in Inbound, parent store.RemoteImport) remoteRoute {
 func (h *Hub) workspaceRoute(ctx context.Context, in Inbound) (remoteRoute, *routingError) {
 	contact, err := h.store.ResolveWorkspace(ctx, in.Msg.Workspace)
 	if err != nil {
-		return remoteRoute{}, h.workspaceError(ctx, in.From.ID, err)
+		return remoteRoute{}, h.workspaceError(ctx, wrongName{in.From.ID, in.Msg.Workspace, err})
 	}
 	if in.Msg.InReplyTo == "" {
 		return remoteRoute{contact, func(ctx context.Context, out protocol.Message, text string, at time.Time) (store.RemoteReplyResult, error) {
