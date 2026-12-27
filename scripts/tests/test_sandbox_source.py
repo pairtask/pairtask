@@ -63,6 +63,14 @@ class SourceArchivePathsAcceptance(unittest.TestCase):
                    "commit", "-qm", message, root=self.root)
         return source.commit("HEAD", self.root)
 
+    def test_every_folder_with_go_code_is_app_source(self):
+        # A folder missing from the list fails only in the image build, an
+        # hour later: "no required module provides package …".
+        names = source.git("ls-files", "-z", "--", "*.go", root=source.ROOT).decode().split("\0")
+        for name in filter(None, names):
+            covered = any(name == path or name.startswith(path + "/") for path in source.APP_PATHS)
+            self.assertTrue(covered, f"add {name.split('/')[0]} to OPTIONAL_APP_PATHS in scripts/sandbox_source.py")
+
     def test_current_shared_testdata_is_app_source_in_commit_and_working_tree(self):
         fixture = self.root / "testdata/names.json"
         fixture.parent.mkdir()
