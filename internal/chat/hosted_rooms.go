@@ -253,19 +253,9 @@ func (m *Model) openProblem(k viewKey, typed string) string {
 	return ""
 }
 
-// machineNamed is the paired machine a word names: by its whole key, by
-// any of its names, or, for one with no name, by the short ID it is shown by
-// (#673); "" for none or more than one.
+// machineNamed is the listed machine a word names, as machineCalled; "" for
+// a whole key that isn't listed too.
 func (m *Model) machineNamed(word string) string {
-	if fullKey(word) {
-		c, _ := m.contact(word)
-		return c.IdentityKey
-	}
-	keys := m.machinesCalled(word)
-	for _, c := range m.contactsNow() {
-		if unnamed(c) && machineName(c) == word {
-			keys = appendOnce(keys, c.IdentityKey)
-		}
-	}
-	return onlyOne(keys)
+	c, _ := m.contact(m.machineCalled(word))
+	return c.IdentityKey
 }

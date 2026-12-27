@@ -18,6 +18,16 @@ func contactNames(c protocol.PairingContactView) machineNames {
 	return slices.DeleteFunc(names, func(name string) bool { return name == "" })
 }
 
+// shownNames are contactNames and what stands in on a screen for a machine
+// that has none: its address or short key, and its short ID (#673).
+func shownNames(c protocol.PairingContactView) machineNames {
+	names := append(contactNames(c), contactDisplay(c))
+	if unnamed(c) {
+		names = append(names, machineName(c))
+	}
+	return names
+}
+
 // calls: typed is one of the names, as it is shown or as a tag writes it.
 func (n machineNames) calls(typed string) bool {
 	return slices.Contains(n, typed) || n.include(typed)
@@ -29,15 +39,15 @@ func (n machineNames) calls(typed string) bool {
 func isKeyOf(key, typed string) (whole, is bool) { return fullKey(typed), key == typed }
 
 // machinesCalled are the keys of the paired machines a tag's scope names, by
-// any of their names. A full key names its machine alone, listed or not, and
-// a machine unpaired here no longer answers to a name.
+// anything a screen shows them by. A full key names its machine alone,
+// listed or not, and a machine unpaired here no longer answers to a name.
 func (m *Model) machinesCalled(scope string) []string {
 	if _, ok := m.contact(scope); ok || fullKey(scope) {
 		return []string{scope}
 	}
 	var keys []string
 	for _, c := range m.contactsNow() {
-		if !unpairedHere(c) && contactNames(c).calls(scope) {
+		if !unpairedHere(c) && shownNames(c).calls(scope) {
 			keys = append(keys, c.IdentityKey)
 		}
 	}
