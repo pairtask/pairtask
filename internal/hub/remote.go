@@ -220,6 +220,9 @@ func (h *Hub) routeRemote(ctx context.Context, clients map[string]*Client, in In
 		rerr = h.sendRemote(ctx, clients, in, route)
 	}
 	if rerr != nil {
+		h.keepRefusal(ctx, in, route.contact, rerr)
+	}
+	if rerr != nil {
 		h.enqueue(clients, in.From, rerr.frame(in.Msg.MessageID))
 	}
 	return true

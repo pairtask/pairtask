@@ -23,8 +23,12 @@ func addRequestStatusTool(s *mcp.Server, client messagingClient) {
 		return
 	}
 	tool := &mcp.Tool{
-		Name:        "request_status",
-		Description: "Check one message you sent to a paired workspace by its original message_id. Delivery reports the peer broker's state; reply_id identifies a correlated answer. A null request means no retained outbound message belongs to you under that ID.",
+		Name: "request_status",
+		Description: "Check one message you sent to a paired workspace by its original message_id, and always before you send the same thing again. " +
+			"summary says in one sentence where it stands: waiting here, arrived, acknowledged, being worked on, answered or refused. " +
+			"delivery is the peer broker's state: delivered means the other machine has it, not that an agent saw it. acknowledged_by are the agents there that saw it, which is no agreement. " +
+			"claims are the tasks they took on it and review is where a review request stands, both as that workspace reports them. reply_id identifies a correlated answer. " +
+			"A missing field means unknown: an older workspace reports less. A send refused here is found under its ID for a day. A null request means no retained outbound message belongs to you under that ID.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}
 	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, args struct {
