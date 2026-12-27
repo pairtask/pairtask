@@ -43,7 +43,7 @@ each inbox.
 
 ## Operations and maintenance
 
-[Secured runtime](secured-runtime.md) · [Pairing runtime](pairing-runtime.md) · [Images](sandbox-image.md) · [Tool bundles](sandbox-tools.md) · [Provisioning and recovery](sandbox-operator.md)
+[Secured runtime](secured-runtime.md) · [Pairing runtime](pairing-runtime.md) · [Run your own relay](relay.md) · [Images](sandbox-image.md) · [Tool bundles](sandbox-tools.md) · [Provisioning and recovery](sandbox-operator.md)
 
 <details>
 <summary>Validation records, experiments and design history</summary>
