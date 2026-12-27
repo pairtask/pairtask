@@ -128,7 +128,7 @@ func (m *Model) placeHome(a address, t tagWord) address {
 // name it is shown by, or another of its names that is no other machine's.
 func (m *Model) isThisContact(t tagWord) bool {
 	key := m.conv.selected
-	if whole, is := isKeyOf(key.contact, t.scope); whole || is {
+	if is, settled := byKey(key.contact, t.scope); settled {
 		return is
 	}
 	return t.scope == m.contactTitle(key) || m.machineCalled(t.scope) == key.contact

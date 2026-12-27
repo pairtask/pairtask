@@ -58,10 +58,10 @@ func (m *Model) pairedWorkspace(name pairedName) (identityKey, string) {
 // namesContact: name is one of the contact's names, its key, or a long
 // enough prefix of its key.
 func namesContact(c protocol.PairingContactView, name pairedName) bool {
-	if whole, is := isKeyOf(c.IdentityKey, string(name)); whole || is || name == "" {
+	if is, settled := byKey(c.IdentityKey, string(name)); settled {
 		return is
 	}
-	if string(name) == c.Name || slices.Contains(contactNames(c), string(name)) {
+	if slices.Contains(append(contactNames(c), c.Name), string(name)) {
 		return true
 	}
 	return keyPrefix(name) && strings.HasPrefix(c.IdentityKey, string(name))

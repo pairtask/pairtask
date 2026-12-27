@@ -97,11 +97,14 @@ func TestAnUnpairedMachineNoLongerAnswersToATag(t *testing.T) {
 func TestRoomAddTakesEveryNameAndSendsTheKey(t *testing.T) {
 	m := namesModel("elsewhere")
 	req, ok := m.memberRequest(roomChange{protocol.RoomOpAdd, "add", "studio"}, "@tester@signed-mac")
-	if !ok || req.ContactKey != homeKey || req.Workspace != "" {
-		t.Fatalf("%+v %v", req, ok)
+	if got, want := []string{req.ContactKey, req.Workspace}, []string{homeKey, ""}; !ok || !slices.Equal(got, want) {
+		t.Fatalf("%v %v, want %v", got, ok, want)
 	}
 	m = namesModel("signed-mac")
-	if cmd := m.roomMembersCommand([]string{"add", "studio", "@tester@signed-mac"}); cmd != nil || !strings.Contains(m.status, "names more than one paired machine") {
+	if cmd := m.roomMembersCommand([]string{"add", "studio", "@tester@signed-mac"}); cmd != nil {
+		t.Fatal("a shared name sent a change")
+	}
+	if !strings.Contains(m.status, "names more than one paired machine") {
 		t.Fatalf("status %q", m.status)
 	}
 }

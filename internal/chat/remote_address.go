@@ -52,7 +52,7 @@ func (m *Model) remoteContact(scope string) (protocol.PairingContactView, string
 // namesExactly: scope is the contact's full key, what it is shown by, or one
 // of its names.
 func namesExactly(c protocol.PairingContactView, scope string) bool {
-	if whole, is := isKeyOf(c.IdentityKey, scope); whole || is {
+	if is, settled := byKey(c.IdentityKey, scope); settled {
 		return is
 	}
 	return contactDisplay(c) == scope || contactNames(c).calls(scope)

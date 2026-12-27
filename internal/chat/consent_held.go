@@ -274,7 +274,7 @@ func (m *Model) namesAny(name consentName) bool { return len(m.contactHits(name)
 // namesContact: name is the contact's title, one of its names, its key or a
 // long enough digest prefix.
 func (m *Model) namesContact(key string, name consentName) bool {
-	if whole, is := isKeyOf(key, string(name)); whole || is || name == "" {
+	if is, settled := byKey(key, string(name)); settled {
 		return is
 	}
 	if m.contactTitle(contactKey(key)) == string(name) {

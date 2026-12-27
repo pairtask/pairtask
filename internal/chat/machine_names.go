@@ -33,10 +33,15 @@ func (n machineNames) calls(typed string) bool {
 	return slices.Contains(n, typed) || n.include(typed)
 }
 
-// isKeyOf: typed is a whole key, and key is it. A whole key names its
+// byKey: typed is key, and whether that settles it. A whole key names its
 // machine alone: no machine is found by a name that reads like one, even
-// when the key's own machine isn't listed.
-func isKeyOf(key, typed string) (whole, is bool) { return fullKey(typed), key == typed }
+// when the key's own machine isn't listed. Nothing typed names none.
+func byKey(key, typed string) (is, settled bool) {
+	if key == typed {
+		return true, true
+	}
+	return false, typed == "" || fullKey(typed)
+}
 
 // machinesCalled are the keys of the paired machines a tag's scope names, by
 // anything a screen shows them by. A full key names its machine alone,
