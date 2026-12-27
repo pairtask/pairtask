@@ -258,9 +258,6 @@ func (m *Model) resolveConsentContact(name consentName) (string, string) {
 
 // contactHits are the known contacts name names.
 func (m *Model) contactHits(name consentName) []string {
-	if slices.Contains(m.knownContacts(), string(name)) {
-		return []string{string(name)} // a full key names its workspace alone
-	}
 	var hits []string
 	for _, key := range m.knownContacts() {
 		if m.namesContact(key, name) {
@@ -277,10 +274,10 @@ func (m *Model) namesAny(name consentName) bool { return len(m.contactHits(name)
 // namesContact: name is the contact's title, one of its names, its key or a
 // long enough digest prefix.
 func (m *Model) namesContact(key string, name consentName) bool {
-	if name == "" {
-		return false
+	if whole, is := isKeyOf(key, string(name)); whole || is || name == "" {
+		return is
 	}
-	if key == string(name) || m.contactTitle(contactKey(key)) == string(name) {
+	if m.contactTitle(contactKey(key)) == string(name) {
 		return true
 	}
 	if c, ok := m.contact(key); ok && slices.Contains(contactNames(c), string(name)) {

@@ -36,9 +36,6 @@ func (m *Model) pairedContacts() []protocol.PairingContactView {
 // none does.
 func (m *Model) pairedWorkspace(name pairedName) (identityKey, string) {
 	contacts := m.pairedContacts()
-	if _, ok := m.contact(string(name)); ok {
-		return identityKey(name), ""
-	}
 	var keys []identityKey
 	for _, c := range contacts {
 		if namesContact(c, name) {
@@ -61,10 +58,10 @@ func (m *Model) pairedWorkspace(name pairedName) (identityKey, string) {
 // namesContact: name is one of the contact's names, its key, or a long
 // enough prefix of its key.
 func namesContact(c protocol.PairingContactView, name pairedName) bool {
-	if name == "" {
-		return false
+	if whole, is := isKeyOf(c.IdentityKey, string(name)); whole || is || name == "" {
+		return is
 	}
-	if string(name) == c.IdentityKey || string(name) == c.Name || slices.Contains(contactNames(c), string(name)) {
+	if string(name) == c.Name || slices.Contains(contactNames(c), string(name)) {
 		return true
 	}
 	return keyPrefix(name) && strings.HasPrefix(c.IdentityKey, string(name))

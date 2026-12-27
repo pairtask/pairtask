@@ -28,6 +28,7 @@ var takers = map[string]func(m *Model, name string) string{
 	"repair and unpair": func(m *Model, name string) string { c, _ := m.namedContact(name); return c.IdentityKey },
 	"consent":           func(m *Model, name string) string { key, _ := m.resolveConsentContact(consentName(name)); return key },
 	"tag in the Square": func(m *Model, name string) string { c, _ := m.remoteContact(name); return c.IdentityKey },
+	"room or check":     func(m *Model, name string) string { return m.machineNamed(name) },
 	"tag anywhere":      func(m *Model, name string) string { return m.machineCalled(name) },
 }
 

@@ -120,7 +120,7 @@ var contactNamers = []func(c protocol.PairingContactView, typed string) bool{
 	func(c protocol.PairingContactView, typed string) bool { return c.IdentityKey == typed },
 	startsKey,
 	func(c protocol.PairingContactView, typed string) bool {
-		return contactDisplay(c) == typed || slices.Contains(contactNames(c), typed)
+		return !fullKey(typed) && (contactDisplay(c) == typed || slices.Contains(contactNames(c), typed))
 	},
 }
 

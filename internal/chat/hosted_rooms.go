@@ -253,29 +253,19 @@ func (m *Model) openProblem(k viewKey, typed string) string {
 	return ""
 }
 
-// machineNamed is the paired machine a word names: by its whole key, or
-// by the one name the chat gives it; "" for none or more than one.
+// machineNamed is the paired machine a word names: by its whole key, by
+// any of its names, or, for one with no name, by the short ID it is shown by
+// (#673); "" for none or more than one.
 func (m *Model) machineNamed(word string) string {
-	var found []string
+	if fullKey(word) {
+		c, _ := m.contact(word)
+		return c.IdentityKey
+	}
+	keys := m.machinesCalled(word)
 	for _, c := range m.contactsNow() {
-		if c.IdentityKey == word {
-			return word
-		}
-		if callsMachine(c, word) {
-			found = append(found, c.IdentityKey)
+		if unnamed(c) && machineName(c) == word {
+			keys = appendOnce(keys, c.IdentityKey)
 		}
 	}
-	if len(found) != 1 {
-		return ""
-	}
-	return found[0]
-}
-
-// callsMachine: word is the machine's label here, or, for a machine with
-// no name, the short id it is shown by (#673).
-func callsMachine(c protocol.PairingContactView, word string) bool {
-	if pickLabel(c) == word {
-		return true
-	}
-	return unnamed(c) && machineName(c) == word
+	return onlyOne(keys)
 }
