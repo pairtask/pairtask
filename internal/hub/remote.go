@@ -420,7 +420,7 @@ var remoteReplyErrors = []struct {
 	{messaging.ErrConflict, protocol.ErrDuplicateMessage, "message ID already used for another message to that workspace"},
 	{store.ErrDuplicateMessage, protocol.ErrDuplicateMessage, store.ErrDuplicateMessage.Error()},
 	{store.ErrNotSupersedable, protocol.ErrNotSupersedable, store.ErrNotSupersedable.Error()},
-	{store.ErrAsksFull, protocol.ErrInboxFull, fmt.Sprintf("too many of your review requests are unfinished: at most %d from one agent to one workspace, %d from all agents to it and %d in all; "+
+	{store.ErrAsksFull, protocol.ErrInboxFull, fmt.Sprintf("too many review requests are unfinished: at most %d from one agent to one workspace, %d from this workspace to it and %d in all; "+
 		"reviews_asked lists yours, and your operator can end one with /review cancel", store.AsksOutPerRequester, store.AsksOutPerContact, store.AsksOutTotal)},
 	{store.ErrPeerTooOld, protocol.ErrRecipientUnavailable, "that workspace runs a pairtask too old for this message, so it isn't sent: it needs an update; " +
 		"a review request needs a newer version than a plain message, which may still arrive"},
