@@ -24,8 +24,8 @@ func TestRequestSummaryIsTheFurthestStageKnown(t *testing.T) {
 		waiting string
 		says    string
 	}{
-		"waiting":            {PairedRequestStatus{Delivery: "queued", QueuedAt: at}, "", "Still waiting here since 27 Dec 22:57 UTC. It goes out by itself; don't send it again."},
-		"waiting, reason":    {PairedRequestStatus{Delivery: "queued", QueuedAt: at}, "its inbox is full", "Still waiting here since 27 Dec 22:57 UTC: its inbox is full."},
+		"waiting":            {PairedRequestStatus{Delivery: "queued", QueuedAt: at}, "", "Queued at 27 Dec 22:57 UTC, delivery not confirmed yet. It goes out by itself; don't send it again."},
+		"waiting, reason":    {PairedRequestStatus{Delivery: "queued", QueuedAt: at}, "its inbox is full", "Queued at 27 Dec 22:57 UTC, delivery not confirmed yet: its inbox is full."},
 		"pairing ended":      {PairedRequestStatus{Delivery: "queued", QueuedAt: at, Link: "ended"}, "", "it won't be: the pairing"},
 		"expired":            {PairedRequestStatus{Delivery: "expired"}, "", "Whether it arrived isn't known."},
 		"arrived":            {PairedRequestStatus{Delivery: "delivered", DeliveredAt: &at}, "", "Arrived on the other machine at 27 Dec 22:57 UTC. No agent there has acknowledged it, as far as this side was told."},

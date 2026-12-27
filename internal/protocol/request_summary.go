@@ -8,7 +8,9 @@ import (
 
 // Summarize is where a message to a paired workspace stands, in one
 // sentence, by the furthest stage known. waiting is why it may not have
-// left yet, "" when that isn't known. It names no address, key or text.
+// left yet, "" when that isn't known. The other machine can hold a queued
+// message already, its receipt still on the way. It names no address, key
+// or text.
 func (s PairedRequestStatus) Summarize(waiting string) string {
 	for _, stage := range []func() string{s.refusedStage, s.reviewEndedStage, s.answeredStage, s.workedOnStage, s.acknowledgedStage, s.arrivedStage} {
 		if line := stage(); line != "" {
@@ -95,7 +97,7 @@ func (s PairedRequestStatus) waitingStage(waiting string) string {
 	case s.Link == "ended":
 		return "Not delivered as far as is known, and it won't be: the pairing it was sent under has ended."
 	}
-	line := "Still waiting here since " + utcMinute(s.QueuedAt)
+	line := "Queued at " + utcMinute(s.QueuedAt) + ", delivery not confirmed yet"
 	if waiting != "" {
 		line += ": " + waiting
 	}

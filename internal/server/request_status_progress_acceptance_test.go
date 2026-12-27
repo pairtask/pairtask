@@ -31,7 +31,7 @@ func requestProgressSummary(t *testing.T, view sessionWire, parts ...string) {
 	}
 }
 
-func TestPairedRequestProgressReportsAcknowledgmentClaimAndReply(t *testing.T) {
+func TestPairedRequestProgressReportsAcknowledgmentAndReply(t *testing.T) {
 	f := pairedClaimSetup(t)
 	const id = "progress-request"
 	msg := roomMessage(id, "worker")
@@ -56,10 +56,6 @@ func TestPairedRequestProgressReportsAcknowledgmentClaimAndReply(t *testing.T) {
 	sessionDecode[time.Time](t, acked, "acknowledged_at")
 	requestProgressSummary(t, acked, "worker", "acknowledged")
 
-	checkRequestProgressClaim(t, f, id, received.MessageID, protocol.TypeClaimSet, "active")
-	released := checkRequestProgressClaim(t, f, id, received.MessageID, protocol.TypeClaimRelease, "released")
-	requestProgressSummary(t, released, "worker", "acknowledged")
-
 	answer := roomMessage("progress-answer", "asker")
 	answer["workspace"], answer["in_reply_to"] = f.receiver.key, received.MessageID
 	operatorEqual(t, "reply admitted", roomSend(f.worker, answer).text("stage"), protocol.StageAccepted)
@@ -70,33 +66,29 @@ func TestPairedRequestProgressReportsAcknowledgmentClaimAndReply(t *testing.T) {
 	requestProgressSummary(t, answered, "answered", strings.ToLower(reply.MessageID))
 }
 
-func checkRequestProgressClaim(t *testing.T, f *pairedClaimFixture, id, remoteID, kind, state string) sessionWire {
-	t.Helper()
+func TestPairedRequestProgressReportsClaimLifecycle(t *testing.T) {
+	f := pairedClaimSetup(t)
 	const task = "investigate"
-	changed := pairedClaimCall(f.worker, pairedClaimAction{kind, remoteID, task, "owner"})
-	operatorEqual(t, "peer claim was queued", sessionDecode[bool](t, changed, "remote_visible"), true)
-	awaitSettle(t, func() bool {
-		r := pairedClaimCall(f.asker, pairedClaimAction{protocol.TypeClaimGet, id, "", ""})
-		return slices.ContainsFunc(pairedClaimRecords(t, r), func(c pairedClaimRecord) bool {
-			return c.Agent == "worker" && c.Task == task && c.State == state
-		})
-	})
+	steps := []struct{ kind, state, summary string }{
+		{protocol.TypeClaimSet, "active", task},
+		{protocol.TypeClaimRelease, "released", "acknowledged"},
+	}
+	for _, step := range steps {
+		result := pairedClaimCall(f.worker, pairedClaimAction{step.kind, f.localID, task, "owner"})
+		operatorEqual(t, "peer claim was queued", sessionDecode[bool](t, result, "remote_visible"), true)
+		f.awaitState(t, task, step.state)
 
-	view := pairedProgressStatus(t, f.asker, id)
-	claims := sessionDecode[[]protocol.Claim](t, view, "claims")
-	if len(claims) != 1 {
-		t.Fatalf("expected one peer claim, got %+v", claims)
+		view := pairedProgressStatus(t, f.asker, "claim-subject")
+		claims := sessionDecode[[]protocol.Claim](t, view, "claims")
+		operatorEqual(t, "one peer claim", len(claims), 1)
+		c := claims[0]
+		operatorEqual(t, "claim agent", c.AgentID, "worker")
+		operatorEqual(t, "claim task", c.Task, task)
+		operatorEqual(t, "claim role", c.Role, "owner")
+		operatorEqual(t, "claim state", c.State, step.state)
+		operatorEqual(t, "claim carries a timestamp", !c.ClaimedAt.IsZero(), true)
+		requestProgressSummary(t, view, "worker", step.summary)
 	}
-	c := claims[0]
-	operatorEqual(t, "claim agent", c.AgentID, "worker")
-	operatorEqual(t, "claim task", c.Task, task)
-	operatorEqual(t, "claim role", c.Role, "owner")
-	operatorEqual(t, "claim state", c.State, state)
-	operatorEqual(t, "claim carries a timestamp", !c.ClaimedAt.IsZero(), true)
-	if state == "active" {
-		requestProgressSummary(t, view, "worker", task)
-	}
-	return view
 }
 
 func TestPairedRequestProgressKeepsLocalRefusalUntilSendIsAccepted(t *testing.T) {
@@ -127,7 +119,7 @@ func TestPairedRequestProgressKeepsLocalRefusalUntilSendIsAccepted(t *testing.T)
 	status = pairedProgressStatus(t, sender, id)
 	operatorEqual(t, "accepted request still queued for offline contact", status.text("delivery"), "queued")
 	operatorEqual(t, "accepted request has no refusal", status.text("refusal"), "")
-	requestProgressSummary(t, status, "waiting")
+	requestProgressSummary(t, status, "delivery not confirmed")
 }
 
 func TestPairedRequestProgressReportsAcceptedReview(t *testing.T) {

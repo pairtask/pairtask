@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -20,42 +21,72 @@ func TestEveryFinalReviewStateHasWords(t *testing.T) {
 	}
 }
 
-// Refusals are kept for a day and at most refusalsPerAgent for an agent,
-// and nobody else reads them.
-func TestSendRefusalsAreBoundedAndTheSendersOwn(t *testing.T) {
+// refusals is a store with sends that were refused, all by "sender".
+type refusals struct {
+	t *testing.T
+	s *Store
+}
+
+func newRefusals(t *testing.T) refusals {
+	t.Helper()
 	s, err := Open(t.TempDir() + "/refusals.db")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	t.Cleanup(func() { s.Close() })
+	return refusals{t, s}
+}
+
+func (r refusals) keep(id string, at time.Time) {
+	r.t.Helper()
+	err := r.s.KeepSendRefusal(r.t.Context(), SendRefusal{Agent: "sender", MessageID: id, Workspace: "Office", Code: "inbox_full", Reason: "too many", At: at})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r refusals) read(agent, id string) *protocol.PairedRequestStatus {
+	r.t.Helper()
+	v, err := r.s.PairedRequestStatus(r.t.Context(), agent, id)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return v
+}
+
+func (r refusals) found(agent, id string, want bool) {
+	r.t.Helper()
+	if got := r.read(agent, id) != nil; got != want {
+		r.t.Errorf("%s reads %s: %v, want %v", agent, id, got, want)
+	}
+}
+
+func TestSendRefusalIsReadAsRefusedNeverQueued(t *testing.T) {
+	r := newRefusals(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	r.keep("refused", now)
+	want := &protocol.PairedRequestStatus{MessageID: "refused", Workspace: "Office", Delivery: "refused", Refusal: "too many", RefusalCode: "inbox_full", RefusedAt: &now}
+	if got := r.read("sender", "refused"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("reads as %+v, want %+v", got, want)
+	}
+	r.found("other", "refused", false)
+}
+
+func TestSendRefusalsEndAfterADay(t *testing.T) {
+	r := newRefusals(t)
+	r.keep("old", time.Now().Add(-refusalKept-time.Minute))
+	r.keep("new", time.Now())
+	r.found("sender", "old", false)
+	r.found("sender", "new", true)
+}
+
+func TestSendRefusalsKeepTheNewestOfAnAgent(t *testing.T) {
+	r := newRefusals(t)
 	now := time.Now()
-	keep := func(id string, at time.Time) {
-		t.Helper()
-		if err := s.KeepSendRefusal(t.Context(), SendRefusal{Agent: "sender", MessageID: id, Workspace: "Office", Code: "inbox_full", Reason: "too many", At: at}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	found := func(agent, id string) *protocol.PairedRequestStatus {
-		t.Helper()
-		v, err := s.PairedRequestStatus(t.Context(), agent, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-	keep("old", now.Add(-refusalKept-time.Minute))
-	keep("kept", now)
-	v := found("sender", "kept")
-	if v == nil || v.Delivery != "refused" || v.RefusalCode != "inbox_full" || v.RefusedAt == nil || !v.QueuedAt.IsZero() {
-		t.Fatalf("a kept refusal reads as %+v", v)
-	}
-	if found("sender", "old") != nil || found("other", "kept") != nil {
-		t.Fatal("an old refusal, or another agent's, was found")
-	}
+	r.keep("first", now)
 	for i := range refusalsPerAgent {
-		keep(fmt.Sprint("later-", i), now.Add(time.Second))
+		r.keep(fmt.Sprint("later-", i), now.Add(time.Second))
 	}
-	if found("sender", "kept") != nil || found("sender", "later-0") == nil {
-		t.Fatal("the bound should drop the oldest refusal and keep the newer ones")
-	}
+	r.found("sender", "first", false)
+	r.found("sender", "later-0", true)
 }

@@ -56,7 +56,10 @@ func (h *Hub) setQueuedRequestLink(v *protocol.PairedRequestStatus) {
 }
 
 // waitingWhy is why a queued message to its workspace may not have left, ""
-// when nothing is known or it isn't waiting.
+// when nothing is known or it isn't waiting. It names only what was seen: a
+// pause, a full inbox, failing sessions, or when the last session was. An
+// open link explains no wait, and who opens the connection isn't known
+// before the first attempt, so neither is offered as a reason.
 func (h *Hub) waitingWhy(ctx context.Context, v *protocol.PairedRequestStatus) string {
 	if v.Delivery != "queued" {
 		return ""
@@ -64,8 +67,22 @@ func (h *Hub) waitingWhy(ctx context.Context, v *protocol.PairedRequestStatus) s
 	if v.Link == "paused" {
 		return "the link is paused"
 	}
-	return protocol.WaitingReason(protocol.PairingContactView{
-		Summary: &protocol.PairingContactSummary{Sync: h.contactSyncView(v.Workspace), Held: h.heldFor(ctx, v.Workspace)}})
+	sync := h.contactSyncView(v.Workspace)
+	return queuedWhy(protocol.PairingContactSummary{Sync: sync, Held: h.heldFor(ctx, v.Workspace)})
+}
+
+func queuedWhy(s protocol.PairingContactSummary) string {
+	switch {
+	case s.Held != nil:
+		return protocol.WaitingReason(protocol.PairingContactView{Summary: &s})
+	case s.Sync.Live:
+		return ""
+	case s.Sync.LastFailure != "":
+		return protocol.WaitingReason(protocol.PairingContactView{Summary: &s})
+	case s.Sync.LastSuccess != nil:
+		return "the last session with it was at " + s.Sync.LastSuccess.UTC().Format("2 Jan 15:04 UTC")
+	}
+	return ""
 }
 
 // keepRefusal keeps why an agent's send to a paired workspace was refused,
