@@ -18,10 +18,14 @@ It checks a permit signed by your Pairbook on every connection. A permit names
 one space, two machines and this relay, and lasts five minutes. The relay
 holds no secret, needs no database and writes nothing to disk.
 
+**Removing a machine from the space** doesn’t cut its open link at your relay at
+once. The link ends when its permit isn’t renewed, within about five and a half
+minutes. A relay that runs inside Pairbook ends it right away.
+
 ## Set it up
 
-You need a server with a public HTTPS address, [Go](https://go.dev/dl/), and
-two things from whoever runs your Pairbook: the **relay ID** and the
+You need a server with an HTTPS address that all the machines can reach,
+[Go](https://go.dev/dl/), and two things from whoever runs your Pairbook: the **relay ID** and the
 **relay's public key** as a PEM file.
 
 **A Pairbook announces one relay today.** Yours takes the place of the current
