@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -351,7 +352,11 @@ func (h *Hub) sendRemote(ctx context.Context, clients map[string]*Client, in Inb
 	out.Seq, out.TS, out.From, out.SessionID, out.Origin = h.seq+1, &ts, in.From.ID, in.From.SessionID, protocol.OriginAgent
 	result, err := route.queue(ctx, out, text, ts)
 	if err != nil {
-		return remoteReplyError(err)
+		rerr := remoteReplyError(err)
+		if rerr.code == protocol.ErrInternal {
+			h.log.Warn("message to a paired workspace not queued", "from", in.From.ID, "message_id", out.MessageID, "err", err)
+		}
+		return rerr
 	}
 	if out.ExpectedBy != nil {
 		h.armRequestDeadline(ctx)
@@ -415,6 +420,11 @@ var remoteReplyErrors = []struct {
 	{messaging.ErrConflict, protocol.ErrDuplicateMessage, "message ID already used for another message to that workspace"},
 	{store.ErrDuplicateMessage, protocol.ErrDuplicateMessage, store.ErrDuplicateMessage.Error()},
 	{store.ErrNotSupersedable, protocol.ErrNotSupersedable, store.ErrNotSupersedable.Error()},
+	{store.ErrAsksFull, protocol.ErrInboxFull, fmt.Sprintf("too many of your review requests are unfinished: at most %d from one agent to one workspace, %d from all agents to it and %d in all; "+
+		"reviews_asked lists yours, and your operator can end one with /review cancel", store.AsksOutPerRequester, store.AsksOutPerContact, store.AsksOutTotal)},
+	{store.ErrPeerTooOld, protocol.ErrRecipientUnavailable, "that workspace runs a pairtask too old for this message, so it isn't sent: it needs an update; " +
+		"a review request needs a newer version than a plain message, which may still arrive"},
+	{store.ErrNotSigned, protocol.ErrUnsignedRefused, store.ErrNotSigned.Error()},
 }
 
 func remoteReplyError(err error) *routingError {
