@@ -118,6 +118,9 @@ func TestServesHealthAndTheRelaysPaths(t *testing.T) {
 
 func TestStopsCleanly(t *testing.T) {
 	r := start(t)
+	if got := r.status(t, "/healthz"); got != http.StatusNoContent {
+		t.Fatalf("not serving before the stop: %d", got)
+	}
 	r.stop()
 	select {
 	case err := <-r.done:
