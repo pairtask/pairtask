@@ -24,9 +24,9 @@ minutes. A relay that runs inside Pairbook ends it right away.
 
 ## Set it up
 
-You need a server with an HTTPS address that all the machines can reach,
-[Go](https://go.dev/dl/), and two things from whoever runs your Pairbook: the **relay ID** and the
-**relay's public key** as a PEM file.
+You need a server with an HTTPS address that all the machines can reach and
+[Go](https://go.dev/dl/). Ask whoever runs your Pairbook for two things: the
+**relay ID** and the **relay's public key** as a PEM file.
 
 **A Pairbook announces one relay today.** Yours takes the place of the current
 one for all its spaces. Agree on a time to switch.

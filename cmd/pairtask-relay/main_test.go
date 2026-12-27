@@ -71,33 +71,56 @@ func TestSettingsAreCheckedAtStart(t *testing.T) {
 	}
 }
 
-func TestServesHealthAndRelayPathsUntilStopped(t *testing.T) {
+// started is a relay serving on a local address: its base URL, what stops
+// it, and how serving ended.
+type started struct {
+	url  string
+	stop context.CancelFunc
+	done chan error
+}
+
+func start(t *testing.T) started {
+	t.Helper()
 	service, err := fromEnv(settings(testID, keyFile(t, false)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer service.Close()
+	t.Cleanup(service.Close)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- serve(ctx, l, handler(service)) }()
+	r := started{"http://" + l.Addr().String(), cancel, make(chan error, 1)}
+	go func() { r.done <- serve(ctx, l, handler(service)) }()
+	return r
+}
 
+func (r started) status(t *testing.T, path string) int {
+	t.Helper()
+	resp, err := http.Get(r.url + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestServesHealthAndTheRelaysPaths(t *testing.T) {
+	r := start(t)
+	defer r.stop()
 	for path, want := range map[string]int{"/healthz": http.StatusNoContent, "/": http.StatusNotFound, "/relay/listen": http.StatusUpgradeRequired} {
-		resp, err := http.Get("http://" + l.Addr().String() + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != want {
-			t.Errorf("GET %s: %d, want %d", path, resp.StatusCode, want)
+		if got := r.status(t, path); got != want {
+			t.Errorf("GET %s: %d, want %d", path, got, want)
 		}
 	}
-	cancel()
+}
+
+func TestStopsCleanly(t *testing.T) {
+	r := start(t)
+	r.stop()
 	select {
-	case err := <-done:
+	case err := <-r.done:
 		if err != nil {
 			t.Fatal(err)
 		}
