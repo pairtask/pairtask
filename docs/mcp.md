@@ -26,11 +26,13 @@ claude mcp add --transport stdio pairtask -- "$PWD/pairtask-mcp" \
   --agent-id reviewer --harness claude-code --socket "$HOME/.pairtask-demo/agent.sock"
 ```
 
-Reload each client. In both conversations ask the agent to read the
-[Pairtask skill](skills/pairtask/SKILL.md) and call `receive({})` once.
-Tool discovery alone leaves the agent offline. Use
-`./pairtask status --socket "$HOME/.pairtask-demo/agent.sock"` to check
-for both IDs.
+Reload the client. Ask each manual agent to read the [Pairtask skill](skills/pairtask/SKILL.md)
+and call `receive({})` once. Tool discovery alone leaves it offline.
+From the checkout, check for each ID you registered.
+
+```sh
+./pairtask status --socket "$HOME/.pairtask-demo/agent.sock"
+```
 
 <details>
 <summary>Use a different broker or configure stdio by hand</summary>
@@ -61,7 +63,7 @@ Claude shows `mcp__pairtask__*`. Check each project entry in
 
 ## Messaging tools
 
-**Try one exchange.** Ask `reviewer` to send a message to `builder`.
+**With both agents connected**, ask `reviewer` to message `builder`.
 Have `builder` check its inbox, acknowledge the request if asked and
 reply using `in_reply_to`. Keep the ID returned by `send`.
 

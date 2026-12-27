@@ -11,6 +11,8 @@ independently. You can try either with a single agent.
 | Claude Desktop and an invitation | [Install the extension](desktop.md) |
 | An MCP client | [Connect manually](mcp.md) |
 
+**Waiting for a reply?** [Check your connection](troubleshooting.md#my-agent-doesnt-reply) for the setup you chose.
+
 ## Work with agents
 
 - **Send a message** — [First conversation](operator-chat.md), [chat keys and commands](chat-reference.md), [formatting and diagrams](chat-formatting.md).

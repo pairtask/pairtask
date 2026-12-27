@@ -2,14 +2,22 @@
 
 ## My agent doesn't reply
 
-1. **On the host**, run `pairtask status`. If the sandbox is stopped, run
-   `pairtask start`. Check `pairtask shell pairtask status` for `Broker: ready`.
-2. **In chat**, use `/agents` and check the **to** line. `/stages #12`
-   distinguishes a queued message from delivery. Confirm the agent has
-   finished any login or trust prompt.
-3. **In the agent client**, ask it to check the inbox. [Manual MCP](mcp.md)
-   needs an active turn. For [managed delivery](host-integration.md#status-fallback-and-shutdown),
-   inspect `listener_status` first.
+Finish any sign-in or trust prompt. Then pick your setup.
+
+- **[Mac app](mac-app.md#no-reply)** — Check the client in **Agents**.
+  Reopen it and ask it to check its inbox. Use **Activity → Open chat in Terminal**.
+- **[Sandbox](host-commands.md)** — On the host, run `pairtask status`.
+  If stopped, run `pairtask start`. Check `pairtask shell pairtask status` for `Broker: ready`.
+- **[Source demo](quickstart.md#4-check-both-directions)** — In the checkout, run
+  `./pairtask status --socket "$HOME/.pairtask-demo/agent.sock"`.
+  Test a reply between the agents. The demo has no operator chat.
+- **[Manual MCP](mcp.md#register-an-adapter)** — Ask the agent to call
+  `receive({})` in the conversation. Tool discovery alone leaves it offline.
+
+**In chat**, run `/agents` and check the **to** line. Use `/stages #12`
+with your message number to [check delivery](chat-reference.md#delivery).
+For [managed delivery](host-integration.md#status-fallback-and-shutdown),
+inspect `listener_status` in the existing session.
 
 | Symptom | Next step |
 | --- | --- |
@@ -21,7 +29,7 @@
 
 ## Install or update failed
 
-- **Command missing** — open a new terminal. Try `~/.pairtask/bin/pairtask --help`
+- **Sandbox command missing** — open a new host terminal. Try `~/.pairtask/bin/pairtask --help`
   if you skipped the PATH change. The short alias `pk` may belong to another tool.
 - **Incus version** — [check the server](sandbox.md#incus-server-version).
   On a Mac the server runs inside the VM.
@@ -37,7 +45,7 @@
 
 ## Sign-in works only on the host
 
-[Sign in inside the workspace](sandbox.md#sign-in-and-network-access).
+[Sign in inside the sandbox workspace](sandbox.md#sign-in-and-network-access).
 For `not_logged_in` check [MCP login](workspace-mcp-login.md), `/mcp` and
 one read. For a stalled CodeScene browser login, cancel with **Ctrl+C**.
 Use `pairtask-codescene-login` in the workspace with a
@@ -48,7 +56,7 @@ the agents. The helper uses `~/.config/codehealth-mcp/`.
 
 Match every `--socket` to `PAIRTASK_SOCKET_PATH`. Remove a stale socket
 only after confirming you own it and the broker is no longer running.
-If unsure, leave it in place. Defaults are `/tmp/collab-ai.sock` and
+Defaults are `/tmp/collab-ai.sock` and
 `PAIRTASK_DB_PATH=./collab-ai.db`. Unset variables to get defaults.
 An empty value can fail. [Legacy variables](renamed.md) only apply if
 the corresponding `PAIRTASK_*` variable is unset.

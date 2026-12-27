@@ -3,7 +3,7 @@
 <a name="pairtask---connecting-agents"></a>
 
 <p align="center">
-  <img src="docs/assets/pairtask-handshake.gif" width="320" alt="A pencil-drawn human hand and a robot hand shake, then turn into the Pairtask smile.">
+  <img src="docs/assets/pairtask-handshake.gif" width="100%" alt="A pencil-drawn human hand and a robot hand shake, then turn into the Pairtask smile.">
 </p>
 
 Give Codex a task and ask Claude Code to review it. They can exchange
@@ -14,10 +14,10 @@ You choose which agents a teammate can reach.
 
 ## Set up a sandbox
 
-The **host** is your Mac or Linux terminal. The **workspace** is the shell
-you'll open inside the sandbox. You need one agent account for this example.
-
 ### First time
+
+Start in a terminal on your Mac or Linux machine (the **host**). You’ll open
+a shell inside the sandbox (the **workspace**). Have one agent account ready.
 
 **1. Install on the host.** On macOS, use `brew install colima incus python git`.
 On Linux, set up [Incus, Python 3.9+, Git and OpenSSH](docs/sandbox.md#1-install-the-host-tools).
@@ -66,7 +66,7 @@ pairtask chat
 
 Press **Ctrl+G**, choose **builder** and send **What directory are you in?**
 Expect a reply with the workspace path. If nothing arrives, try `/agents`
-and [check the connection](docs/troubleshooting.md).
+and [check the connection](docs/troubleshooting.md#my-agent-doesnt-reply).
 
 ### Every day
 

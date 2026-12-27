@@ -65,9 +65,9 @@ Save the recovery code privately. Then enter the sandbox.
 pairtask shell
 ```
 
-Expect user `agent` in `/workspace`. The wrapper uses `incus exec`, restores
-your terminal and copies only a dedicated public key. SSH still works
-offline. If a dropped session leaves mouse codes on screen, run `reset`.
+Expect user `agent` in `/workspace`. The installer copies a dedicated
+public key. `pairtask shell` runs SSH over `incus exec`, so it works offline.
+If a dropped session leaves mouse codes on screen, run `reset`.
 
 ## Sign in and network access
 

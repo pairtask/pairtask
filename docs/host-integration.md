@@ -9,13 +9,13 @@ before relying on notifications.
 
 ## Terminal clients for Pairtask Desktop
 
-Keep Pairtask Desktop running. In your project, choose one command per
-terminal, using an installed CLI. Pass client arguments after `--`.
+Keep Pairtask Desktop running. In your project, start one installed client
+per terminal. Pass client arguments after `--`.
 
-```sh
-pairtask-desktop start claude
-pairtask-desktop start codex
-```
+| Client | Command |
+| --- | --- |
+| Claude Code | `pairtask-desktop start claude` |
+| Codex | `pairtask-desktop start codex` |
 
 Claude Code starts a listener. Accept its channel prompt if permitted.
 For a direct Claude launch after `pairtask-desktop connect claude-code`,
