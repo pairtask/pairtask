@@ -45,19 +45,20 @@ func (r refusals) keep(id string, at time.Time) {
 	}
 }
 
-func (r refusals) read(agent, id string) *protocol.PairedRequestStatus {
+// read is what the sender reads of its own refused send id.
+func (r refusals) read(id string) *protocol.PairedRequestStatus {
 	r.t.Helper()
-	v, err := r.s.PairedRequestStatus(r.t.Context(), agent, id)
+	v, err := r.s.PairedRequestStatus(r.t.Context(), "sender", id)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	return v
 }
 
-func (r refusals) found(agent, id string, want bool) {
+func (r refusals) found(id string, want bool) {
 	r.t.Helper()
-	if got := r.read(agent, id) != nil; got != want {
-		r.t.Errorf("%s reads %s: %v, want %v", agent, id, got, want)
+	if got := r.read(id) != nil; got != want {
+		r.t.Errorf("found %s: %v, want %v", id, got, want)
 	}
 }
 
@@ -66,18 +67,21 @@ func TestSendRefusalIsReadAsRefusedNeverQueued(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	r.keep("refused", now)
 	want := &protocol.PairedRequestStatus{MessageID: "refused", Workspace: "Office", Delivery: "refused", Refusal: "too many", RefusalCode: "inbox_full", RefusedAt: &now}
-	if got := r.read("sender", "refused"); !reflect.DeepEqual(got, want) {
+	if got := r.read("refused"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("reads as %+v, want %+v", got, want)
 	}
-	r.found("other", "refused", false)
+	other, err := r.s.PairedRequestStatus(t.Context(), "other", "refused")
+	if other != nil || err != nil {
+		t.Fatalf("another agent reads %+v, %v", other, err)
+	}
 }
 
 func TestSendRefusalsEndAfterADay(t *testing.T) {
 	r := newRefusals(t)
 	r.keep("old", time.Now().Add(-refusalKept-time.Minute))
 	r.keep("new", time.Now())
-	r.found("sender", "old", false)
-	r.found("sender", "new", true)
+	r.found("old", false)
+	r.found("new", true)
 }
 
 func TestSendRefusalsKeepTheNewestOfAnAgent(t *testing.T) {
@@ -87,6 +91,6 @@ func TestSendRefusalsKeepTheNewestOfAnAgent(t *testing.T) {
 	for i := range refusalsPerAgent {
 		r.keep(fmt.Sprint("later-", i), now.Add(time.Second))
 	}
-	r.found("sender", "first", false)
-	r.found("sender", "later-0", true)
+	r.found("first", false)
+	r.found("later-0", true)
 }
