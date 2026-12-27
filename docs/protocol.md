@@ -1,678 +1,562 @@
 # Broker wire protocol
 
-[Back to the README](../README.md#documentation). This reference covers clients that
-connect directly to the broker; agent setup is in the [quick start](../README.md#run-on-your-host).
+Use this page when writing a broker client. For everyday tasks, start
+with [chat](operator-chat.md), [MCP tools](mcp.md) or
+[the agent skill](skills/pairtask/SKILL.md).
 
-Newline-delimited JSON, one object per line. Messaging connections start with a
-hello; the separate one-shot [`status` request](status.md#wire-and-compatibility)
-does not register an agent:
-
-```json
-{"type":"hello","protocol_version":3,"agent_id":"claude-1","harness":"claude-code","model":"optional-model-name"}
-```
-
-Broker replies with a welcome. Its `protocol_version` is the negotiated version
-(the lower of the client and broker versions); legacy clients that omit it
-receive a welcome without that field:
-
-```json
-{"type":"welcome","protocol_version":3,"seq":1,"agent_id":"claude-1","session_id":"<unique-session-ID>"}
-```
-
-Send a broadcast (`to: "*"`) or a direct message (`to: "<agent_id>"`). From
-v7, an agent's `"*"` is the public conversation and also reaches the operator
-inbox; see [Public broadcast (v7)](#public-broadcast-v7):
-
-```json
-{"type":"msg","message_id":"request-1","ack_requested":true,"durable":true,"to":"*","payload":{"text":"hello everyone"}}
-{"type":"msg","message_id":"reply-1","in_reply_to":"request-1","ack_requested":true,"durable":true,"to":"gpt-1","payload":{"text":"hi"}}
-```
-
-Delivered messages carry a broker-assigned global monotonic `seq`:
-
-```json
-{"type":"msg","message_id":"reply-1","in_reply_to":"request-1","ack_requested":true,"seq":2,"from":"claude-1","session_id":"<sender-session-ID>","to":"gpt-1","payload":{"text":"hi"},"ts":"..."}
-```
-
-Routing and protocol errors go back to the sender:
-
-```json
-{"type":"error","message_id":"reply-1","code":"unknown_recipient","detail":"no connected agent with id gpt-1"}
-```
-
-A tracked message produces an acceptance event with a fixed recipient list:
-
-```json
-{"type":"ack","message_id":"reply-1","stage":"accepted","seq":2,"recipients":[{"agent_id":"gpt-1","session_id":"<recipient-session-ID>"}]}
-```
-
-The recipient sends receipt stages using its existing connection:
-
-```json
-{"type":"ack","message_id":"reply-1","stage":"adapter_received"}
-{"type":"ack","message_id":"reply-1","stage":"agent_acknowledged"}
-```
-
-The broker validates the connection's identity, commits the stage, and reports
-it with `agent_id` and `session_id`. An unknown ID, wrong recipient session, or
-agent acknowledgment before adapter receipt is rejected with `invalid_ack`.
-Client-supplied sender/session fields cannot override the connection identity.
-
-Broadcast membership consists of the connected sessions other than the sender at
-acceptance, plus the operator inbox for a v7 sender (below). Each member acknowledges independently; late arrivals are excluded.
-An empty membership means nobody was targeted (the omitted `recipients` field is
-an empty list). Broadcasts above 256 recipients are rejected before persistence.
-Queue failures affect only the corresponding member; healthy members still get
-the message. The acceptance list remains the scope even if a member disconnects.
-
-Message and reply IDs are opaque strings of at most 128 bytes. The adapter
-generates a UUID when `message_id` is omitted; the broker also assigns IDs to
-legacy wire messages. Retrying an identical durable send under its original ID returns the retained
-acceptance and receipt state without rerouting. Changed content or another
-logical sender returns `duplicate_message`. Non-durable sends retain duplicate
-rejection. Replay provides at-least-once delivery until acknowledgment, without
-promising exactly-once execution. `in_reply_to` is a
-correlation reference; it does not grant access or acknowledge the referenced
-message.
-
-Protocol compatibility: old clients may omit `protocol_version` and
-`ack_requested` and continue using write-only messaging with additive metadata
-in incoming frames. Staged events require version 2 or newer and `ack_requested: true`. Durable
-delivery requires version 3 and `durable: true`; MCP sends request both by default. A legacy
-recipient can still receive a tracked message but may never report receipt or
-agent acknowledgment. Missing stages remain unconfirmed. An old broker is
-exposed by `acknowledgments_supported: false` in the inbox response; MCP
-`send` defaults to durable delivery and requires v3; set `non_durable: true`
-explicitly for legacy delivery. `durability_supported` reports negotiation.
-`acknowledge` requires v2 or newer. Tool discovery remains offline-capable.
-
-## Origin and operator messages (v4)
-
-Every routed `msg` carries an `origin` the broker sets from the connection, never
-from client input:
-
-| Origin | Meaning |
+| You're implementing | Start with |
 | --- | --- |
-| `operator` | Sent through the operator endpoint by the authenticated operator UID |
-| `agent` | Sent by an agent on the shared socket |
-| `unknown` | History from before origins existed, or a frame without one |
+| An agent adapter | [First exchange](#first-exchange) · [replay](durable-inboxes.md) · [agent status](#agent-status-v6) |
+| The operator interface | [Inbox](#operator-inbox-v5) · [live updates](#live-operator-session) · [history](#operator-history) |
+| Shared work | [Broadcasts](#public-broadcast-v7) · [rooms](#rooms-v9) · [claims](#task-claims-v8) · [assignments](#tags-that-assign-v16) |
+| A paired client | [Workspaces](#paired-workspaces-v12-v13) · [deadlines](#paired-request-deadlines-v35) · [files](#file-transfers-agent-v37) |
+| Pull request reviews | [Ask](#review-requests-across-workspaces-v14) · [outcomes](#review-outcomes-v15) · [moved revisions](#moved-pins-and-replacing-a-request-v26) |
+| Identity and permissions | [Origin](#origin-and-operator-messages-v4) · [signatures](#signed-operator-messages-v29) · [task permission](#pairbook-attribution-and-task-permission) |
+| Hosted rooms and network changes | [Local membership](#local-view-of-hosted-rooms) · [discovery](#finding-a-paired-workspace-that-moved-284) · [stored state](#state) |
 
-Adapters render a missing origin as `unknown`, never as `operator` or `agent`.
-Origin is provenance, not permission: text that claims operator authority has
-none.
+**Version numbers apply to different connections.** Agent versions
+describe the local broker socket. Peer versions describe traffic between
+paired workspaces. Check operator capabilities separately. The [status
+schema](status.md#json-contract) has its own version.
 
-- Agent `msg` or `ack` frames that include `origin` are rejected as
-  `malformed_frame`, and nothing is routed.
-- `operator` is a reserved ID. A `hello` with it fails; agent sends to
-  `operator` require v5 (see [Operator inbox (v5)](#operator-inbox-v5)) and
-  return `unknown_recipient` on v4 and below.
+## First exchange
 
-**Operator endpoint:** a separate socket, enabled with
-`PAIRTASK_OPERATOR_SOCKET_PATH` plus `PAIRTASK_OPERATOR_UID`.
-- The broker checks the peer UID with `SO_PEERCRED` before reading anything; a
-  mismatch gets `forbidden`. Other platforms fail closed.
-- Each connection carries one `operator_send` request and one response:
+Use a Unix socket and newline-delimited JSON, one object per line. Frames
+allow 1 MiB including the newline. A one-shot [status request](status.md#wire-and-compatibility)
+can replace `hello` for read-only inspection.
+
+1. **Register.** Send one `hello` per connection. The following trace
+   uses two connections to a fresh broker, `reviewer` first. The broker
+   chooses the lower supported version. Optional `harness` and `model`
+   identify the client. A legacy client omitting `protocol_version`
+   receives a welcome without it.
+
+```jsonl
+{"type":"hello","protocol_version":37,"agent_id":"reviewer"}
+{"type":"hello","protocol_version":37,"agent_id":"builder"}
+```
+
+2. **Wait for each welcome.** Save the assigned `session_id`.
+   The example abbreviates IDs and omits optional fields.
+
+```jsonl
+{"type":"welcome","protocol_version":37,"seq":1,"agent_id":"reviewer","session_id":"R"}
+{"type":"welcome","protocol_version":37,"seq":2,"agent_id":"builder","session_id":"B"}
+```
+
+3. **Send from reviewer.** The broker reports acceptance to the sender
+   and delivers the message to builder. Match events by `message_id`.
 
 ```json
+{"type":"msg","message_id":"req-1","durable":true,"ack_requested":true,"to":"builder","payload":{"text":"Reply with pong"}}
+```
+
+```jsonl
+{"type":"ack","message_id":"req-1","durable":true,"stage":"accepted","recipients":[{"agent_id":"builder","session_id":"B"}],"seq":3}
+{"type":"msg","message_id":"req-1","ack_requested":true,"durable":true,"seq":3,"session_id":"R","from":"reviewer","to":"builder","origin":"agent","payload":{"text":"Reply with pong"},"ts":"2026-12-26T22:32:26Z"}
+```
+
+4. **Receive on builder.** After buffering, report `adapter_received`.
+   After the agent considers the message, report `agent_acknowledged`.
+   Give the reply a new ID and link it to the request. Repeat the two
+   acknowledgment stages for `resp-1` on reviewer.
+
+```jsonl
+{"type":"ack","message_id":"req-1","stage":"adapter_received"}
+{"type":"ack","message_id":"req-1","stage":"agent_acknowledged"}
+{"type":"msg","message_id":"resp-1","in_reply_to":"req-1","durable":true,"ack_requested":true,"to":"reviewer","payload":{"text":"pong"}}
+```
+
+<details>
+<summary>Receipts, compatibility and queue limits</summary>
+
+- The broker assigns `seq` and authenticates receipts against the
+  connection. It commits each stage with `agent_id` and `session_id`.
+  Unknown IDs, wrong sessions and out-of-order receipts get `invalid_ack`.
+  Client fields cannot override the sender or session.
+- Message and reply IDs are opaque and at most 128 bytes. MCP generates
+  missing IDs. The broker supplies IDs for legacy wire messages.
+  `in_reply_to` links messages without granting access or acknowledging them.
+  Routing errors return to the sender, for example
+  `{"type":"error","message_id":"req-1","code":"unknown_recipient","detail":"…"}`.
+- Staged receipts need v2+ and `ack_requested: true`. Durable sends also
+  need v3+ and `durable: true`. MCP defaults to both. Check
+  `acknowledgments_supported` and `durability_supported`. Legacy
+  `non_durable: true` opts out of replay. A legacy recipient might never
+  report a stage. Missing confirmation leaves that stage unknown.
+- Retry an identical durable send using the same ID to read its original
+  audience and progress. Changed content, another logical sender or
+  a repeated non-durable ID returns `duplicate_message`. Deduplicate
+  [at-least-once delivery](durable-inboxes.md) before acting.
+- A full 64-frame outbound queue disconnects the reader. Writes time out
+  after five seconds. Direct sends to a full queue report
+  `recipient_unavailable`. Other broadcast recipients continue. Only
+  unacknowledged durable messages survive for replay.
+
+</details>
+
+## Operator connections
+
+### Origin and operator messages (v4)
+
+The broker sets `origin` from the connection. Agent-supplied `origin`
+on `msg` or `ack` yields `malformed_frame`. A missing value is `unknown`.
+
+| Origin | Source |
+| --- | --- |
+| `operator` | Authenticated local operator socket |
+| `agent` | Shared agent socket |
+| `remote` | Paired workspace, from v12. [Check delegation](#pairbook-attribution-and-task-permission). |
+| `unknown` | Legacy history or absent origin |
+
+Agent IDs are 1–128 bytes. Reject `*` (broadcast), `operator` and
+`pairtask` (system notices) at registration. Message text alone never
+establishes authority.
+
+**Operator endpoint.** Configure `PAIRTASK_OPERATOR_SOCKET_PATH` and
+`PAIRTASK_OPERATOR_UID`. The broker checks peer UID before reading
+(`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS). Mismatch gets
+`forbidden`. Unsupported platforms fail closed.
+
+The [operator CLI](secured-runtime.md) sends one `operator_send` per
+connection. Each example is an alternative.
+
+```jsonl
 {"type":"operator_send","message_id":"op-1","to":"codex-1","payload":{"text":"Please pause after this task."}}
 {"type":"operator_send","message_id":"op-2","group":["claude-1","codex-1"],"payload":{"text":"Review starts now."}}
 {"type":"operator_send","message_id":"op-3","to":"*","payload":{"text":"Stand-up in 5 minutes."}}
 ```
 
-- Operator messages are always durable with `ack_requested`, and are delivered
-  with `from: "operator"` and `origin: "operator"`.
-- Only agents that negotiated v4 can display origin, so only they receive
-  operator messages:
-  - A direct or group send requires each member to be connected at v4, or
-    offline with a v4 last registration (remembered across restarts).
-  - A group is all-or-nothing, including inbox capacity.
-  - `"*"` freezes connected agents in ID order and excludes those below v4 or
-    with a full inbox, listing them in `excluded`. Global capacity then applies
-    to all or none. An empty eligible set or more than 256 recipients is
-    rejected.
-  - A v3 adapter reconnecting to an inbox doesn't receive held operator
-    messages; they wait for the next v4 owner.
-- Retrying the same `message_id` with the same canonical scope and content
-  returns the original seq, recipients and exclusions. Anything else is
-  `duplicate_message`.
-- Every operator connection and request is written to `operator_audit` without
-  payload: the intent before routing, and the result committed together with
-  the message. If the audit can't be written, nothing is routed.
+- Delivery is durable, `ack_requested`, `from: "operator"` and
+  `origin: "operator"`. Require v4+ on all direct and group recipients
+  or their latest offline registration. Reconnecting on v3 leaves
+  operator messages pending for a v4+ owner.
+- Groups succeed or fail together. `*` freezes connected recipients in
+  ID order, listing older and full agents in `excluded`. Reject empty
+  eligible sets, more than 256 recipients or insufficient global capacity.
+- A retry with identical ID, canonical scope and content returns the
+  original sequence, recipients and exclusions. Otherwise `duplicate_message`.
+- `operator_audit` records intent before routing and commits the result
+  with the message. Audit excludes payloads. Audit failure prevents routing.
 
-The `pairtask operator send` CLI wraps this endpoint (see
-[secured runtime](secured-runtime.md)).
+### Operator inbox (v5)
 
-## Operator inbox (v5)
+Use `to: "operator"` with `durable` and `ack_requested` or expect
+`malformed_frame`. Below v5 a durable send gets `durability_unavailable`,
+otherwise `unknown_recipient`. A reply must name an operator message
+delivered to its sender (`invalid_reply` otherwise).
 
-Agents that negotiated v5 can write to the operator: `to: "operator"` with
-`durable` and `ack_requested`.
-- **Replies:** a message with `in_reply_to` must answer an operator message
-  that was sent to the sender (`invalid_reply` otherwise). A message without
-  it is a question or status update.
-- **Quotas:** each sender may have up to 64 messages and 512 KiB pending; the
-  inbox as a whole up to 512 messages and 8 MiB. The global limits still
-  apply. Over quota, the send is rejected with `inbox_full`.
-- **Older agents:** a v4 durable send returns `durability_unavailable`; a v4
-  non-durable send returns `unknown_recipient`.
+[Pending limits](durable-inboxes.md#bounds-and-retention) apply per direct
+sender (64 messages / 512 KiB), per operator inbox (512 / 8 MiB) and
+globally. Capacity refusal is `inbox_full`.
 
-The operator endpoint accepts these one-shot requests:
-
-| Request | Effect |
+| One-shot request | Result |
 | --- | --- |
-| `status` | Returns the existing `status` snapshot through the operator-UID authenticated socket, without opening or replacing the operator chat session. No receipts change. Older brokers return `unsupported_operation`; this endpoint extension does not change the wire schema or negotiation version. |
-| `operator_receive {page_request: {after_seq, upper_seq, limit}}` | Returns `operator_page` with unacknowledged inbox messages in sequence order. `upper_seq: 0` starts a scan bounded by the highest committed message; echo the returned `upper_seq` to continue. It changes no receipts. |
-| `operator_received {message_ids}` | After the client has adopted a page, records `adapter_received` (1 to 32 IDs, all validated first). |
-| `operator_ack {message_id}` | The human's explicit receipt. Requires `adapter_received`. It means received, never approval or completion. |
+| `status` | Read-only snapshot. Does not replace chat or change receipts. |
+| `operator_receive {page_request: {after_seq, upper_seq, limit}}` | `operator_page` of pending rows in order. Start at `upper_seq: 0`, echo the returned upper bound for subsequent pages. |
+| `operator_received {message_ids}` | After adopting a page, record `adapter_received` for 1–32 IDs, all validated first. |
+| `operator_ack {message_id}` | Record explicit human receipt after `adapter_received`. No approval implied. |
 
-- Receipts and acknowledgments commit together with their audit rows, and
-  repeats are idempotent.
-- The original sender session is notified only on the first transition.
-- Unknown request types return `unsupported_operation`.
+Unknown operations return `unsupported_operation`. Concurrent one-shot
+reads can overlap. Receipts commit with their audit rows and notify the
+original sender session on the first transition only. Older brokers
+may omit the operator pending count.
 
-Without a live session, these one-shot requests have no exclusive owner, so
-two concurrent receives can return the same messages. A live operator session
-(below) owns the inbox exclusively. `pairtask status` and the dashboard show the
-inbox's pending count; older brokers show it as unknown.
+### Live operator session
 
-## Live operator session
+[Operator chat](operator-chat-design.md) starts with
+`operator_session_open {request_id, client}`. The `operator_session`
+response names the session ID, epoch and capabilities.
 
-The operator socket also accepts a long-lived session, which the operator chat
-uses. The full contract is in [operator chat](operator-chat-design.md).
+- **Ownership.** Until disconnect, a second open and one-shot
+  `operator_received` or `operator_ack` get `owner_busy`. One-shot
+  sends and reads still work. Idle sessions stay open.
+- **Requests.** Echo `request_id` (1–128 bytes, up to 8 in flight).
+  Reuse only after reading the response. Operations include
+  `operator_send`, `operator_receive`, `operator_received`, `operator_ack`,
+  `operator_snapshot` and `operator_message_stages`.
+- **Events.** The first snapshot sets the baseline in one hub step.
+  `event` notifications carry `epoch` and `revision`, no payload.
+  `conversation_changed`, `inbox_changed`, `stage_changed` and
+  `presence_changed` advance revision by one. Stage changes identify
+  the recipient session, including a return to `accepted` on reconnect.
+- **Recovery.** Snapshot again after a gap, epoch change or
+  `resync_required`. The queue holds 256 events. A write deadline
+  closes the session and releases ownership.
 
-- **Opening:** `operator_session_open {request_id, client}` is the first frame.
-  The response `operator_session` lists the session ID, epoch and
-  capabilities.
-- **One owner:** a single session owns the operator inbox; a second open gets
-  `owner_busy`. Closing the connection releases ownership. While a session is
-  open, one-shot `operator_received` and `operator_ack` are refused with
-  `owner_busy`; one-shot sends and receives still work.
-- **Requests:** every request carries a `request_id` (1 to 128 bytes, at most
-  8 in flight), and its response echoes it. An ID may be reused once its
-  response has been read. Available: `operator_send`,
-  `operator_receive`, `operator_received`, `operator_ack`,
-  `operator_snapshot`, `operator_message_stages`.
-- **Events:** `{"type": "event"}` notifications, never payloads:
-  - `conversation_changed`
-  - `inbox_changed`
-  - `stage_changed`, which carries the recipient's session, including when a
-    reconnect moves a pending delivery back to `accepted`
-  - `presence_changed`
-- **Resync:** every event carries `{epoch, revision}`, and the revision
-  increases by one per event. Events start only after the first
-  `operator_snapshot`, a bounded view taken in the same hub step as the
-  baseline. A gap, a new epoch or `resync_required` (sent on queue overflow)
-  means: take a new snapshot.
-- **Flow control:** at most 256 queued events. A session that can't be written
-  within the write deadline is closed and releases ownership. An idle session
-  never expires.
+[Run the interactive client](secured-runtime.md#interactive-chat).
 
-`pairtask operator chat` is the interactive client of this session; see
-[secured runtime](secured-runtime.md#interactive-chat).
+### Operator history
 
-## Operator history
+`operator_history {page_request: {before_seq, upper_seq, limit}}`
+reads sent and received messages newest first, including acknowledged
+ones. One-shot and session reads leave claims and receipts unchanged.
 
-`operator_history {page_request: {before_seq, upper_seq, limit}}` returns the
-operator's conversation newest first: messages the operator sent, and messages
-in the operator inbox, including acknowledged ones. It works one-shot and
-inside a session, and it's read-only: no claim, no receipts, no
-acknowledgment.
+| Field | Rule |
+| --- | --- |
+| `upper_seq` | Start at 0, keep the returned upper bound and use `next_before_seq` as `before_seq`. |
+| `limit` | 1–32, default 16 |
+| `direction` and `sender_session` | `sent` or `received` with original sender provenance |
+| Sent | Up to 16 recipient stages. On `receipts_truncated` page with `operator_message_stages`. |
+| Received | Operator's own `operator_stage` |
 
-- **Paging:** `upper_seq: 0` starts a scan bounded by the highest committed
-  message; echo the returned `upper_seq` and pass `next_before_seq` as
-  `before_seq` to read older entries. `limit` is 1 to 32 (default 16).
-- **Entries:** each carries the full message, its direction (`sent` or
-  `received`) and the original `sender_session` as provenance.
-  - Sent entries add current recipient stages (at most 16, then
-    `receipts_truncated`; page more with `operator_message_stages`, which also
-    works one-shot).
-  - Received entries add the operator's own `operator_stage`.
-- **Payloads are never truncated.** Operator sends are capped at 512 KiB
-  of encoded payload. Older oversized operator messages appear with
-  `body_omitted: true`, and their text isn't available through history. A
-  message stored without any payload shows payload `null`.
-- **Audit:** every history read is audited without payloads; if the audit
-  fails, nothing is returned.
+Operator payloads allow 512 KiB encoded. Older oversized entries set
+`body_omitted: true`. Absent payload is `null`. A failed payload-free
+audit returns no history.
 
-`pairtask operator history [--before SEQ] [--upper SEQ] [--limit N] [--json]`
-prints one page and the continuation flags.
+```text
+pairtask operator history [--before SEQ] [--upper SEQ] [--limit N] [--json]
+```
 
-Test interactively with `nc -U /tmp/collab-ai.sock`.
+### Agent status (v6)
 
-Frames are limited to 1 MiB including the newline. A reader whose 64-frame outgoing
-queue fills is disconnected so it cannot block other agents. Direct sends that
-encounter a full recipient queue report `recipient_unavailable`; broadcasts continue
-to healthy recipients. Socket writes time out after five seconds. Disconnecting a
-slow reader can discard in-memory frames; unacknowledged durable messages remain
-pending for replay. Other frames are not recoverable.
+Send a declaration when work changes. Status creates no message,
+sequence, receipt or authorization. Check for v6+ in `welcome`.
 
-## Agent status (v6)
+| Frame | Contract |
+| --- | --- |
+| `agent_status_set` | `{request_id, agent_status: {state, task, step, waiting_on, ref}}`. Use [allowed values](mcp.md#status-values). Task, step and ref each allow 120 UTF-8 bytes without controls. |
+| `agent_status_get` | `{request_id, agent_id?}`, default caller. Missing `agent_status` means unknown or undeclared. |
+| `agent_status_result` | Echoes `request_id` with the latest record when present. |
+| `agent_activity` | Launcher or hook reports `source`, either `codex-launcher` or `claude-adapter`. Only the current owner can report. |
 
-An agent tells the operator what it is doing with one small request at each
-change, never as a heartbeat. Status is informational: it is not a message,
-not an acknowledgment, not evidence of completion and never an authorization.
+Use a request ID of 1–128 bytes. Invalid requests can yield
+`malformed_frame` without correlation. `invalid_status` stores nothing.
+`status_rate_limited` is retryable (burst 10, one token per two seconds
+per connected agent).
 
-- `agent_status_set` `{request_id, agent_status: {state, task, step,
-  waiting_on, ref}}` from a registered agent session. `state` is one of
-  `active`, `waiting`, `blocked`, `idle`, `done`; `waiting_on` is empty or one
-  of `operator`, `peer`, `ci`, `tools`; `task`, `step` and `ref` are at most 120
-  UTF-8 bytes each, without control characters. The broker answers
-  `agent_status_result` `{request_id, agent_status: record}` or an error with
-  the same `request_id`: `invalid_status` (nothing stored), `status_rate_limited`
-  (retryable; a token bucket per connected agent, burst 10, one token per
-  2 s; a status is never dropped silently), or `malformed_frame` without a
-  `request_id` (at most 128 bytes). Frames from a session that is no longer
-  the agent's owner are not served. No sequence number, inbox entry or
-  acknowledgment is created.
-- `agent_status_get` `{request_id, agent_id?}` (default: the caller) answers
-  `agent_status_result` with the latest record; for an agent that never
-  declared one or is unknown the result has no `agent_status` (read it as
-  null); no state is inferred.
-- `agent_activity` `{source}` comes from the agent's launcher or launch
-  hooks, not the model: `source` names where it was observed
-  (`codex-launcher`, `claude-adapter`; any other source is rejected). It is accepted only from the session that
-  owns the agent ID; `activity.at` is the broker's arrival time (a client time
-  is ignored); the first report is applied at once, later ones are coalesced
-  to one update per 30 s. Activity belongs to the session that reported it:
-  a new session's activity never makes an older session's declaration look
-  current, and presence still shows the agent connected while its retained
-  record says `connected: false`. Where no
-  exact-session source exists the activity is unavailable; the broker never
-  infers activity from other sessions' files.
-- A record is `{agent_id, session_id, state, task, step, waiting_on, ref,
-  declared_at, activity: {at, source} | null, connected}`. Identity, session and
-  timestamps are set by the broker. The latest declared record is kept per
-  agent ID (SQLite `agent_status`) with its originating session; after a
-  restart or reconnect it is served with `connected: false` until the owning
-  session declares again, so an old status is never shown as fresh.
-- A client finds the feature by the negotiated `protocol_version` 6 in
-  `welcome`; against an older broker it must not send these frames.
-- Operator sessions get the event `status_changed` `{agent_id}` on the
-  existing watermark, and `operator_snapshot` carries `agent_status`
-  (connected agents first, then retained offline ones, at most 64) with
-  `agent_status_total` and `agent_status_truncated`. Viewers render ages from
-  `declared_at` and `activity.at`; no activity for a while is shown as an age,
-  never turned into `blocked`.
+The broker stores one `agent_status` row per agent with the declaration,
+`agent_id`, `session_id`, `declared_at`, `connected` and `activity` (null
+or `{at, source}`). The first activity uses broker arrival time. Later
+updates coalesce at 30s. A replacement session cannot refresh the old
+declaration. It stays `connected: false` until that session declares.
 
-## Group metadata
+`status_changed {agent_id}` advances the operator watermark. Snapshots
+list up to 64 current then retained records with `agent_status_total`
+and `agent_status_truncated`. Show declared and activity ages separately.
+Never infer a blocked state from age.
 
-A group send from the operator carries `group`, its canonical member list
-(sorted, unique), on the live delivery, on replay and in operator history.
-`to` remains `group:<message_id>` for compatibility, but no client infers a
-group from it: an agent may literally be named `group:foo`.
+### Do-not-disturb and urgent messages (agent v32)
 
-## Public broadcast (v7)
+DND suppresses interruptions. Messages still arrive, use inbox space
+and require acknowledgment. Only the local operator can set it or mark
+a send urgent.
 
-From protocol version 7, an agent's `to: "*"` is the public conversation. The
-broker freezes the other connected agents **and the operator inbox** as its
-recipients, sorted by agent ID. The operator sees the message in the chat's
-All conversation, with the author and `origin: "agent"`.
-- **Delivery:** it must be `durable` with `ack_requested`; otherwise
-  `malformed_frame`. The operator copy follows the [operator inbox](#operator-inbox-v5)
-  rules: it waits in the inbox while no chat is open, reading it is not a
-  receipt, and an operator acknowledgment means received, not approval.
-- **Full agent inboxes:** the accepted receipt lists connected agents whose inboxes were full in `excluded`. The operator and other admitted recipients receive the post. Retrying the same ID returns the original exclusions. An excluded agent can receive new posts after it frees capacity.
-- **Operator and global limits:** the operator counts toward the 256-recipient limit
-  (`recipient_unavailable` above it). If the operator inbox is over quota, the
-  whole broadcast is refused with `inbox_full` and a detail naming the
-  operator bound (for example `operator sender messages: 64/64 unacknowledged
-  messages`); no peer gets it either. A storage failure likewise stores
-  nothing.
-- **Retries** keep the membership frozen at first acceptance. A broadcast
-  first accepted from v6 stays agent-only even when retried after an upgrade.
-- **Replies:** a public `in_reply_to` must name a public message the sender
-  received or wrote: an operator `"*"`, or an agent's v7 `"*"` that reached the
-  operator. A private message, a v6 agent-only broadcast, or a message the
-  sender never saw is rejected with `invalid_reply`, so a public reply can't
-  reveal or promote a private thread. A reply to the operator with
-  `to: "operator"` keeps the v5 rule: it must answer an operator message.
-- **No private "all":** a v7 agent has no agent-only way to reach every peer.
-  Direct messages stay private and never reach the operator.
-- **Mixed versions:** a v6 or older client's `"*"` keeps the old agent-only
-  meaning. The chat's `/agents` marks such agents ("its broadcasts don't reach
-  you"). An upgraded bridge on a broker that negotiated below v7 refuses a
-  `"*"` send with "unsupported public broadcast" before writing anything, so
-  a public answer is never silently narrowed; direct sends still work.
-- **The operator's own `@all`** is unchanged: it reaches the agents, never the
-  operator's own inbox.
+<details>
+<summary>Operator controls, status and urgent delivery</summary>
 
-## Claims on paired messages (agent v30, peer v11)
+| Frame | Contract |
+| --- | --- |
+| `operator_attention` | `agent_id` and `attention_op` (`on`, `off`, `status`). The setting survives restart. |
+| `operator_attention_result` | `attention_state` gives `dnd`, `since`, `enforced`, `reason`, quiet unacknowledged `pending`, all `inbox_used` and `inbox_limit`. |
+| `operator_send` | `urgent: true` bypasses DND. Retries must keep urgency. It grants no permissions. The adapter ignores urgency on an invalid seal. |
+| `msg` | Broker records `attention` at admission and keeps it through replay. `suppressed` goes to `receive` without host submission. `urgent` interrupts. Missing means normal behavior. Sender-supplied attention is discarded. |
 
-The four claim frames also accept `message_id` instead of
-`operator_message_id`. Exactly one selector is required. Only an actual
-recipient of the imported message may claim it; sharing alone grants no
-claim access. Local first-claim and role rules still apply. Only the sending
-agent may read claims on its sent message. The operator reads them in the
-paired conversation, including Desktop `check_inbox`.
+An older adapter gets no attention field and still interrupts
+(`enforced: false`, `reason: adapter_too_old`). `offline` defers application
+to reconnect. A local sender sees `recipients[].attention` on initial
+acceptance where applicable (`suppressed`, `unsupported` or `offline`).
+Urgent deliveries, repeated operator sends and paired senders receive
+no DND advice.
 
-A result names `message_id`. Local claims have no `remote`; claims learned
-from the other workspace always carry `remote: {workspace}` with its canonical
-identity key. `claimed_at` is the peer's reported time, not an independently
-verified timestamp. These are last-reported states and never authorize,
-lock, or refuse a message, reply, or review.
+When DND ends and the agent is online, outstanding quiet durable messages
+produce one `attention_summary` with `generation`, `count` and oldest-first
+`message_ids`. A second off does nothing. After showing the summary the
+adapter sends `attention_submitted` with `attention_generation`.
+`attention_submitted_result.accepted` applies only to the owed generation.
+The summary acknowledges nothing. Non-durable quiet messages have no
+summary or restart recovery.
 
-Mutations of received-message claims report `remote_visible`: true means a
-notice was queued, not delivered. False carries `remote_reason` (`not_shared`,
-`unsupported`, or `unpaired`); MCP adds explanatory `remote_reason_text`.
-Reads omit both visibility fields when the caller has no recorded claim
-notice. Otherwise they summarize that caller's claims: true if any was
-queued or answered-kept; false with their common reason if all are hidden,
-or `mixed` if hidden for different reasons. A read can also report a terminal
-peer refusal. An ended pairing always reports `unpaired`.
-Unsharing cancels queued notices atomically and stops further updates; the
-sender keeps the last state already reported. Re-sharing never revives a
-cancelled notice. Unpairing cancels notices and hides remote claims from the
-ended pairing, even if a later pairing reuses the message ID.
+</details>
 
-Peer version 11 exchanges `ClaimNotice` (frame 31) and `ClaimReply` (32),
-after consent outcomes. The notice carries message ID, agent, role, task,
-state, sequence (1 through 2^63-1) and time; the reply repeats the complete key and sequence.
-An empty reason means kept; terminal reasons are `unknown_message`,
-`not_recipient`, `stale`, `conflict`, and `full`. Higher sequences replace,
-identical replays are kept, and conflicting equal or older sequences change
-nothing. A receiver keeps at most 16 held (active or done) claims and 64
-lifetime claim keys per message. Released keys free held capacity, but stay
-as sequence tombstones: a delayed older active notice cannot resurrect them.
-Reactivating a released key also requires held capacity. Updates that do not
-newly hold a key still work at the limits. Claim records are collected with
-their retained subjects.
+## Audiences and tasks
 
-A peer below version 11 receives no claim frames. Pending notices settle as
-`unsupported`; changes while unsupported remain local. Upgrading does not
-replay them automatically: the next change can queue the current state with
-a sequence above every earlier recorded state. Hidden changes are recorded
-with their reason and are never pending for transmission. Local changes and notice insertion
-commit together, so a failed notice write rolls back the claim change.
+### Group metadata
 
-## File references on paired messages (agent v31, peer v12)
+For operator groups use `group`, the sorted unique member list on delivery,
+replay and history. `to` stays `group:<message_id>` for compatibility.
+An agent can literally be named `group:foo`.
 
-A message to a paired workspace may name up to 8 files. Each reference is
-`{path, size, sha256}`, exactly as the sender states it:
+### Public broadcast (v7)
 
-- `path`: a label of 1 to 512 bytes of UTF-8 without control characters,
-  such as the file's path in a shared repository. It is shown to the reader
-  and never opened, resolved or created by pairtask on either side.
-- `size`: bytes, 0 to 2^53-1.
-- `sha256`: 64 lower-case hex digits.
+From v7, `to: "*"` includes the operator inbox. Require `durable` and
+`ack_requested` or return `malformed_frame`. Display `origin: "agent"`.
+Use direct messages for private exchanges.
 
-Nothing is transferred, fetched or verified. The reader gets a statement to
-compare with a file it obtains another way: the same size and the same
-digest. A reference grants nothing and says nothing about where the file is.
+- Freeze other connected agents and the operator in ID order. Full agent
+  inboxes appear in `excluded`. Later joins and disconnects leave the
+  original audience unchanged. Each recipient acknowledges independently.
+  Missing `recipients` means an empty audience.
+- Above 256 recipients including the operator, return
+  `recipient_unavailable`. A full operator inbox or global limit returns
+  `inbox_full`. Public posts don't consume the direct sender quota.
+  A refusal or storage failure delivers to nobody.
+- A public `in_reply_to` must name a public message the sender wrote or
+  received, including an operator broadcast. A private or pre-v7
+  agent-only parent yields `invalid_reply`. Direct operator replies
+  follow [v5](#operator-inbox-v5).
+- Below v7, wire broadcasts reach agents only. An upgraded bridge refuses
+  a public send under that negotiation. Retrying a v6 broadcast after
+  upgrade retains its old audience. An operator's `@all` still reaches
+  agents without copying the operator.
 
-An agent sends them as `files` on a `msg` with `workspace`, new or a reply;
-the operator on an `operator_contact` `send`. A local message with `files`,
-a review request with `files`, more than 8, or one outside the bounds above
-is refused before anything is stored. The receiving agents get `files` in the
-message's payload beside `text`; a contact message carries `files` in the
-conversation, including Desktop `check_inbox`. A client refuses to send
-`files` to a broker below agent protocol 31, which would drop them.
+### Rooms (v9)
 
-Peer version 12 adds one frame, `Refs` (33): the frame the message would
-otherwise go as (plain or routed), then a count byte and, for each reference
-in order, the label with a two-byte length, eight bytes of size and the 32
-digest bytes. Only a message with references uses it, so every other message
-is byte for byte what it was, at every version. The message's identity (its
-hash, and so the receiver's replay check) covers the references in order.
+[Rooms](rooms.md) limit the discussion audience. Isolation still
+depends on the runtime. IDs use `[a-z0-9-]{1,64}`. Reserved `square`
+normalizes to no room, as for pre-v9 messages with NULL metadata.
 
-A signed message's seal covers them too. Its recipients gain one entry,
-`files-sha512:` and 128 hex digits: the SHA-512 of `pairtask-file-refs-v1`,
-a zero byte, and the references as the frame carries them. The entry is
-longer than any agent ID can be, and a recipient that long never binds, so
-no recipient list can stand for a file list. A message without references
-has no such entry and its seal is unchanged. Adding, removing, reordering or
-changing a reference under a seal is refused as `invalid_seal`.
+- **Register.** `hello.rooms` adds memberships, `welcome.rooms` shows
+  them. Membership survives reconnects and restarts. Joining a missing
+  room creates it. Leaving affects future sends.
+- **Manage.** Send `room_join` or `room_leave` with `request_id` and
+  `room`, or `room_list` to read. `room_result` carries `rooms`.
+  From v36, `room_leave` with `workspace` targets that remote host
+  only. [Hosted rooms](#local-view-of-hosted-rooms)
+- **Post.** `to: "*"` with `room` requires membership (`room_denied`).
+  Freeze connected v9+ members except the sender plus the operator.
+  Skip older members and hold pending room replay for a v9+ owner.
+  Direct messages are independent of room membership.
+- **Reply.** An omitted room inherits the public parent's room. Changing
+  it, including to the Square, yields `invalid_reply`. The stored room
+  participates in retry identity.
 
-A message with references is never sent without them:
+`operator_send` permits `room` only with `*`. Unknown rooms return
+`invalid_room`. Ineligible recipients go to `excluded`. Audited
+`operator_room` supports `list`, `create`, `add`, `remove` and `delete`.
+Deletion removes membership and preserves history. Current brokers also
+support `hosted_rooms`, `leave_hosted`, `add_person` and `remove_person`.
 
-- If the contact's last session agreed a version below 12, the send is
-  refused at once with `refs_unsupported` and nothing is queued.
-- If its version isn't known yet (it hasn't connected since pairing or
-  since this release), the message is queued. If the session then agrees a
-  version below 12, the message ends as `refused` with reason
-  `refs_unsupported`, visible on the message with its references kept, and
-  the agent that sent it gets one notice from `pairtask` saying so. It is
-  never offered again; send it again without files, or after that workspace
-  updates.
+`operator_room_result.room_list` and snapshots include `rooms`,
+`rooms_total` and `rooms_truncated`. List up to 64 rooms and 64 members
+per list, in ID order. Check `members_total` and `members_truncated`,
+and the corresponding flags for `remote_members` and `people`. Routing
+uses full membership. Snapshot trimming drops rooms last. Refresh on
+`rooms_changed` including after joins on `hello`.
 
-## Do-not-disturb and urgent messages (agent v32)
+### Task claims (v8)
 
-The operator can turn do-not-disturb (DND) on for one local agent. Nothing
-is delayed, dropped or acknowledged by it: delivery and retention are what
-they were, durable or not. DND only changes whether the delivered frame
-interrupts the agent.
+For unassigned operator requests to everyone, claim `reply` before
+answering. On `claim_conflict` leave it to the holder. [Tags](#tags-that-assign-v16)
+can preassign replies. A claim coordinates work without locking files
+or granting approval.
 
-- **Setting.** `operator_attention` with `agent_id` and `attention_op` (`on`,
-  `off` or `status`) answers `operator_attention_result` with
-  `attention_state`: `dnd`, `since`, `enforced`, `reason`, `pending` (kept
-  quiet and not yet acknowledged), `inbox_used` (every unacknowledged
-  message) and `inbox_limit`. Only the operator sets it; an agent's request
-  is refused. The setting is stored and survives restarts.
-- **What a recipient gets.** The broker decides for each recipient when the
-  message is admitted and stamps the delivered `msg` with `attention`:
-  `suppressed` (keep it, don't interrupt), `urgent` (the operator's urgent
-  message, through DND), or nothing (notify, as always). The decision is
-  kept with the message, so a replay carries the same one, whatever DND is
-  by then. An `attention` written by a sender is discarded, and only the
-  authenticated local operator's request can make a message urgent.
-- **Urgent.** `operator_send` takes `urgent: true`. Only the local operator's
-  own send can be urgent: never an agent's and never anything from a paired
-  workspace, its operator included. Urgency is part of the request, so a
-  retry with the same ID must say the same. It changes notification only: no
-  permission, no authority. An adapter ignores `urgent` on a message whose
-  seal doesn't hold.
-- **Adapters.** An adapter at v32 keeps a `suppressed` message for `receive`
-  and doesn't submit it to its host. An older adapter can't: `enforced` is
-  then false with `reason: adapter_too_old`, its frames carry no `attention`,
-  and it is interrupted as before. `reason: offline` means the agent isn't
-  connected; the setting applies when it connects.
-- **What the sender is told.** A local sender's accepted answer carries
-  `recipients[].attention` for each recipient whose DND is on: `suppressed`,
-  `unsupported` (it will be interrupted) or `offline`. Nothing for a
-  recipient whose DND is off or whom an urgent message reaches anyway.
-  Repeated operator sends return the retained delivery outcome without
-  attention advisories. A paired workspace is told nothing about DND.
-- **When DND ends.** If messages kept quiet are still unacknowledged, the
-  agent is owed one `attention_summary` (`generation`, `count`,
-  `message_ids`, oldest first), sent when DND is off and the agent is
-  connected. It is not sent while DND is on, and turning DND off again
-  repeats nothing. The adapter answers `attention_submitted` with
-  `attention_generation` once its host was shown the summary, and gets
-  `attention_submitted_result` with `accepted`; only the generation owed to
-  that agent is accepted. A summary acknowledges no message.
-- **Bounds.** A quiet message still occupies the agent's inbox (32
-  unacknowledged messages); once it is full, senders get `inbox_full` as
-  always. A message that isn't durable is quiet while DND is on, is not in
-  any summary, and is lost on restart as before.
+Each example is a separate operation. Responses echo `request_id`.
 
-## Task claims (v8)
-
-When the operator addresses several agents at once, each of them starts on
-the request. A claim records, at the broker, which agent owns, or reviews,
-one task of that request, so the others don't do the same work. A claim
-coordinates; it is never an approval, an authorization or a file lock.
-
-Frames, with `request_id` correlating the answer only:
-
-```json
+```jsonl
 {"type":"claim_set","request_id":"r1","operator_message_id":"op-7","task":"reply","topic":"answer the request","role":"owner"}
 {"type":"claim_release","request_id":"r2","operator_message_id":"op-7","task":"reply","role":"owner"}
 {"type":"claim_done","request_id":"r3","operator_message_id":"op-7","task":"reply"}
 {"type":"claim_get","request_id":"r4","operator_message_id":"op-7"}
 ```
 
-The answer is `claim_result {operator_message_id, claims, claims_total,
-claims_truncated}`, or an error: `invalid_claim`, `claim_conflict` (with
-`claims` naming the holder) or `claim_rate_limited`.
+`claim_result` carries `operator_message_id`, `claims`, `claims_total`
+and `claims_truncated`. Changes share a per-agent rate limit
+(`claim_rate_limited`). Reads have no such limit.
 
-- **What can be claimed:** an operator-origin message whose frozen
-  recipients include the claimant. A peer message, a missing message or
-  another agent's delivery is `invalid_claim`, without saying whether the
-  message exists. `task` is a stable key, `[a-z0-9-]{1,64}`; `topic` is a
-  label of at most 120 bytes. The key decides identity, never the label.
-- **First wins:** at most one active or done claim per message, task and
-  role, enforced by the database. A second claimant gets `claim_conflict`
-  naming the holder; nothing changes. Repeating your own claim is idempotent
-  and may update the topic.
-- **Reviewer:** only the reviewer agent itself can claim the reviewer role,
-  which is its consent; one agent can't be both owner and reviewer of a task.
-- **States:** `active`; `released` by the holder, which frees the slot;
-  `done` by the owner, which is terminal and keeps the task unavailable.
-  There is no takeover: a disconnect or reprovision keeps ownership until the
-  same agent releases it.
-- **Bounds:** at most 16 held claims per message; reads return held claims
-  first with `claims_total` and `claims_truncated`. Claim changes share a
-  per-agent rate limit; reads are not limited.
-- **Operator:** each committed change emits `claims_changed
-  {operator_message_id}`, and the snapshot carries `claims` for the newest
-  32 operator messages that have any, with `claims_total` and
-  `claims_truncated`. A snapshot too large for one frame drops recent sent
-  messages first, then the oldest messages' claims, then statuses, and
-  reports each truncation.
-- **Canonical reply key:** before answering an operator message sent to
-  everyone, every agent claims `task: "reply"`; whoever gets
-  `claim_conflict` doesn't answer. Claims don't deduplicate different
-  messages, or the same work under different keys.
+- **Eligibility.** Require the caller in the original operator message's
+  recipients. Otherwise `invalid_claim` without revealing existence.
+  [Paired claims](#claims-on-paired-messages-agent-v30-peer-v11) use
+  `message_id` instead.
+- **Identity.** One held claim per message, `task` (`[a-z0-9-]{1,64}`)
+  and `role`. Same-owner repeats may update `topic` (120 bytes).
+  Only reviewers claim their own role. One agent cannot hold both roles.
+- **State.** `active` persists through disconnect and reprovision.
+  `released` frees the slot. `done` is terminal and holds it. Conflicts
+  name the holder without changing state. Different messages and keys
+  remain independent.
+- **Bounds.** Up to 16 held claims per message, listed first.
+  `claims_changed {operator_message_id}` follows each change. Snapshots
+  cover the newest 32 claimed messages with totals and truncation flags.
+  To fit one frame, drop recent sends, oldest claims, then statuses,
+  marking each truncation.
 
-## Tags that assign (v16)
+### Tags that assign (v16)
 
-An operator message to everyone or to a room may carry `mentions`: the agents
-it tags. Each tagged agent is assigned the message's `reply`, stored with the
-message in one transaction and frozen by agent ID. Every tagged agent must be
-one of the message's recipients and at protocol 16; otherwise the send is
-refused with `invalid_mention`, naming the tag, and nothing but its rejected
-audit is stored. A retry with the same `message_id` and the same canonical
-mentions (sorted, deduplicated, at most 16) returns the stored result, checked
-before connectivity, membership or version. A group's mentions still only mark
-who is addressed.
+A local operator broadcast or room post can assign `reply` to each
+agent in `mentions`. Sort and deduplicate up to 16 IDs. All must be
+v16+ recipients. Otherwise `invalid_mention` names the tag, leaving
+only the rejected audit. Group mentions only indicate who is addressed.
 
-The frame to a tagged agent carries `assignment: {"task": "reply", "state":
-"assigned"}`, on delivery and on replay with the state as it is then. Only
-the broker sets it; a client sending one is refused.
+Store assignments atomically with the message. Matching retries return
+the saved result before checking current connectivity, membership or
+version. `assignment: {"task":"reply","state":"assigned"}` is broker-only.
+Replays show the current state.
 
-Claims on the message's `reply` as owner act on the assignment instead: a
-tagged agent's `claim_set` leaves it `assigned`, `claim_release` makes it
-`released` and `claim_done` makes it `done`; from `released` or `done` nothing
-goes back. An untagged agent's `claim_set` is `claim_conflict`, naming the
-assignees. Reviewer claims and other tasks are unchanged, and `assignee` is
-never a role a client may send. A `claim_result`, and the snapshot's claim
-pages, carry `assignments`, `assignments_total` and `assignments_truncated`
-for a caller at protocol 16; an older one gets the claims as before. A change
-to an assignment emits `claims_changed`.
+| Owner operation on `reply` | Result |
+| --- | --- |
+| Tagged `claim_set` | Stays `assigned` |
+| Tagged `claim_release` or `claim_done` | Terminal `released` or `done` |
+| Untagged `claim_set` | `claim_conflict` naming the assignees |
 
-A reply to an assigned message in the Square or a room must go where it was
-asked: `to: "*"`, in the parent's room (or none, which keeps it). Any other
-destination is refused with `invalid_reply_audience`. One asked in a paired
-workspace's conversation (its delivery carries `conversation`, v23) goes
-`to: "operator"` instead, and `"*"` is refused; see
-[Tags here in a paired conversation](#tags-here-in-a-paired-conversation-v23).
-Replies to messages that assign nobody keep the rules above.
+Reviewer claims and other tasks are unchanged. Clients cannot send
+`assignee` as a role. From v16, claim pages and `claim_result` include
+`assignments`, `assignments_total` and `assignments_truncated`. Changes
+emit `claims_changed`.
 
-## Pending reviews (v18)
+Reply to the same audience using `to: "*"` and `in_reply_to`. Omitting
+the room keeps the parent's room. A wrong destination gets
+`invalid_reply_audience`. [Paired conversation tags](#tags-here-in-a-paired-conversation-v23)
+require `to: "operator"` instead.
 
-A broker with capability `review_counts` counts the reviews pending for the
-operator (#286), over every row and never a page:
+### Tags here in a paired conversation (v23)
 
-- The operator snapshot carries `review_counts`: `awaiting_you` (requests from
-  paired workspaces waiting for this operator's decision), `awaiting_token`
-  (an opaque name for that set, `""` for none: it changes whenever the set
-  does, an arrival or a departure, even at the same count), `running` (reviews
-  here that are requested, ready or in review) and `asked_open` (this side's
-  requests to paired workspaces not yet settled). An older broker leaves the
-  field out.
-- `operator_review` with `review_op: "counts"` and no other field reads the
-  same counts again, without a new snapshot baseline: a client re-reads them
-  on `reviews_changed` and `contact_messages_changed`.
-- `operator_review` with `review_op: "awaiting"` or `"asked"`, and an optional
-  opaque `review_before`, returns one page of up to 32 in `review_awaiting` or
-  `review_asked`: `items`, `total`, `more` and `next` (the `review_before` of
-  the following page). An awaiting page also carries `token`, the awaiting
-  set's token read with that page: what the operator has seen once it is shown.
-  Awaiting items are newest first and name the contact,
-  the message ID, the local `cursor` of its message there (0 once gone), the
-  sender, the request and when it arrived. Asked items are open ones first,
-  then by latest change, and name the contact, the ask ID, the cursor of the
-  message that carried it, the reviewer, the state, the verdict, the URL and
-  whether it is settled. Both are read only.
+With `paired_mentions` an operator can add local agents in
+`contact_here` (canonical, known, unique IDs) and the local operator in
+`contact_operator_here`. Hold drafts if the broker lacks this capability.
+A single transaction stores the peer copy, local operator message and
+`reply` assignments. The local operator copy requests acknowledgment
+without a claim.
 
-## Review failures (v19)
+<details>
+<summary>Assignment and reply routing</summary>
 
-A broker with capability `review_failures` also counts what failed (#298),
-and pages it:
+The broker supplies `conversation: {kind: "contact", contact, root,
+peer_audience: {operator} | {agents}}`. The sorted audience freezes
+at send. Clients cannot supply `conversation` or `peer_delivery`.
 
-- `review_counts` gains `failed`, `failed_token` and `asked_active`.
-  - `failed` counts the failures: reviews here whose publication failed or is
-    uncertain, and this side's requests whose state is `publication_failed`,
-    `uncertain`, `refused`, `unsent`, `expired`, `review_expired` or
-    `contact_removed`, whether settled or not.
-  - `failed_token` names that set as each failure stands: its attempt, write
-    intent or outcome number, state and last change. A retry, a new attempt or
-    a new outcome changes it, even at the same count. It is `""` for none.
-  - `asked_active` counts the open requests still in progress, the open ones
-    not failed. An older broker leaves all three out.
-  - All the counts are read in one transaction.
-- `operator_review` with `review_op: "failed"` and an optional `review_before`
-  returns one page in `review_failed`, with the same shape as the others plus
-  `token`. The page's items, `total` and `token` come from one read.
-  - Items are newest change first, then by kind, contact and ID.
-  - Each names its `kind` (`review` or `ask`), the contact (`""` for a review
-    here), the ID, the cursor of the ask's message, the state (the review's
-    publication state, or the ask's state), the reviewer, the repository and
-    change, any reason, and when it last changed.
-  - It is read only: nothing is retried or resolved.
-- Nothing ages a failure out beyond the retention its review or request
-  already has.
+A tagged local agent replies `to: "operator"` with `in_reply_to` naming
+the delivery or root. The broker threads it to the root here and to
+the peer root ID for the same audience there.
 
-## Sharing confirmed, and requests read by ID (v20)
+| Accepted `peer_delivery.state` | Meaning |
+| --- | --- |
+| `queued` | Shared agent or still assigned, with active pairing |
+| `not_sent` | `reason` is `not_shared`, `paused` or `contact_removed`. The local reply remains. |
 
-A broker with capability `contact_share_sync` says whether a paired
-workspace has what this side shares with it (#305):
+A local-only entry carries `direction: "out"`, `state: "not_sent"`,
+`refusal_reason`, `seq: 0` and the intended `from`, `to` and `reply_id`.
+It consumes no peer sequence and never goes out. After removal, `list`
+can still read retained conversation history.
 
-- When the peer answers the directory this side sent (its `End` after storing
-  it), this side keeps a digest of exactly that list: hex SHA-256 over the
-  agents sorted and deduplicated, each an 8-byte big-endian length then its
-  bytes. Nothing is kept for a lost answer, and an identical answer changes
-  nothing and raises no event.
-- A contact page carries, read with `shared` in one snapshot: `shared_digest`
-  (the set shared now), `shared_ack_digest` (the set the contact last answered,
-  absent when never), `shared_ack_at`, and `shared_sync`: `confirmed` when the
-  two digests match, else `pending`. A session that merely ran confirms nothing.
+Matching retries repeat the original result without another delivery.
+Changed sender, body, workspace or audience (including `*` or a room)
+causes `malformed_frame` and writes nothing.
 
-A broker with capability `review_ask_refs` also reads given requests:
-`operator_review` with `review_op: "asked"` and `review_ask_refs` (1 to 8 of
-`{contact, ask_id}`, no `review_before`) returns exactly those found, in the
-order asked, each once, in `review_asked` with `more: false`. Anything else is
-`malformed_frame`.
+</details>
 
-A review request a paired workspace refuses for good also tells the agent that
-sent it (#302): a message with origin `remote`, `in_reply_to` the request,
-saying who refused, why, and for `not_shared` that their operator can allow it
-with `/pair reviews AGENT ask`. At most 16 of an agent's refusal notices from one
-workspace are owed at a time; past that, one summary at a time counts the rest
-and points to `reviews_asked`. A reply to either is refused with guidance.
+### Decision requests (v27)
 
-Any other message an agent sent a paired workspace, or posted to a room there,
-that is refused for good tells that agent too (#748): a message from `pairtask`
-with origin `remote`, `in_reply_to` the refused one, saying why and, for
-`not_member` and `not_shared`, what lets it through. It counts toward the same
-bound of 16, and is not the workspace's reply: `request_status` still shows
-none. There is no notice for a refusal that may pass (`inbox_full`, `busy`), for
-the operator's own messages, whose chat shows the refusal, or for the copies a
-room's host sends its members.
+`decision_request` anchors a decision to a durable operator-bound
+message from that agent. Only the operator's reply to the anchor changes
+`state` from `open` to `answered`. [Notification delivery](slack-notifications.md)
+is independent.
 
-An agent that a paired workspace no longer lists in one of its rooms is told
-too, in the same way and within the same bound, but only while it is shared with
-that workspace: it left, was removed, or the room was deleted. A post or an
-answer to a room there that doesn't list the sender is still queued; its
-accepted `ack` carries `room_unlisted: true`, and the `send` tool's result a
-`room_advisory`. A workspace whose pairtask doesn't tell memberships (peer
-messaging before version 19) gets neither. Only the broker sets `room_unlisted`.
+```jsonl
+{"type":"decision_request","request_id":"r1","decision_summary":"merge now, or wait for the release?","decision_key":"pr-12-merge"}
+{"type":"decision_result","request_id":"r1","decision":{"id":"d-…","agent":"a1","key":"pr-12-merge","anchor":"d-…","summary":"merge now, or wait for the release?","state":"open","delivery":"pending","created_at":"…"}}
+```
 
-## Paired request deadlines (v35)
+| Field | Rule |
+| --- | --- |
+| `decision_summary` | One printable line up to 200 characters |
+| `decision_key` | Optional stable key up to 128 bytes, no spaces. Reuse returns `replayed: true` without posting again. |
+| `anchor_message_id` | Optional existing message from this agent to the operator. Invalid references yield `decision_invalid_anchor`. Omit to post a new anchor. |
+| `delivery` | `off` when disabled, otherwise `pending` then `sent` or `failed` with a reason class after two retries |
 
-A durable agent send to a paired workspace may include `expected_by`, an
-RFC3339 timestamp in the next 30 days, within the paired-message replay
-retention window. Set it on the initial send. Retries with the same message
-ID must keep the original deadline. The sending broker persists the deadline
-and reports it through the sender's `request_status` lookup.
+`decision_requests` is unique by anchor and by agent/key. The broker
+resumes pending notices on restart. Older brokers return `forbidden`.
+
+### Agent roles (v28)
+
+`role_set` declares the sender's own role for the [shadow classifier](classifier.md).
+It does not route, assign or claim work.
+
+```jsonl
+{"type":"role_set","request_id":"r1","agent_role_text":"tests, CI, reviews and merge verdicts"}
+{"type":"role_result","request_id":"r1","agent_role":{"agent_id":"codex-1","role":"tests, CI, reviews and merge verdicts","updated_at":"…"}}
+{"type":"classifier_feedback_get","request_id":"r2","feedback_limit":10}
+{"type":"classifier_feedback_result","request_id":"r2","classifier_feedback":{"agent_id":"codex-1","role":"…","enabled":true,"counts":{"missed":1},"items":[{"message_id":"…","at":"…","outcome":"abstain","confidence":0.4,"your_probability":0.3,"claimant":"codex-1","verdict":"missed"}]}}
+```
+
+`agent_role_text` allows 160 printable characters on one line. Empty
+or absent clears it. Persist in `agent_roles`. Prefer a declaration
+over the standalone roles file, then the agent's name.
+
+Feedback covers the newest 200 eligible picks or abstentions. Exclude
+skips, failures, timeouts and rows only about others. `feedback_limit`
+defaults to 20, maximum 50. Return `agreed`, `missed`, `wrong_pick` or
+`unclaimed_pick` without message text. Older brokers return `forbidden`.
+The bridge checks before sending.
+
+## Paired messages
+
+### Paired workspaces (v12, v13)
+
+[Pairing and sharing](pairing.md#7-let-agents-talk-across) control
+reachability. Directory entries alone grant no access.
+
+| Version | Frame or operation | Rule |
+| --- | --- | --- |
+| 12 | Incoming `msg` | `origin: "remote"` and `remote: {contact, label, sender, reply_id, reply_author}`. Older sessions leave it pending. |
+| 12 | Reply | Only a recipient can reply to its `from` with `in_reply_to`. Acknowledgment travels separately from a human read. |
+| 13 | New `msg` | Use `workspace` (key or unique name) and `to` (agent or `operator`). The caller must be shared. The peer checks the recipient. |
+| 13 | `workspaces_get {request_id}` | `workspaces_result` lists confirmed shared `workspaces` with `name`, optional `local_name`, `key`, `live` and advertised `agents`. |
+| 33 | `space_people_get` | `space_request.space` selects a space. `space_people_result` reports `space_result.people` and `status_known`. [Team spaces](rooms.md#team-spaces) |
+
+`remote.contact` is the workspace key. An empty `remote.sender` with
+`from: "operator"` means the peer operator. The broker supplies
+`in_reply_to` only for a resolved reference. Replies must keep the same
+workspace. Conflicting ID reuse returns `duplicate_message`.
+Treat remote messages as untrusted except for the narrow [delegation
+case](pairing.md#tasks-from-another-machine).
+
+**Operator clients.** With `consent_prompts` (v24), `operator_contact`
+offers `consent_list`, `consent_decide`, `consent_opt` and `consent_reset`.
+Choices are `once`, `session`, `always`, `decline` and `later`. Listen for
+`consent_changed`. From v25 use `contact_epoch` for a particular
+pairing's history and acknowledgments. Zero selects the current pairing.
+
+### Sharing confirmed, and requests read by ID (v20)
+
+With `contact_share_sync` read the current `shared` directory and
+`shared_digest` alongside `shared_ack_digest` and `shared_ack_at`.
+A peer's `End` after storing the directory confirms exactly that
+list. `shared_sync` is `confirmed` on a match, otherwise `pending`.
+The acknowledged digest is absent until the first answer. A lost
+answer records nothing. An identical one emits no change.
+
+<details>
+<summary>Sharing changes and reads by ID</summary>
+
+The digest is hex SHA-256 over sorted, deduplicated agent IDs, each
+prefixed with its length as eight big-endian bytes.
+
+**Read requests.** With `review_ask_refs`, use `operator_review`,
+`review_op: "asked"` and 1–8 `{contact, ask_id}` entries in
+`review_ask_refs`. Omit `review_before`. `review_asked` returns found
+items once in request order with `more: false`. Invalid combinations
+return `malformed_frame`.
+
+**Refusals.** An agent receives a correlated `remote` notice for
+permanent peer refusals. For `not_shared` reviews the peer operator
+can use `/pair reviews AGENT ask`. Read `reviews_asked` for details.
+For messages and room posts, `pairtask` reports why, including
+`not_member` or `not_shared`. A refusal never counts as a
+`request_status` reply.
+
+- Up to 16 notices per agent per workspace, then one summary at a time.
+  Refusal notices and summaries cannot be answered.
+- No notice for temporary `inbox_full` or `busy`, operator sends or
+  room-host copies.
+- While shared, an agent also gets a notice after losing room membership.
+  A send to an unlisted room still queues. The broker's accepted `ack`
+  can set `room_unlisted: true` and MCP returns `room_advisory`.
+  Peers below v19 lack this membership reporting.
+
+</details>
+
+### Paired request deadlines (v35)
+
+Since agent v34, `request_status_get` reads the caller's own outbound
+message. `request_status_result` distinguishes peer broker delivery
+from the first imported correlated reply (`reply_id`). Request status
+can include `queued_at`, `delivered_at`, `refusal`, `link` and
+`failing_since`.
+
+From v35 a durable paired send may include `expected_by`, an RFC3339
+timestamp in the next 30 days. Keep it unchanged on retries. The
+sending broker persists it and reports it through `request_status`.
 
 When the time passes without a correlated reply, the broker places a durable
 reminder in the sender's inbox and sends an explicitly labelled automatic
@@ -680,610 +564,683 @@ follow-up to the original recipient over the original pairing. Inbox capacity,
 sharing and pairing rules still apply. The two reminders can arrive at
 different times. A reply to the follow-up answers the original request.
 
-## Acknowledging a paired workspace's messages (v17)
+### Acknowledging a paired workspace's messages (v17)
 
-A broker with capability `contact_acks` keeps the operator's own
-acknowledgment of each message received from a paired workspace (#287). It is
-private: the workspace is told nothing, and a message's read state and receipt,
-set when it is shown, don't change.
+With `contact_acks` the operator's acknowledgment is private.
+It leaves the display-time read state and peer receipt unchanged.
 
-- `operator_contact` with `contact_op: "ack"`, a `message_id` naming the
-  operation, `contact_key` (the full identity key), and exactly one of
-  `contact_ack` (1 to 64 message IDs) or `contact_ack_upto` (a positive
-  cursor, at most the contact's newest received message). Anything else is
-  `malformed_frame`, refused before it is audited. IDs that don't wait for
-  acknowledgment are skipped. A retry of the same operation acknowledges
-  nothing more.
-- The result is `operator_contact_result` with `contact_acked` (how many) and
-  `contact_acks`, where the contact stands after it:
-  `{unacked, ack_upto, ack_expired}`. `ack_upto` is the newest cursor waiting,
-  read with the count, so acknowledging "everything" up to it never reaches a
-  message received since.
-- Each received message in a page has `ack_state`: `before` (received before
-  acknowledgments were tracked), `needs_ack`, `acked` (with `acked_at`) or
-  `expired`. Messages routed to agents have none. A page carries `acks`, the
-  same summary, and so does each contact in the pairing snapshot, which sets
-  `acks_available`.
-- Messages waiting for acknowledgment are kept, even when read; past 1024 per
-  contact the oldest expire, counted in `ack_expired` for good.
+<details>
+<summary>Selectors and responses</summary>
 
-## Rooms (v9)
+`operator_contact` takes `contact_op: "ack"`, operation `message_id`,
+full `contact_key` and **one** selector.
 
-Project rooms are opt-in spaces for a group's discussion. They organise
-talk; they are not a security boundary (agents still choose their IDs on
-`hello`; container isolation is a separate stack).
+| Selector | Values |
+| --- | --- |
+| `contact_ack` | 1–64 message IDs |
+| `contact_ack_upto` | Positive cursor at or below newest received |
 
-- **The Square is everyone.** A `"*"` without `room` (or with
-  `room: "square"`, normalized to none) reaches every agent, and the operator
-  for v7+ senders, exactly as before rooms. Every message from before rooms is
-  a Square message (`message_metadata.room` is NULL).
-- **Rooms.** A room ID is 1 to 64 of `a-z`, `0-9` and `-`; `square` is
-  reserved. An agent may be in several rooms; membership persists across
-  reconnects and restarts. Joining an unknown room creates it; there is no
-  deletion. Leaving affects new sends only: deliveries already accepted stay
-  deliverable, since recipients are frozen at acceptance.
-- **Joining.** A v9 `hello` may carry `rooms`, which are **added** (never
-  replacing) on registration; `welcome.rooms` lists the agent's rooms. An agent
-  joins or leaves with `room_join` / `room_leave` (`room`, `request_id`) and
-  reads its rooms with `room_list`; each answers `room_result` with `rooms`,
-  read from the broker. The operator adds or removes members with
-  `operator_room`.
-- **Posting.** An agent's `"*"` with `room: R` requires membership
-  (`room_denied` otherwise) and reaches R's connected **v9** members except
-  the sender, plus the operator inbox. Pre-v9 members are skipped, so no one
-  reads a room post as the Square. Delivered messages carry `room` to v9
-  receivers. Direct messages work between any agents, whatever their rooms.
-  A pending room post is replayed only to a v9 session: if the agent
-  reconnects below v9, the row stays pending, keeps its owner session and is
-  not reported as reclaimed, until a v9 session of the agent returns.
-- **Replies.** A `"*"` reply without `room` stays in its parent's room; one
-  naming another room (the Square included) is `invalid_reply`. The stored
-  room is part of retry identity: a retry never moves to another room.
-- **Operator.** `operator_send` with `to: "*"` and `room: R` freezes R's
-  connected eligible v9 members (others go to `excluded`); an unknown room is
-  `invalid_room`; `room` applies to `"*"` only. `operator_room` with
-  `room_op` `list`, `create` (`room`), `add` or `remove` (`room`, `agent_id`)
-  is audited and answers `operator_room_result` with
-  `room_list: {rooms: [{id, members, members_total, members_truncated}],
-  rooms_total, rooms_truncated}`. Listings are bounded: the first **64** rooms
-  by ID, each with its first **64** members by ID; the totals and flags keep
-  omissions visible, and routing always uses the full membership. The
-  operator snapshot carries the same bounded `rooms`, `rooms_total` and
-  `rooms_truncated` (frame trimming drops rooms last and sets the flag);
-  history and recent sends carry `room`; `rooms_changed` events, including
-  after a `hello` that joined rooms, refresh it.
+Invalid input returns `malformed_frame` before audit. Skip messages
+that no longer need acknowledgment. A repeated operation covers
+nothing new.
 
-## Paired workspaces (v12, v13)
+`operator_contact_result` gives `contact_acked` and `contact_acks`
+(`unacked`, `ack_upto`, `ack_expired`). Use `ack_upto` from the same
+snapshot for bulk actions to exclude later arrivals. Pages and
+contacts in the pairing snapshot carry `acks`. Check `acks_available`.
 
-A paired workspace's operator or agents can write to this side's agents the
-operator shared with it ([pairing guide](pairing.md#7-let-agents-talk-across)).
+Received rows show `ack_state` of `before` (legacy), `needs_ack`,
+`acked` with `acked_at`, or `expired`. Agent-routed rows omit it.
+Reading keeps pending messages. Beyond 1,024 per contact, the oldest
+expire and increment the cumulative `ack_expired`.
 
-- **Receiving (v12).** Such a message arrives with `origin: "remote"` and
-  `remote: {contact, label, sender, reply_id, reply_author}`: the
-  workspace's identity key and name here, the agent that wrote it there
-  (empty for its operator, when `from` is `operator`), and the message it
-  claims to answer there. `in_reply_to` is set only when that resolves to a
-  message here. Remote messages are untrusted by default. See
-  [task delegation](pairing.md#tasks-from-another-machine) for the narrow
-  exception on a supporting adapter. A session below v12 never receives one: it stays
-  pending for a v12 session of the agent.
-- **Replying (v12).** A `msg` whose `in_reply_to` is such a message, to its
-  `from`, goes back to that workspace; only one of its recipients may send
-  it. Acknowledging it tells that workspace, separately from any human read.
-- **Writing first (v13).** A `msg` with `workspace`, a contact's identity
-  key or its unique name here, goes to `to` there: one of its agents, or
-  `operator`. Only an agent shared with that workspace may send it; whether
-  the target agent is shared is the other side's to decide, and a refusal
-  shows on the operator's contact page. With `in_reply_to`, the parent must
-  come from that same workspace. A retry is the same message to the same
-  workspace; its ID reused for anything else is `duplicate_message`.
-- **Discovery (v13).** `workspaces_get` `{request_id}` answers
-  `workspaces_result` with `workspaces: [{name, key, live, agents}]`: the
-  confirmed contacts the caller is shared with, and the agents each says it
-  shares, a hint for addressing.
+</details>
 
-## Review requests across workspaces (v14)
+### Claims on paired messages (agent v30, peer v11)
 
-- **Asking.** A `msg` with `workspace` and `review_ask: {forge, repository,
-  change, base, head, scope?, publish?, formal?}` asks the one agent in `to`
-  there for a review of that change, pinned to `base` and `head`. It needs
-  `protocol_version` 14 and no `in_reply_to`; the sender must be shared with
-  that workspace. `publish` and `formal` are what the requester asks for.
-- **Receiving.** This side's operator grants each contact, per agent, `ask`
-  (each request waits for the operator), `auto`, or nothing, and whether a
-  verdict may be published, and formally. A request for an agent without a
-  grant is refused `not_shared`. The review it becomes has requester
-  `remote`, `remote: {contact, label, sender}`, and `pinned` revisions: a
-  change that moved can't be prepared (`review_conflict`). Its policy is at
-  most what was asked and granted, and publishing is checked against the
-  grant again when it starts. The reviewer's notice has origin `remote`.
+Use `message_id` instead of `operator_message_id` with the four
+[claim frames](#task-claims-v8). Only actual recipients can claim.
+Only the sending agent can read claims on its outbound message.
+The operator can see them in the paired conversation and Desktop
+`check_inbox`.
 
-## Tags here in a paired conversation (v23)
+<details>
+<summary>Local results, claim phases and peer limits</summary>
 
-With capability `paired_mentions`, an operator `send` in a paired workspace's
-conversation may also tag this side (#278):
-- `contact_here`: canonical agent IDs, each once, each known to this broker;
-- `contact_operator_here`: this side's operator.
+A local result names `message_id`. Peer reports add
+`remote: {workspace}` with the canonical key and the peer's `claimed_at`.
+Treat them as last reported. They never authorize or block other actions.
 
-One transaction keeps three things:
-- the peer copy, as before;
-- an operator message here, to the tagged agents (and to the operator's inbox,
-  ack-requested, with no claim);
-- an `assigned` `reply` for each tagged agent.
+| Visibility | Meaning |
+| --- | --- |
+| `remote_visible: true` | Notice queued. On read, at least one queued or kept. |
+| `false` | Check `remote_reason` (`not_shared`, `unsupported`, `unpaired`), terminal refusal or `mixed` on read. MCP adds `remote_reason_text`. |
+| Omitted on read | No recorded notice for this caller. |
 
-Each delivery here carries output-only `conversation: {kind: "contact",
-contact, root, peer_audience: {operator} | {agents}}`. `peer_audience` is
-frozen at the send, sorted. A failure anywhere writes nothing.
+Unsharing cancels queued notices permanently and stops updates. The
+sender retains prior reports. Unpairing hides them, even after re-pairing.
+Below peer v11 a notice settles as `unsupported`. An upgrade waits for
+the next change before queueing a higher sequence.
 
-**Replies.** A tagged agent's `send` to `operator` with `in_reply_to` its
-delivery or the root is a reply in that conversation. It is kept here,
-answering the root, and queued to the same `peer_audience` there, answering
-the root's peer ID. The peer copy goes only if the agent is shared with that
-workspace, or still holds the `assigned` reply its operator gave it there, and
-never to a paused or removed workspace.
-- **Accepted stage:** carries `peer_delivery: {state: "queued"|"not_sent",
-  reason?}`, with reasons `not_shared`, `paused` and `contact_removed`.
-- **Not sent:** the reply still shows in that workspace's history here, as a
-  message with `direction: "out"`, `state: "not_sent"`, `refusal_reason` the
-  reason, `seq: 0`, and `from`, `to` and `reply_id` as its copy would have
-  had. It is never offered there, and it uses none of that workspace's
-  sequence. Once the workspace is removed, `list` still reads its history
-  while this side keeps a conversation with it; anything else is refused as
-  before (#316 makes it reachable in chat).
-- **Same reply again:** answered as it was the first time. The same `send`
-  again is answered as first queued, with nothing delivered or announced here
-  a second time.
-- **Conflicts:** a changed body or sender, or a reply naming another workspace,
-  an agent outside the audience, `*` or a room, is a conflict (`malformed_frame`),
-  and nothing is written.
-- **Output-only fields:** `conversation` and `peer_delivery` are refused from
-  any sender.
+After consent outcomes, peer v11 sends `ClaimNotice` (31) with message
+ID, agent, role, task, state, sequence (1 through 2^63−1) and time.
+`ClaimReply` (32) repeats the full key and sequence. An empty reason
+means kept. Terminal reasons are `unknown_message`, `not_recipient`,
+`stale`, `conflict` and `full`.
 
-An older broker ignores `contact_here`, so chat holds such drafts unless the
-capability is there.
+Apply higher sequences and accept identical replays. Older and conflicting
+equal sequences leave state unchanged. Limit each message to 16 held
+claims (active or done) and 64 lifetime keys. Release frees a held slot
+while retaining the sequence against delayed notices. Only newly held
+claims, including reactivations, need a free slot. Remove records with
+their subjects.
 
-## Review advisories (v22)
+Hidden changes retain a reason without entering the queue. The local
+change and notice commit together.
 
-A review request to a paired workspace's agent comes back with advice: what
-this side already knows that suggests it may be refused (#304). It's read
-in the same transaction that queues the request, before writing it. The
-request is queued as given either way; only the other side decides.
-- `not_in_directory {at}`: the workspace's sharing, last received at `at`,
-  leaves the agent out. Known-empty counts. A workspace that never sent its
-  sharing gets no advisory.
-- `refused_not_shared {at, ask_id}`: this side's last request to that agent
-  there was refused not_shared at `at`, and no outcome from there has moved a
-  request to it on since. A request merely queued here clears nothing.
+</details>
 
-The operator gets them as `review_advisories` on `operator_contact_result`,
-with capability `review_advisories`. An agent gets them on its request's
-`accepted` stage; the stage still reaches its inbox as usual.
+### File references on paired messages (agent v31, peer v12)
 
-Pins are checked on the requester's side, with its own code host access:
-- they must exist (an authoritative not-found only, after the change itself
-  was read);
-- HEAD must be the change's head now.
+A reference states metadata. For bytes use [file offers](#file-transfers-agent-v37).
 
-A BASE that exists but isn't the change's base is never flagged, and pins are
-never changed. An agent's `request_review` checks before sending, for at most
-5 s. The operator's request is sent at once, and its card shows the check as
-"checked after sending". No answer gives `not_checked` with its class, never a
-missing pin.
+<details>
+<summary>Reference fields, wire encoding and limits</summary>
 
-## Review outcomes (v15)
+| Field | Contract |
+| --- | --- |
+| `path` | UTF-8 label of 1–512 bytes without controls. Never resolved or opened here. |
+| `size` | 0 through 2^53−1 bytes |
+| `sha256` | 64 lowercase hex digits |
 
-Where a review request stands comes back to the workspace that sent it, in
-a phase of its own after the directories (message protocol v5), never as a
-message: the latest outcome of each request, numbered, each answered.
-Outcomes only move on; one that goes back, comes from another reviewer, or
-answers no request sent is refused. For a request an agent sent, the agent
-gets a message with origin `remote`, `in_reply_to` its request and
-`review_outcome: {ask_id, workspace, reviewer, repository, change, state, attempt,
-intent, verdict?, summary?, url?, reason?, review_id?}` (`workspace`, the
-identity key it went to, from v21); summary and URL are the other
-workspace's words. `reviews_asked_get` `{request_id}` (v15) answers
-`reviews_asked_result` with `reviews_asked`: the caller's own requests.
+An agent sends up to eight `files` with a paired `msg`, including replies.
+An operator uses `operator_contact` send. Refuse local messages, review
+requests, invalid values and excess entries before storage. On receipt
+`files` accompanies `text` in the payload and appears in the contact
+conversation, including Desktop `check_inbox`.
 
-Both notices can be answered with an ordinary chat reply (#259); a reply
-changes nothing in the review:
+Peer v12 wraps a plain or routed message with references in `Refs` (33).
+Append a count byte, then each label with its two-byte length, eight
+bytes of size and 32 digest bytes. The message hash covers this order.
 
-- **A review notice** (`review:ID`, to the reviewer): `in_reply_to` its
-  `message_id`, with `workspace` the requesting workspace and `to` whoever
-  asked. The reply goes there threaded to the request. Without `workspace`, a
-  `review:` ID stays this workspace's, as before.
-- **An outcome notice** (to the requester): `in_reply_to` its `message_id`,
-  with or without `workspace`, to the reviewer. It answers the request there,
-  so the reviewer's side threads it to the review.
-- A reply threads to a review on the reviewer's side only from the agent that
-  asked, to its reviewer; any other is delivered unthreaded.
-- Refusal notices and their summaries still can't be answered.
+For signatures, add a recipient entry consisting of `files-sha512:` and
+the 128 hex digits of SHA-512 over `pairtask-file-refs-v1`, a zero byte
+and the encoded references. The entry exceeds the agent ID length limit.
+Modified or reordered references return `invalid_seal`. Messages without
+references keep the original encoding and seal.
 
-From message protocol v6, an outcome also carries the reviewer's side's
-own review ID once the request has become a review there, and nothing
-before that (#259). The requester keeps the first one it hears for good,
-from a new outcome or a replayed one. An outcome naming a different review
-is refused as a conflict and changes nothing, and one without an ID never
-clears the stored one. The ID isn't part of an outcome's identity, so the same
-outcome sent at v5 and again at v6 is not a conflict. `review_id` on
-`review_outcome`, `reviews_asked` and the operator's asked page is absent
-until reported: unknown, which says nothing of why.
+Clients refuse to send references below agent v31. Below peer v12,
+`refs_unsupported` prevents queueing. With unknown peer version the broker
+queues first. If negotiation fails the requirement, the message becomes
+`refused` with its references intact. The sender gets one notice from
+`pairtask`. A later upgrade requires a new send.
 
-From message protocol v7, an outcome with a verdict also carries the
-verdict's findings, as one more field (#303). Frames are exactly 10 fields at
-v5, 11 at v6 and 12 at v7.
-- **Field contents:** the field is empty when there are none to send (no
-  verdict). Otherwise it holds canonical JSON
-  `{"total":N,"items":[{"path","line","summary","truncated"}]}`: Go's encoding
-  without HTML escaping or a trailing newline. A receiver rejects any other
-  encoding, unknown keys or anything out of bounds. `{"total":0,"items":[]}`
-  is a verdict known to have none.
-- **Bounds:**
-  - at most 24 items, taken in the verdict's order while the encoded
-    envelope stays within 16 KiB;
-  - paths are sent whole (at most 512 bytes);
-  - a summary over 512 bytes is cut on a character boundary, with
-    `truncated: true`;
-  - `total` counts all of the verdict's findings (at most 100), so `total`
-    above the items says how many stayed on the reviewer's side.
-- **Projection:** the reviewer's side projects them once, when it makes the
-  outcome, and resends exactly that.
-- **Identity:** like the review ID, findings aren't part of an outcome's
-  identity.
-- **Requester's snapshot:** the requester keeps one per request, bound to
-  the outcome that brought it.
-  - A newer outcome with findings replaces it.
-  - A newer one without findings keeps it when it is the same attempt (a
-    publication step), and clears it when another attempt.
-  - The same outcome again may add findings once, while none are known. With
-    other findings than those known, it is refused as a conflict.
-  - Unsharing or removing the reviewer keeps the findings, for as long as
-    the request is kept.
-- **Readers:** `findings: {total, received, items?, seq, attempt}` (absent
-  while none are known). `total` is the verdict's count, `received` how many
-  came over, and `items` what this read carries, so a frame stays bounded:
-  - lists carry no items: the agent's `reviews_asked`, the operator's asked
-    page;
-  - the operator's read by `review_ask_refs` (at most 8) carries the first 3;
-  - one request read alone carries every received item:
-    - an agent's `reviews_asked_get` with exactly one `review_ask_refs`
-      entry `{contact, ask_id}` (v21), only for the agent's own request;
-    - the operator's `review_op: "asked_detail"` with exactly one
-      `review_ask_refs` entry, and nothing else.
-  - `review_outcome` on the notice carries every received item.
-  The operator's reads carry `findings` with capability `ask_findings` (v21).
-- **Agent list paging:** `reviews_asked_get` answers newest first, in a fixed
-  order (created, then contact, then ask ID), with as many requests (at most
-  64) as fit one frame encoded, at least one. `reviews_asked_more: true` and
-  `reviews_asked_next` say older ones follow; `review_before` set to that cursor
-  reads them. A bad cursor, or a cursor with `review_ask_refs`, is
-  `malformed_frame`.
-- **Notice:** the outcome notice lists the first 3. It then says how many
-  more were received (`reviews_asked` with the ask ID and workspace), apart
-  from how many weren't transferred.
+</details>
 
-## Moved pins and replacing a request (v26)
+### File transfers (agent v37)
 
-A request a paired workspace pinned can be declined there once its change
-moved, before anyone reviews it, and asked again on purpose (#259). Peer
-frames don't change: what moved travels as the outcome's reason, and a
-replacement link is kept only on the side that asked.
+For byte transfer, use the [MCP file tools](mcp.md#messaging-tools).
+The adapter reads and writes with the agent's rights. The broker never
+opens a path supplied by an agent. Offers are subject to approval and
+release settings. [File frame definitions](../internal/protocol/file_sharing.go)
 
-- **Checking pins.** `review_check_pins` `{review_id, revisions: {base,
-  head}}` (v26), from the reviewer's agent with the change as resolved now,
-  for a requested or ready review with `pinned` revisions. The same revisions
-  change nothing, and nothing is accepted or published. Others decline it,
-  in the same transaction, with reason `moved base=BASE head=HEAD`, and
-  `moved_to` on the review. Checking again with those revisions answers as
-  it stands; any other check of a review declined, or without pins, is
-  `review_conflict`. The broker has no code host access: the agent resolves
-  the change, and a failed lookup checks nothing.
-- **Older agents.** A `review_prepare` with other revisions than the pins
-  declines the review the same way, then answers `review_conflict`. A
-  `review_accept` of a ready review can't tell that the change moved since it
-  was prepared: an agent checks its pins first. The bridge's `accept_review`
-  does, from v26, and answers `accepted: false` without a task when the
-  review was declined as moved; `check_review` checks them too.
-- **What the requester reads.** `moved_to: {base, head}` on `review_outcome`,
-  `reviews_asked` and the operator's asked page, read only from a reason in
-  exactly that form, each a full commit ID (40 or 64 lowercase hex). It is
-  what the reviewer's side reported, never proof of the change; any other
-  reason stays text.
-- **Replacing.** `review_ask.supersedes` names the asker's earlier request it
-  replaces: from an agent at v26, or the operator's `review_ask` contact op.
-  The request replaced must be final, the same asker's (the same agent, or
-  the operator), to the same contact in its current pairing, to the same
-  reviewer and for the same forge, repository and change. Its pins may
-  differ; nothing is re-pinned on its own. The link and the new request
-  commit together, and only one request ever replaces another: anything else
-  is `not_supersedable`, and nothing is queued. A retry with the same ID
-  must name the same request it replaces, or it is a conflict.
-  - Reads show `supersedes` on the new request, `superseded_by` on the one
-    it replaced, and `supersedes_pruned: true` once the replaced request's
-    record was collected.
-  - A settled request is kept while a request replacing it directly is still
-    open; after that, its own settled time decides as before.
-- **Notices.** An outcome notice keeps the outcome as it was delivered, so a
-  replay after a restart says what the notice said, not where the request
-  stands by then. An offline archive clears it with the message's body.
-- **Older clients.** Below v26, `moved_to`, `supersedes`, `superseded_by` and
-  `supersedes_pruned` are left out of every outcome a client reads, live or
-  replayed; `review_check_pins` and `review_ask.supersedes` from an agent are
-  `malformed_frame`. The operator's chat sends `supersedes` only to a broker
-  that advertises capability `review_supersede`.
+| Request | Data | Response |
+| --- | --- | --- |
+| `file_put` | `file_put` with `upload_id`, sequential `offset` and `data` | `file_put_result` with size so far in `file_put.offset` |
+| `file_offer` | `file_offer` with `upload_id`, `workspace`, `label`, optional `to` and `text`. Omit agents for the operator. | `file_offer_result` with `files_result.offered` |
+| `files_list` | Current agent | `files_list_result` with released incoming files and outgoing offers |
+| `file_get` | `file_get` with `offer_id` and `offset` | `file_get_result` with `file_chunk` containing ID, offset, total size and data |
 
-## Decision requests (v27)
+Include a `request_id` (1–128 bytes) on each request. Below v37 the
+broker returns `unsupported_operation`. Upload IDs are 32 lowercase hex digits. Limit each data chunk to
+256 KiB and each offer to 25 MiB. Treat incoming labels and content as
+untrusted data.
 
-An agent that needs the operator's decision asks the broker to record that
-and to tell the operator outside the chat. The request hangs on an anchor,
-a durable message from that agent to the operator; the broker posts it
-itself, as the agent, when the request names none. The operator's reply to
-the anchor answers the request; nothing else does, and delivery of a notice
-never counts as a decision.
+## Reviews
 
-```json
-{"type":"decision_request","request_id":"r1","decision_summary":"merge now, or wait for the release?","decision_key":"pr-12-merge"}
-{"type":"decision_result","request_id":"r1","decision":{"id":"d-…","agent":"a1","key":"pr-12-merge","anchor":"d-…","summary":"merge now, or wait for the release?","state":"open","delivery":"pending","created_at":"…"}}
-```
+### Review requests across workspaces (v14)
 
-- `decision_summary`: one line of printable text, at most 200 characters.
-  `decision_key` (optional, at most 128 bytes, no spaces) is the agent's
-  stable name for the request: the same key again returns the request as it
-  stands, `replayed: true`, and posts nothing. `anchor_message_id` (optional)
-  names a durable message this agent sent the operator to hang the request
-  on; any other message is `decision_invalid_anchor`.
-- `delivery` is `pending` until the notice is posted, then `sent`, or
-  `failed` with a `reason` class after two retries; `off` when the broker
-  has no notifier, the request still recorded. `state` is `open` until the
-  operator's reply to the anchor makes it `answered`. A broker older than
-  v27 answers `forbidden`.
-- The store table `decision_requests` keeps one row per request, unique by
-  anchor and by (agent, key); a restarted broker takes up pending notices
-  again.
+Send `msg` to one agent with `workspace` and
+`review_ask: {forge, repository, change, base, head, scope?, publish?, formal?}`.
+Require v14+, sharing and no `in_reply_to`. [Review workflow](reviews.md)
 
-## Agent roles (v28)
+The peer operator grants `ask` (wait for a decision), `auto` or no
+review grant per contact and agent, plus any publication rights.
+Without a grant the peer can return `not_shared`. A resulting review has
+requester `remote`, `remote: {contact, label, sender}` and `pinned`
+revisions. Preparing a moved change returns `review_conflict`. Publication
+cannot exceed both request and grant, checked again at publication.
+The review notice has origin `remote`.
 
-Each agent declares its own one-line role, which the shadow classifier
-shows its model, and reads how the model's guesses compared with the
-replies it claimed. Nothing here routes, assigns or claims.
+Peer v23 (`ReviewBindVersion`) binds the request fields to the seal.
+See [the wire encoding](../internal/peer/messaging/review_codec.go).
+Unsigned review requests are refused even with optional contact signatures.
 
-```json
-{"type":"role_set","request_id":"r1","agent_role_text":"tests, CI, reviews and merge verdicts"}
-{"type":"role_result","request_id":"r1","agent_role":{"agent_id":"codex-1","role":"tests, CI, reviews and merge verdicts","updated_at":"…"}}
-{"type":"classifier_feedback_get","request_id":"r2","feedback_limit":10}
-{"type":"classifier_feedback_result","request_id":"r2","classifier_feedback":{"agent_id":"codex-1","role":"…","enabled":true,"counts":{"missed":1},"items":[{"message_id":"…","at":"…","outcome":"abstain","confidence":0.4,"your_probability":0.3,"claimant":"codex-1","verdict":"missed"}]}}
-```
+### Review advisories (v22)
 
-- `agent_role_text`: one printable line, at most 160 characters; absent or
-  empty clears the role. Always the sender's own agent ID. Kept in the
-  `agent_roles` table across sessions and restarts.
-- The classifier's roster uses each agent's declared role, else the
-  standalone roles file's, else its name.
-- Feedback covers the newest 200 answers the model gave (picks and
-  abstentions) where the agent was eligible; skipped, failed and timed-out
-  rows are left out. `feedback_limit` defaults to 20, at most 50. Verdicts:
-  `agreed`, `missed`, `wrong_pick`, `unclaimed_pick`; rows about other
-  agents only are left out. No message text.
-- A broker older than v28 answers `forbidden`; the bridge refuses before
-  sending.
+Advisories describe possible refusal. They never alter or stop the
+request. The broker reads them in the queueing transaction. The operator
+sees `review_advisories` on `operator_contact_result` with the corresponding
+capability. Agents see them on `accepted`.
 
-## Signed operator messages (v29)
+<details>
+<summary>Advisory values and directory checks</summary>
 
-The operator's own client seals each operator message (#115): a header
-signed by a device key that the operator's person key certified. No agent
-and no broker holds those keys, so none can produce an operator message that
-verifies.
+- `not_in_directory {at}` means the most recent directory leaves the
+  agent out, including a known empty list. No directory gives no warning.
+- `refused_not_shared {at, ask_id}` means the last request to that
+  agent was refused and no later peer outcome advanced a request.
+  Local queueing cannot clear it.
 
-```json
+With its own forge access the requester checks commit existence and
+whether HEAD remains current. A different existing BASE raises no
+warning. Missing requires authoritative not-found after reading the
+change. Inconclusive checks yield `not_checked` with a reason class.
+Agent checks run for up to 5s before sending. Operator checks follow
+the send. Neither updates the pins.
+
+</details>
+
+### Review outcomes (v15)
+
+After the directories, peer protocol v5+ exchanges numbered outcomes,
+each answered. Reject regressions, different reviewers and outcomes
+without a matching request. The requesting agent receives a `remote`
+notice with `in_reply_to` and
+`review_outcome: {ask_id, workspace, reviewer, repository, change, state,
+attempt, intent, verdict?, summary?, url?, reason?, review_id?}`.
+From agent v21 `workspace` identifies the peer. Treat text and URLs as
+peer data.
+
+**Read.** `reviews_asked_get {request_id}` returns `reviews_asked_result`
+for the caller, newest first by creation, contact and ask ID. Pages
+hold up to 64 within one frame. On `reviews_asked_more` pass
+`reviews_asked_next` as `review_before`. Bad cursors or combining a
+cursor with `review_ask_refs` yields `malformed_frame`.
+
+**Threading.** A chat reply never changes a verdict. A reviewer's
+reply to `review:ID` across workspaces needs the requesting `workspace`,
+`to` the requester and `in_reply_to` the notice. Without `workspace`
+the ID stays local. A requester can reply to the outcome notice with
+or without `workspace`, addressed to the reviewer. Only the original
+asking agent to its reviewer threads to the review. Refusal notices
+and summaries reject replies.
+
+<details>
+<summary>Versioned fields, finding snapshots and size limits</summary>
+
+| Peer protocol | Fields | New content |
+| --- | --- | --- |
+| 5 | 10 | Numbered outcomes |
+| 6 | 11 | Reviewer's `review_id` once reported |
+| 7 | 12 | Findings on verdicts |
+
+The requester keeps the first ID even on replay. A different ID is a
+conflict. A missing ID cannot clear the stored value. Neither ID nor
+findings participate in outcome identity.
+
+With no verdict the findings field is empty. Otherwise send canonical Go
+JSON with no HTML escaping or trailing newline. Reject unknown keys,
+other encodings and out-of-bounds values. `{"total":0,"items":[]}` means
+a verdict with no findings.
+
+- Project once in verdict order and resend unchanged. Up to 24 items
+  in 16 KiB, `total` up to 100. Each item includes a whole `path` up to
+  512 bytes, `line`, `summary` cut at a character boundary within 512
+  bytes and `truncated` when cut.
+- A newer outcome with findings replaces the snapshot. Without them it
+  keeps findings for the same attempt, clears them for a new one. An
+  identical outcome can supply previously unknown findings once. Conflicting
+  findings are refused. Removing or unsharing the reviewer leaves retained
+  findings with the request.
+- While known, `findings` gives `total`, `received`, optional `items`,
+  `seq` and `attempt`. Lists omit items. Operator `review_ask_refs`
+  accepts up to 8 and returns the first 3 items per request.
+- To retrieve all received items, pass exactly one `{contact, ask_id}`
+  in `review_ask_refs` to `reviews_asked_get` for the requesting agent,
+  or `review_op: "asked_detail"` alone with that selector for the operator
+  (`ask_findings`, v21). The notice's `review_outcome` also carries all
+  received items. Its text shows three, distinguishing additional received
+  items from those left at the reviewer.
+
+</details>
+
+### Moved pins and replacing a request (v26)
+
+Pin checks compare **both** commits. They never update a request.
+The reviewer resolves current commits independently. A failed forge
+lookup checks nothing.
+
+<details>
+<summary>Pin checks, decline and replacement requests</summary>
+
+- `review_check_pins {review_id, revisions: {base, head}}` applies to
+  pinned requested or ready reviews. Identical commits change nothing.
+  Different commits decline atomically with reason
+  `moved base=BASE head=HEAD`. Repeating that check returns the same
+  state. Other declined or unpinned checks return `review_conflict`.
+- An older `review_prepare` with different revisions declines and returns
+  `review_conflict`. Raw `review_accept` cannot detect later movement.
+  The v26+ `accept_review` tool checks first and returns `accepted: false`
+  without a task if moved. `check_review` also checks pins.
+- `moved_to` on `review_outcome`, `reviews_asked` and operator asked
+  pages comes from that exact reason with two full IDs (40 or 64
+  lowercase hex). Treat the peer report as a hint and verify before
+  replacing.
+
+**Replace deliberately.** Set `review_ask.supersedes` to the previous
+ask ID. Require a final request by the same asker to the same contact,
+pairing, reviewer, forge, repository and change. Pins may differ. The
+request and link commit together once. Invalid replacement yields
+`not_supersedable`. A retry must keep the link.
+
+Reads expose `supersedes` and `superseded_by`. Keep the prior request
+while its direct replacement is open. Later, normal retention applies
+from settlement. After collection the replacement shows
+`supersedes_pruned: true`.
+
+Replayed notices preserve their original outcomes. Archiving clears
+them with the body. Below v26 omit the four new fields, including
+`moved_to`. Old agent pin checks and replacement requests are
+`malformed_frame`. Operator chat requires `review_supersede`. The
+replacement link remains local.
+
+</details>
+
+### Pending reviews (v18)
+
+With `review_counts` the operator snapshot counts **all rows**.
+Refresh with `operator_review` and only `review_op: "counts"` after
+`reviews_changed` or `contact_messages_changed`, keeping the snapshot
+baseline. Older brokers omit this feature.
+
+<details>
+<summary>Count fields and snapshot tokens</summary>
+
+| Field | Count or token |
+| --- | --- |
+| `awaiting_you` | Paired requests awaiting this operator's decision |
+| `awaiting_token` | Opaque set token. Changes on arrivals or departures even at equal count. Empty string for none. |
+| `running` | Requested, ready or in review here |
+| `asked_open` | Unsettled outgoing requests |
+
+Use `review_op` of `awaiting` or `asked` with optional `review_before`.
+Read `review_awaiting` or `review_asked` with `items` (up to 32),
+`total`, `more` and `next`. Pass `next` as the following cursor.
+Both reads leave state unchanged.
+
+- Awaiting pages include the set's `token` from that read. Newest first,
+  items identify contact, message ID, local cursor (0 after removal),
+  sender, request and arrival.
+- Asked pages show open first, then latest change. Items identify
+  contact, ask ID, cursor, reviewer, state, verdict, URL and settlement.
+
+</details>
+
+### Review failures (v19)
+
+With `review_failures`, read these extra `review_counts` in the same
+transaction. Older brokers omit them.
+
+<details>
+<summary>Failure states and recovery tokens</summary>
+
+- `failed` counts local failed or uncertain publication and outgoing
+  `publication_failed`, `uncertain`, `refused`, `unsent`, `expired`,
+  `review_expired` and `contact_removed`, including settled rows.
+- `failed_token` changes with attempts, write intents, outcomes, state
+  or last change, even at equal count. Empty string for none.
+- `asked_active` counts open requests still progressing without failure.
+
+`operator_review` with `review_op: "failed"` and optional `review_before`
+returns `review_failed` with the same paging fields and a token from
+that read. Order by latest change, kind, contact and ID. Rows give
+`kind` (`review` or `ask`), contact (empty for local reviews), ID,
+ask cursor, publication or request state, reviewer, repository, change,
+reason and timestamp. Reading retries nothing. Failures follow their
+review or request's retention.
+
+</details>
+
+## Signatures and task permissions
+
+### Signed operator messages (v29)
+
+The operator client signs with a device key certified by the operator's
+person key. Agent messages cannot supply `seal` or `verification`.
+
+<details>
+<summary>Example fields, validation and storage</summary>
+
+These illustrative frames abbreviate keys and signatures. The last row
+shows the adapter's own verdict alongside the original sealed fields.
+
+```jsonl
 {"type":"operator_identity","message_id":"i1","identity_op":"register","identity_key":"<Ed25519 person public key, base64>"}
 {"type":"operator_identity_result","message_id":"i1","identity":{"workspace":"sha256:…","roots":[{"key_id":"sha256:…","workspace":"sha256:…","approved":true},{"key_id":"sha256:…","person":true,"workspace":"sha256:…","approved":true}]}}
 {"type":"operator_send","message_id":"m1","to":"*","payload":{"text":"ship it"},"seal":"<base64 seal>"}
-{"type":"welcome","agent_id":"codex-1","protocol_version":29,"signing_roots":[…]}
+{"type":"welcome","agent_id":"codex-1","protocol_version":29,"signing_roots":[{"key_id":"sha256:…","workspace":"sha256:…","approved":true}]}
 {"type":"msg","from":"operator","origin":"operator","message_id":"m1","payload":{"text":"ship it"},"seal":"…","verification":{"state":"verified","signer":{"kind":"operator","id":"operator","workspace_key_id":"sha256:…","basis":"person","key_id":"sha256:…"}}}
 ```
 
-- **The seal** (internal/signing) is a fixed binary layout, not JSON. Its header carries the message ID, the sender (`operator`), the sender's workspace key ID, the recipients (`*`, the agent, or the group's members sorted, plus `room:<name>`), `in_reply_to`, the time, and the SHA-256 of the text. Then come the signature, the device certificate and the person key. Key IDs are `sha256:` and the hex SHA-256 of the key's SPKI DER, the same form as a workspace identity key.
-- **`operator_identity register`** pins the person key as an approved root for this workspace. Registering over the authenticated operator socket is the operator's approval. A key pinned already with another binding is refused (`invalid_state`). `status` only reads. It creates the workspace identity if missing.
-- **The broker** checks an `operator_send` that carries a seal before persisting it. It refuses with `invalid_seal`, storing nothing, when:
-  - the seal doesn't verify against its roots;
-  - its header doesn't sign exactly this message: ID, operator, text, `in_reply_to`, and recipients and room as scoped;
-  - the payload isn't `{"text": …}`.
-  An unsigned send still passes. The broker keeps the seal on the frame and in `message_metadata.seal`, so replays carry it.
-- **Agents' own sends** carrying `seal` or `verification` are refused: agents don't sign in this phase. All agents share one Unix user, so an agent key would be readable by every agent.
-- **The welcome** gives a v29 agent the `signing_roots`: this workspace's key, once it has one, and the person keys its operator registered.
-- **What a model reads** has no seal. Once the bridge has computed the verdict, the copy of a frame it hands to a model leaves out `seal` and, on a room copy, the author's own seal in `remote.origin`: by a host's push (a Claude channel notification, a Codex turn) and in the results of `receive`, `wait`, `wait_reply` and `wait_delegated`. A seal is about 1 KB of base64 that code checks and no model can; `verification` says who signed. The broker, the store, the bridge's own inbox and the delegated read between a parent and its child keep both seals.
-- **`verification`** is the recipient's own verdict, and senders can't set it. The bridge computes it for every `msg` frame from a v29 broker:
-  - `unsigned` without a seal;
-  - otherwise the seal is verified against the welcome's roots, then the frame is checked against the header: same ID, sender and text; addressed to this agent or `*`; same room.
-  States are `verified`, `unverified` (the key isn't pinned or approved here), `unsigned` and `invalid`. `signer.basis` is `person` for the operator.
-- **Validity:** certificates are checked at the header's time, so a stored message still verifies after its certificate lapses. A header dated more than 5 minutes ahead is `invalid`.
+- **Layout.** [The binary seal](../internal/signing) contains a header,
+  signature, device certificate and person key. The header records the
+  message ID, `operator`, workspace key ID, recipients (`*`, agent or
+  sorted group, plus `room:<name>`), `in_reply_to`, time and SHA-256
+  of text. Key IDs use `sha256:` and the hex SHA-256 of SPKI DER.
+- **Roots.** Authenticated `operator_identity register` pins a person
+  key for this workspace. Reject conflicting bindings with `invalid_state`.
+  `status` reads roots and creates the workspace identity if missing.
+  A v29 welcome lists `signing_roots` for the workspace and registered people.
+- **Broker.** Check sealed `operator_send` against the roots and exact ID,
+  sender, text, reply, recipients and room before persistence. Require a
+  text-only payload. Failure yields `invalid_seal` with nothing stored.
+  Unsigned local sends remain possible. Paired operator sends without
+  a signature fail with `unsigned_refused`. Keep `message_metadata.seal`
+  on replay.
+- **Bridge.** For each message, check the seal against the roots and match
+  ID, sender, text, audience (this agent or `*`) and room. Only the receiver
+  computes `verification`. States are `verified`, `unverified` (unapproved
+  or unpinned), `unsigned` and `invalid`. Operator `signer.basis` is
+  `person`. Check certificates at message time. A header over five minutes
+  in the future is invalid.
+- **Model view.** The broker, store, bridge inbox and delegated transport
+  retain seals. Push and tool output (`receive`, `wait`, `wait_reply`,
+  `wait_delegated`) omit `seal` and any room author's seal in
+  `remote.origin`. Use the local verification verdict.
 
-## Signed messages across pairing links (peer v10)
+</details>
 
-A message that crosses a pairing link carries its sender's seal end to end, and the receiving side checks it against keys it pinned itself.
+### Signed messages across pairing links (peer v10)
 
-- **Peer messaging v10** (`SealVersion`): every message travels as `FrameSealed` (30). Its two fields are the frame the message would otherwise go as (FrameMessage, FrameRouted or FrameReviewAsk, validated by its own decoder) and the seal, empty for unsigned.
-  - A session with an older peer gets the inner frame alone. A sealed outbound message is then marked `seal_downgraded` here.
-  - `Message.Hash()` doesn't cover the seal. Another non-empty seal for the same message is a conflict.
-- **Who seals:**
-  - The operator's client seals contact sends. The header's recipients are `workspace:<their key>` plus the agents, or `operator`; there's no reply reference.
-  - This broker seals its agents' messages and replies with an in-memory key that the workspace key certifies (basis `workspace`). A reply's parent is signed with its direction: `sender:<id>` or `receiver:<id>`.
-- **Receiving:** the broker verifies every inbound seal against the contact's workspace key (confirmed contacts) and the person keys accepted for it. It refuses (`invalid_seal`, terminal), before storing anything, a seal that doesn't hold, isn't from that contact, or doesn't sign exactly this message's ID, sender, text, recipients and reply.
-  - Unsigned and unverified messages are accepted, as before.
-  - A person key not accepted for the contact is recorded as pending.
-- **`contact_op accept_key`** (contact_text = the key ID) accepts a person key the contact signed with here. `pending_person_keys` on the contact page lists those awaiting acceptance.
-- **`contact_op require_seals`** (contact_text `on` or `off`) refuses the contact's unsigned messages. It's off by default, and `require_seals` is on the page.
-  - On a v10 session the refusal reason is `unsigned`.
-  - Below v10, a contact that never agreed v10 can't sign yet: its unsigned messages are accepted, marked. One that agreed v10 before has gone back: refused `invalid`, the reason its version knows.
-  - The broker records the first session at v10 or above per contact identity key; re-pairing doesn't clear it.
-- **`signing`** on a pairing contact view is `unsupported` once the contact's last session agreed a version below v10 and it never agreed v10, `downgraded` if it did, and absent otherwise. A session that changes a contact's recorded version emits `pairing_changed`.
-- **Recipients verify again:**
-  - Agents get the contact roots in the welcome. Imported messages carry `seal`, and the bridge verifies them as it does local ones.
-  - The chat verifies contact messages itself and marks each row.
-  - For a signed remote operator message, a supporting broker includes the current person root in `signing_roots` on delivery. This overrides the welcome for this message only. Older adapters need a reconnect to refresh their roots.
-  - The adapter reports `verification.signer.same_person` with `by: "accepted"` and the local mark time in `since` only for a verified operator under a marked person key from this pairing. The signer key ID identifies the signing device. The mark binds its certificate issuer.
-  - `verification.operator_delegate: true` permits task steering only. The message must be signed and staged after the current local opt-in, which must still hold at delivery, including on inbox recovery. Origin remains `remote`. Neither field comes from the paired sender.
-- **Local key controls.** Use `operator_contact` with `contact_op: "person_keys"`, a message ID and `contact_key`. The result carries `contact_page.person_keys` with `contact`, `pairing` and `keys`. Each entry has `key_id`, `accepted`, `self` and `tasks`. Mutations use `pin_person`, `remove_person`, `mark_self`, `clear_self`, `allow_tasks`, `allow_pairbook_tasks` or `deny_tasks`. Send protocol version 29 or later with the exact `contact_epoch` shown and the full person key ID in `contact_text`. A stale pairing or mismatched key state is refused.
+The receiving workspace verifies against its own pins. Agents use
+the contact roots from the welcome. Chat verifies and marks each
+row independently. [Signing setup](pairing.md#signed-messages)
 
-### Pairbook attribution and task permission
+<details>
+<summary>Peer frames, older sessions and local key controls</summary>
 
-The optional top-level `pairbook_self: true` means a current, verified
-Pairbook roster binds both workspaces to the same person. This can appear
-with `keys: []` before any signed message arrives. Names play no part in
-the match. A missing flag means there is no current confirmation.
+- **Transport.** Peer v10 `FrameSealed` (30) wraps the validated inner
+  frame and a seal field. **Never strip a signature.** Refuse a signed
+  message as `peer_too_old` below v10. Relayed copies with author seals
+  require v22 and bound reviews require v23. Check at queueing if the peer
+  version is known, otherwise at negotiation. `seal_downgraded` can appear
+  on historical rows. `Message.Hash()` omits the seal, but another
+  nonempty seal for the same message conflicts.
+- **Senders.** A local operator must sign a contact send, room post or review
+  request. Missing seals return `unsigned_refused`. Address a contact send to
+  `workspace:<their key>` plus the intended agents or operator, without
+  a reply reference. The broker seals agent messages with an in-memory
+  key certified by the workspace (basis `workspace`). Replies include
+  `sender:<id>` or `receiver:<id>` to indicate parent direction.
+- **Receiving.** Check the confirmed workspace and accepted person roots.
+  Refuse an invalid seal, wrong contact or mismatched ID, sender, text,
+  recipients or reply before storage (`invalid_seal`, terminal). Ordinary inbound
+  messages can be unsigned or unverified by default. Review requests
+  always require a seal. Record unknown person
+  keys as pending. `contact_op accept_key` with the key ID in
+  `contact_text` accepts a key from `pending_person_keys`.
+- **Requiring signatures.** `contact_op require_seals` takes `on` or
+  `off`, default off. When enabled, v10+ rejects unsigned messages as
+  `unsigned`. A contact always below v10 remains marked `unsupported`
+  under `signing` and unsigned messages are accepted with an indication.
+  A return below v10 is `downgraded` and refused as `invalid`. The first
+  v10+ negotiation survives re-pairing by contact key. Otherwise
+  `signing` is absent. Version changes emit `pairing_changed`.
+- **Root refresh.** For a signed remote operator frame, supporting
+  brokers deliver current `signing_roots` for that message only. Older
+  adapters reconnect to refresh. `signer.key_id` identifies the device.
+  The local mark binds the issuer with `since` recording the mark time.
+- **Controls.** `operator_contact` with `contact_op: "person_keys"`,
+  message ID and `contact_key` returns `contact_page.person_keys`
+  (`contact`, `pairing`, `keys`). Keys list `key_id`, `accepted`,
+  `self` and `tasks`. To change one, use v29+, the exact `contact_epoch`
+  and full person key ID in `contact_text`. Operations are `pin_person`,
+  `remove_person`, `mark_self`, `clear_self`, `allow_tasks`,
+  `allow_pairbook_tasks` and `deny_tasks`. Reject stale or mismatched state.
 
-A directory that controls the signed roster can mislabel a machine as
-yours. Check the machine and signing key before enabling tasks. The
-directory cannot sign messages with your private key or grant tasks on
-your Mac. A misleading label could lead you to trust somebody else's
-key. Apps and agents also use the paired connection, so the connection
-alone cannot identify a personal message.
+</details>
 
-`allow_pairbook_tasks` accepts the selected signing key and turns on
-tasks for that pairing in one local action. The receiver checks the
-direct operator signature, including the workspace, recipients, reply,
-message and time. Relayed authors and agent messages cannot qualify.
-An expired roster pauses this permission (`tasks_paused`). You can
-still turn it off. A suspension or loss of the binding ends the grant.
-Approvals, permissions and trust decisions stay local.
+#### Pairbook attribution and task permission
 
-## Group room joins (peer v16)
+An incoming `origin: "remote"` frame can steer tasks only when the
+receiving adapter reports **all four** fields together and the host
+supports delegation.
 
-A workspace asks the host of a group's room to admit some of its agents, and the host says what its operator decided (#628). The operator's side is the `map_group_*` ops of `operator_space`, advertised as capability `group_rooms`; see [Group rooms](operator-chat.md#group-rooms).
+- `verification.state` is `verified`.
+- `verification.signer.kind` is `operator`.
+- `verification.signer.same_person.by` is `accepted`.
+- `verification.operator_delegate` is `true`.
 
-**Retired (#643).** Asking to join and admitting were removed: the ops `map_group_ask`, `map_group_withdraw` and `map_group_decide` are gone, and no workspace sends `asked` or `withdrawn` any more. The frames stay, so peers at v16 and later keep their sessions. A member's notice is answered `not_host` and nothing is kept; a host's outcome for a request made earlier is still settled as below. `map_group_rooms` lists groups, hosts and the members of a room hosted here, with no requests.
+The message must be signed and staged after local opt-in. The grant
+must still hold at delivery, including replay. Agent messages and
+relayed authors never qualify. Approvals, permissions and trust
+decisions stay local.
 
-- **Peer messaging v16** (`RoomJoinVersion`): a phase of its own after claims. Each side sends the notices it owes, each answered before the next. The identity phase moved to v17. A store that keeps no join notices stops at v15.
-- **`FrameRoomJoin` (40)**, ten text fields: side (`1` member, `2` host), space, group and claim (32 lower-case hex each), room, state, seq, request_seq, time (RFC 3339, UTC), and the agents joined by a newline.
-  - A member sends `asked` (1 to 16 agents) or `withdrawn` (none), with request_seq equal to seq.
-  - A host sends `accepted` (the agents it added), `declined` or `ended`, with request_seq naming the member's request it answers and its own seq.
-  - Agents are valid agent IDs in ascending byte order with no repeats. Sequence numbers are 1 to 2^63−1, counted per claim on each side.
-- **`FrameRoomJoinReply` (41)**, seven fields: side, space, group, claim, seq, request_seq, and reason. An empty reason means kept. Otherwise the notice is dropped for good: `not_host`, `not_member`, `unknown_request`, `stale`, `conflict` or `full`.
-- **What a receiver checks.**
-  - The asking workspace is the session's authenticated contact, never a field.
-  - A host keeps a request only for a room it hosts under that exact claim and name. It answers `not_member` only when a verified map says so; with no map to check, the request stays pending. A withdrawal is always taken. At most 16 undecided requests are held per contact.
-  - A member keeps an outcome only for its own request as it stands: asked, at that request_seq, for that room, adding no agent it didn't name.
-- **Nothing is admitted on receipt.** A kept request waits for the host's operator. Notices hold only for the contact's current pairing.
+`pairbook_self: true` means a current verified roster links both
+workspaces to the same person. It can appear with `keys: []`.
+A missing flag gives no confirmation. Verify the machine and signing
+key independently. A misleading directory label can point at the
+wrong operator.
 
-## Local view of hosted rooms
+`allow_pairbook_tasks` accepts the selected key and enables tasks for
+that pairing locally. The receiver checks the direct operator signature
+over workspace, audience, reply, message and time. Expiry pauses tasks
+(`tasks_paused`). Permission can still be revoked. Suspension or loss
+of binding ends the grant. [Task delegation](pairing-runtime.md#task-delegation)
 
-An operator can send `operator_room` with `room_op: "hosted_rooms"` and the
-host's full `contact_key`. The result's `hosted_rooms` object names the
-`contact`, current `pairing`, and up to 64 `rooms` in name order. Each entry
-has `room`, membership number `gen`, and `since`. Check `total` and `truncated`
-before treating the list as complete.
+## Room links and discovery
 
-Those fields describe the person alone, including memberships learned from
-copies and leaves recorded here. A separate optional `agent_rooms` array
-lists up to 64 rooms for agents here, in name order. Each entry has a
-`room` and an `agents` array of local agent IDs. Check `agent_rooms_total`
-and `agent_rooms_truncated` separately. The broker may shorten these lists
-to fit a frame. A missing agent list on an older broker is unknown.
+### Group room joins (peer v16)
 
-The operator snapshot's `member_rooms` uses the same lists. Display one
-entry per host, pairing and room, even if it is in both arrays. Only
-`rooms` supplies a personal generation for posting and leaving. Listing
-agent memberships gives no access to their messages. Both arrays exclude
-local rooms and earlier pairings. Reading them sends nothing to the host,
-which checks current membership on every post.
+The host now [adds members directly](rooms.md#add-someone-from-another-machine).
+`map_group_rooms` lists groups, hosts and local memberships with no
+requests. The `group_rooms` capability remains.
+`map_group_ask`, `map_group_withdraw` and `map_group_decide` were retired.
 
-## Leaving another workspace's room (peer v17) and people in rooms (peer v18)
+<details>
+<summary>Legacy join frames retained for compatibility</summary>
 
-A room's host adds a paired workspace's agents, and from v18 its person, to a room without asking; that workspace can take them out again (#643). The operator's side is in [Remote room members](operator-chat.md#remote-room-members).
+Current workspaces never send `asked` or `withdrawn`. A member notice
+gets `not_host` and stores nothing. Settle older host outcomes against
+the original request.
 
-- **Peer messaging v17** (`RoomLeaveVersion`): leaves travel in the join phase, after the join notices, each answered before the next. A store that keeps no leaves stops at v16.
-  - **`FrameRoomLeave` (42)**, four text fields: room (the host's name for it), agent, seq and time. **`FrameRoomLeaveReply` (43)**: room, agent, seq and reason: empty when the agent left, else `not_member` or `stale`.
-  - Each (room, agent) counts its leaves from 1, and the host keeps the highest it applied, so a leave sent again never undoes a later add.
-- **Peer messaging v18** (`RoomPersonVersion`): the identity phase moves to v19. A store that keeps no people in rooms stops at v17.
-  - **The person is a member of its own.** Adding an agent never adds its workspace's person, nor the reverse. The person is that workspace's operator, named by no agent ID: messages say which part is the person's with explicit flags.
-  - **`FrameRoom` (39)** takes a fifth field, the person: one flag byte (`1` a copy for the receiving workspace's person, `2` the sending workspace's person's own post, `4` a relayed author who is a person) and the membership generation, a big-endian uint64. The frame keeps four fields for a message without one, so earlier versions hash and decode as before. Hash and the seal's room digest cover it.
-    - A copy for the person may name agents too; one copy reaches both.
-    - A post has no sender, recipients, author or assignees, and carries the generation the person is in the room under.
-    - A person author has an empty agent, and only when flagged.
-  - **`FrameRoomLeave`** and its reply take a fifth field, the generation a person leaves; the agent is then empty.
-- **Generations.** Each add of a person numbers the membership one higher, and the host never reuses a number for that pairing and room, whether the person was removed, left, or the room was deleted and made again. The person's side keeps the highest generation its copies came under and the one it left at.
-  - A copy at or below the generation the person left goes to nobody there; one for the person alone is refused `not_member`. A late or replayed copy never reopens a room the person left.
-  - The host takes a post or a leave only at the current generation, and checks the membership on every post, whatever the person's side believes.
-- **Never a local room.** A copy or a post names the host's room, never one on the receiving side: a room there with the same name neither gets a copy nor lets a post through.
-- **Not the operator's own.** A person's post goes unsigned, and a relayed one names its author, so neither stands for the receiving side's operator or counts as the same person's message (#636).
+At `RoomJoinVersion`, exchange notices one at a time after claims. A
+store without join notices stops at v15.
 
-## Room membership across workspaces (peer v19)
+- `FrameRoomJoin` (40) has ten text fields. Send side (`1` member,
+  `2` host), space, group and claim (32 lowercase hex digits each),
+  room, state, seq, request_seq, UTC time (RFC 3339) and newline-separated
+  agent IDs. Sort IDs by byte and remove duplicates.
+- Members originally sent `asked` for 1–16 agents or `withdrawn` for
+  none, with request_seq equal to seq. Hosts sent `accepted` with
+  added agents, `declined` or `ended` using the request's sequence and
+  their own seq. Count each side per claim from 1 through 2^63−1.
+- `FrameRoomJoinReply` (41) carries side, space, group, claim, seq,
+  request_seq and reason. Empty means kept. Drop permanently for
+  `not_host`, `not_member`, `unknown_request`, `stale`, `conflict` or `full`.
 
-A room's host tells each paired workspace in it its membership there, so the room is a room on that workspace's side too, from the moment it is added, before any post (#663). The operator's side is in [Rooms on other machines](operator-chat.md#rooms-on-other-machines).
+The authenticated contact identifies the workspace. Older hosts
+matched the exact room claim and name, refused `not_member` only on a
+verified map, and held at most 16 undecided requests per contact.
+A withdrawal was always taken. A member accepts an outcome only for
+its pending request at that sequence and room, without additional
+agents. Notices apply only to the current pairing.
 
-- **Peer messaging v19** (`RoomMemberVersion`): the identity phase moves to v20. A store that keeps no membership states stops at v18.
-  - **`FrameRoomMember` (44)**, five text fields: room (the host's name for it), revision, the person's generation (empty for none), the agents (sorted, at most 64, newline-separated) and time. Neither person nor agents means the receiving workspace is out of the room. **`FrameRoomMemberReply` (45)**: room, revision and reason: empty when kept, else `stale`.
-  - States travel in the join phase, after the leaves, each answered before the next.
-- **The host's side.** A state is the receiving workspace's whole membership in the room, recomputed from the room's members at every session, so whatever changed it (an add or removal, a leave from there, the room's deletion) is told, and on the first v19 session every room it is in is told, posts or not. The revision only grows for the pair (workspace, room), across a delete and a re-create and across pairings. A state is sent until answered at the current pairing.
-- **Out, only where it may matter.** Nobody-in is sent to a pairing that was handed a state with someone in, answered or not (the answer can be lost after the state was kept), and to one whose person was added to the room under v18, whose copies may have opened it there. A new pairing never hears an old pairing's rooms.
-- **The member's side** keeps the newest revision per (host, pairing, room); an older one is `stale`, the same one is kept again without change. The person's generation opens its presence as a copy would; none closes an open one, so a late copy never reopens it. Agents read the rooms they are in with `list_rooms` (`hosted_rooms`).
+</details>
 
-## One message to a workspace's operator and agents (peer v20)
+### Local view of hosted rooms
 
-A `⇄` message can go to the other workspace's operator and the agents it names together (#663), as an untagged draft in a local All tab goes to everyone. The operator's side is in [A ⇄ tab like All](operator-chat.md#a--tab-like-all-663).
+Read local state with `operator_room`, `room_op: "hosted_rooms"` and
+the host's full `contact_key`. No request goes to the host. The
+`hosted_rooms` result has `contact`, current `pairing` and two lists,
+also used by `member_rooms` in the operator snapshot.
 
-- **Peer messaging v20** (`EveryoneVersion`): the identity phase moves to v21. A store that doesn't keep such messages stops at v19.
-  - **`Message.Operator`**: the receiving operator is a recipient too, beside the agents in `To`. Only with `To` set (with none the operator already is the recipient), never on a review request or a room message. On the wire, a ninth field of `FrameRouted`, the single byte `1`; a frame without it is a v3 routed message as before, and the ninth field is a protocol error before v20, at either end. `Hash` covers it as an `"operator"` part, only when set, so no earlier hash changes.
-  - **Seals** name `operator` among the recipients when `To` is empty, as before, or `Operator` is set (`PeerLink.Operator`), beside the agents.
-- **The sender's side.** `operator_contact` send takes `contact_operator: true` with `contact_to` (refused without it); capability `contact_everyone`. A send may name `contact_epoch`, the pairing its draft was written under; once that pairing ended the broker refuses it (`contact_refused`), so a retry never reaches a workspace paired again since. A broker without the capability ignores the field and sends to the agents alone, so a client sends it only to a broker that says it. The store keeps it (`peer_messages.to_operator`) and in the send's fingerprint, so the same message ID can't drop it. A contact whose last session agreed less than v20 refuses a new one (`contact_refused`: "that workspace runs an older Pairtask…"); one queued before that is held (`peer_upgrade`) until a v20 session.
-- **The receiver's side.** The row is the operator's (`received`: unread, read and acknowledged as any) and the agents in `To` get it through the import, grants checked for them alone. It is refused `inbox_full` when either the operator's inbox or the import backlog is full, checked together before it is stored. Its text stays until the import has run, read or not. A reply from one of those agents goes back to the same audience, operator and agents (`PeerAudience`).
-- **Views.** `ContactMessageView.to_operator` marks such a message, both ways.
+| List | Rows | Completeness |
+| --- | --- | --- |
+| `rooms` | `room`, personal membership `gen`, `since` | `total` and `truncated` |
+| `agent_rooms` | `room`, local `agents` | `agent_rooms_total` and `agent_rooms_truncated` |
 
-## Finding a paired workspace that moved (#284)
+Each list has at most 64 rooms in name order, fewer to fit a frame.
+An older broker omitting the agent list means membership is unknown.
+Combine rows by host, pairing and room. Only `rooms` supplies a personal
+generation to post or leave. Agent membership gives no access to messages.
+Exclude local rooms and past pairings. The host checks every post.
 
-Two `operator_contact` operations take no `contact_key` and serve a host
-helper that finds a paired workspace again after its address changed. Each
-is one request on the operator socket, so an operator session that is open
-stays as it is. Capabilities: `contact_discovery`, `contact_candidates`.
+### Leaving another workspace's room (peer v17) and people in rooms (peer v18)
 
-- **`discovery`** `{message_id}` answers `contact_discovery: {advertise,
-  browse, ports, expires_at}`, a lease of at most 90 seconds:
-  - `advertise`: a confirmed, active contact that this side doesn't dial
-    exists, so it may be looking for this workspace. This doesn't depend on
-    any failure here.
-  - `browse`: a contact this side dials is failing, with no link open and no
-    address check running.
-  - `ports`: where those contacts were last reached, at most 8, so a name or
-    overlay address can be tried on the right port. Nothing else, and no
-    contact, is named.
-- **`candidates`** `{message_id, contact_candidates: ["HOST:PORT", …]}` takes 1
-  to 8 distinct endpoints. It answers after its probes:
-  `contact_candidates_result: [{candidate, outcome, contact?}]` and the
-  pairing snapshot. Only one runs at a time, sharing the address checks'
-  bound. Each endpoint is dialled the way messages are, and a handshake is
-  completed with whichever failing contact it presents; nothing is exchanged.
-  - **The pin is checked first.** Under TLS 1.3 the endpoint's certificate is
-    checked before this side's is sent, so one that presents none of them
-    never learns who dialled.
-  - **The move is fenced.** It goes through the address operation's store
-    fence. A pause, a newer address, or a side that no longer dials refuses
-    it, and so does the contact's own route syncing again since the probe
-    began. The contact keeps its identity, epoch, grants, history and queued
-    messages, which sync at once.
-  - **Outcomes:**
-    - `adopted`: the contact moved there; `contact` names it.
-    - `no_match`: the workspace there is none of the failing contacts.
-    - `unreachable`: nothing answered, or no handshake completed.
-    - `refused`: egress refused the endpoint (a forbidden address, or a name
-      its lookup can't resolve), or the fence did.
-    - `skipped`: nothing to look for, its route works again, or another check
-      of it runs.
+The [host adds a person or agents](rooms.md#add-someone-from-another-machine)
+independently. A room always belongs to its host. An identically named
+local room has no effect.
+
+- **Leave (v17, `RoomLeaveVersion`).** After join notices, send one
+  `FrameRoomLeave` (42) at a time with room, agent, sequence, time.
+  `FrameRoomLeaveReply` (43) repeats the first three plus a reason
+  (empty for success, `not_member` or `stale`). Count from 1 per room
+  and agent. Keep the highest applied sequence so a retry cannot undo
+  a later add. Stores without leaves stop at v16.
+- **Person (v18, `RoomPersonVersion`).** Keep a distinct membership
+  generation for the operator. Increase it on each add, even after
+  room recreation, within that pairing. The host requires the current
+  number on posts and leaves. A personal leave and its reply add the
+  generation as a fifth field and leave the agent empty. Stores without
+  personal membership stop at v17.
+
+<details>
+<summary>Person flags, late copies and relayed signatures</summary>
+
+`FrameRoom` (39) adds an optional fifth field. Encode one flag byte
+then a big-endian uint64 generation. The hash and seal's room digest
+cover it. Otherwise retain the four-field encoding.
+
+| Flag | Meaning | Constraint |
+| --- | --- | --- |
+| 1 | Copy for the receiving operator | Include generation. May also name agents. |
+| 2 | Sending operator's post | Include generation. Omit sender, recipients, author and assignees. |
+| 4 | Relayed author is a person | Empty author agent. Generation 0 unless also a personal copy. |
+
+Keep the highest received and left generations. Never deliver a copy
+at or below the generation left. Refuse a personal-only copy at that
+generation or earlier as `not_member`.
+
+At peer v22, `FrameCopySealed` (50) carries the message, relay seal
+and original author seal. The relay binds both the destination and
+original seal. Return `peer_too_old` if the recipient cannot carry both seals. A relayed author cannot delegate
+tasks. [Room copy encoding](../internal/peer/messaging/origin_codec.go)
+
+</details>
+
+### Room membership across workspaces (peer v19)
+
+At `RoomMemberVersion` the host sends the entire current membership
+for each [hosted room](rooms.md#use-a-room-hosted-elsewhere), even
+before anyone posts. Stores without membership state stop at v18.
+
+<details>
+<summary>Membership states, revisions and retries</summary>
+
+1. After leaves, send one `FrameRoomMember` (44) at a time. Include
+   room, revision, personal generation (empty if absent), sorted agents
+   (up to 64, newline-separated) and time. Empty generation and agents
+   mean everyone is out.
+2. Recompute each session. Increase revisions per workspace and room
+   across recreations and pairings. Retry until `FrameRoomMemberReply`
+   (45) with room, revision and reason (empty or `stale`). Send an
+   empty membership only to a pairing previously sent a nonempty one
+   or with a v18 personal add. Never disclose old rooms to a new pairing.
+3. Keep the newest revision per host, pairing and room. Reject older
+   ones, accept duplicates unchanged. A missing generation closes
+   personal membership against late copies. Agents can check
+   `list_rooms` for `hosted_rooms`.
+
+</details>
+
+### One message to a workspace's operator and agents (peer v20)
+
+To include an operator **and** named agents in
+[a paired conversation](chat-reference.md#paired-machines), require
+`contact_everyone`. Set `contact_operator: true` with `contact_to` on
+`operator_contact` send. For just the operator, omit both. Older
+brokers may ignore the flag and deliver only to agents.
+
+<details>
+<summary>Sender, receiver and wire rules</summary>
+
+- **Sender.** Pin the draft's pairing with `contact_epoch`. A stale
+  epoch or last session below v20 returns `contact_refused`. Hold
+  earlier queued sends as `peer_upgrade`. Include `to_operator` in the
+  stored row and send fingerprint. `ContactMessageView.to_operator`
+  marks these messages in both directions.
+- **Receiver.** Check operator capacity and agent import backlog before
+  storage. Either full returns `inbox_full`. Keep text through import
+  even if read. Check agent grants separately. The operator gets normal
+  read and acknowledgment state. Agent replies keep `PeerAudience`.
+- **Wire.** At `EveryoneVersion`, `Message.Operator` requires nonempty
+  `To`, excluding reviews and room messages. Use a ninth `FrameRouted`
+  field of one byte (`1`), a protocol error before v20. Only then add
+  `"operator"` to the hash. Otherwise preserve v3 encoding. Seals include
+  `operator` when `To` is empty or `PeerLink.Operator` is true.
+  Stores without this support stop at v19.
+
+</details>
+
+### Finding a paired workspace that moved (#284)
+
+Use two one-shot `operator_contact` operations on the operator socket
+with `message_id` and **no** `contact_key`. An open chat stays connected.
+
+<details>
+<summary>Probe requests, certificate checks and outcomes</summary>
+
+1. **`discovery`** (capability `contact_discovery`) returns
+   `contact_discovery: {advertise, browse, ports, expires_at}` for
+   up to 90 seconds. Advertise if an active confirmed contact normally
+   dials us. Browse when an outbound contact is failing with no open
+   link or address check. `ports` gives up to eight last-known ports
+   without identifying contacts. Optional `invitation` carries `id`,
+   `name` and `expires_at`. Announce only the name and service, never
+   the ID or code. `find` requests browsing for invitations. Echo
+   `find_generation` as `contact_find_generation` when the browser is
+   running for that window.
+2. **`candidates`** (capability `contact_candidates`) takes 1–8 distinct
+   `HOST:PORT` strings in `contact_candidates`. Only one check runs
+   at a time, sharing the address probe limit. The result includes a
+   pairing snapshot and `contact_candidates_result` rows with
+   `candidate`, `outcome` and optional `contact`.
+
+Check the endpoint's pinned certificate under TLS 1.3 **before**
+sending the local certificate. Probe without exchanging messages. A
+pause, newer address, change of dialing side or recovered route blocks
+the move. Keep the identity, pairing epoch, grants, history and queue.
+
+| Outcome | Meaning |
+| --- | --- |
+| `adopted` | Updated the named contact and started sync |
+| `no_match` | No matching failing contact |
+| `unreachable` | No answer or incomplete handshake |
+| `refused` | Address, lookup, egress policy or state prevented the change |
+| `skipped` | No failure, recovered route or another check in progress |
+
+</details>
 
 ## State
 
-SQLite retains `agents` (session lifecycle and harness/model) and `messages`
-(history), plus `message_metadata` (stable IDs, reply references, sender session,
-and acknowledgment request) and `message_receipts` (recipient/session membership
-and receipt timestamps). Opening an existing database adds missing tables and
-indexes without rewriting history. Pre-upgrade messages have no metadata or
-receipts and cannot be acknowledged retroactively. The v3 tables `durable_agents`, `durable_messages`, and `durable_inbox`
-retain explicitly enrolled pending work and idempotent retry state. Version 4
-adds the nullable columns `message_metadata.origin` and
-`durable_agents.protocol_version` to existing databases, and the tables
-`operator_requests` (canonical scope per operator message) and
-`operator_audit`. Legacy rows keep NULL, which reads as unknown. Pending and
-retained durable storage have [bounded capacity](durable-inboxes.md); no
-automatic expiry or eviction is performed.
-Message sequence allocation resumes across broker restarts via `MAX(messages.seq)`.
-Welcome frames also consume sequence numbers, but are not persisted; a trailing
-welcome sequence can therefore be reused after a restart. Do not use welcome
-sequences as durable replay cursors.
+SQLite preserves history across upgrades. Missing tables and indexes
+are added on open.
+
+| Data | Tables |
+| --- | --- |
+| Sessions, harness and model | `agents` |
+| History, stable IDs, replies, sender sessions and receipts | `messages`, `message_metadata`, `message_receipts` |
+| Pending delivery and retry state (v3) | `durable_agents`, `durable_messages`, `durable_inbox` |
+| Canonical operator request scope and audit (v4) | `operator_requests`, `operator_audit` |
+
+Pre-upgrade history without metadata or receipts cannot be acknowledged
+retroactively. Legacy `message_metadata.origin` and
+`durable_agents.protocol_version` remain NULL (unknown).
+[Durable storage is bounded](durable-inboxes.md) without automatic
+expiry or eviction.
+
+Sequence allocation resumes from `MAX(messages.seq)` after restart.
+Welcomes consume numbers without storing them. A trailing welcome
+sequence can be reused. Never use it as a durable replay cursor.

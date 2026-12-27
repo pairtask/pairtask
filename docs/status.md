@@ -1,134 +1,98 @@
 # Broker status
 
-For a live terminal view using this same read-only API, run `pairtask dashboard`.
-See [dashboard setup and controls](dashboard.md).
-
-Build the operator CLI alongside the broker:
+Run `pairtask status` for one read-only snapshot or
+[`pairtask dashboard`](dashboard.md) for a live view. Neither command
+registers an agent, reads messages or acknowledges them.
 
 ```sh
-go build -o pairtask ./cmd/collab
-./pairtask status
-./pairtask status --json
-./pairtask status --socket /path/to/broker.sock --timeout 5s
+pairtask status
+pairtask status --json
 ```
 
-The socket defaults to `PAIRTASK_SOCKET_PATH`, then `/tmp/collab-ai.sock`. The
-client timeout defaults to three seconds and must be greater than zero and at
-most 30 seconds. The broker allows up to 30 seconds for hub processing,
-including waiting for the hub to handle the request. The client's deadline
-still bounds its entire connection and response wait. No agent ID, model, MCP
-adapter, or database path is needed.
-The command sends one status request through the existing Unix socket and exits.
-It never registers an agent, allocates a message sequence, consumes an inbox,
-claims replay ownership, or acknowledges a message.
+For the [source demo](quickstart.md), run
+`./pairtask status --socket "$HOME/.pairtask-demo/agent.sock"` from the
+checkout. Otherwise the socket defaults to `PAIRTASK_SOCKET_PATH`, then
+`/tmp/collab-ai.sock`.
 
-Exit status is **0** for a complete snapshot, **1** for unavailable, unsupported,
-or degraded status (or an output failure), and **2** for invalid arguments.
-`status --help` exits successfully. `--json` produces one JSON document on stdout,
-including for operational failures; usage and output errors go to stderr.
+| `health` | What to do |
+| --- | --- |
+| `ready` | Check connected sessions, pending deliveries and agent status. |
+| `degraded` | Use the available data. Check the error before trusting missing counts. |
+| `unsupported` | Check the broker version and status schema. |
+| `unavailable` | Check the socket, permissions and timeout. The broker may be stopping. |
 
-## Checking for task pressure in the workspace
-
-Inside a workspace agent session, `pairtask status` shows the current task
-count for the shared agent user, its limit and, when available, the peak
-and the kernel's limit event count. It warns if the current count or
-the recorded peak reaches 90% of the limit.
-A high peak alone cannot explain a frozen terminal.
-
-Run `pairtask status --json` before and after the problem and compare
-`local_agent_tasks`. The top level describes the agent user. The optional
-`scopes` entries cover the current login session (`session`), all users
-(`users`) and the workspace (`container`). Compare `current`, `peak`
-and `limit_events` separately for each scope. An explicit `unlimited`
-applies only to that scope. A parent can still impose a limit.
-
-These are local [Linux cgroup counters](https://docs.kernel.org/admin-guide/cgroup-v2.html#pid).
-Threads count as tasks. When the kernel counts limit hits across a group
-and its children, `limit_events` shows the `max` entry in `pids.events`.
-Avoid adding those counts together. Older kernels and mounts using
-`pids_localevents` count failures only where the process tried to start.
-The parent can show zero even when its limit blocked a child. The CLI
-omits `limit_events` in that case, or when it cannot verify the mount
-options and read both event files. A missing count means unknown.
-Compare samples in the same login session before a restart. No process
-names or session paths are included.
+**For scripts**, exit 0 means a complete snapshot, 1 means a status or
+output failure, and 2 means invalid arguments. `--help` exits 0.
+`--json` writes one document to stdout even for operational failures.
+Usage and output errors go to stderr. Read `health` and exit status, as
+error wording can change.
 
 ## Observations and limits
 
-`reachable` means the local socket connection succeeded. `health` distinguishes
-`ready` (registry and storage queried), `degraded` (live registry available but
-session history/pending counts unavailable), `unsupported` (older broker or
-unsupported status schema), and `unavailable` (connection, timeout, shutdown, or
-invalid response). A reachable socket alone does not establish broker readiness.
+`reachable` only tells you the socket connected. The hub takes a snapshot
+between events at `snapshot_at` (UTC). Frames still waiting to enter the
+hub are outside that snapshot. `broker_started_at` identifies the run.
 
-`snapshot_at` is the broker's UTC observation time, and `broker_started_at` is
-the start of this hub instance. Registration, routing, acknowledgments, and
-snapshots are serialized by the hub, so the snapshot reflects one point in its
-event processing. Socket arrivals still waiting to be processed are not included.
-The response is a snapshot, not a heartbeat or a live subscription. Status
-database reads have a one-second budget so a failed query cannot indefinitely
-block routing. Storage failures retain live registry information and expose
-unavailable counts, with an explanatory error. Requests that cannot reach a
-snapshot report the hub failure cause, such as timeout or shutdown.
-
-`connected_sessions` is the total number of current transport owners, including
-ones omitted by the display limit. Session rows use these states:
-
-| State | Meaning |
+| Session state | Meaning |
 | --- | --- |
-| `transport_connected` | This session currently owns the logical inbox in this broker's registry. |
-| `disconnected` | A historical session with a recorded disconnect timestamp. |
-| `stale` | No current owner matches this historical session, and no disconnect timestamp was recorded, for example after a crash. |
+| `transport_connected` | This session owns the logical inbox. |
+| `disconnected` | History records a disconnect time. |
+| `stale` | No owner matches and history has no disconnect time, for example after a crash. |
 
-`connected_at` and `disconnected_at` come from the session lifecycle. Live
-`last_seen_at` is registration or the most recent inbound frame processed by the
-hub, including adapter receipts and rejected messages. It does not track model
-activity or prove the peer read anything. Historical last-seen times and
-disconnect reasons are not persisted, so they are `null`/`unavailable`; a stale
-session's disconnect time is not guessed. Inspection never edits stale records.
+`last_seen_at` records registration or the latest inbound frame, including
+receipts and rejected messages. A connected channel can still report
+`host_delivery: unconfirmed`. Neither tells you whether a model read the
+message.
 
-The response contains at most **100 sessions**: live owners first, sorted by
-logical ID, then newest retained historical sessions. `sessions_truncated`
-indicates omitted rows; `history_available` indicates whether storage could be
-read. Session records have no automatic expiry and remain until operator-managed
-database maintenance. The display limit is not a history-retention guarantee.
-Do not infer that an omitted identity never connected or is currently offline;
-consult the truncation indicator and connected total.
+`connected_sessions` counts all live owners. Up to 100 rows show live
+owners by ID first, then recent history. Check `sessions_truncated` and
+`history_available` before concluding someone is offline. The display
+limit leaves stored history intact.
 
 ## Pending delivery
 
-`durable_pending.total` counts retained **recipient deliveries** whose explicit
-agent acknowledgment has not committed. A broadcast pending for three recipients
-counts as three. Offline recipients are included. Adapter receipt, delegated
-listening, and successful host notification do not reduce this count. Only a
-committed `agent_acknowledged` does. These counts use the same
-[durable inbox contract](durable-inboxes.md) as replay and idempotent retries.
+`durable_pending.total` counts **deliveries awaiting acknowledgment**,
+including offline recipients. A broadcast waiting on three people counts
+as three. Only a committed `agent_acknowledged` removes a delivery.
+[How replay works](durable-inboxes.md)
 
-`durable_pending.recipients` lists logical IDs with nonzero pending counts,
-sorted by ID, with at most **100 recipients**. `recipients_truncated` marks
-omissions; the total always covers all durable pending deliveries. Pending work
-belongs to the logical inbox, so it is not duplicated across that agent's
-historical session rows. `legacy_unacknowledged` is always `null`: this command
-does not report legacy/non-durable delivery counts, and pre-upgrade untracked
-history cannot establish explicit acknowledgment state. A failed durable query
-returns `durable_pending: null`, never a fabricated zero.
+The recipient list shows up to 100 nonzero counts by logical ID.
+`recipients_truncated` flags omissions. `operator_pending`, when present,
+is the operator's share. A failed query returns `durable_pending: null`.
+`legacy_unacknowledged` stays `null` because older history lacks this evidence.
+
+## Checking for task pressure in the workspace
+
+A warning means the current or peak task count reached 90% of a limit.
+Compare `local_agent_tasks` in two `--json` snapshots from the same
+login session before restarting. A high peak alone cannot explain a stall.
+
+- Check `current`, `peak` and `limit_events` for the agent user and optional
+  `scopes` (`session`, `users`, `container`). An unlimited child can still
+  hit its parent's limit.
+- [Linux counts threads as tasks](https://docs.kernel.org/admin-guide/cgroup-v2.html#pid).
+  Ancestors may include child events, so avoid adding counts. The CLI
+  omits `limit_events` when accounting is local only or cannot be verified.
+  Treat a missing count as unknown.
 
 ## JSON contract
 
-The JSON schema has `schema_version: 3`, separate from the broker messaging
-`protocol_version`. New optional fields may be added; consumers should ignore
-unknown fields. Unknown metrics/timestamps are `null`, available zero counts are
-numeric zero, and empty lists are `[]`. On a failed connection `protocol_version`
-is zero because no version was observed. A successful empty broker returns:
+The CLI reads schemas 1–3. The messaging `protocol_version` is independent
+and is 0 if no version was observed. Ignore unknown optional fields.
+`null` means unknown, `0` means a measured zero and `[]` means an empty
+list. Check availability and truncation flags with every list.
+
+<details>
+<summary>Example from an empty broker and session fields</summary>
 
 ```json
 {
   "schema_version": 3,
   "reachable": true,
   "health": "ready",
-  "snapshot_at": "2026-09-22T12:00:00Z",
-  "broker_started_at": "2026-09-22T11:00:00Z",
-  "protocol_version": 3,
+  "snapshot_at": "2026-12-26T22:20:59.869929Z",
+  "broker_started_at": "2026-12-26T22:20:59.717907Z",
+  "protocol_version": 37,
   "connected_sessions": 0,
   "sessions": [],
   "session_limit": 100,
@@ -141,6 +105,7 @@ is zero because no version was observed. A successful empty broker returns:
     "recipients_truncated": false
   },
   "legacy_unacknowledged": null,
+  "operator_pending": 0,
   "agent_status": [],
   "agent_status_total": 0,
   "agent_status_truncated": false,
@@ -152,79 +117,41 @@ is zero because no version was observed. A successful empty broker returns:
 }
 ```
 
-Session objects contain `agent_id`, `session_id`, `state`, `connected_at`,
-`disconnected_at`, `last_seen_at`, and `disconnect_reason`. Pending recipient
-objects contain `agent_id` and `pending`. Errors add a human-readable `error`;
-scripts should use `health` and exit status rather than matching that prose.
-The CLI quotes identifiers in human output so control characters cannot alter
-the terminal display.
+Session rows have `agent_id`, `session_id`, `state`, `connected_at`,
+`disconnected_at`, `last_seen_at` and `disconnect_reason`. Historical
+last-seen times and reasons are unavailable. Live sessions can include
+`channel_advertised`, `channel_active` and `host_delivery`.
+Pending recipients have `agent_id` and `pending`.
+
+</details>
 
 ## Agent status (schema 2)
 
-`agent_status` holds the agents' latest declarations, the same records
-and order as the operator chat's snapshot: connected agents' records first,
-then retained offline ones by agent ID, at most **64**. `agent_status_total`
-counts every retained record, so `agent_status_truncated` marks an omission.
-Each record has `agent_id`, `session_id`, `state`, `task`, `step`,
-`waiting_on`, `ref`, `declared_at`, `activity` (`{at, source}` observed for the
-declaring session, or `null`) and `connected` (the declaring session is the
-agent's current one). A record from an earlier session stays as declared: its
-state is never inferred from its age or from a disconnect.
+`agent_status` lists up to 64 declarations, connected first, then
+retained offline records by ID. Each carries `agent_id`, `session_id`,
+`state`, `task`, `step`, `waiting_on`, `ref`, `declared_at`, `activity`
+(`at` and `source`, or `null`) and `connected`. A previous session's
+declaration survives a disconnect. JSON keeps the full commit reference.
 
-`agent_status_available: false` means the declarations are unknown, never that
-there are none: a failed read (health `degraded`) or a schema 1 broker. The
-client accepts both schemas; a schema 1 response keeps `schema_version: 1` and
-reports `agent_status_available: false`. Any other schema is `unsupported`.
-
-The text output adds an **Agent status** table with declared and activity ages,
-`current` or `previous` session, and a 12-character short form of a full
-commit `ref` (JSON keeps the full value). A connected agent without a record is
-listed as `no status declared` only when the list is complete. The dashboard
-shows the declaration on the session row that declared it, or as `previous:`
-on the agent's live row; other historical rows show `—`, and an agent without
-a record shows `no status`, or `unknown` when the list is truncated or
-unavailable.
+Check `agent_status_total` and `agent_status_truncated`.
+`agent_status_available` is false on schema 1 or a failed read.
 
 ## Claims (schema 3)
 
-`claims` holds the task claims of the newest claimed operator messages,
-as the operator chat's snapshot has them: at most **32** messages, newest claim
-first, each a set with `operator_message_id`, `claims` (at most 16, held ones
-first), `claims_total` and `claims_truncated`. The top-level `claims_total`
-counts every claimed message, so `claims_truncated` marks omitted messages.
-`claims_available: false` means unknown, never none: a failed read (health
-`degraded`, independently of agent status) or a broker below schema 3. The
-client reads schemas 1 to 3 and clears only what an older schema lacks: a
-schema 2 broker keeps its declarations and reports claims unavailable. The text
-output adds a **Claims** table; the dashboard shows `Active claims N` (with `+`
-when either level is truncated, or `Claims unavailable`) and the selected
-agent's active and done claims in its details. A claim coordinates agents; it
-is never an approval.
+`claims` covers up to 32 operator messages, newest claim first. Each set
+has `operator_message_id`, up to 16 `claims` (held first), `claims_total`
+and `claims_truncated`. Top-level totals and truncation count messages.
+`claims_available` is false on schemas 1–2 or a failed read. A claim
+coordinates work. It grants no approval.
 
 ## Wire and compatibility
 
-The broker recognizes this as the first newline-delimited frame:
+Send `{"type":"status"}` as the first newline-delimited frame on the
+existing Unix socket. Expect `{"type":"status","status":{...}}` then
+closure. The 1 MiB limit applies. A messaging session after `hello`
+cannot switch to status. An older broker may return `expected_hello`.
+The CLI reports `unsupported` without registering a fallback agent.
 
-```json
-{"type":"status"}
-```
-
-It returns `{"type":"status","status":{...}}` and closes the connection.
-Additional fields or pipelined frames cannot register an agent. Status is not
-accepted as a messaging-session command after `hello`. The existing one-MiB
-frame limit and socket permissions apply. There is no new port, HTTP endpoint,
-access token, message-body flag, or direct database reader. Identities and
-aggregate counts remain within the existing local broker access boundary.
-
-Older brokers reject the first frame with `expected_hello`; the CLI reports
-`unsupported` and leaves counts unavailable. It never falls back to registering
-an inspection agent. Upgrading the broker adds status while keeping messaging
-protocol v3 unchanged. Opening an existing database adds an index for bounded
-recent-session queries; it does not rewrite session history or enroll legacy
-messages in durable delivery.
-
-`go test -race ./... -timeout=30s` covers absent/unresponsive/legacy brokers,
-empty and multiple sessions, stale sessions after a real broker crash,
-disconnects, pending/receipt/acknowledgment boundaries, storage failures,
-bounded history and recipient lists, text/JSON output, cancellation, and
-non-interference with ownership, replay, inbox frames, and message sequences.
+`--timeout` defaults to 3s and must be above zero and at most 30s.
+It covers connection and response. The hub allows up to 30s including
+queue time, with a one-second budget for database reads.

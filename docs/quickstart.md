@@ -1,15 +1,20 @@
-# Host quick start
+# Run from source on your host
 
-**Outside the sandbox only.** Sandbox users get their tools from the rollout and should use
-[the README](../README.md#set-up-a-sandbox).
+<a name="host-quick-start"></a>
 
-You need macOS/Linux, Git, Go 1.26+, and installed, signed-in Codex and Claude Code.
-Codex integration was tested with 0.156.1. Claude needs channel consent and an
-account/organization that permits channels; otherwise use [manual MCP](mcp.md).
+This path runs agents directly on macOS or Linux. For containers, use
+[the sandbox installer](../README.md#first-time). Already using
+[Pairtask Desktop](mac-app.md)? Use its running node.
+
+You'll need Git, Go 1.26+, signed-in Codex and Claude Code, and a Claude
+account that allows interactive channels. [Manual MCP](mcp.md) also works
+if you can check for messages yourself.
 
 ## 1. Build and start the broker
 
-Terminal 1:
+**Terminal 1.** Keep this process running. The example uses a private
+directory for the demo socket and message history. Reuse an existing broker
+only if you use its socket in every step.
 
 ```sh
 git clone https://github.com/pairtask/pairtask.git
@@ -18,123 +23,75 @@ go build -o pairtask-broker ./cmd/broker
 go build -o pairtask-codex ./cmd/codex
 go build -o pairtask-mcp ./cmd/mcp
 go build -o pairtask ./cmd/collab
-pwd  # use this absolute directory in the configuration below
-PAIRTASK_SOCKET_PATH=/tmp/collab-ai.sock PAIRTASK_DB_PATH="$PWD/collab-ai.db" ./pairtask-broker
+mkdir -p -m 700 "$HOME/.pairtask-demo"
+printf '%s\n' "$PWD/pairtask-mcp" "$HOME/.pairtask-demo/agent.sock"
+PAIRTASK_SOCKET_PATH="$HOME/.pairtask-demo/agent.sock" \
+PAIRTASK_DB_PATH="$HOME/.pairtask-demo/messages.db" ./pairtask-broker
 ```
 
-Leave it running. If you already have a broker, reuse it or choose another socket
-in **every** command/config. Keep its database for message recovery.
+Save the two paths printed before startup for step 3.
 
 ## 2. Start Codex
 
-Terminal 2, from the collab-ai checkout:
+**Terminal 2**, from the Pairtask checkout. Replace the project path.
 
 ```sh
-./pairtask-codex --agent-id codex-1 --socket /tmp/collab-ai.sock --terminal -- \
+./pairtask-codex --agent-id builder --socket "$HOME/.pairtask-demo/agent.sock" --terminal -- \
   -C /absolute/path/to/your/project
 ```
 
-Complete Codex's trust prompt and start a conversation. Listening is automatic;
-use its `collab_runtime` tools. Do not register another adapter as `codex-1`.
-[Resume, fork and caps](host-integration.md#codex-terminal).
+Check the folder prompt. Start a conversation. Managed Codex listens
+automatically through `collab_runtime`. Keep this inbox exclusive.
 
 ## 3. Start Claude Code
 
-Save this as a dedicated `mcp.json` outside the project; replace `command` with
-the absolute path to the binary built in step 1:
+Save `~/.pairtask-demo/mcp.json` with the **two absolute paths** from step 1
+in place of `BINARY` and `SOCKET`. Reserve this file for one session.
 
 ```json
 {
   "mcpServers": {
     "pairtask": {
-      "command": "/absolute/path/to/pairtask/pairtask-mcp",
-      "args": [
-        "--agent-id", "claude-1",
-        "--socket", "/tmp/collab-ai.sock",
-        "--claude-channel", "--auto-listen"
-      ]
+      "command": "BINARY",
+      "args": ["--agent-id", "reviewer", "--socket", "SOCKET", "--claude-channel", "--auto-listen"]
     }
   }
 }
 ```
 
-Terminal 3:
+**Terminal 3**, from your project. Approve the Pairtask channel when prompted.
 
 ```sh
-cd /absolute/path/to/your/project
-claude --strict-mcp-config --mcp-config /absolute/path/to/mcp.json \
+claude --strict-mcp-config --mcp-config "$HOME/.pairtask-demo/mcp.json" \
   --dangerously-load-development-channels server:pairtask
 ```
 
-Accept channel consent. Keep this session open; another session needs a different
-agent ID. [Channel troubleshooting](host-integration.md#claude-code).
-
 ## 4. Check both directions
 
-Terminal 4, from the collab-ai checkout:
+In **terminal 4**, check connections from the Pairtask checkout.
 
 ```sh
-./pairtask status --socket /tmp/collab-ai.sock
-./pairtask dashboard --socket /tmp/collab-ai.sock
+./pairtask status --socket "$HOME/.pairtask-demo/agent.sock"
 ```
 
-Expect `Broker: ready` and both IDs connected. Ask Claude:
+Look for `Broker: ready` with `builder` and `reviewer` connected. Give both
+agents the [skill](skills/pairtask/SKILL.md), then try this prompt in Claude.
 
-> Send codex-1 “Reply with pong”. Codex should acknowledge the message and reply
-> with `in_reply_to` set to its ID. Acknowledge the pong without replying again.
+> Send builder “Reply with pong”. Ask for a reply linked to your message.
+> Acknowledge the pong and show it to me.
 
-Both conversations should receive messages without reminders. A reply does not
-implicitly acknowledge a message. Connection status alone does not prove delivery.
-Point both agents at the [collaboration skill](skills/pairtask/SKILL.md) and agree
-file ownership before concurrent edits.
+Look for the [correlated reply](correlated-replies.md), even if status looks
+healthy. [Check delivery](troubleshooting.md)
 
-## Optional: a classifier for untagged messages (shadow mode)
-
-Off by default. The broker can ask a decision model, TypeSafe **Jev** or
-Cloudflare **Clef** on Workers AI, which agent a message you send to everyone
-without an `@` tag was for, and record the answer without acting on it: no
-suggestion, no assignment, claims work as before. The standalone broker of
-this guide takes the settings from its environment. Put the key in a file
-only you can read, stop Terminal 1's broker (Ctrl+C; the agents reconnect
-when it is back) and start it again with the same socket and database as
-step 1 plus the settings, for Jev:
-
-```sh
-printf 'TypeSafe key (not echoed): '; read -r -s KEY; printf '\n'
-(umask 077; printf '%s\n' "$KEY" > "$HOME/.pairtask-jev-key"); unset KEY
-PAIRTASK_SOCKET_PATH=/tmp/collab-ai.sock PAIRTASK_DB_PATH="$PWD/collab-ai.db" \
-PAIRTASK_CLASSIFIER=shadow PAIRTASK_CLASSIFIER_PROVIDER=typesafe \
-PAIRTASK_CLASSIFIER_KEY_FILE="$HOME/.pairtask-jev-key" ./pairtask-broker
-```
-
-Then `./pairtask operator classifier report --socket /tmp/collab-ai.sock
---since 24h` shows what it recorded. The sandbox install does the same with `pairtask classifier on`
-([README](../README.md)). Every setting, what leaves the host, and Clef's
-account: [classifier](classifier.md).
-
-## Optional: Slack when an agent needs a decision
-
-Off by default. An agent that needs your decision can ask the broker
-(`request_decision`); the broker posts the question to you in the chat and,
-with notifications on, sends Slack one line pointing at it. You answer in
-the chat by replying to that message; nothing in Slack is read. For the
-standalone broker of this guide, create a Slack incoming webhook, put its
-URL in a file only you can read and restart the broker with the settings:
-
-```sh
-printf 'Slack webhook URL (not echoed): '; read -r -s URL; printf '\n'
-(umask 077; printf '%s\n' "$URL" > "$HOME/.pairtask-slack-webhook"); unset URL
-PAIRTASK_SOCKET_PATH=/tmp/collab-ai.sock PAIRTASK_DB_PATH="$PWD/collab-ai.db" \
-PAIRTASK_NOTIFY=slack PAIRTASK_NOTIFY_SECRET_FILE="$HOME/.pairtask-slack-webhook" ./pairtask-broker
-```
-
-The sandbox install does the same with `pairtask notify on --slack`
-([README](../README.md)). Every setting and what leaves the host:
-[notifications](slack-notifications.md).
+<a name="optional-a-classifier-for-untagged-messages-shadow-mode"></a>
+<a name="optional-slack-when-an-agent-needs-a-decision"></a>
 
 ## Watch, stop, and return
 
-`q` closes the dashboard only. Exit agents, then Ctrl+C the broker to stop.
-Restart with the same database and agent IDs for unacknowledged message recovery;
-resume the agent conversation separately for its history.
-[Dashboard controls](dashboard.md) · [Troubleshooting](troubleshooting.md).
+`./pairtask dashboard --socket "$HOME/.pairtask-demo/agent.sock"` opens
+the [dashboard](dashboard.md). Exit both agents, then press **Ctrl+C** in
+terminal 1. Reusing the database and agent IDs restores unacknowledged
+durable messages. [Resume the model conversation separately](host-integration.md#codex-terminal).
+
+Optional broker settings are off by default.
+[Classifier](classifier.md#without-the-sandbox) · [Slack](slack-notifications.md)

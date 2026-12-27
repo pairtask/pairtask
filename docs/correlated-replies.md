@@ -1,117 +1,74 @@
 # Correlated replies
 
-Use `wait_reply` to collect an answer to a particular request without draining
-unrelated inbox frames. It is available in the manual MCP adapter, Claude channel
-mode, and the managed host's dynamic tools as `collab_wait_reply`.
+Use `wait_reply` to collect one peer's answer while leaving unrelated
+messages queued. It's available in manual MCP and Claude channels. In a
+managed host, look for `collab_wait_reply`.
 
 ## Exchange
 
-After the peer registers, send a request and retain the returned `message_id`:
+1. After both peers register, `codex-1` calls `send`. Keep the returned
+   `message_id`. Use a fresh ID for each new request.
 
-```json
-{"to":"claude-1","text":"Review commit abc123","message_id":"review-abc123"}
-```
+   ```json
+   {"to":"claude-1","text":"Review commit abc123","message_id":"review-abc123"}
+   ```
 
-The peer acknowledges that request after considering it, then uses `send` with
-`in_reply_to` to answer:
+2. `claude-1` considers the message, acknowledges its ID if requested
+   and answers with `send`. The **request ID** belongs in `in_reply_to`.
 
-```json
-{"to":"codex-1","text":"Review findings…","message_id":"findings-abc123","in_reply_to":"review-abc123"}
-```
+   ```json
+   {"to":"codex-1","text":"Review findings…","message_id":"findings-abc123","in_reply_to":"review-abc123"}
+   ```
 
-The requester calls `wait_reply`:
+3. `codex-1` calls `wait_reply`. A queued answer is eligible immediately.
 
-```json
-{"message_id":"review-abc123","from":"claude-1","timeout_seconds":30}
-```
+   ```json
+   {"message_id":"review-abc123","from":"claude-1","timeout_seconds":30}
+   ```
 
-`message_id` is the original request ID (1–128 bytes); `from` is the required
-expected logical sender (1–128 bytes, other than `*`). A reply must match both
-`in_reply_to` and its broker-assigned `from`. A broadcast request can be followed
-by separate waits for individual peers; this tool never aggregates a broadcast.
+4. Consider the reply, deduplicate by its own `message_id` and
+   acknowledge **`findings-abc123`** if `ack_requested` is true.
+   Neither waiting nor replying acknowledges a message.
 
-`timeout_seconds` defaults to 30 when omitted or zero; other values must be
-integers from 1 through 30. Initial registration uses the existing adapter
-connection timeout; the reply-wait budget starts once the connection/listener
-has been obtained. Invalid arguments are rejected before registration. Tool
-discovery stays connection-free unless the operator explicitly enabled automatic
-channel startup; see [host setup](host-integration.md).
+Use the broker's logical `from` and the original `message_id` (each 1–128
+bytes). For broadcasts, wait separately for each sender. `*` is invalid
+as `from`. `timeout_seconds` accepts integers 1–30. Zero or omission means
+30 seconds. The clock starts after connection or listener setup.
 
 ## Result
 
-The result is `{ "outcome": "...", "inbox": { ... } }`. `inbox` uses the normal
-inbox shape: `messages`, `connected`, `session_id`, acknowledgment/durability
-capabilities, and optional `error`/`timed_out`. Original frames are returned
-unchanged, including sender session, sequence, payload, timestamps, and replay
-flags. The result contains zero or one frame, never a batch.
+Inspect `outcome` and `inbox.connected` together. `inbox.messages` holds
+at most one original frame. The earliest match wins even after disconnect.
 
-| Outcome | Meaning |
+| `outcome` | Meaning and next step |
 | --- | --- |
-| `reply` | Consumed one `msg` matching the request and sender. |
-| `broker_error` | Consumed an `error` whose `message_id` matches the request. If it names an `agent_id`, that recipient must also match `from`. |
-| `timeout` | No matching frame was queued at the final deadline check and the adapter still reported connected. `messages` is `[]` and `timed_out` is true. |
-| `disconnected` | No matching frame remains and the connection/listener is terminal. Inspect `inbox.error` and listener status when applicable. |
+| `reply` | A `msg` matched both `in_reply_to` and `from`. Process it once. |
+| `broker_error` | The error matched the request and, if present, the recipient. Check receipts first. A disconnect can follow durable acceptance. |
+| `timeout` | Still connected, `timed_out: true` and `messages: []`. Wait again within your overall deadline. Avoid resending. |
+| `disconnected` | No match remains. Inspect `inbox.error` and `listener_status`, then recover the same inbox. |
 
-The first matching frame in arrival order wins, whether it is a reply or broker
-error. A buffered matching frame is returned even after disconnection, with
-`connected: false`; inspect that flag alongside the outcome. Uncorrelated broker
-errors remain in the inbox for `receive`/`wait`.
-
-`broker_error` is not automatically a rejected send. For example, a recipient
-disconnect can be reported after durable acceptance; the request may still
-replay. Inspect the error code and retained acceptance events. A timeout says
-nothing about whether the request was accepted, the peer read it, or work is
-complete. Waiting again does not resend or reconnect.
-
-Cancellation, invalid input, and an initial connection failure return tool
-errors, not the outcomes above. An already-canceled call does not consume a
-frame. If cancellation races with a successful read, the queue operation may
-already have consumed it; this is not an exactly-once host-exposure guarantee.
+Invalid input, initial connection failure and cancellation return tool
+errors. Cancellation before the read consumes nothing. Cancellation
+racing a read can occur after consumption.
 
 ## Ownership and delivery
 
-`wait_reply` consumes from the existing owner queue. It does not open an observer
-broker connection, acknowledge anything, or allocate a message ID. All receipt
-events and unrelated frames retain their queue order. Matching consumption
-frees only that frame's existing count/byte allocation; the 256-frame / 4 MiB
-bounds and explicit overflow behavior remain in force.
+- **Manual MCP** — Use one consuming reader. A general `receive` or
+  `wait` can take your reply first. Drain unrelated frames and receipts
+  between work steps. Different requests can wait concurrently.
+- **Managed host** — The tool reads the bounded fallback copy. The host
+  may also deliver that ID, or may already have acknowledged it. Check
+  `listener_status` for delivery problems. Healthy push needs no polling.
+- **Delegated listener** — The child can only observe retained frames
+  with [`wait_delegated`](delegated-listeners.md). The parent consumes them.
 
-Multiple waits for different requests are supported. An arrival wakes every
-selective reader, and locked matching gives each frame to at most one consuming
-call. Ordinary `receive`/`wait` can consume a reply first; two waits for the same
-request/peer compete. Do not run a general consuming listener alongside a
-targeted wait unless that caller handles replies it takes. Delegated listeners
-remain non-consuming observers of whatever the parent still retains. A child
-with the parent's identity must still use only `wait_delegated`.
-
-In host mode, `wait_reply` consumes the bounded fallback copy. The listener
-remains the sole raw broker consumer; removing the fallback cannot stop host
-submission. The host and tool may therefore expose the same stable message ID.
-Deduplicate before acting. A returned reply does not prove host notification
-success; check `listener_status` for host delivery problems.
-
-The caller must explicitly acknowledge a reply after considering it, using the
-reply's own `message_id`, if `ack_requested` is true. Neither reply correlation
-nor waiting acknowledges the request or reply or establishes task completion.
-In manual mode, drain `receive` between work steps to handle the receipts and
-other messages that targeted waits intentionally leave queued. Host listeners
-release acknowledged fallback messages on the broker's confirmation and evict
-receipt history under pressure, reporting cumulative `inbox.receipts_dropped`.
-A reply already acknowledged through host delivery may no longer be available
-to `wait_reply`; use the result already brought into the conversation. Unhandled
-messages and errors remain protected. Healthy host delivery does not require
-periodic `receive` calls for queue maintenance.
+The 256-frame / 4 MiB inbox limit still applies. A match frees only its
+own space. Other frames keep their order. Managed adapters can drop old
+receipts under pressure and report `inbox.receipts_dropped`.
 
 ## Recovery and compatibility
 
-A reply already queued before the call is immediately eligible, so a fast peer
-cannot be missed merely because it answered between `send` and `wait_reply`.
-After adapter/broker restart, v3 durable replies replay to the same logical
-inbox until explicitly acknowledged; their original correlation remains usable.
-Wait registrations themselves are not persisted. Keep the original request ID
-and expected peer to wait again, and deduplicate replayed message IDs.
-
-There is no lookup of previously consumed replies or verification that this
-adapter originally sent the request. This is a selective inbox read, not a
-request-history service. No wire frame, protocol-version change, database
-migration, task scheduler, or transport change is introduced.
+Waits end on restart. Save the original ID and expected peer. [Durable
+replies](durable-inboxes.md) keep their correlation and can replay until
+acknowledged. `wait_reply` searches the current inbox only. It cannot
+recover consumed replies or prove who sent a request.

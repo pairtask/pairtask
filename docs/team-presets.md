@@ -1,6 +1,6 @@
 # Team presets and collaboration workflow (draft)
 
-**Status: draft (2026-10-12).** Not implemented. Builds on
+**Historical proposal, 2026-10-12.** The commands and model tiers below are design sketches. For today's launch commands see [Run agents](../README.md#agent-commands). This proposal builds on
 [agent roster experiment](agent-roster-experiment.md) and
 [runtime boundaries](runtime-boundaries-v2.md).
 
@@ -60,7 +60,7 @@ Creating a team from a preset is still not implemented.
 
 ## Seat admission, authority, and charter
 
-```sh
+```text
 collab team create <team> --size duo|team-4 --duo a=moderate --duo b=low --project <p>   # in secured
 collab attach <team>/<duo>/<agent>   # e.g. auth/a/claude, auth/a/codex; one terminal each
 collab team status <team>            # duos, seats, configured vs observed models

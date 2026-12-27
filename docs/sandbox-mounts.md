@@ -2,14 +2,18 @@
 
 ## Where agents can edit
 
-- **Sandbox copy:** agents can code; changes return through Git or a patch, not automatic host sync.
-- **Host mount:** read-only by default. Writes require a dedicated sharing account; choose the Mac or Linux setup below.
+| Goal | Use |
+| --- | --- |
+| Work on a private copy | [Clone in the workspace](../README.md#every-day). Return changes via Git or patch. |
+| Inspect host files | [Read-only mount](#choose-directories). Build outside the mount. |
+| Edit host files immediately | [Mac writable share](#mac-writable-sharing) or [Linux writable mount](#linux-writable-sharing) |
 
-For coding, clone or copy into an unmounted directory such as `/workspace/project-work`.
+Run setup on the **host**. A writable mount lets agents change code you
+or host automation might later execute. Review changes first.
 
 ## Choose directories
 
-Create `mounts.json` outside the repository:
+Save this example as `mounts.json` outside the repository and replace the paths.
 
 ```json
 [
@@ -22,12 +26,12 @@ Create `mounts.json` outside the repository:
 ]
 ```
 
-`container_readonly` defaults to `true`: agents cannot edit or write build output
-into the mount. Your host access stays unchanged.
+`container_readonly` defaults to `true`. Agents can read the mount but cannot
+edit files or save build output there. Your host access stays unchanged.
 
 Use existing, non-overlapping host directories and unique container paths directly
-under `/workspace`. Project names must be unique: 1–30 lowercase letters, digits
-or hyphens, starting with a letter. Host permissions still apply.
+under `/workspace`. Give each project a unique name of 1–30 lowercase letters,
+digits or hyphens. Start with a letter. Host permissions still apply.
 
 ```sh
 pairtask mounts plan --mounts-file /path/to/mounts.json
@@ -49,53 +53,44 @@ For this mode, keep each container path **identical to its host path**:
 ]
 ```
 
-List external symlink targets as separate entries; one parent entry covers its
-children. `plan` reports unlisted targets, skipping common build/cache folders.
-It never adds them automatically. Git worktrees also need their common repository
-directory available at its original path.
+List external symlink targets separately. A parent covers its children.
+Git worktrees also need the common repository at its original path.
+`plan` reports unlisted links outside skipped cache and build folders.
 
 ```sh
-# HOST: inspect first; setup creates the sharing account and grants directory access
 pairtask share plan --mounts-file /path/to/mounts.json
-pairtask share setup --mounts-file /path/to/mounts.json
+```
 
-# Keep running in a separate host terminal; sudo starts the restricted file helper
+Check each path before setup creates the sharing account and grants
+access. Keep `run` open in a separate host terminal.
+
+```sh
+pairtask share setup --mounts-file /path/to/mounts.json
 pairtask share run --mounts-file /path/to/mounts.json
 ```
 
-Inside workspace, `cd` to that same path. Edits reach host files immediately.
-Setup installs a root-owned helper outside shared projects. It drops to the
-non-login `collab-share` account and clears supplementary groups before serving
-files under a directory-restricted macOS sandbox. It exposes no host shell or port.
-Existing ownership stays unchanged. You can edit newly created files too:
-files written from the workspace belong to `collab-share` and inherit your
-access from the directory. A later `setup` leaves those entries alone, since
-only an owner may change an ACL, and grants the rest as before.
+In the workspace, open the **same path**. Changes reach the host
+immediately. Skip the [Apply](#apply) section for this method.
+**Ctrl+C** disconnects the share. Writes then fail. Files and ACLs
+remain. Restart the workspace before reconnecting.
 
-**Existing Mac installs:** rerun `pairtask share setup --mounts-file /path/to/mounts.json`
-before upgrading macOS. Setup sets `RealName` on both sharing records, including
-older accounts; missing names can break macOS account migration.
-If only the group remains after a failed upgrade, setup stops with inspection
-instructions. After the operator repairs the account/group, rerun setup to reapply ACLs.
+<details>
+<summary>Mac ownership, account migration and repairs</summary>
 
-A macOS update can also reset the sharing account's primary group to `staff`.
-Setup then stops and names the account's group and the private one it needs.
-When nothing else uses that group or its IDs, it prints the repair, e.g.:
+The root-owned helper runs outside shared projects, drops to the non-login
+`collab-share` account and clears supplementary groups. A macOS sandbox
+restricts directories. No host shell or port opens. Existing owners stay
+unchanged. New workspace files belong to `collab-share` and inherit your
+access. Only owners can change ACLs.
 
-```sh
-sudo dscl . -change /Users/collab-share PrimaryGroupID 20 60000
-pairtask share setup --mounts-file /path/to/mounts.json   # reapplies names and ACLs
-id collab-share                                           # gid=60000(collab-share)
-```
+Before a macOS upgrade, repeat `pairtask share setup --mounts-file FILE`
+to set both account names. If a group remains without the account, follow
+the inspection instructions. If the primary group reverted to `staff`,
+inspect `dscl . -read /Users/collab-share`. Only use the machine-specific
+repair if setup verifies no ID conflict and prints it. Repeat setup and
+verify `id collab-share` afterwards.
 
-Use the IDs setup prints, not these. If another user or group shares them,
-setup prints why and no command; inspect with `dscl . -read /Users/collab-share`.
-Setup never changes the account's group itself.
-
-**Stop:** Ctrl+C disconnects shares. Restart workspace before reconnecting.
-Disconnected mounts refuse writes; files remain on the host. Account/ACL grants
-remain after stopping. This mode does not use `pairtask mounts apply` or require a VM restart.
-Writable files can later execute on the host; [review them first](sandbox.md#security-can-agents-execute-code-on-my-host).
+</details>
 
 ## Linux writable sharing
 
@@ -106,7 +101,7 @@ sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin co
 ```
 
 Use a unique UID, private same-name group, no supplementary groups, login shell
-or sudo. Grant access only to the chosen directory:
+or sudo. Grant access only to the chosen directory.
 
 ```sh
 share_dir=/absolute/path/to/your/project
@@ -130,36 +125,33 @@ Mounts do **not** prevent execution. Review host changes before running them.
 
 ## Apply
 
-For **macOS read-only VirtioFS mounts**, stop the dedicated VM before changing mounts:
+**Save work first.** On macOS, stop the dedicated VM before changing
+read-only VirtioFS mounts. This ends sessions.
 
 ```sh
-colima stop pairtask
+pairtask stop --vm
 pairtask mounts apply --mounts-file /path/to/mounts.json
 pairtask vm apply
 ```
 
-On **Linux**, generate the Incus variables directly:
+On **Linux** choose one command.
 
-```sh
-pairtask mounts apply --mounts-file /path/to/mounts.json
-
-# Add --share-user collab-share for writable mounts or access via that account.
-```
+| Access | Host command |
+| --- | --- |
+| Read-only | `pairtask mounts apply --mounts-file /path/to/mounts.json` |
+| Sharing account | `pairtask mounts apply --mounts-file /path/to/mounts.json --share-user collab-share` |
 
 The helper writes mount settings into the discovered deployment directory.
-On **both platforms**, review and apply:
-
-```sh
-pairtask plan
-pairtask apply
-```
+On **both platforms**, run `pairtask plan`. Check paths and permissions
+before `pairtask apply`. Verify access as `agent` after startup.
 
 For a first deployment, also pass `--image-dir` to plan. `--output` still overrides
 the mount-variable destination for advanced setups. Restart dev after UID mapping changes.
 
 ## Change or remove a mount
 
-Stop dev and detach the changed mount first (Linux: use `local:`):
+Stop dev and detach the changed mount first. On Linux replace
+`colima-pairtask:` with `local:`.
 
 ```sh
 incus --project pairtask stop colima-pairtask:workspace
@@ -167,11 +159,11 @@ incus --project pairtask profile device remove colima-pairtask:offline host-proj
 ```
 
 When removing the last mount, also clear its identity mapping. For an identity
-change, detach all host mounts before clearing it:
+change, detach all host mounts before clearing it.
 
 ```sh
 incus --project pairtask profile unset colima-pairtask:offline raw.idmap
 ```
 
-Edit the list and repeat **Apply**. Use `[]` to remove all mounts; keep the empty
+Edit the list and repeat **Apply**. Use `[]` to remove all mounts. Keep the empty
 generated variables file. Host data and separately granted ACLs remain unchanged.
