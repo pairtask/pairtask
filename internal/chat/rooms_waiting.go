@@ -24,7 +24,15 @@ type waitingState struct {
 	list     []protocol.RoomWaiting
 	stale    bool // something changed since it was read
 	inFlight bool
-	seen     map[viewKey]protocol.RoomWaiting // what this chat reported seen, so each is told once
+	seen     map[viewKey]protocol.RoomWaiting // what the broker took as seen, so each is told once
+	telling  *seenRoom                        // the report on its way
+	held     bool                             // a report failed: none is sent until something changes
+}
+
+// seenRoom is a report of what was seen in conversation key.
+type seenRoom struct {
+	key  viewKey
+	room protocol.RoomWaiting
 }
 
 // waitingFollowUp reads what waits again once it is stale, and reports the
@@ -44,12 +52,23 @@ func (m *Model) waitingFollowUp() tea.Cmd {
 	return m.request(kindRoomsWaiting, protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpWaiting})
 }
 
-// waitingResult keeps the answer. A read that failed leaves what was shown
-// and is made again on the next event.
+// waitingResult keeps the answer, and what was reported seen once the
+// broker took it. A request that failed leaves what was shown and is made
+// again when something changes.
 func (m *Model) waitingResult(_ pendingRequest, resp protocol.Message) tea.Cmd {
-	m.waiting.inFlight = false
-	if resp.RoomsWaiting != nil {
-		m.waiting.list = resp.RoomsWaiting.Rooms
+	w := &m.waiting
+	told := w.telling
+	w.inFlight, w.telling = false, nil
+	if resp.RoomsWaiting == nil {
+		w.held = w.held || told != nil
+		return nil
+	}
+	w.list, w.held = resp.RoomsWaiting.Rooms, false
+	if told != nil {
+		if w.seen == nil {
+			w.seen = map[viewKey]protocol.RoomWaiting{}
+		}
+		w.seen[told.key] = told.room
 	}
 	return nil
 }
@@ -59,10 +78,10 @@ func (m *Model) waitingResult(_ pendingRequest, resp protocol.Message) tea.Cmd {
 // them is loaded there. Each is reported once.
 func (m *Model) seenNow() (protocol.Message, bool) {
 	k := m.conv.selected
-	if !m.atNewest() {
+	if m.waiting.held || !m.atNewest() {
 		return protocol.Message{}, false
 	}
-	i := slices.IndexFunc(m.waiting.list, func(r protocol.RoomWaiting) bool { return m.waitingKey(r) == k })
+	i := slices.IndexFunc(m.waiting.list, m.waitsIn(k))
 	if i < 0 {
 		return protocol.Message{}, false
 	}
@@ -74,10 +93,7 @@ func (m *Model) seenNow() (protocol.Message, bool) {
 	if r.Through <= told.Through && (r.Gen == 0 || r.Gen == told.Gen && r.Pairing == told.Pairing) {
 		return protocol.Message{}, false
 	}
-	if m.waiting.seen == nil {
-		m.waiting.seen = map[viewKey]protocol.RoomWaiting{}
-	}
-	m.waiting.seen[k] = r
+	m.waiting.telling = &seenRoom{k, r}
 	return protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpSeen, Room: r.Room, ContactKey: r.Contact, Seq: r.Through, RoomGen: r.Gen, ContactEpoch: r.Pairing}, true
 }
 
@@ -94,24 +110,31 @@ func (m *Model) loaded(k viewKey, id string) bool {
 	return slices.ContainsFunc(m.tabRows(k, t), func(v protocol.ContactMessageView) bool { return v.Direction == "in" && v.ID == id })
 }
 
-// waitingKey is the conversation of a waiting room; the zero key for one
-// this chat doesn't list.
-func (m *Model) waitingKey(r protocol.RoomWaiting) viewKey {
-	if r.Contact == "" {
-		return roomKey(r.Room)
+// waitsIn matches the waiting room whose conversation is k: none for a
+// conversation that is no room, nor for a room this chat doesn't list yet.
+func (m *Model) waitsIn(k viewKey) func(protocol.RoomWaiting) bool {
+	return func(r protocol.RoomWaiting) bool {
+		if r.Contact == "" {
+			return k.isRoom() && k == roomKey(r.Room)
+		}
+		return k.isHosted() && k == m.listedTab(r.Contact, r.Room)
 	}
-	return m.listedTab(r.Contact, r.Room)
 }
 
 // waitingElsewhere are the rooms that wait outside conversation k.
 func (m *Model) waitingElsewhere(k viewKey) []protocol.RoomWaiting {
-	return slices.DeleteFunc(slices.Clone(m.waiting.list), func(r protocol.RoomWaiting) bool { return m.waitingKey(r) == k })
+	return slices.DeleteFunc(slices.Clone(m.waiting.list), m.waitsIn(k))
 }
 
-// addedTo: the room of key k is one the person was added to and hasn't
-// seen.
-func (m *Model) addedTo(k viewKey) bool {
-	return slices.ContainsFunc(m.waiting.list, func(r protocol.RoomWaiting) bool { return r.AddedAt != nil && m.waitingKey(r) == k })
+// markWaiting marks a room's row with what waits in it: at least its tags,
+// also those not loaded here yet, and "new" for a room the person was added
+// to.
+func (m *Model) markWaiting(it navItem) navItem {
+	if i := slices.IndexFunc(m.waiting.list, m.waitsIn(it.key)); i >= 0 {
+		r := m.waiting.list[i]
+		it.needs, it.added = max(it.needs, r.Tags), r.AddedAt != nil
+	}
+	return it
 }
 
 // waitingShown is how many rooms a card with several names.

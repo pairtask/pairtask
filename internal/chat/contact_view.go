@@ -125,7 +125,10 @@ func (m *Model) messageTabLines(key viewKey) contactLayout {
 func (m *Model) withContactActions(key viewKey, lines []renderLine) []renderLine {
 	cards := m.cardLines(contactKey(key.contact))
 	if card := m.waitingCard(key); card != nil {
-		cards = append(append(cards, ""), card...)
+		if len(cards) > 0 || len(lines) == 0 || lines[len(lines)-1].text != "" {
+			cards = append(cards, "")
+		}
+		cards = append(cards, card...)
 	}
 	if len(cards) == 0 {
 		return lines

@@ -58,7 +58,9 @@ func (m *Model) needsResync(ev *protocol.SessionEvent) bool {
 // applyEvent applies one event by its kind; a kind that only says
 // something changed reads it again.
 func (m *Model) applyEvent(ev *protocol.SessionEvent) tea.Cmd {
-	m.waiting.stale = m.waiting.stale || waitingEvents[ev.Kind]
+	if waitingEvents[ev.Kind] {
+		m.waiting.stale, m.waiting.held = true, false
+	}
 	if apply := eventAppliers[ev.Kind]; apply != nil {
 		return apply(m, ev)
 	}

@@ -97,6 +97,7 @@ func TestAnOpenedRoomIsReportedSeenOnce(t *testing.T) {
 	if !ok || msg.RoomOp != protocol.RoomOpSeen || msg.Room != "studio" || msg.Seq != 9 {
 		t.Fatalf("reports %+v, %v", msg, ok)
 	}
+	m.waitingResult(pendingRequest{}, protocol.Message{RoomsWaiting: &protocol.RoomsWaiting{Rooms: m.waiting.list}})
 	if _, again := m.seenNow(); again {
 		t.Fatal("reported twice")
 	}
@@ -115,6 +116,16 @@ func TestARoomYouWereAddedToIsNewInTheList(t *testing.T) {
 	}
 	if got := m.sideRight(m.navItems()[i]).text; got != "new" {
 		t.Fatalf("the list says %q", got)
+	}
+}
+
+// A room's tags are marked in the list also while its posts aren't loaded.
+func TestTagsNotLoadedAreMarkedInTheList(t *testing.T) {
+	m := waitingFor(tagsIn("studio", 3, "codex"))
+	m.refreshDirectory()
+	i := slices.IndexFunc(m.navItems(), func(it navItem) bool { return it.key == roomKey("studio") })
+	if i < 0 || m.sideRight(m.navItems()[i]).text != "!3" {
+		t.Fatalf("no !3 in the list: %+v", m.navItems())
 	}
 }
 
