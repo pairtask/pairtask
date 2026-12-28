@@ -312,7 +312,8 @@ func clockOrDay(at time.Time) string {
 // for an acknowledgment in the open room itself.
 func (m *Model) waitingReminder() string {
 	tags, name := m.tagsElsewhere()
-	if tags == 0 || m.conv.selected.isRoom() && m.ackCount() != "" {
+	switch {
+	case tags == 0, m.conv.selected.isRoom() && m.ackCount() != "":
 		return ""
 	}
 	verb := "wait"
