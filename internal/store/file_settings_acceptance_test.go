@@ -33,6 +33,25 @@ func TestFileSettingsAcceptanceIndependentAndDurable(t *testing.T) {
 	pairEqual(t, got, changed)
 }
 
+func TestFileSettingsChangeOnlyWhatIsNamed(t *testing.T) {
+	ctx := t.Context()
+	p := pairSQLite(t, filepath.Join(t.TempDir(), "settings.db")).PeerMessages()
+	for _, step := range []struct{ change, want store.FileSettings }{
+		{store.FileSettings{Send: "never"}, store.FileSettings{Receive: "ask", Send: "never", AgentAccess: "release"}},
+		{store.FileSettings{AgentAccess: "verify"}, store.FileSettings{Receive: "ask", Send: "never", AgentAccess: "verify"}},
+		{store.FileSettings{Send: "ask"}, store.FileSettings{Receive: "ask", Send: "ask", AgentAccess: "verify"}},
+		{store.FileSettings{Receive: "auto"}, store.FileSettings{Receive: "auto", Send: "ask", AgentAccess: "verify"}},
+	} {
+		pairOK(t, p.SetFileSettings(ctx, step.change))
+		got, err := p.FileSettings(ctx)
+		pairOK(t, err)
+		pairEqual(t, got, step.want)
+	}
+	if err := p.SetFileSettings(ctx, store.FileSettings{Receive: "never"}); err == nil {
+		t.Fatal("accepted a mode the setting doesn't have")
+	}
+}
+
 func TestFileSettingsAcceptanceExecutableDetection(t *testing.T) {
 	for _, tc := range []struct {
 		label, body string

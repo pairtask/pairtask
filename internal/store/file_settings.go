@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -87,13 +88,22 @@ func fileSettings(ctx context.Context, q rowQuerier) (FileSettings, error) {
 	return f, err
 }
 
-// SetFileSettings keeps f as the node's settings.
+// SetFileSettings changes the settings f names; an empty one stays as it
+// is. It is one statement, so of two changes at once neither brings back
+// what the other replaced.
 func (p *PeerMessages) SetFileSettings(ctx context.Context, f FileSettings) error {
-	if !f.Valid() {
+	first := f.over(DefaultFileSettings) // what a node without settings gets
+	if !first.Valid() {
 		return fmt.Errorf("%w: %+v", ErrInvalidFileSettings, f)
 	}
 	_, err := p.db.ExecContext(ctx, `INSERT INTO file_settings (id, receive, send, agent_access, at) VALUES (1, ?1, ?2, ?3, ?4)
-ON CONFLICT (id) DO UPDATE SET receive = ?1, send = ?2, agent_access = ?3, at = ?4`,
-		f.Receive, f.Send, f.AgentAccess, time.Now().UTC().Format(time.RFC3339Nano))
+ON CONFLICT (id) DO UPDATE SET at = ?4, receive = COALESCE(NULLIF(?5, ''), receive), send = COALESCE(NULLIF(?6, ''), send),
+    agent_access = COALESCE(NULLIF(?7, ''), agent_access)`,
+		first.Receive, first.Send, first.AgentAccess, time.Now().UTC().Format(time.RFC3339Nano), f.Receive, f.Send, f.AgentAccess)
 	return err
+}
+
+// over is f with base's modes where f names none.
+func (f FileSettings) over(base FileSettings) FileSettings {
+	return FileSettings{Receive: cmp.Or(f.Receive, base.Receive), Send: cmp.Or(f.Send, base.Send), AgentAccess: cmp.Or(f.AgentAccess, base.AgentAccess)}
 }

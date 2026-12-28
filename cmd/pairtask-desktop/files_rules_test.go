@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,28 +25,23 @@ func TestDesktopFileRuleRequests(t *testing.T) {
 	}
 }
 
-// serveFileRules answers n requests as a node that keeps now, and hands
-// over the rules it was asked to set.
-func serveFileRules(t *testing.T, ln net.Listener, now protocol.FileSettingsView, n int) <-chan *protocol.FileSettingsView {
+// serveFileRules answers one request as a node, and hands over the rules
+// it was asked to set.
+func serveFileRules(t *testing.T, ln net.Listener) <-chan *protocol.FilesRequest {
 	t.Helper()
-	set := make(chan *protocol.FileSettingsView, n)
+	asked := make(chan *protocol.FilesRequest, 1)
 	go func() {
-		defer close(set)
-		for range n {
-			req, c, err := acceptFiles(ln)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			if s := req.FilesRequest.Settings; s != nil {
-				now = *s
-				set <- s
-			}
-			_ = protocol.WriteFrame(c, protocol.Message{Type: protocol.TypeOperatorFilesResult, RequestID: req.RequestID, FilesResult: &protocol.FilesResult{Settings: now}})
-			c.Close()
+		defer close(asked)
+		req, c, err := acceptFiles(ln)
+		if err != nil {
+			t.Error(err)
+			return
 		}
+		defer c.Close()
+		asked <- req.FilesRequest
+		_ = protocol.WriteFrame(c, protocol.Message{Type: protocol.TypeOperatorFilesResult, RequestID: req.RequestID, FilesResult: &protocol.FilesResult{}})
 	}()
-	return set
+	return asked
 }
 
 func acceptFiles(ln net.Listener) (protocol.Message, net.Conn, error) {
@@ -62,34 +58,35 @@ func acceptFiles(ln net.Listener) (protocol.Message, net.Conn, error) {
 	return req, c, protocol.ReadFrame(bufio.NewReader(c), &req)
 }
 
-func TestDesktopFileRuleKeepsTheOthers(t *testing.T) {
-	t.Chdir(t.TempDir())
-	for rule, want := range map[string]protocol.FileSettingsView{
-		"receive":      {Receive: "ask", Send: "others", AgentAccess: "verify"},
-		"send":         {Receive: "auto", Send: "ask", AgentAccess: "verify"},
-		"agent_access": {Receive: "auto", Send: "others", AgentAccess: "ask"},
+// One request names the one rule, so a change made elsewhere at the same
+// moment is never written back.
+func TestDesktopFileRuleNamesOnlyItself(t *testing.T) {
+	for _, tc := range []struct {
+		rule, value string
+		want        protocol.FileSettingsView
+	}{
+		{"receive", "auto", protocol.FileSettingsView{Receive: "auto"}},
+		{"send", "ask", protocol.FileSettingsView{Send: "ask"}},
+		{"agent_access", "verify", protocol.FileSettingsView{AgentAccess: "verify"}},
 	} {
-		t.Run(rule, func(t *testing.T) {
+		t.Run(tc.rule, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			node, ln := fileTestNode(t)
-			set := serveFileRules(t, ln, protocol.FileSettingsView{Receive: "auto", Send: "others", AgentAccess: "verify"}, 2)
-			answer, err := node.do(context.Background(), filesRequest{Op: "set_rule", Rule: rule, Value: "ask"})
+			asked := serveFileRules(t, ln)
+			_, err := node.do(context.Background(), filesRequest{Op: "set_rule", Rule: tc.rule, Value: tc.value})
 			desktopFileOK(t, err)
-			if got := <-set; got == nil || *got != want || answer.Settings != want {
-				t.Fatalf("set %+v, answered %+v, want %+v", got, answer.Settings, want)
+			got := <-asked
+			if got == nil || got.Op != protocol.FilesSetSettings || got.Settings == nil || *got.Settings != tc.want {
+				t.Fatalf("asked %+v, want only %+v set", got, tc.want)
 			}
 		})
 	}
 }
 
-func TestDesktopUnknownFileRuleSetsNothing(t *testing.T) {
-	t.Chdir(t.TempDir())
-	node, ln := fileTestNode(t)
-	set := serveFileRules(t, ln, protocol.FileSettingsView{Receive: "ask", Send: "ask", AgentAccess: "release"}, 1)
-	if _, err := node.do(context.Background(), filesRequest{Op: "set_rule", Rule: "folder", Value: "ask"}); err == nil {
-		t.Fatal("accepted a rule that doesn't exist")
-	}
-	if got := <-set; got != nil {
-		t.Fatalf("set %+v", got)
+func TestDesktopUnknownFileRuleAsksNothing(t *testing.T) {
+	node := fileNode{socket: "nobody-listens"}
+	_, err := node.do(context.Background(), filesRequest{Op: "set_rule", Rule: "folder", Value: "ask"})
+	if err == nil || !strings.Contains(err.Error(), "no file rule named folder") {
+		t.Fatalf("err = %v, want the unknown rule named", err)
 	}
 }

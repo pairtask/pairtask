@@ -44,7 +44,7 @@ const (
 	FilesSave        = "save"         // offer_id; the answer's body bytes follow it
 	FilesSaved       = "saved"        // offer_id: the operator wrote it out
 	FilesSettings    = "settings"     // read them
-	FilesSetSettings = "set_settings" // settings
+	FilesSetSettings = "set_settings" // settings, those to change
 )
 
 // FilesRequest is one file operation.
@@ -98,7 +98,7 @@ func OfferSealLink(contact string, to []string, ref FileRef, offer messaging.Off
 
 // FileSettingsView are a broker's three file settings: receive is ask,
 // auto or full; send is ask, others or never; agent_access is release or
-// verify.
+// verify. In set_settings an empty one stays as it is.
 type FileSettingsView struct {
 	Receive     string `json:"receive"`
 	Send        string `json:"send"`
@@ -186,8 +186,8 @@ var filesNeeds = map[string]func(*FilesRequest) error{
 	FilesSaved:    needOffer,
 	FilesSettings: func(*FilesRequest) error { return nil },
 	FilesSetSettings: func(r *FilesRequest) error {
-		if r.Settings == nil {
-			return errors.New("set_settings needs settings")
+		if r.Settings == nil || *r.Settings == (FileSettingsView{}) {
+			return errors.New("set_settings needs a setting to change")
 		}
 		return nil
 	},

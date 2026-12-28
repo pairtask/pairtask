@@ -174,14 +174,10 @@ func (n fileNode) do(ctx context.Context, r filesRequest) (filesAnswer, error) {
 	return filesAnswer{FilesResult: res}, err
 }
 
-// setRule changes one file rule and keeps the other two as they stand
-// now. The node refuses a value the rule doesn't have.
+// setRule changes one file rule: it names only that one, and the node
+// keeps the other two. The node refuses a value the rule doesn't have.
 func (n fileNode) setRule(ctx context.Context, r filesRequest) (*protocol.FilesResult, error) {
-	res, err := n.socket.Do(ctx, protocol.FilesRequest{Op: protocol.FilesSettings})
-	if err != nil {
-		return nil, err
-	}
-	settings := res.Settings
+	var settings protocol.FileSettingsView
 	rule := map[string]*string{"receive": &settings.Receive, "send": &settings.Send, "agent_access": &settings.AgentAccess}[r.Rule]
 	if rule == nil {
 		return nil, errors.New("no file rule named " + r.Rule)
