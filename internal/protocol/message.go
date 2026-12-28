@@ -287,6 +287,7 @@ type Message struct {
 	RoomOp              string              `json:"room_op,omitempty"`              // operator_room: what to do
 	RoomPerson          bool                `json:"person,omitempty"`               // operator_room leave_hosted: this workspace's person leaves, not an agent (#643)
 	HostedRooms         *HostedRoomList     `json:"hosted_rooms,omitempty"`         // operator_room_result for hosted_rooms
+	RoomsWaiting        *RoomsWaiting       `json:"rooms_waiting,omitempty"`        // operator_room_result for waiting and seen
 	RoomList            *RoomList           `json:"room_list,omitempty"`            // operator_room_result
 	UpdateNotice        *UpdateNotice       `json:"update_notice,omitempty"`        // operator_update_notice and its result
 	PairingOp           string              `json:"pairing_op,omitempty"`           // operator_pairing: what to do (#178)

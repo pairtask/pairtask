@@ -430,6 +430,18 @@ receiver shows it as `mentions: ["operator"]`, and shows a tag nobody
 signed as a plain post. Relayed posts carry none. If a machine goes back
 to an older version, queued posts are signed again without the tag.
 
+#### Rooms that wait for the person here
+
+`operator_room` with `room_op: "waiting"` answers `rooms_waiting`: each
+room with posts that tag the operator (`tags`, `by`, `since`) or that they
+were added to (`added_at`). It never carries what a post says. A tag waits
+until acknowledged or seen, a copy only in the membership it came under.
+Memberships from before this was kept don't count as new.
+
+`room_op: "seen"` takes the `room`, the host's `contact_key` for a room
+elsewhere, and from its entry `through` as `seq` and `gen` as `room_gen`.
+What came later goes on waiting. Neither op is audited.
+
 ### Tags here in a paired conversation (v23)
 
 With `paired_mentions` an operator can add local agents in
