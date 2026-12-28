@@ -38,7 +38,8 @@ type seenRoom struct {
 // waitingFollowUp reads what waits again once it is stale, and reports the
 // room now in front of the person as seen.
 func (m *Model) waitingFollowUp() tea.Cmd {
-	if !m.ready() || m.waiting.inFlight || !m.session.HasCapability(protocol.CapabilityRoomsWaiting) {
+	switch {
+	case !m.ready(), m.waiting.inFlight, !m.session.HasCapability(protocol.CapabilityRoomsWaiting):
 		return nil
 	}
 	if msg, ok := m.seenNow(); ok {
