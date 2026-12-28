@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS rooms_seen (
 // tag that was signed (importedRoom.mentions).
 const waitingTags = `WITH tags AS (
     SELECT m.seq AS seq, m.ts AS at, CASE WHEN COALESCE(mm.room, '') != '' THEN '' ELSE COALESCE(ri.contact, '') END AS contact,
-        COALESCE(NULLIF(mm.room, ''), pr.room, '') AS room, COALESCE(mm.remote_contact, '') AS by_contact,
+        COALESCE(NULLIF(mm.room, ''), pr.room, '') AS room, CASE WHEN COALESCE(mm.room, '') != '' THEN mm.message_id ELSE COALESCE(ri.remote_id, '') END AS id,
+        COALESCE(mm.remote_contact, '') AS by_contact,
         CASE WHEN mm.origin = 'remote' THEN COALESCE(mm.remote_sender, '') WHEN m.sender = 'operator' THEN '' ELSE m.sender END AS by_agent
     FROM durable_inbox i JOIN message_metadata mm USING (message_id) JOIN messages m USING (seq)
         LEFT JOIN remote_imports ri ON ri.local_id = mm.message_id
@@ -38,7 +39,7 @@ const waitingTags = `WITH tags AS (
         AND EXISTS (SELECT 1 FROM json_each(mm.mentions) t WHERE t.value = 'operator')
         AND (COALESCE(mm.room, '') != '' OR EXISTS (SELECT 1 FROM remote_room_presence p JOIN peer_contacts c ON c.identity_key = p.contact AND c.pairing_epoch = p.pairing_epoch
             WHERE p.contact = pr.contact AND p.pairing_epoch = pr.pairing_epoch AND p.room = pr.room AND p.gen > p.left_gen AND p.gen = pr.person_to)))
-SELECT contact, room, at, seq, by_contact, by_agent FROM tags
+SELECT contact, room, at, seq, id, by_contact, by_agent FROM tags
 WHERE room != '' AND seq > COALESCE((SELECT s.seq FROM rooms_seen s WHERE s.contact = tags.contact AND s.room = tags.room), 0)
 ORDER BY seq DESC`
 
@@ -97,7 +98,8 @@ func (w *roomsWaiting) readTags(ctx context.Context, tx *sql.Tx) error {
 		var by protocol.RoomTagger
 		var stamped string
 		var seq uint64
-		if err := rows.Scan(&k.contact, &k.room, &stamped, &seq, &by.Contact, &by.Agent); err != nil {
+		var id string
+		if err := rows.Scan(&k.contact, &k.room, &stamped, &seq, &id, &by.Contact, &by.Agent); err != nil {
 			return err
 		}
 		at, err := time.Parse(time.RFC3339Nano, stamped)
@@ -106,7 +108,9 @@ func (w *roomsWaiting) readTags(ctx context.Context, tx *sql.Tx) error {
 		}
 		r := w.of(k)
 		r.Tags++
-		r.Through = max(r.Through, seq)
+		if seq > r.Through {
+			r.Through, r.ThroughID = seq, id
+		}
 		if r.Since == nil || at.Before(*r.Since) {
 			r.Since = &at
 		}

@@ -44,6 +44,9 @@ func SessionCapabilitiesFor(version int) []string {
 	if version >= SpacePeopleVersion {
 		caps = append(caps, CapabilityGroupRooms) // #628
 	}
+	if version >= SpacePeopleVersion {
+		caps = append(caps, CapabilityRoomsWaiting)
+	}
 	if version >= ReviewSupersedeVersion {
 		caps = append(caps, CapabilityReviewSupersede) // #259
 	}

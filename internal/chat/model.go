@@ -221,6 +221,7 @@ type Model struct {
 	sidebar        bool                   // the conversations are wanted in a sidebar (Ctrl+B)
 	names          *slotBook              // the agents' name colours (name_slots.go)
 	plainNames     bool                   // 16 colours or fewer (NO_COLOR too): names stay ink
+	waiting        waitingState           // the rooms that wait for you
 	startOpened    bool                   // Options.Start was opened, or said to be gone
 	navWidth       int                    // the sidebar's width as dragged; 0 for the default
 	navRollup      bool                   // the sidebar's "N not connected" is open (§2)
@@ -373,7 +374,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	m.checkUnpairCard()
 	m.openedRelease()
-	return m, tea.Batch(cmd, m.contactFollowUp(), m.spaceRosterFollowUp(), m.spaceThreadsFollowUp())
+	return m, tea.Batch(cmd, m.contactFollowUp(), m.spaceRosterFollowUp(), m.spaceThreadsFollowUp(), m.waitingFollowUp())
 }
 
 // connectionUpdate handles broker connection messages.

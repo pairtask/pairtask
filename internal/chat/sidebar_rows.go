@@ -321,7 +321,8 @@ func (m *Model) online(agent string) bool {
 }
 
 // sideRight is the one thing at a row's right (§2), the first that
-// applies: "!N" gold bold, "sync cut" gold, the unread count in ink, the
+// applies: "!N" gold bold, "sync cut" gold, "new" for a room you were
+// added to, the unread count in ink, the
 // owner muted when it is another person, a room's host machine muted.
 func (m *Model) sideRight(it navItem) styledPart {
 	switch {
@@ -329,6 +330,8 @@ func (m *Model) sideRight(it navItem) styledPart {
 		return styledPart{"!" + thousands(it.needs), &needStyle}
 	case it.tone == toneAway:
 		return styledPart{it.right, &goldStyle}
+	case it.added:
+		return styledPart{"new", &mutedStyle}
 	case it.unread > 0:
 		return styledPart{thousands(it.unread), nil}
 	case it.owner != "":

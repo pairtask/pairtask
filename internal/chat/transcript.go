@@ -60,6 +60,9 @@ func (m *Model) transcript() []renderLine {
 	for _, text := range m.cardLines(m.conv.selected) {
 		lines = append(lines, renderLine{text: text}) // what the operator just did, below the messages (#305)
 	}
+	if card := m.waitingCard(m.conv.selected); card != nil {
+		lines = append(append(lines, renderLine{}), plainRows(card)...)
+	}
 	if len(lines) > 0 && m.layout().transcript >= roomyTranscript {
 		lines = append(lines, renderLine{}) // a row between the last message and the composer (#673)
 	}

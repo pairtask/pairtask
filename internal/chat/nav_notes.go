@@ -24,6 +24,7 @@ func (m *Model) localRoomItem(e conversationEntry) navItem {
 // hostedItem is a room on a paired machine, "# room @machine".
 func (m *Model) hostedItem(e conversationEntry) navItem {
 	it := m.convItem(navRooms, e, "#", e.key.room)
+	it.added = m.addedTo(e.key)
 	it.aside, it.asideCut = m.roomHost(e.key)
 	if !m.current(e.key) {
 		it.aside += " (ended)"

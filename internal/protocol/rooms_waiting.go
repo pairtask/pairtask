@@ -15,6 +15,9 @@ const (
 	RoomOpSeen    = "seen"
 )
 
+// CapabilityRoomsWaiting: the broker answers RoomOpWaiting and RoomOpSeen.
+const CapabilityRoomsWaiting = "rooms_waiting"
+
 // WaitingTaggers bounds the names one waiting room carries.
 const WaitingTaggers = 8
 
@@ -38,8 +41,11 @@ type RoomWaiting struct {
 	Tags  int          `json:"tags,omitempty"`
 	By    []RoomTagger `json:"by,omitempty"`
 	Since *time.Time   `json:"since,omitempty"` // the oldest of them
-	// Through is the newest of them, by sequence here, for RoomOpSeen.
-	Through uint64 `json:"through,omitempty"`
+	// Through is the newest of them, by sequence here, for RoomOpSeen, and
+	// ThroughID its message ID as the room's host knows it: what tells a
+	// reader whether it has that post in front of it.
+	Through   uint64 `json:"through,omitempty"`
+	ThroughID string `json:"through_id,omitempty"`
 	// AddedAt is when the person was added, as this workspace learned it;
 	// unset once they saw it.
 	AddedAt *time.Time `json:"added_at,omitempty"`
