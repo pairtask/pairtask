@@ -49,6 +49,9 @@ var roomPeopleColumns = []struct{ table, column, decl string }{
 	// relayed author is a person.
 	{"room_copies_pending", "to_person", "INTEGER NOT NULL DEFAULT 0"},
 	{"room_copies_pending", "author_person", "INTEGER NOT NULL DEFAULT 0"},
+	// A tag for the receiving workspace's person (peer v24).
+	{"room_copies_pending", "person_tagged", "INTEGER NOT NULL DEFAULT 0"},
+	{"peer_message_rooms", "person_tagged", "INTEGER NOT NULL DEFAULT 0"},
 	// A message's person flags as it travelled: a copy for the person, the
 	// person's own post, each by generation, and a person author.
 	{"peer_message_rooms", "person_to", "INTEGER NOT NULL DEFAULT 0"},

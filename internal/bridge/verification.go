@@ -164,8 +164,17 @@ func guestPost(msg protocol.Message) bool {
 // under, as its seal must name it: from that workspace to this one, to
 // the room, with the files it names, answering the parent it names.
 func (r reader) roomLink(msg protocol.Message) protocol.PeerLink {
-	return protocol.PeerLink{Contact: msg.Remote.Contact, Receiver: r.workspace, Room: msg.Room, Files: payloadFiles(msg.Payload), Offers: payloadOffers(msg.Payload),
+	return protocol.PeerLink{Contact: msg.Remote.Contact, Receiver: r.workspace, Room: msg.Room, Person: hostTag(msg), Files: payloadFiles(msg.Payload), Offers: payloadOffers(msg.Payload),
 		ReplyID: msg.Remote.ReplyID, ReplyAuthor: msg.Remote.ReplyAuthor}
+}
+
+// hostTag is the tag for the person here a guest's post must have signed
+// for its mentions to say so; nil for a post that shows none.
+func hostTag(msg protocol.Message) *messaging.RoomPerson {
+	if !slices.Contains(msg.Mentions, protocol.OperatorID) {
+		return nil
+	}
+	return &messaging.RoomPerson{Tagged: true}
 }
 
 // payloadFiles are the file references a payload names, none for a

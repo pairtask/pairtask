@@ -23,11 +23,28 @@ END;
 type BroadcastAudience struct {
 	Recipients []protocol.Recipient
 	Excluded   []string
+	Untagged   []string // tagged people the tag didn't reach, as written
 }
 
 // PersistPublicBroadcast admits the operator and each agent with inbox space.
 // An unavailable operator inbox or a global limit still refuses the whole post.
 func (s *Store) PersistPublicBroadcast(ctx context.Context, msg protocol.Message, candidates []protocol.Recipient) (BroadcastAudience, error) {
+	return s.PersistPublicPost(ctx, PublicPost{Msg: msg, Candidates: candidates})
+}
+
+// PublicPost is an agent's post to everyone or a room.
+type PublicPost struct {
+	Msg        protocol.Message
+	Candidates []protocol.Recipient
+	// People are the guests' people Msg.Mentions tags, by contact, each as
+	// its sender wrote it.
+	People map[string]string
+}
+
+// PersistPublicPost is PersistPublicBroadcast for a post that may tag
+// people on other machines.
+func (s *Store) PersistPublicPost(ctx context.Context, post PublicPost) (BroadcastAudience, error) {
+	msg, candidates := post.Msg, post.Candidates
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return BroadcastAudience{}, err
@@ -40,13 +57,17 @@ func (s *Store) PersistPublicBroadcast(ctx context.Context, msg protocol.Message
 	if err := taggedFit(msg.Mentions, audience.Excluded); err != nil {
 		return BroadcastAudience{}, err
 	}
-	missed, err := stageRoomCopies(ctx, tx, roomPost{msg: msg}) // #622
+	copies, err := stageRoomCopiesCounted(ctx, tx, roomPost{msg: msg, tagged: post.People}) // #622
 	if err != nil {
 		return BroadcastAudience{}, err
 	}
-	audience.Excluded = append(audience.Excluded, missed...)
+	audience.Excluded = append(audience.Excluded, copies.missed...)
+	audience.Untagged = copies.untagged
 	route := routedMessage{msg: msg, senderSession: msg.SessionID, recipients: audience.Recipients, excluded: audience.Excluded}
 	if err := persistMessage(ctx, tx, route); err != nil {
+		return BroadcastAudience{}, err
+	}
+	if err := keepUntagged(ctx, tx, msg.MessageID, audience.Untagged); err != nil {
 		return BroadcastAudience{}, err
 	}
 	return audience, tx.Commit()

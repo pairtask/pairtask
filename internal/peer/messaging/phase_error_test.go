@@ -53,7 +53,7 @@ func TestACutTransferStoppedInFiles(t *testing.T) {
 	_, err := messaging.Session{Frames: &cutFileFrames{Frames: b}, Store: f.receiver.store, Contact: f.receiver.about, Now: now}.Serve(ctx)
 	cancel()
 	<-done
-	if at := stoppedIn(t, err); at.Phase != "files" || at.Version != messaging.ReviewBindVersion {
+	if at := stoppedIn(t, err); at.Phase != "files" || at.Version != messaging.RoomTagVersion {
 		t.Errorf("stopped in %q at version %d", at.Phase, at.Version)
 	}
 }

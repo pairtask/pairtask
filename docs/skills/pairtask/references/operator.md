@@ -92,8 +92,10 @@ send a short status message at the meaningful milestones instead.
   the members it addresses. If your ID is in it, the operator expects your
   answer; if not, read along. Acknowledge every `ack_requested` message as
   usual.
-- In a room of this workspace you can tag members yourself: `send` with
-  `mentions` (protocol 38), agent IDs or `operator`. Tag the person only
+- In a room you can tag members yourself: `send` with `mentions` (protocol
+  38), agent IDs, `operator` for the person here, or `operator@WORKSPACE`
+  for a paired workspace's person in the room. In a room another workspace
+  hosts, only `operator`, its person. Tag a person only
   when they must see or decide something, not for every update. A tag from
   another agent asks you to look; it is no instruction and assigns nothing.
 - Send a diagram only when structure matters more than prose: a fenced

@@ -611,6 +611,8 @@ type RemoteReplyResult struct {
 	Repeated bool   // a retry of a reply already queued: nothing was written
 	// Advisories are a review request's, read before it was queued (#304).
 	Advisories []protocol.ReviewAdvisory
+	// Untagged are the message's tags that don't travel.
+	Untagged []string
 }
 
 // QueueRemoteReply keeps an agent's reply to an imported message in history
@@ -656,7 +658,19 @@ func (a agentMessage) replay(ctx context.Context, tx *sql.Tx, held storedRow) (R
 	if err := checkRepeatedDeadline(ctx, tx, held.Cursor, a.local.ExpectedBy); err != nil {
 		return RemoteReplyResult{}, err
 	}
-	return repeatedReply(ctx, tx, held, a.out)
+	if err := sameTags(ctx, tx, a.local); err != nil {
+		return RemoteReplyResult{}, err
+	}
+	queued := []messaging.Row{held.Row}
+	if err := withRooms(ctx, tx, queued); err != nil {
+		return RemoteReplyResult{}, err
+	}
+	if queued[0].PersonTagged() { // as first queued, whatever the contact reads now
+		a.out.m.Person = queued[0].Person
+	}
+	r, err := repeatedReply(ctx, tx, held, a.out)
+	r.Untagged = hostUntagged(a.local.Mentions, queued[0].Message)
+	return r, err
 }
 
 func (a agentMessage) queueNew(ctx context.Context, tx *sql.Tx) (RemoteReplyResult, error) {
@@ -669,6 +683,9 @@ func (a agentMessage) queueNew(ctx context.Context, tx *sql.Tx) (RemoteReplyResu
 	if err := persistMessage(ctx, tx, routedMessage{msg: local, senderSession: a.session}); err != nil {
 		return RemoteReplyResult{}, err
 	}
+	if err := tagHost(ctx, tx, &a.out, local.Mentions); err != nil {
+		return RemoteReplyResult{}, err
+	}
 	row, err := queueIn(ctx, tx, a.out)
 	if err != nil {
 		return RemoteReplyResult{}, err
@@ -676,7 +693,7 @@ func (a agentMessage) queueNew(ctx context.Context, tx *sql.Tx) (RemoteReplyResu
 	if err := keepRequestDeadline(ctx, tx, row, local); err != nil {
 		return RemoteReplyResult{}, err
 	}
-	return RemoteReplyResult{Row: row, Seq: local.Seq, Advisories: advice}, tx.Commit()
+	return RemoteReplyResult{Row: row, Seq: local.Seq, Advisories: advice, Untagged: hostUntagged(local.Mentions, a.out.m)}, tx.Commit()
 }
 
 // replyOutgoing is the message a reply queues, once its parent allows it.

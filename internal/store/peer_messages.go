@@ -556,6 +556,9 @@ func (p *PeerMessages) Offer(ctx context.Context, contact string, now time.Time,
 		if err := endUncarriedCopies(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
 			return err
 		}
+		if err := p.untagOrEnd(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
+			return err
+		}
 		rows, err := queryRows(ctx, tx, `WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+`
     AND direction = 'out' AND state = 'queued' AND `+carried+` ORDER BY n`, contact)
 		if err != nil {

@@ -18,7 +18,7 @@ type SendRequest struct {
 	NonDurable bool   `json:"non_durable,omitempty" jsonschema:"Explicitly use legacy delivery without replay; default false requires protocol version 3 and durable-capable recipients"`
 	Room       string `json:"room,omitempty" jsonschema:"With to *, a room you joined: only its members and the operator see it; omit for the Square (everyone). A reply without room stays in its parent's room. With workspace and no to, a room of that workspace you were added to"`
 	// Mentions are names, never read out of the text.
-	Mentions  []string `json:"mentions,omitempty" jsonschema:"With to * and a room of this workspace: up to 16 members whose attention the post needs, agent IDs in the room and operator for the person here. It asks them to look and assigns nothing. Tag a person only when they must see or decide something. An @name in the text tags nobody (protocol version 38)"`
+	Mentions  []string `json:"mentions,omitempty" jsonschema:"With a post to a room: who should look at it. In a room of this workspace up to 16 of its members: agent IDs, operator for the person here, operator@WORKSPACE for the person of a paired workspace in the room. In a room of a paired workspace (workspace and room) only operator, its person. It asks them to look and assigns nothing. Tag a person only when they must see or decide something. An @name in the text tags nobody. untagged in the result names people whose machine shows no tags yet; they still get the post (protocol version 38)"`
 	Workspace string   `json:"workspace,omitempty" jsonschema:"A paired workspace you may write to, by name or key from the workspaces tool: to is then one of its agents, or operator for its operator (protocol version 13)"`
 	// Files travel as stated: nothing here opens a path or computes a digest.
 	Files []protocol.FileRef `json:"files,omitempty" jsonschema:"With workspace only: up to 8 files this message refers to, each by a label, its size and its SHA-256 as you state them. Nothing is transferred or checked; the reader compares them with a file it gets another way (protocol version 31)"`
@@ -49,8 +49,8 @@ func (r SendRequest) check() error {
 		return errors.New("to is required, except with workspace and room, or workspace and in_reply_to")
 	case len(r.MessageID) > 128 || len(r.InReplyTo) > 128:
 		return errors.New("message_id and in_reply_to must be at most 128 bytes")
-	case len(r.Mentions) > 0 && (r.To != protocol.Broadcast || r.Workspace != ""):
-		return errors.New("mentions go with to * and a room of this workspace")
+	case len(r.Mentions) > 0 && r.To != protocol.Broadcast && !r.remoteWithoutTo():
+		return errors.New("mentions go with a post to a room: to * and room, or workspace and room")
 	case !r.validDeadlineScope():
 		return errors.New("expected_by requires a durable paired request to one agent there or its operator: set workspace and to")
 	}

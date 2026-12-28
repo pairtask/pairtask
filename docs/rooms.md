@@ -108,7 +108,8 @@ the host. Messages stay with the workspaces.
   overall. Check `excluded` and guest notices for missed deliveries. A
   full return queue can prevent the notice.
 - Peer versions add guest agents (15), leaving (17), people (18,
-  `room_people`), early room listings (19) and signed relay (22).
+  `room_people`), early room listings (19), signed relay (22) and tags
+  for people (24).
   Older hosts can first appear after a post.
 - `/rooms` replaces `/room`. Use `groups`, `offer` and `unoffer` under
   `/rooms` instead of `/groups`, `/host` and `/unhost`. The old request

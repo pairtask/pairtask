@@ -216,9 +216,6 @@ func (h *Hub) routeRemote(ctx context.Context, clients map[string]*Client, in In
 	if !remote {
 		return false
 	}
-	if rerr == nil && len(in.Msg.Mentions) > 0 {
-		rerr = errTagsNeedRoom // a reply to a paired workspace's message leaves here
-	}
 	if rerr == nil {
 		rerr = h.sendRemote(ctx, clients, in, route)
 	}
@@ -370,7 +367,7 @@ func (h *Hub) sendRemote(ctx context.Context, clients map[string]*Client, in Inb
 	if out.AckRequested {
 		h.enqueue(clients, in.From, protocol.Message{Type: protocol.TypeAck, MessageID: out.MessageID, Stage: protocol.StageAccepted,
 			Seq: out.Seq, Durable: out.Durable, Repeated: out.Repeated, ReviewAdvisories: result.Advisories, ContactHeld: h.heldFor(ctx, route.contact),
-			RoomUnlisted: h.roomUnlisted(ctx, in.From.ID, result.Row)})
+			RoomUnlisted: h.roomUnlisted(ctx, in.From.ID, result.Row), Untagged: result.Untagged})
 	}
 	h.SyncMessages(route.contact)
 	h.MessagesChanged(route.contact)
@@ -420,6 +417,7 @@ var remoteReplyErrors = []struct {
 	{store.ErrRefsUnsupported, protocol.ErrRefsUnsupported, refsUnsupportedDetail},
 	{messaging.ErrConflict, protocol.ErrDuplicateMessage, "message ID already used for another message to that workspace"},
 	{store.ErrDuplicateMessage, protocol.ErrDuplicateMessage, store.ErrDuplicateMessage.Error()},
+	{store.ErrTagWithoutRoom, protocol.ErrInvalidMention, "mentions go with a post to a room"},
 	{store.ErrNotSupersedable, protocol.ErrNotSupersedable, store.ErrNotSupersedable.Error()},
 }
 

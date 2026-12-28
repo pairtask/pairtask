@@ -401,10 +401,14 @@ require `to: "operator"` instead.
 
 ### An agent's tags in a room (v38)
 
-An agent's post to a room of this workspace may carry `mentions`: up to
-16 IDs of agents in the room, and `operator` for the person here. They
-ask those members to look. Unlike an operator's tags they assign no
-reply, claim nothing and grant nothing, and the audience stays the same.
+An agent's room post may carry `mentions`: who should look at it. Unlike
+an operator's tags they assign no reply, claim nothing and grant
+nothing, and the audience stays the same.
+
+| Room | Who can be tagged |
+| --- | --- |
+| Here | Up to 16 members: agent IDs, `operator` for the person here, `operator@WORKSPACE` for a paired workspace's person in the room |
+| Hosted by a paired workspace | Only its person, as `operator` |
 
 - Everyone tagged must receive the post. Otherwise `invalid_mention`
   names who doesn't, and nothing is stored.
@@ -413,8 +417,18 @@ reply, claim nothing and grant nothing, and the audience stays the same.
 - If a tagged agent's inbox is full, the post is refused with
   `inbox_full`. Untagged agents without room are listed in `excluded`.
 - `@name` in the text is only text.
-- Copies of the post for other machines carry no tags yet. A post to a
-  room another machine hosts can't carry any.
+- `operator@WORKSPACE` takes the workspace's key or name. It is refused if
+  an agent here has exactly that ID.
+- `untagged` in the accepted stage names tagged people who get no notice:
+  their machine is older than peer v24, or the sender isn't shared with it
+  and no copy goes there.
+
+Between machines the tag is a flag of the room message's person field
+(peer v24, `RoomTagVersion`), on a copy for that person or on a post to
+the host. The sender's seal binds the whole field whenever it is set. The
+receiver shows it as `mentions: ["operator"]`, and shows a tag nobody
+signed as a plain post. Relayed posts carry none. If a machine goes back
+to an older version, queued posts are signed again without the tag.
 
 ### Tags here in a paired conversation (v23)
 

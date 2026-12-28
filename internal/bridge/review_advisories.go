@@ -69,10 +69,10 @@ func (c *Client) unwatchAccepted(id string) {
 	c.mu.Unlock()
 }
 
-// seeAccepted copies an accepted stage or definite capacity refusal to
+// seeAccepted copies an accepted stage or a definite refusal to
 // whoever watches for it; the frame goes on to the inbox regardless.
 func (c *Client) seeAccepted(msg protocol.Message) {
-	if !acceptedStage(msg) && !capacityRefusal(msg) {
+	if !acceptedStage(msg) && !sendRefusal(msg) {
 		return
 	}
 	c.mu.Lock()
@@ -93,11 +93,11 @@ func acceptedStage(msg protocol.Message) bool {
 
 // A routing admission refusal has no recipient session. A later delivery
 // failure (such as recipient_disconnected) is not a send rejection.
-func capacityRefusal(msg protocol.Message) bool {
-	if msg.Type != protocol.TypeError {
+func sendRefusal(msg protocol.Message) bool {
+	if msg.Type != protocol.TypeError || msg.AgentID != "" {
 		return false
 	}
-	return msg.Code == protocol.ErrInboxFull && msg.AgentID == ""
+	return msg.Code == protocol.ErrInboxFull || msg.Code == protocol.ErrInvalidMention
 }
 
 // replyWatch watches operator-facing admission, or a reply's peer copy

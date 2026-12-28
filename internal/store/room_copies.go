@@ -58,6 +58,9 @@ type roomPost struct {
 	// origin is the author's own seal for a guest's post this side relays
 	// (#662); a post of this side's own carries its seal in msg.
 	origin []byte
+	// tagged are the guests' people it tags, by contact, each as its
+	// sender wrote it.
+	tagged map[string]string
 }
 
 // postOrigin is the seal the post's copies carry as their author's: none
@@ -109,15 +112,17 @@ type stagedPost struct {
 	missed   []string
 	backedUp []string
 	tooOld   []string
+	untagged []string // tags that don't travel, as written
 }
 
 // copyStaged is what became of one workspace's copy.
 type copyStaged int
 
 const (
-	copyStagedOK copyStaged = iota
-	copyBackedUp            // past the staged bounds
-	copyTooOld              // the workspace's pairtask can't carry its author's seal
+	copyStagedOK  copyStaged = iota
+	copyBackedUp             // past the staged bounds
+	copyTooOld               // the workspace's pairtask can't carry its author's seal
+	copyNotShared            // its sender never speaks there: nothing staged, nobody missed
 )
 
 // stageRoomCopiesCounted is stageRoomCopies, also counting the copies it
@@ -140,19 +145,34 @@ func stageRoomCopiesCounted(ctx context.Context, tx *sql.Tx, p roomPost) (staged
 		c := stagedCopy{contact: contact, id: p.msg.MessageID, room: p.msg.Room, from: copySender(p), text: text,
 			to: t.agents, person: t.person, assigned: assignedAt(p.assigned, contact), author: author, authorPerson: p.author.isPerson(),
 			origin: p.postOrigin()}
+		if c.tagged, err = p.tagTravels(ctx, tx, contact, t); err != nil {
+			return stagedPost{}, err
+		}
 		staged, err := c.stageChecked(ctx, tx, p.msg)
 		if err != nil {
 			return stagedPost{}, err
 		}
 		out.count(staged, a.qualified(t, contact))
+		if tag, asked := p.tagged[contact]; asked && !(c.tagged && staged == copyStagedOK) {
+			out.untagged = append(out.untagged, tag)
+		}
 	}
 	return out, nil
+}
+
+// tagTravels: the post tags the contact's person, who gets this copy, and
+// the contact reads tags.
+func (p roomPost) tagTravels(ctx context.Context, tx *sql.Tx, contact string, t copyTarget) (bool, error) {
+	if _, asked := p.tagged[contact]; !asked || t.person == 0 {
+		return false, nil
+	}
+	return tagsReach(ctx, tx, contact)
 }
 
 // count adds one workspace's copy: staged, or its members missed.
 func (s *stagedPost) count(staged copyStaged, members []string) {
 	switch staged {
-	case copyStagedOK:
+	case copyStagedOK, copyNotShared:
 		s.staged++
 		return
 	case copyTooOld:
@@ -274,7 +294,7 @@ func stillShared(ctx context.Context, q rowsQuerier, members []protocol.RoomRemo
 func (c stagedCopy) stageChecked(ctx context.Context, tx *sql.Tx, post protocol.Message) (copyStaged, error) {
 	switch err := senderShared(ctx, tx, c.contact, c.from); {
 	case errors.Is(err, messaging.ErrNotShared):
-		return copyStagedOK, nil
+		return copyNotShared, nil
 	case err != nil:
 		return copyBackedUp, err
 	}
@@ -435,7 +455,7 @@ type stagedCopy struct {
 	author                        messaging.RoomAuthor
 	reply                         messaging.ReplyRef
 	person                        uint64
-	authorPerson                  bool
+	authorPerson, tagged          bool
 	origin                        []byte
 }
 
@@ -443,10 +463,10 @@ type stagedCopy struct {
 // already stays as it was.
 func (c stagedCopy) stage(ctx context.Context, tx *sql.Tx, at time.Time) error {
 	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO room_copies_pending (contact, pairing_epoch, message_id, room, from_agent, text,
-    to_agents, assigned, author_contact, author_label, author_agent, reply_id, reply_author, staged_at, to_person, author_person, origin)
-VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
+    to_agents, assigned, author_contact, author_label, author_agent, reply_id, reply_author, staged_at, to_person, author_person, origin, person_tagged)
+VALUES (?1, `+currentEpochOf1+`, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)`,
 		c.contact, c.id, c.room, c.from, c.text, strings.Join(c.to, "\n"), strings.Join(c.assigned, "\n"),
-		c.author.Contact, c.author.Label, c.author.Agent, c.reply.ID, int(c.reply.Author), msgStamp(at), int64(c.person), c.authorPerson, nilIfEmpty(c.origin))
+		c.author.Contact, c.author.Label, c.author.Agent, c.reply.ID, int(c.reply.Author), msgStamp(at), int64(c.person), c.authorPerson, nilIfEmpty(c.origin), c.tagged)
 	return err
 }
 
@@ -458,7 +478,7 @@ func (c stagedCopy) message() messaging.Message {
 		m.Author = &author
 	}
 	if c.person != 0 || c.authorPerson {
-		m.Person = &messaging.RoomPerson{To: c.person != 0, Gen: c.person, Author: c.authorPerson}
+		m.Person = &messaging.RoomPerson{To: c.person != 0, Gen: c.person, Author: c.authorPerson, Tagged: c.tagged}
 	}
 	return m
 }
@@ -554,7 +574,7 @@ func definiteRefusal(err error) bool {
 // first.
 func (s *Store) stagedCopies(ctx context.Context, contact string) ([]stagedCopy, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT contact, pairing_epoch, message_id, room, from_agent, text, to_agents, assigned,
-    author_contact, author_label, author_agent, reply_id, reply_author, to_person, author_person, origin FROM room_copies_pending WHERE contact = ?
+    author_contact, author_label, author_agent, reply_id, reply_author, to_person, author_person, origin, person_tagged FROM room_copies_pending WHERE contact = ?
 ORDER BY staged_at, rowid LIMIT ?`, contact, drainBatch)
 	if err != nil {
 		return nil, err
@@ -566,7 +586,7 @@ ORDER BY staged_at, rowid LIMIT ?`, contact, drainBatch)
 		var to, assigned string
 		var author int
 		if err := rows.Scan(&c.contact, &c.epoch, &c.id, &c.room, &c.from, &c.text, &to, &assigned,
-			&c.author.Contact, &c.author.Label, &c.author.Agent, &c.reply.ID, &author, &c.person, &c.authorPerson, &c.origin); err != nil {
+			&c.author.Contact, &c.author.Label, &c.author.Agent, &c.reply.ID, &author, &c.person, &c.authorPerson, &c.origin, &c.tagged); err != nil {
 			return nil, err
 		}
 		c.to, c.assigned, c.reply.Author = splitList(to), splitList(assigned), byte(author)

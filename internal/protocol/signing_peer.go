@@ -53,7 +53,8 @@ type PeerLink struct {
 	// seal binds exactly these, in this order, or none.
 	Offers []messaging.Offer
 	// Person is what of a room copy is a person's (#643); a relay's seal
-	// binds it with the room (#662). Agents' own seals leave it out.
+	// binds it with the room (#662). Agents' own seals leave it out unless
+	// it tags the receiving person (TagSigned).
 	Person *messaging.RoomPerson
 	// Origin is the author's own seal a relayed copy carries (#662): a
 	// relay's seal binds exactly these bytes, or none.
@@ -61,6 +62,16 @@ type PeerLink struct {
 	// Review is the review request the message is (#682): a seal binds it
 	// by its digest, or there is none.
 	Review *messaging.ReviewAsk
+}
+
+// TagSigned is the part of a room message's person that its own sender
+// signs (peer v24): all of it when it tags the receiving person, so nobody
+// on the way can add or drop the tag, else none, as before tags.
+func TagSigned(p *messaging.RoomPerson) *messaging.RoomPerson {
+	if p == nil || !p.Tagged {
+		return nil
+	}
+	return p
 }
 
 // ReviewRecipientPrefix starts the entry that names a review request among

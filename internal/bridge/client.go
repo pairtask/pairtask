@@ -268,6 +268,7 @@ type SendResult struct {
 	// Operator-facing sends report the broker's admission, not delivery.
 	BrokerOutcome     string   `json:"broker_outcome,omitempty"` // accepted, rejected, unconfirmed
 	Excluded          []string `json:"excluded,omitempty"`       // saturated agents excluded from a public audience
+	Untagged          []string `json:"untagged,omitempty"`       // tagged people who get the post without a notice (v38)
 	BrokerErrorCode   string   `json:"broker_error_code,omitempty"`
 	BrokerErrorDetail string   `json:"broker_error_detail,omitempty"`
 	// A review request's advice (#304): the broker's, from what it knows of
@@ -352,11 +353,11 @@ func (c *Client) SendMessage(ctx context.Context, request SendRequest) (SendResu
 // applySendAnswer preserves the receipt in the inbox and distinguishes
 // broker admission from a recipient's acknowledgement.
 func (out *SendResult) applySendAnswer(frame protocol.Message, report bool) {
-	out.PeerDelivery, out.Held = frame.PeerDelivery, frame.ContactHeld
+	out.PeerDelivery, out.Held, out.Untagged = frame.PeerDelivery, frame.ContactHeld, frame.Untagged
 	if frame.RoomUnlisted {
 		out.RoomAdvisory = roomUnlistedAdvice
 	}
-	if !report {
+	if !report && frame.Code != protocol.ErrInvalidMention {
 		return
 	}
 	switch frame.Type {
