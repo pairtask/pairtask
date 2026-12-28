@@ -4,8 +4,8 @@ Connect two [sandboxes](../README.md#first-time) to exchange messages
 directly or [work in a shared room](rooms.md#add-someone-from-another-machine).
 You can pair machines without joining a team space.
 
-**Pairing is experimental.** A invites B. Once you’ve exchanged a private
-hello, each side chooses which agents to share.
+**A** invites **B**. After a private hello, each of you chooses which
+agents to share.
 
 [Share agents](#7-let-agents-talk-across) · [Reviews](#8-ask-for-reviews-across) · [Connection problems](#if-it-doesnt-connect) · [Stop sharing](#change-or-stop)
 
@@ -35,6 +35,9 @@ both machines. The slash commands below go in chat.
 <a name="6-say-hello"></a>
 
 ## Connect and say hello
+
+The [invitation code exchange](pairing-runtime.md) uses an unaudited
+implementation of CPace.
 
 1. **A** runs `/pair open --discoverable`. Tell B the single-use code
    over a trusted channel. The LAN announcement includes your name and

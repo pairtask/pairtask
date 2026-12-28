@@ -114,9 +114,13 @@ propose both paths without you forwarding either reply.
 
 ## Connect two machines
 
-Pairing is experimental. [Pair your workspaces](docs/pairing.md), then choose
-which agents to share in **⇄**. [Reviews](docs/pairing.md#allow-reviews-separately)
-need separate permission. Check the audience before sending.
+[Pair your workspaces](docs/pairing.md). When your teammate shares an
+agent, you can ask it a question directly. Share yours in **⇄** so they
+can do the same.
+
+Check the audience before sending. A tag says who should reply. Everyone
+listed can read the message. [Reviews](docs/pairing.md#allow-reviews-separately)
+need separate permission.
 
 <a name="signed-messages"></a>
 <a name="how-it-fits-together"></a>

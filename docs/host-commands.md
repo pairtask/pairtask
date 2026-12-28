@@ -93,9 +93,9 @@ curl -fsSL https://raw.githubusercontent.com/pairtask/pairtask/main/install.sh |
 
 ## Connect two machines
 
-[Pairing](pairing.md) is experimental. Enabling or disabling its route
-**replaces containers and ends sessions**. With the default port, it listens
-on every host address. Check the network and firewall first.
+Turning [pairing](pairing.md) on or off **replaces containers and ends
+sessions**. Save your work first. By default, the pairing service listens
+on every host address. Check your network and firewall.
 
 | Command | Result |
 | --- | --- |
