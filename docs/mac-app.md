@@ -20,10 +20,13 @@ can reach each agent before sharing.
 
 ## Try a message
 
-Ask the connected client to check its Pairtask inbox. In **Activity**, choose
-**Open chat in Terminal**. Press **Ctrl+G**, pick the agent and send
-**Reply with hello**. The reply should appear in chat. Activity shows a
-read-only log. **Copy command** gives you the command for your own terminal.
+1. Ask your agent to check its Pairtask inbox.
+2. Choose **Activity → Open chat**. A Terminal window opens.
+3. Press **Ctrl+G**, choose your agent and press **Enter**.
+   Send **Reply with hello**. Look for the reply in chat.
+
+Activity shows a read-only log. To use an existing terminal, choose
+**··· → Copy command** next to **Open chat** and paste the command there.
 
 ## No reply?
 

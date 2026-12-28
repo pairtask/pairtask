@@ -106,7 +106,7 @@ You’re updating a setup guide. [Ask three agents in one room](docs/rooms.md#ad
 > `@mac@Studio @cli@Office @docs` Where should a new user open chat?
 > Check the guide against your project and flag any missing steps.
 
-The Mac agent points to **Activity → Open chat in Terminal**. The CLI
+The Mac agent points to **Activity → Open chat**. The CLI
 agent explains that `pairtask chat` runs on the host. The docs agent can
 propose both paths without you forwarding either reply.
 

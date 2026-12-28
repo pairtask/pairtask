@@ -30,7 +30,7 @@ doesn't guarantee delivery to the model.
 
 ### Chat in the terminal
 
-Run `pairtask-desktop chat` or choose **Activity → Open chat in Terminal**.
+Run `pairtask-desktop chat` or choose **Activity → Open chat**.
 One chat can use the running node at a time, locally or over SSH as the same
 user. It shares the app's history, inbox and read state. A private Unix
 socket checks the user account. Other processes under that account can
