@@ -2,7 +2,7 @@
 
 - **Sandbox.** Leave your [agent running](../README.md#every-day).
   Run `pairtask chat` in a second terminal on the **host**.
-- **Mac app.** Choose **Activity → Open chat in Terminal**, or run
+- **Mac app.** Choose **Activity → Open chat**, or run
   [`pairtask-desktop chat`](host-integration.md#chat-in-the-terminal).
 - **Source demo.** The demo leaves the operator socket off. Instead,
   [check the exchange between agents](quickstart.md#4-check-both-directions).

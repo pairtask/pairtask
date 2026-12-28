@@ -5,7 +5,7 @@
 Finish any sign-in or trust prompt. Then pick your setup.
 
 - **[Mac app](mac-app.md#no-reply)** — Check the client in **Agents**.
-  Reopen it and ask it to check its inbox. Use **Activity → Open chat in Terminal**.
+  Reopen it and ask it to check its inbox. Use **Activity → Open chat**.
 - **[Sandbox](host-commands.md)** — On the host, run `pairtask status`.
   If stopped, run `pairtask start`. Check `pairtask shell pairtask status` for `Broker: ready`.
 - **[Source demo](quickstart.md#4-check-both-directions)** — In the checkout, run
