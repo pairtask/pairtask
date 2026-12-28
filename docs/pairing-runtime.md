@@ -1,8 +1,10 @@
 # Pairing runtime reference
 
 For an invitation, use [Pair two machines](pairing.md). This page is for
-operators inspecting a broker, connector or interrupted pairing. Pairing
-uses an unaudited implementation of the CPace draft and remains experimental.
+operators inspecting a broker, connector or interrupted pairing.
+
+The invitation code exchange uses an experimental implementation of the
+CPace draft. This implementation has not been audited.
 
 ## Operator commands
 
