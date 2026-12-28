@@ -73,7 +73,7 @@ func (h *Hub) taggedPeople(ctx context.Context, msg protocol.Message, recipients
 	people := map[string]string{}
 	var missing []string
 	for _, tag := range msg.Mentions {
-		contact, rerr := h.guestPerson(ctx, msg.Room, tag)
+		contact, rerr := h.guestPerson(ctx, roomTag{msg.Room, tag})
 		here := slices.ContainsFunc(recipients, func(r protocol.Recipient) bool { return r.AgentID == tag })
 		switch {
 		case rerr != nil:
@@ -84,14 +84,17 @@ func (h *Hub) taggedPeople(ctx context.Context, msg protocol.Message, recipients
 			missing = append(missing, "@"+tag)
 		}
 	}
-	return people, notInRoom(msg.Room, missing)
+	return people, notInRoom(msg, missing)
 }
+
+// roomTag is a tag as written, in a post to room.
+type roomTag struct{ room, tag string }
 
 // guestPerson is the contact whose person a tag names as
 // operator@WORKSPACE, by key or name, and who is in the room; "" for a tag
 // that names none.
-func (h *Hub) guestPerson(ctx context.Context, room, tag string) (string, *routingError) {
-	workspace, ok := strings.CutPrefix(tag, protocol.OperatorID+"@")
+func (h *Hub) guestPerson(ctx context.Context, t roomTag) (string, *routingError) {
+	workspace, ok := strings.CutPrefix(t.tag, protocol.OperatorID+"@")
 	if !ok {
 		return "", nil
 	}
@@ -99,33 +102,33 @@ func (h *Hub) guestPerson(ctx context.Context, room, tag string) (string, *routi
 	if err != nil {
 		return "", nil
 	}
-	in, err := h.store.RoomHasPerson(ctx, room, contact)
+	in, err := h.store.RoomHasPerson(ctx, t.room, contact)
 	if err != nil {
 		return "", &routingError{protocol.ErrInternal, "rooms unavailable"}
 	}
 	if !in {
 		return "", nil
 	}
-	return contact, h.noSuchAgent(ctx, tag)
+	return contact, h.noSuchAgent(ctx, t)
 }
 
 // noSuchAgent refuses a tag for a guest's person that is also the whole ID
 // of an agent known here, connected or not: its sender could mean either.
-func (h *Hub) noSuchAgent(ctx context.Context, tag string) *routingError {
-	known, err := h.store.KnownDurableAgent(ctx, tag)
+func (h *Hub) noSuchAgent(ctx context.Context, t roomTag) *routingError {
+	known, err := h.store.KnownDurableAgent(ctx, t.tag)
 	if err != nil {
 		return &routingError{protocol.ErrInternal, "cannot tell whether an agent has that ID"}
 	}
 	if known {
-		return &routingError{protocol.ErrInvalidMention, "@" + tag + " is an agent here and a workspace's person: tag the person by the workspace's key"}
+		return &routingError{protocol.ErrInvalidMention, "@" + t.tag + " is an agent here and a workspace's person: tag the person by the workspace's key"}
 	}
 	return nil
 }
 
 // notInRoom refuses a post whose tags name someone it doesn't go to.
-func notInRoom(room string, missing []string) *routingError {
+func notInRoom(msg protocol.Message, missing []string) *routingError {
 	if len(missing) == 0 {
 		return nil
 	}
-	return &routingError{protocol.ErrInvalidMention, strings.Join(missing, ", ") + " can't be tagged: not in #" + room + ", or not connected; nothing was sent"}
+	return &routingError{protocol.ErrInvalidMention, strings.Join(missing, ", ") + " can't be tagged: not in #" + msg.Room + ", or not connected; nothing was sent"}
 }

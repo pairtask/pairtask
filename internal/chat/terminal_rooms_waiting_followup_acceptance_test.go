@@ -26,8 +26,17 @@ func TestHostedRoomMarksTheMatchingVisibleTag(t *testing.T) {
 	}
 	thread.rows[rowKey(visible)] = visible
 	msg, ok := m.seenNow()
-	if !ok || msg.ContactKey != homeKey || msg.Room != "studio" || msg.Seq != r.Through {
-		t.Fatalf("seen report used the wrong room or sequence: %+v, %v", msg, ok)
+	if !ok {
+		t.Fatal("the current tag was visible without a seen report")
+	}
+	type seenTag struct {
+		contact, room string
+		seq           uint64
+	}
+	got := seenTag{msg.ContactKey, msg.Room, msg.Seq}
+	want := seenTag{homeKey, "studio", r.Through}
+	if got != want {
+		t.Fatalf("seen report = %+v, want %+v", got, want)
 	}
 }
 

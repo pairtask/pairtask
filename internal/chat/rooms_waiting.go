@@ -128,55 +128,61 @@ func (m *Model) waitingElsewhere(k viewKey) []protocol.RoomWaiting {
 
 // markWaiting marks a room's row with what waits in it: at least its tags,
 // also those not loaded here yet, and "new" for a room the person was added
-// to.
+// to and doesn't have open.
 func (m *Model) markWaiting(it navItem) navItem {
 	if i := slices.IndexFunc(m.waiting.list, m.waitsIn(it.key)); i >= 0 {
 		r := m.waiting.list[i]
-		it.needs, it.added = max(it.needs, r.Tags), r.AddedAt != nil
+		it.needs, it.added = max(it.needs, r.Tags), r.AddedAt != nil && !it.view.Selected
 	}
 	return it
 }
 
-// waitingShown is how many rooms a card with several names.
+// waitingShown is how many rooms a card names.
 const waitingShown = 3
 
-// waitingCard is the one card of what waits elsewhere, nil for nothing.
+// waitingCard is the one card of what waits elsewhere, nil for nothing. A
+// room waits when a post there tags you; one you were only added to is
+// news, told below those.
 func (m *Model) waitingCard(k viewKey) []string {
 	rooms := m.waitingElsewhere(k)
-	if len(rooms) == 0 {
+	added := slices.DeleteFunc(slices.Clone(rooms), hasTags)
+	tagged := slices.DeleteFunc(rooms, func(r protocol.RoomWaiting) bool { return !hasTags(r) })
+	switch len(tagged) {
+	case 0:
+		return m.addedCard(added)
+	case 1:
+		return m.oneRoomCard(tagged[0], added)
+	}
+	lines := append(m.taggedRooms(tagged), newRoomsLine(added)...)
+	return m.frameCard(plural(len(tagged), "room")+" wait for you", lines, "Ctrl+G and the room's name")
+}
+
+func hasTags(r protocol.RoomWaiting) bool { return r.Tags > 0 }
+
+// addedCard is only news: rooms you were added to.
+func (m *Model) addedCard(added []protocol.RoomWaiting) []string {
+	switch len(added) {
+	case 0:
 		return nil
+	case 1:
+		name := safe(added[0].Room)
+		return m.frameCard("New room: # "+name, []string{m.addedLine(added[0])}, "Ctrl+G "+name)
 	}
-	if len(rooms) == 1 {
-		return m.oneRoomCard(rooms[0])
-	}
-	return m.manyRoomsCard(rooms)
+	return m.frameCard("You're in "+plural(len(added), "new room"), newRoomsLine(added), "Ctrl+G and the room's name")
 }
 
-func (m *Model) oneRoomCard(r protocol.RoomWaiting) []string {
-	name, footer := "# "+safe(r.Room), "Ctrl+G "+safe(r.Room)
-	if r.Tags == 0 {
-		return m.frameCard("New room: "+name, []string{m.addedLine(r)}, footer)
-	}
-	line := m.taggedLine(r)
+func (m *Model) oneRoomCard(r protocol.RoomWaiting, added []protocol.RoomWaiting) []string {
+	when := " since "
 	if r.Tags == 1 {
-		line += " at " + clockOrDay(*r.Since)
-	} else {
-		line += " since " + clockOrDay(*r.Since)
+		when = " at "
 	}
-	return m.frameCard(name+" waits for you", []string{line}, footer)
+	lines := append([]string{m.taggedLine(r) + when + clockOrDay(*r.Since)}, newRoomsLine(added)...)
+	return m.frameCard("# "+safe(r.Room)+" waits for you", lines, "Ctrl+G "+safe(r.Room))
 }
 
-// manyRoomsCard names the rooms with the most tags, then how many more,
-// and the new rooms on one line.
-func (m *Model) manyRoomsCard(rooms []protocol.RoomWaiting) []string {
-	var tagged, added []protocol.RoomWaiting
-	for _, r := range rooms {
-		if r.Tags > 0 {
-			tagged = append(tagged, r)
-		} else {
-			added = append(added, r)
-		}
-	}
+// taggedRooms are the rooms with the most tags, a line each, then how many
+// more there are and where to see them.
+func (m *Model) taggedRooms(tagged []protocol.RoomWaiting) []string {
 	slices.SortStableFunc(tagged, func(a, b protocol.RoomWaiting) int { return b.Tags - a.Tags })
 	shown := tagged[:min(len(tagged), waitingShown)]
 	width := 0
@@ -187,84 +193,91 @@ func (m *Model) manyRoomsCard(rooms []protocol.RoomWaiting) []string {
 	for _, r := range shown {
 		lines = append(lines, fmt.Sprintf("# %-*s  %s", width, safe(r.Room), m.taggedLine(r)))
 	}
+	where := " · Ctrl+G shows them"
+	if m.sidebarShown() {
+		where = ", marked ! in the list"
+	}
 	if more := len(tagged) - len(shown); more > 0 {
-		lines = append(lines, mutedStyle.Render(fmt.Sprintf("and %d more, marked ! in the list", more)))
+		lines = append(lines, mutedStyle.Render(fmt.Sprintf("and %d more", more)+where))
 	}
-	if len(added) > 0 {
-		lines = append(lines, mutedStyle.Render(newRoomsLine(added)))
-	}
-	title := plural(len(rooms), "room") + " wait for you"
-	if len(tagged) == 0 {
-		title = "You're in " + plural(len(rooms), "new room")
-	}
-	return m.frameCard(title, lines, "Ctrl+G and the room's name")
+	return lines
 }
 
-// newRoomsLine is "New rooms: # events, # hiring and 4 more".
-func newRoomsLine(rooms []protocol.RoomWaiting) string {
+// newRoomsLine is "New rooms: # events, # hiring, # legal and 4 more", as
+// the one line it takes; none for no rooms.
+func newRoomsLine(rooms []protocol.RoomWaiting) []string {
+	if len(rooms) == 0 {
+		return nil
+	}
 	var names []string
 	for _, r := range rooms[:min(len(rooms), waitingShown)] {
 		names = append(names, "# "+safe(r.Room))
 	}
-	head := "New rooms: "
+	line := "New rooms: "
 	if len(rooms) == 1 {
-		head = "New room: "
+		line = "New room: "
 	}
-	line := head + strings.Join(names, ", ")
+	line += strings.Join(names, ", ")
 	if more := len(rooms) - len(names); more > 0 {
 		line += fmt.Sprintf(" and %d more", more)
 	}
-	return line
+	return []string{mutedStyle.Render(line)}
 }
 
-// taggedLine is "claude-1 tagged you", with the number of posts over one.
+// taggedLine is "claude-1 tagged you", with the number of posts over one,
+// or "You're tagged in 3 posts" where nobody is known.
 func (m *Model) taggedLine(r protocol.RoomWaiting) string {
-	line := m.taggers(r.By) + " tagged you"
+	who := m.taggers(r.By)
+	if who == "" {
+		return "You're tagged in " + plural(r.Tags, "post")
+	}
+	line := who + " tagged you"
 	if r.Tags > 1 {
 		line += " in " + plural(r.Tags, "post")
 	}
 	return line
 }
 
-// taggers names who tagged: one, two, or the first and how many others.
+// taggers names who tagged: one, two, or the first and how many others; ""
+// for nobody known.
 func (m *Model) taggers(by []protocol.RoomTagger) string {
 	var names []string
 	for _, t := range by {
-		names = append(names, m.taggerName(t))
+		if name := m.taggerName(t); name != "" {
+			names = append(names, name)
+		}
 	}
-	switch len(names) {
-	case 0:
-		return "Someone here"
-	case 1:
-		return names[0]
-	case 2:
-		return names[0] + " and " + names[1]
+	if len(names) > 2 {
+		return fmt.Sprintf("%s and %d others", names[0], len(names)-1)
 	}
-	return fmt.Sprintf("%s and %d others", names[0], len(names)-1)
+	return strings.Join(names, " and ")
 }
 
 // taggerName is an agent of one's own by its ID, another person's as
 // "Morgan's claude-1" where the owner is known, and a machine's person by
-// their name, else the machine's.
+// their name, else the machine's. One's own posts never tag oneself.
 func (m *Model) taggerName(t protocol.RoomTagger) string {
-	owner := ""
-	if t.Contact != "" {
-		if p, ok := m.rosterPerson(t.Contact); ok {
-			owner = m.otherOwner(t.Contact, p.Name)
-		}
-	}
+	owner := m.taggerOwner(t.Contact)
 	switch {
 	case t.Agent != "" && owner != "":
 		return owner + "'s " + safe(t.Agent)
 	case t.Agent != "":
 		return safe(t.Agent)
-	case owner != "":
+	case owner != "" || t.Contact == "":
 		return owner
-	case t.Contact == "":
-		return "You"
 	}
 	c, _ := m.contact(t.Contact)
 	return safe(navMachineName(c))
+}
+
+// taggerOwner is the other person a machine belongs to, "" for this
+// workspace, one's own machine or an owner nobody told.
+func (m *Model) taggerOwner(contact string) string {
+	p, ok := m.rosterPerson(contact)
+	if contact == "" || !ok {
+		return ""
+	}
+	return m.otherOwner(contact, p.Name)
 }
 
 // addedLine is "You were added · 13:05 · on alex-mac". The host doesn't say
@@ -290,27 +303,43 @@ func clockOrDay(at time.Time) string {
 // waitingReminder is the footer's "!3 wait in # launch", when nothing waits
 // for an acknowledgment in the open room itself.
 func (m *Model) waitingReminder() string {
-	if m.conv.selected.isRoom() && m.ackCount() != "" {
+	tags, name := m.tagsElsewhere()
+	if tags == 0 || m.conv.selected.isRoom() && m.ackCount() != "" {
 		return ""
-	}
-	tags, rooms := 0, 0
-	name := ""
-	for _, r := range m.waitingElsewhere(m.conv.selected) {
-		if r.Tags > 0 {
-			tags, rooms, name = tags+r.Tags, rooms+1, "# "+safe(r.Room)
-		}
-	}
-	if rooms == 0 {
-		return ""
-	}
-	if rooms > 1 {
-		name = plural(rooms, "room")
 	}
 	verb := "wait"
 	if tags == 1 {
 		verb = "waits"
 	}
 	return bandWarn.Render(fmt.Sprintf("!%s %s in %s", thousands(tags), verb, name)) + bandMuted.Render(" · Ctrl+G go to")
+}
+
+// tagsElsewhere counts the tags outside the open conversation, and names
+// where: the one room, or how many.
+func (m *Model) tagsElsewhere() (tags int, where string) {
+	rooms := 0
+	for _, r := range m.waitingElsewhere(m.conv.selected) {
+		if hasTags(r) {
+			tags, rooms, where = tags+r.Tags, rooms+1, "# "+safe(r.Room)
+		}
+	}
+	if rooms > 1 {
+		where = plural(rooms, "room")
+	}
+	return tags, where
+}
+
+// hostedRoomStart is where you joined a room on another machine, above its
+// first post here; nothing while older posts aren't loaded.
+func (m *Model) hostedRoomStart(k viewKey, t *contactThread) []renderLine {
+	if !k.isHosted() || t.more {
+		return nil
+	}
+	head := m.hostedRoomHead(k)
+	if head == nil {
+		return nil
+	}
+	return append([]renderLine{{}}, plainRows(head)...)
 }
 
 // hostedRoomHead is the head of a room on another machine: that you're in
@@ -325,10 +354,9 @@ func (m *Model) hostedRoomHead(k viewKey) []string {
 		return nil
 	}
 	c, _ := m.contact(k.contact)
-	lines := []string{"You were added · " + clockOrDay(since)}
+	lines := []string{"You were added · " + clockOrDay(since) + mutedStyle.Render(" · on "+safe(navMachineName(c)))}
 	if agents := m.roomAgentsHere(k); len(agents) > 0 {
 		lines = append(lines, "Your agents in it: "+safe(strings.Join(agents, ", ")))
 	}
-	lines[len(lines)-1] += mutedStyle.Render(" · on " + safe(navMachineName(c)))
 	return m.frameCard("You're in # "+safe(k.room), lines, "/rooms leave "+safe(k.room))
 }

@@ -89,11 +89,7 @@ func (m *Model) messageTabLines(key viewKey) contactLayout {
 	}
 	thread := m.tabRows(key, t)
 	breaks := epochBreaks(thread)
-	if key.isHosted() && !t.more { // where you joined: before the room's first post here
-		if head := m.hostedRoomHead(key); head != nil {
-			l.lines = append(append(l.lines, renderLine{}), plainRows(head)...)
-		}
-	}
+	l.lines = m.hostedRoomStart(key, t)
 	var prev msgGroup
 	for i, v := range thread {
 		next := m.contactGroup(c, v)
@@ -101,9 +97,7 @@ func (m *Model) messageTabLines(key viewKey) contactLayout {
 			l.lines = append(l.lines, renderLine{}, renderLine{text: mutedStyle.Render("── " + epochLabel(v.PairingEpoch) + " ──")})
 			prev = msgGroup{} // a notice between brings the header back
 		}
-		if day := m.dayChange(prev, next, now); day != "" {
-			l.lines = append(l.lines, renderLine{}, renderLine{text: string(body) + mutedStyle.Render(day)})
-		}
+		l.lines = append(l.lines, dayRows(m.dayChange(prev, next, now))...)
 		l.lines = append(l.lines, renderLine{}) // a separator, which shows no message
 		from := len(l.lines)
 		l.lines = append(l.lines, withGutter(m.messageLinesGrouped(c, v, t, m.grouped(prev, next)), contactGutter(v))...)
@@ -118,6 +112,14 @@ func (m *Model) messageTabLines(key viewKey) contactLayout {
 		checkedAt: now, expiresAt: contactSignaturesExpire(thread, now), lines: slices.Clip(l.lines), spans: l.spans}
 	l.lines = m.withContactActions(key, l.lines)
 	return l
+}
+
+// dayRows is the day a message starts, above it; none for the same day.
+func dayRows(day string) []renderLine {
+	if day == "" {
+		return nil
+	}
+	return []renderLine{{}, {text: string(body) + mutedStyle.Render(day)}}
 }
 
 // withContactActions adds transient action cards without changing cached

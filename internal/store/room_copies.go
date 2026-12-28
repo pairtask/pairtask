@@ -145,28 +145,39 @@ func stageRoomCopiesCounted(ctx context.Context, tx *sql.Tx, p roomPost) (staged
 		c := stagedCopy{contact: contact, id: p.msg.MessageID, room: p.msg.Room, from: copySender(p), text: text,
 			to: t.agents, person: t.person, assigned: assignedAt(p.assigned, contact), author: author, authorPerson: p.author.isPerson(),
 			origin: p.postOrigin()}
-		if c.tagged, err = p.tagTravels(ctx, tx, contact, t); err != nil {
-			return stagedPost{}, err
-		}
-		staged, err := c.stageChecked(ctx, tx, p.msg)
+		staged, err := p.stageTagged(ctx, tx, &c)
 		if err != nil {
 			return stagedPost{}, err
 		}
 		out.count(staged, a.qualified(t, contact))
-		if tag, asked := p.tagged[contact]; asked && !(c.tagged && staged == copyStagedOK) {
-			out.untagged = append(out.untagged, tag)
-		}
+		out.countTag(p.tagged[contact], c.tagged && staged == copyStagedOK)
 	}
 	return out, nil
 }
 
+// stageTagged stages one workspace's copy, with the post's tag for its
+// person where that travels.
+func (p roomPost) stageTagged(ctx context.Context, tx *sql.Tx, c *stagedCopy) (staged copyStaged, err error) {
+	if c.tagged, err = p.tagTravels(ctx, tx, *c); err != nil {
+		return copyBackedUp, err
+	}
+	return c.stageChecked(ctx, tx, p.msg)
+}
+
+// countTag adds a tag, as written, that didn't travel; "" is no tag.
+func (s *stagedPost) countTag(tag string, travelled bool) {
+	if tag != "" && !travelled {
+		s.untagged = append(s.untagged, tag)
+	}
+}
+
 // tagTravels: the post tags the contact's person, who gets this copy, and
 // the contact reads tags.
-func (p roomPost) tagTravels(ctx context.Context, tx *sql.Tx, contact string, t copyTarget) (bool, error) {
-	if _, asked := p.tagged[contact]; !asked || t.person == 0 {
+func (p roomPost) tagTravels(ctx context.Context, tx *sql.Tx, c stagedCopy) (bool, error) {
+	if p.tagged[c.contact] == "" || c.person == 0 {
 		return false, nil
 	}
-	return tagsReach(ctx, tx, contact)
+	return tagsReach(ctx, tx, c.contact)
 }
 
 // count adds one workspace's copy: staged, or its members missed.

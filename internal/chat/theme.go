@@ -44,6 +44,8 @@ func applyTheme(p palette) {
 	inputPlaceholder = fg(p.muted)
 	codeStyle = lipgloss.NewStyle().Background(lipgloss.Color(p.code))
 	youStyle = fg(p.you).Bold(true)
+	cardEdge = fg(p.you)
+	cardTitle = fg(p.you).Bold(true)
 	errStyle = fg(p.red).Bold(true)
 	redStyle = fg(p.red)
 	needStyle = fg(p.gold).Bold(true)
@@ -82,6 +84,9 @@ func applyNavTheme(p palette) {
 var (
 	redStyle  = fg(darkPalette.red)
 	goldStyle = fg(darkPalette.gold)
+	// A card's frame and its title.
+	cardEdge  = fg(darkPalette.you)
+	cardTitle = fg(darkPalette.you).Bold(true)
 )
 
 // themeUpdate takes the terminal's reported background: a light one

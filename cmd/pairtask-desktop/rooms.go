@@ -197,16 +197,19 @@ func roomsResponse(m, resp protocol.Message) (roomsAnswer, error) {
 	if resp.Type != protocol.TypeOperatorRoomResult || resp.MessageID != m.MessageID {
 		return roomsAnswer{}, errors.New("missing or unexpected rooms response")
 	}
-	if m.RoomOp == protocol.RoomOpHostedRooms {
+	switch m.RoomOp {
+	case protocol.RoomOpHostedRooms:
 		return hostedAnswer(m, resp)
+	case protocol.RoomOpWaiting, protocol.RoomOpSeen:
+		if resp.RoomsWaiting != nil {
+			return roomsAnswer{Waiting: resp.RoomsWaiting}, nil
+		}
+	default:
+		if resp.RoomList != nil {
+			return roomsAnswer{Rooms: resp.RoomList}, nil
+		}
 	}
-	if resp.RoomsWaiting != nil {
-		return roomsAnswer{Waiting: resp.RoomsWaiting}, nil
-	}
-	if resp.RoomList == nil {
-		return roomsAnswer{}, errors.New("missing or unexpected rooms response")
-	}
-	return roomsAnswer{Rooms: resp.RoomList}, nil
+	return roomsAnswer{}, errors.New("missing or unexpected rooms response")
 }
 
 // hostedAnswer is the hosted rooms, for the machine asked about only.

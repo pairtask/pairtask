@@ -52,8 +52,11 @@ func TestARoomThatIsGoneIsSaidAndNotMade(t *testing.T) {
 		m := startedAt(s)
 		before := m.conv.selected
 		m.openStart(true)
-		if m.conv.selected != before || !strings.Contains(m.status, "#gone") || len(m.pending) != 0 {
-			t.Errorf("%+v: at %+v, status %q, %d requests", s, m.conv.selected, m.status, len(m.pending))
+		if m.conv.selected != before || len(m.pending) != 0 {
+			t.Errorf("%+v: at %+v, %d requests", s, m.conv.selected, len(m.pending))
+		}
+		if !strings.Contains(m.status, "#gone") {
+			t.Errorf("%+v: status %q", s, m.status)
 		}
 	}
 }

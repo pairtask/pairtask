@@ -30,7 +30,10 @@ func (s StartRoom) Check() error {
 // whether the paired machines were read.
 func (m *Model) openStart(contactsRead bool) {
 	s := m.opts.Start
-	if s.Room == "" || m.startOpened || s.Contact != "" && !contactsRead {
+	if s.Room == "" || m.startOpened {
+		return
+	}
+	if s.Contact != "" && !contactsRead {
 		return
 	}
 	m.startOpened = true

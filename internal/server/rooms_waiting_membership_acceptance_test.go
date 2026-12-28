@@ -15,7 +15,7 @@ func TestWaitingRoomsFollowTheCurrentPersonMembership(t *testing.T) {
 	author, _ := roomPeer(host.f.operatorFixture, "author", protocol.Version, room)
 	host.shareRemoteAgents(t, "author")
 	host.personRoomChange("add_person", room)
-	tagRoom(t, author, "unread-old-tag", room, "operator@"+host.key)
+	tagRoom(t, author, tagPost{"unread-old-tag", room, "operator@" + host.key})
 	guest.awaitPersonRoomCopy(room, "unread-old-tag")
 	waiting := oneWaits(t, waitingRooms(guest.f.operatorFixture, nil))
 	operatorEqual(t, "tag in the active membership", waiting.Tags, 1)

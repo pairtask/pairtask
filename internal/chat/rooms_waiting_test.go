@@ -42,12 +42,14 @@ func TestTheCardOfWhatWaits(t *testing.T) {
 		rooms []protocol.RoomWaiting
 		want  []string
 	}{
-		"nothing":   {nil, nil},
-		"one tag":   {[]protocol.RoomWaiting{tagsIn("launch", 1, "claude-1")}, []string{"┌ # launch waits for you", "│ claude-1 tagged you at 13:40", "└ Ctrl+G launch"}},
-		"more tags": {[]protocol.RoomWaiting{tagsIn("launch", 3, "claude-1", "codex")}, []string{"│ claude-1 and codex tagged you in 3 posts since 13:40"}},
-		"added":     {[]protocol.RoomWaiting{added}, []string{"┌ New room: # studio", "│ You were added · 13:40 · on "}},
+		"nothing":      {nil, nil},
+		"one tag":      {[]protocol.RoomWaiting{tagsIn("launch", 1, "claude-1")}, []string{"┌ # launch waits for you", "│ claude-1 tagged you at 13:40", "└ Ctrl+G launch"}},
+		"more tags":    {[]protocol.RoomWaiting{tagsIn("launch", 3, "claude-1", "codex")}, []string{"│ claude-1 and codex tagged you in 3 posts since 13:40"}},
+		"added":        {[]protocol.RoomWaiting{added}, []string{"┌ New room: # studio", "│ You were added · 13:40 · on "}},
+		"one and new":  {[]protocol.RoomWaiting{tagsIn("launch", 1, "codex"), added}, []string{"┌ # launch waits for you", "│ codex tagged you at 13:40", "│ New room: # studio", "└ Ctrl+G launch"}},
+		"nobody known": {[]protocol.RoomWaiting{tagsIn("launch", 3)}, []string{"│ You're tagged in 3 posts since 13:40"}},
 		"several": {[]protocol.RoomWaiting{tagsIn("ops", 1, "codex"), tagsIn("launch", 5, "claude-1", "codex", "worker"), tagsIn("docs", 2, "codex"), tagsIn("web", 1, "codex"), added},
-			[]string{"┌ 5 rooms wait for you", "│ # launch  claude-1 and 2 others tagged you in 5 posts", "│ # docs    codex tagged you in 2 posts", "│ and 1 more, marked ! in the list", "│ New room: # studio", "└ Ctrl+G and the room's name"}},
+			[]string{"┌ 4 rooms wait for you", "│ # launch  claude-1 and 2 others tagged you in 5 posts", "│ # docs    codex tagged you in 2 posts", "│ and 1 more · Ctrl+G shows them", "│ New room: # studio", "└ Ctrl+G and the room's name"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := plainLines(waitingFor(c.rooms...).waitingCard(allKey))
@@ -79,31 +81,48 @@ func TestTheOpenRoomDoesNotWaitElsewhere(t *testing.T) {
 	}
 }
 
-// A room is reported seen once it is open at its newest posts and the
-// tagging post is loaded, once for what was there.
-func TestAnOpenedRoomIsReportedSeenOnce(t *testing.T) {
+// openedAtTag is the model in room studio, whose newest tag is loaded.
+func openedAtTag(loaded bool) *Model {
 	r := tagsIn("studio", 1, "codex")
 	r.ThroughID = "tag"
 	m := waitingFor(r)
-	if _, ok := m.seenNow(); ok {
-		t.Fatal("reported before it was opened")
+	if loaded {
+		m.timeline.entries["tag"] = &entry{}
 	}
 	m.selectView(roomKey("studio"))
-	if msg, ok := m.seenNow(); ok {
-		t.Fatalf("reported before the post was loaded: %+v", msg)
+	return m
+}
+
+func TestARoomIsNotSeenBeforeItsTagIsInView(t *testing.T) {
+	if _, ok := waitingFor(tagsIn("studio", 1, "codex")).seenNow(); ok {
+		t.Error("reported before it was opened")
 	}
-	m.timeline.entries["tag"] = &entry{}
-	msg, ok := m.seenNow()
-	if !ok || msg.RoomOp != protocol.RoomOpSeen || msg.Room != "studio" || msg.Seq != 9 {
-		t.Fatalf("reports %+v, %v", msg, ok)
+	if msg, ok := openedAtTag(false).seenNow(); ok {
+		t.Errorf("reported before the post was loaded: %+v", msg)
 	}
+}
+
+func TestAnOpenedRoomSaysWhatWasSeen(t *testing.T) {
+	msg, ok := openedAtTag(true).seenNow()
+	if !ok {
+		t.Fatal("not reported")
+	}
+	got := []any{msg.RoomOp, msg.Room, msg.Seq}
+	if want := []any{protocol.RoomOpSeen, "studio", uint64(9)}; !slices.Equal(got, want) {
+		t.Fatalf("reports %v, want %v", got, want)
+	}
+}
+
+func TestWhatTheBrokerTookIsReportedOnce(t *testing.T) {
+	m := openedAtTag(true)
+	m.seenNow()
 	m.waitingResult(pendingRequest{}, protocol.Message{RoomsWaiting: &protocol.RoomsWaiting{Rooms: m.waiting.list}})
 	if _, again := m.seenNow(); again {
-		t.Fatal("reported twice")
+		t.Error("reported twice")
 	}
 	m.waiting.list[0].Through = 12
 	if _, later := m.seenNow(); !later {
-		t.Fatal("a later tag isn't reported")
+		t.Error("a later tag isn't reported")
 	}
 }
 

@@ -32,7 +32,7 @@ func (m *Model) titleBand() string {
 
 // elsewhere is the narrow top line's right side: what waits for your ack
 // outside the open conversation, else what is unread there, then Go to's
-// key.
+// key; the line's own command where the footer says all of that already.
 func (m *Model) elsewhere() string {
 	needs, unread := 0, 0
 	if !m.conv.selected.common() { // All shows every one already
@@ -41,6 +41,9 @@ func (m *Model) elsewhere() string {
 				needs, unread = needs+it.needs, unread+it.unread
 			}
 		}
+	}
+	if tags, _ := m.tagsElsewhere(); tags > 0 && needs <= tags && m.waitingReminder() != "" {
+		return "" // the footer counts them, with the same key
 	}
 	key := mutedStyle.Render("Ctrl+G go to")
 	switch {

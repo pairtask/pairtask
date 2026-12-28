@@ -57,14 +57,19 @@ func (m *Model) transcript() []renderLine {
 		lines = append(lines, m.entryLines(e, m.grouped(prev, next))...)
 		prev = next
 	}
-	for _, text := range m.cardLines(m.conv.selected) {
-		lines = append(lines, renderLine{text: text}) // what the operator just did, below the messages (#305)
-	}
-	if card := m.waitingCard(m.conv.selected); card != nil {
-		lines = append(append(lines, renderLine{}), plainRows(card)...)
-	}
+	lines = append(lines, m.transcriptCards()...)
 	if len(lines) > 0 && m.layout().transcript >= roomyTranscript {
 		lines = append(lines, renderLine{}) // a row between the last message and the composer (#673)
+	}
+	return lines
+}
+
+// transcriptCards are the cards below the messages: what the operator just
+// did (#305), then what waits elsewhere.
+func (m *Model) transcriptCards() []renderLine {
+	lines := plainRows(m.cardLines(m.conv.selected))
+	if card := m.waitingCard(m.conv.selected); card != nil {
+		lines = append(append(lines, renderLine{}), plainRows(card)...)
 	}
 	return lines
 }

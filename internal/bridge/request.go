@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"time"
@@ -49,12 +50,18 @@ func (r SendRequest) check() error {
 		return errors.New("to is required, except with workspace and room, or workspace and in_reply_to")
 	case len(r.MessageID) > 128 || len(r.InReplyTo) > 128:
 		return errors.New("message_id and in_reply_to must be at most 128 bytes")
-	case len(r.Mentions) > 0 && r.To != protocol.Broadcast && !r.remoteWithoutTo():
-		return errors.New("mentions go with a post to a room: to * and room, or workspace and room")
 	case !r.validDeadlineScope():
 		return errors.New("expected_by requires a durable paired request to one agent there or its operator: set workspace and to")
 	}
-	return r.checkFiles()
+	return cmp.Or(r.checkMentions(), r.checkFiles())
+}
+
+// checkMentions: they go with a room post, here or in a paired workspace.
+func (r SendRequest) checkMentions() error {
+	if len(r.Mentions) == 0 || r.To == protocol.Broadcast || r.remoteWithoutTo() {
+		return nil
+	}
+	return errors.New("mentions go with a post to a room: to * and room, or workspace and room")
 }
 
 // remoteWithoutTo: a message to a paired workspace that needs no

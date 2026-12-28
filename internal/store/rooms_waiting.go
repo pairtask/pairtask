@@ -95,30 +95,39 @@ func (w *roomsWaiting) readTags(ctx context.Context, tx *sql.Tx) error {
 	defer rows.Close()
 	for rows.Next() {
 		var k roomHere
-		var by protocol.RoomTagger
+		var t waitingTag
 		var stamped string
-		var seq uint64
-		var id string
-		if err := rows.Scan(&k.contact, &k.room, &stamped, &seq, &id, &by.Contact, &by.Agent); err != nil {
+		if err := rows.Scan(&k.contact, &k.room, &stamped, &t.seq, &t.id, &t.by.Contact, &t.by.Agent); err != nil {
 			return err
 		}
-		at, err := time.Parse(time.RFC3339Nano, stamped)
-		if err != nil {
+		if t.at, err = time.Parse(time.RFC3339Nano, stamped); err != nil {
 			return err
 		}
-		r := w.of(k)
-		r.Tags++
-		if seq > r.Through {
-			r.Through, r.ThroughID = seq, id
-		}
-		if r.Since == nil || at.Before(*r.Since) {
-			r.Since = &at
-		}
-		if len(r.By) < protocol.WaitingTaggers && !slices.Contains(r.By, by) {
-			r.By = append(r.By, by)
-		}
+		t.addTo(w.of(k))
 	}
 	return rows.Err()
+}
+
+// waitingTag is one post that tags the person.
+type waitingTag struct {
+	seq uint64
+	id  string
+	at  time.Time
+	by  protocol.RoomTagger
+}
+
+// addTo counts the tag in its room; tags come newest first.
+func (t waitingTag) addTo(r *protocol.RoomWaiting) {
+	r.Tags++
+	if t.seq > r.Through {
+		r.Through, r.ThroughID = t.seq, t.id
+	}
+	if r.Since == nil || t.at.Before(*r.Since) {
+		r.Since = &t.at
+	}
+	if len(r.By) < protocol.WaitingTaggers && !slices.Contains(r.By, t.by) {
+		r.By = append(r.By, t.by)
+	}
 }
 
 func (w *roomsWaiting) readAdded(ctx context.Context, tx *sql.Tx) error {

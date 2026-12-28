@@ -30,11 +30,14 @@ func oneWaits(t *testing.T, rooms []protocol.RoomWaiting) protocol.RoomWaiting {
 	return rooms[0]
 }
 
-// tagRoom has author tag target in a post to room.
-func tagRoom(t *testing.T, author *sessionProbe, id, room, target string) {
+// tagPost is a post that tags one member of its room.
+type tagPost struct{ id, room, target string }
+
+// tagRoom has author send p.
+func tagRoom(t *testing.T, author *sessionProbe, p tagPost) {
 	t.Helper()
-	post := roomScope(id, room)
-	post["mentions"] = []string{target}
+	post := roomScope(p.id, p.room)
+	post["mentions"] = []string{p.target}
 	out := roomSend(author, post)
 	operatorEqual(t, "post accepted: "+sessionJSON(out), out.text("stage"), protocol.StageAccepted)
 }
@@ -44,8 +47,8 @@ func TestARoomHereWaitsUntilItsTagsAreAcknowledged(t *testing.T) {
 	author, _ := roomPeer(f, "alpha-one", protocol.Version)
 	roomSend(author, roomScope("plain", "alpha"))
 	operatorEqual(t, "a plain post waits for nobody", len(waitingRooms(f, nil)), 0)
-	tagRoom(t, author, "first", "alpha", protocol.OperatorID)
-	tagRoom(t, author, "second", "alpha", protocol.OperatorID)
+	tagRoom(t, author, tagPost{"first", "alpha", protocol.OperatorID})
+	tagRoom(t, author, tagPost{"second", "alpha", protocol.OperatorID})
 	r := oneWaits(t, waitingRooms(f, nil))
 	operatorEqual(t, "the room", r.Contact+"#"+r.Room, "#alpha")
 	operatorEqual(t, "both tags count once each", r.Tags, 2)
@@ -58,7 +61,7 @@ func TestARoomHereWaitsUntilItsTagsAreAcknowledged(t *testing.T) {
 	other, _ := roomPeer(f, "alpha-two", protocol.Version)
 	waitingRooms(f, map[string]any{"room_op": protocol.RoomOpSeen, "room": "alpha", "seq": 1 << 40})
 	operatorEqual(t, "all seen", len(waitingRooms(f, nil)), 0)
-	tagRoom(t, other, "third", "alpha", protocol.OperatorID)
+	tagRoom(t, other, tagPost{"third", "alpha", protocol.OperatorID})
 	left := waitingRooms(f, map[string]any{"room_op": protocol.RoomOpSeen, "room": "alpha", "seq": r.Through})
 	operatorEqual(t, "a tag after what was seen goes on waiting, however far that claimed to be", oneWaits(t, left).Tags, 1)
 	inboxReceived(f, "third")
@@ -73,7 +76,7 @@ func TestAnotherMachinesRoomWaitsAsAddedAndTagged(t *testing.T) {
 	author, _ := roomPeer(host.f.operatorFixture, "author", protocol.Version, room)
 	host.shareRemoteAgents(t, "author")
 	host.personRoomChange("add_person", room)
-	tagRoom(t, author, "look", room, "operator@"+host.key)
+	tagRoom(t, author, tagPost{"look", room, "operator@" + host.key})
 	guest.awaitPersonRoomCopy(room, "look")
 
 	r := oneWaits(t, waitingRooms(guest.f.operatorFixture, nil))

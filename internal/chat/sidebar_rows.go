@@ -330,10 +330,8 @@ func (m *Model) sideRight(it navItem) styledPart {
 		return styledPart{"!" + thousands(it.needs), &needStyle}
 	case it.tone == toneAway:
 		return styledPart{it.right, &goldStyle}
-	case it.added:
-		return styledPart{"new", &mutedStyle}
-	case it.unread > 0:
-		return styledPart{thousands(it.unread), nil}
+	case it.added || it.unread > 0:
+		return newsPart(it)
 	case it.owner != "":
 		return styledPart{it.owner, &mutedStyle}
 	case it.aside != "" && it.aside != noNameSet:
@@ -342,6 +340,14 @@ func (m *Model) sideRight(it navItem) styledPart {
 		return styledPart{it.right, &mutedStyle}
 	}
 	return styledPart{}
+}
+
+// newsPart is "new" for a room you were added to, else its unread count.
+func newsPart(it navItem) styledPart {
+	if it.added {
+		return styledPart{"new", &mutedStyle}
+	}
+	return styledPart{thousands(it.unread), nil}
 }
 
 // thousands is n with a comma every three digits.

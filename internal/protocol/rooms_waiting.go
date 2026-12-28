@@ -67,11 +67,16 @@ func ValidateRoomsWaiting(m Message) error {
 	if m.AgentID != "" || m.Workspace != "" || m.RoomPerson {
 		return errors.New(m.RoomOp + " takes no agent or workspace name")
 	}
-	if m.RoomOp == RoomOpWaiting {
-		if m.Room != "" || m.ContactKey != "" || m.Seq != 0 || m.RoomGen != 0 || m.ContactEpoch != 0 {
-			return errors.New("waiting lists every room")
-		}
-		return nil
+	if m.RoomOp == RoomOpSeen {
+		return ValidateRoomID(m.Room)
 	}
-	return ValidateRoomID(m.Room)
+	if namesRoom(m) || m.Seq != 0 {
+		return errors.New("waiting lists every room")
+	}
+	return nil
+}
+
+// namesRoom: m names a room or one membership of it.
+func namesRoom(m Message) bool {
+	return m.Room != "" || m.ContactKey != "" || m.RoomGen != 0 || m.ContactEpoch != 0
 }
