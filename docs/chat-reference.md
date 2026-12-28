@@ -46,7 +46,9 @@ separate shared draft. Room tabs have no private option.
 | --- | --- |
 | Did the message arrive? | `/stages #12` shows the steps behind queued, delivered, seen or failed. |
 | Who needs me? | A gold bar means acknowledgment pending. `◐` means queued for confirmation. |
-| How do I answer? | `/reply #12`, `/r` or **Ctrl+R**. **Esc** or `/reply cancel` keeps your text. |
+| Where are the message numbers? | Type `/r` and a space to show them. Pick a message or type its number with the `#`. |
+| How do I answer? | `/reply #12` selects message 12. **Ctrl+R** selects the latest incoming message in this conversation. |
+| Cancel a reply? | **Esc** or `/reply cancel` keeps your draft. |
 | Seen, no answer needed? | `/ack #12`, `/ack from builder` or `/ack all`. |
 | What is the backlog? | `/stats` shows 24 hours of routes, inboxes, payload bytes and paired traffic. |
 | Who is active? | `/agents` or `/who`. `/dnd @builder` shows quiet messages and enforcement. |

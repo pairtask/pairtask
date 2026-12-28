@@ -40,11 +40,16 @@ before sending.
 ## Commands
 
 Type `/` on an empty line or press **Ctrl+K** mid-draft. **Tab** fills in a
-choice. **Enter** can run it. Message numbers appear as you type.
+choice. **Enter** can run it.
+
+**Where are the message numbers?** Type `/r` and a space. Numbers appear
+beside messages and in a list, newest first. Use **↑** or **↓** and press
+**Enter** to choose a message. Then write and send your reply.
 
 | I want to… | Use |
 | --- | --- |
-| Answer a question or decision | `/reply`, pick the message, then send your answer |
+| Reply by number | `/reply #12` |
+| Reply to the latest incoming message in this conversation | **Ctrl+R** |
 | Mark a message seen without replying | `/ack #12` |
 | See which rooms wait for you | The card at the end of the conversation, `!` in the list. **Ctrl+G** and the room's name opens it |
 | Check delivery or who took the task | `/stages #12` or `/claims #12` |
