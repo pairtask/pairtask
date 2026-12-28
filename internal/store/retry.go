@@ -6,12 +6,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 type RetrySnapshot struct {
 	Excluded   []string
+	Untagged   []string // the people its tags didn't reach
 	Message    protocol.Message
 	Recipients []protocol.Recipient
 	Receipts   []protocol.ReceiptState
@@ -38,7 +40,7 @@ func (s *Store) LookupRetry(ctx context.Context, request protocol.Message) (*Ret
 	if err := s.loadBroadcastExclusions(ctx, out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return out, s.loadUntagged(ctx, out)
 }
 
 func sameRequest(a, b protocol.Message) bool {
@@ -51,7 +53,7 @@ func sameRequest(a, b protocol.Message) bool {
 	if a.Room != b.Room {
 		return false // a retry never moves to another room
 	}
-	if a.InReplyTo != b.InReplyTo {
+	if a.InReplyTo != b.InReplyTo || !slices.Equal(a.Mentions, b.Mentions) {
 		return false
 	}
 	return bytes.Equal(compactPayload(a.Payload), compactPayload(b.Payload))

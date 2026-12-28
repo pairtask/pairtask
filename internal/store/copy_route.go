@@ -203,13 +203,13 @@ func endUnsealed(ctx context.Context, tx *sql.Tx, s refsSession) error {
 // by the broker, as its agent; any other, such as one queued before this
 // pairtask signed everything, is refused for good, visibly, never sent.
 // No operator's message is ever signed after the fact.
-func (p *PeerMessages) sealOrEnd(ctx context.Context, tx *sql.Tx, contact string) error {
+func (p *PeerMessages) sealOrEnd(ctx context.Context, tx *sql.Tx, s refsSession) error {
 	if p.fence == nil {
 		return nil
 	}
 	rows, err := queryRows(ctx, tx, `WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out' AND state = 'queued'
     AND (review_ask IS NOT NULL OR NOT EXISTS (SELECT 1 FROM peer_message_seals x WHERE x.contact = peer_messages.contact
-        AND x.pairing_epoch = peer_messages.pairing_epoch AND x.direction = 'out' AND x.message_id = peer_messages.message_id))`, contact)
+        AND x.pairing_epoch = peer_messages.pairing_epoch AND x.direction = 'out' AND x.message_id = peer_messages.message_id))`, s.contact)
 	if err != nil {
 		return err
 	}

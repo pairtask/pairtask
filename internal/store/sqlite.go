@@ -155,6 +155,8 @@ var laterSchemas = []struct{ what, sql string }{
 	{"space addresses schema", spaceAddressesSchema},
 	{"space shares schema", spaceSharesSchema},
 	{"broadcast exclusions schema", broadcastExclusionsSchema},
+	{"untagged people schema", untaggedSchema},
+	{"rooms seen schema", roomsSeenSchema},
 	{"contact allow schema", contactAllowSchema},
 	{"inbound holds schema", inboundHoldsSchema},
 	{"space labels schema", spaceLabelsSchema},

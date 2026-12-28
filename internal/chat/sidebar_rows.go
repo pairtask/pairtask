@@ -321,7 +321,8 @@ func (m *Model) online(agent string) bool {
 }
 
 // sideRight is the one thing at a row's right (§2), the first that
-// applies: "!N" gold bold, "sync cut" gold, the unread count in ink, the
+// applies: "!N" gold bold, "sync cut" gold, "new" for a room you were
+// added to, the unread count in ink, the
 // owner muted when it is another person, a room's host machine muted.
 func (m *Model) sideRight(it navItem) styledPart {
 	switch {
@@ -329,8 +330,16 @@ func (m *Model) sideRight(it navItem) styledPart {
 		return styledPart{"!" + thousands(it.needs), &needStyle}
 	case it.tone == toneAway:
 		return styledPart{it.right, &goldStyle}
-	case it.unread > 0:
-		return styledPart{thousands(it.unread), nil}
+	case it.added || it.unread > 0:
+		return newsPart(it)
+	}
+	return wherePart(it)
+}
+
+// wherePart is whose a row is or where: the owner, the host machine, or
+// what else stands at its right.
+func wherePart(it navItem) styledPart {
+	switch {
 	case it.owner != "":
 		return styledPart{it.owner, &mutedStyle}
 	case it.aside != "" && it.aside != noNameSet:
@@ -339,6 +348,14 @@ func (m *Model) sideRight(it navItem) styledPart {
 		return styledPart{it.right, &mutedStyle}
 	}
 	return styledPart{}
+}
+
+// newsPart is "new" for a room you were added to, else its unread count.
+func newsPart(it navItem) styledPart {
+	if it.added {
+		return styledPart{"new", &mutedStyle}
+	}
+	return styledPart{thousands(it.unread), nil}
 }
 
 // thousands is n with a comma every three digits.

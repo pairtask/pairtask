@@ -64,9 +64,9 @@ func TestRoomMemberRefusesWhatItCannotSay(t *testing.T) {
 }
 
 // Versions: membership states from 19, messages to everyone from 20;
-// file offers from 21, original seals from 22, review binding from 23, identity from 24.
+// file offers from 21, original seals from 22, review binding from 23, tags for people from 24, identity from 25.
 func TestRoomMemberVersions(t *testing.T) {
-	if got := []byte{m.RoomMemberVersion, m.EveryoneVersion, m.OfferVersion, m.CopySealVersion, m.ReviewBindVersion, m.IdentityVersion, m.MaxVersion}; !slices.Equal(got, []byte{19, 20, 21, 22, 23, 24, 23}) {
+	if got := []byte{m.RoomMemberVersion, m.EveryoneVersion, m.OfferVersion, m.CopySealVersion, m.ReviewBindVersion, m.RoomTagVersion, m.IdentityVersion, m.MaxVersion}; !slices.Equal(got, []byte{19, 20, 21, 22, 23, 24, 25, 24}) {
 		t.Fatalf("versions %v", got)
 	}
 }

@@ -322,6 +322,8 @@ func (s Session) carriesRoom(_ context.Context, m Message) error {
 // a message without any.
 func roomVersionOf(m Message) byte {
 	switch {
+	case m.PersonTagged():
+		return RoomTagVersion
 	case m.Person != nil:
 		return RoomPersonVersion
 	case hasRoom(m):

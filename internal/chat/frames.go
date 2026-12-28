@@ -58,6 +58,9 @@ func (m *Model) needsResync(ev *protocol.SessionEvent) bool {
 // applyEvent applies one event by its kind; a kind that only says
 // something changed reads it again.
 func (m *Model) applyEvent(ev *protocol.SessionEvent) tea.Cmd {
+	if waitingEvents[ev.Kind] {
+		m.waiting.stale, m.waiting.held = true, false
+	}
 	if apply := eventAppliers[ev.Kind]; apply != nil {
 		return apply(m, ev)
 	}
@@ -66,6 +69,11 @@ func (m *Model) applyEvent(ev *protocol.SessionEvent) tea.Cmd {
 	}
 	return nil
 }
+
+// waitingEvents may change which rooms wait: a post came, one was
+// acknowledged, or the rooms or their members changed.
+var waitingEvents = map[string]bool{protocol.EventConversationChanged: true, protocol.EventInboxChanged: true, protocol.EventStageChanged: true,
+	protocol.EventContactMessagesChanged: true, protocol.EventRoomsChanged: true}
 
 // eventAppliers apply the events that carry something to apply.
 var eventAppliers = map[string]func(*Model, *protocol.SessionEvent) tea.Cmd{
@@ -166,6 +174,7 @@ var responseHandlers = map[string]responseHandler{
 	kindInboxStatus:        (*Model).inboxStatusResponse,
 	kindAckMany:            (*Model).ackManyResponse,
 	kindRoom:               (*Model).roomResult,
+	kindRoomsWaiting:       (*Model).waitingResult,
 	kindRoomDelete:         (*Model).roomDeleted,
 	kindStats:              (*Model).statsResult,
 	kindPairing:            (*Model).pairingResult,
@@ -266,6 +275,8 @@ func (m *Model) snapshotLoaded(resp protocol.Message) tea.Cmd {
 			e.stagesTruncated = s.ReceiptsTruncated
 		}
 	}
+	m.openStart(false)
+	m.waiting = waitingState{stale: true}
 	m.pairing.listed = false // a /pair picker reads again after a reconnection
 	m.cancelLookup()         // a new baseline: the contacts it was for may have changed
 	return tea.Batch(m.setReviewCounts(snap), m.sectionsBaseline(), m.bumpCardReads(), m.startDrain(), m.startCatchup(), m.resendUnknown(), m.refreshUsage(snap.InboxPending > 0), m.statusTicker(),

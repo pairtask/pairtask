@@ -73,6 +73,7 @@ type navItem struct {
 	right    string // a state ("unpaired", "away 2h", "offline")
 	unread   int
 	needs    int
+	added    bool      // a room you were added to and haven't opened: "new"
 	notes    []navNote // dim, unnumbered lines under the row, in the column only (#673)
 }
 

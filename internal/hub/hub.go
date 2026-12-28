@@ -297,6 +297,7 @@ func prepareMessage(in *Inbound) *routingError {
 			return err
 		}
 	}
+	in.Msg.Mentions = canonicalTags(in.Msg.Mentions)
 	if in.Msg.MessageID == "" {
 		in.Msg.MessageID = uuid.NewString()
 	}
@@ -311,7 +312,7 @@ var agentEnvelopeChecks = []func(protocol.Message, int) *routingError{
 	checkAckCapability,
 	checkAgentAddress,
 	checkPublicFlags,
-	func(msg protocol.Message, _ int) *routingError { return checkNoMentions(msg) },
+	checkAgentMentions,
 	func(msg protocol.Message, _ int) *routingError { return checkNoAssignment(msg) },
 	func(msg protocol.Message, _ int) *routingError { return checkNoConversation(msg) },
 	func(msg protocol.Message, _ int) *routingError { return checkNoSeal(msg) },
@@ -373,14 +374,6 @@ func checkAsk(msg protocol.Message, version int) *routingError {
 		return &routingError{protocol.ErrMalformedFrame, "a review request asks one agent of the workspace and answers nothing"}
 	}
 	return checkSupersedes(msg.ReviewAsk.Supersedes, version)
-}
-
-// checkNoMentions: mentions are the operator's for now (#164).
-func checkNoMentions(msg protocol.Message) *routingError {
-	if len(msg.Mentions) != 0 {
-		return &routingError{protocol.ErrMalformedFrame, "mentions are operator-only"}
-	}
-	return nil
 }
 
 // checkPublicFlags requires durable delivery with acknowledgments for a v7

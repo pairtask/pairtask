@@ -42,6 +42,7 @@ var usedCapabilities = map[string]string{
 	"CapabilityReviews":             protocol.CapabilityReviews,
 	"CapabilityReviewSupersede":     protocol.CapabilityReviewSupersede,
 	"CapabilityRoomAcks":            protocol.CapabilityRoomAcks,
+	"CapabilityRoomsWaiting":        protocol.CapabilityRoomsWaiting,
 	"CapabilitySpaceTabs":           protocol.CapabilitySpaceTabs,
 	"CapabilityStats":               protocol.CapabilityStats,
 	"CapabilityUpdateNotice":        protocol.CapabilityUpdateNotice}

@@ -536,24 +536,7 @@ func (p *PeerMessages) Offer(ctx context.Context, contact string, now time.Time,
 		if err := holdForUpgrade(ctx, tx, contact, carried); err != nil {
 			return err
 		}
-		// Offers end first, so a message refused below for any reason never
-		// leaves a grant standing (#662).
-		if err := endUncarriedOffers(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
-			return err
-		}
-		if err := endUncarriedRefs(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
-			return err
-		}
-		if err := endUnsealed(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
-			return err
-		}
-		if err := endUnbound(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
-			return err
-		}
-		if err := p.sealOrEnd(ctx, tx, contact); err != nil {
-			return err
-		}
-		if err := endUncarriedCopies(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
+		if err := p.endUncarried(ctx, tx, refsSession{contact, l.Version, now}); err != nil {
 			return err
 		}
 		rows, err := queryRows(ctx, tx, `WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+`
@@ -568,6 +551,20 @@ func (p *PeerMessages) Offer(ctx context.Context, contact string, now time.Time,
 		return nil, err
 	}
 	return out, nil
+}
+
+// endUncarried settles the queued messages the session can't carry as they
+// are, before any is offered. Offers end first, so a message refused later
+// for any reason never leaves a grant standing (#662).
+func (p *PeerMessages) endUncarried(ctx context.Context, tx *sql.Tx, s refsSession) error {
+	for _, settle := range []func(context.Context, *sql.Tx, refsSession) error{
+		endUncarriedOffers, endUncarriedRefs, endUnsealed, endUnbound, p.sealOrEnd, endUncarriedCopies, p.untagOrEnd,
+	} {
+		if err := settle(ctx, tx, s); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // within is the leading rows whose count and text the budget holds.

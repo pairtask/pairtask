@@ -49,6 +49,12 @@ var roomPeopleColumns = []struct{ table, column, decl string }{
 	// relayed author is a person.
 	{"room_copies_pending", "to_person", "INTEGER NOT NULL DEFAULT 0"},
 	{"room_copies_pending", "author_person", "INTEGER NOT NULL DEFAULT 0"},
+	// A tag for the receiving workspace's person (peer v24).
+	{"room_copies_pending", "person_tagged", "INTEGER NOT NULL DEFAULT 0"},
+	{"peer_message_rooms", "person_tagged", "INTEGER NOT NULL DEFAULT 0"},
+	// The generation this side's person was added under and hasn't seen; 0
+	// once seen, and for every membership from before this was kept.
+	{"remote_room_presence", "new_gen", "INTEGER NOT NULL DEFAULT 0"},
 	// A message's person flags as it travelled: a copy for the person, the
 	// person's own post, each by generation, and a person author.
 	{"peer_message_rooms", "person_to", "INTEGER NOT NULL DEFAULT 0"},
@@ -267,9 +273,10 @@ func notePersonCopy(ctx context.Context, tx *sql.Tx, c personCopy) (bool, error)
 	if err != nil || c.gen <= p.left {
 		return false, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO remote_room_presence (contact, pairing_epoch, room, gen, since) VALUES (?, ?, ?, ?, ?)
+	_, err = tx.ExecContext(ctx, `INSERT INTO remote_room_presence (contact, pairing_epoch, room, gen, since, new_gen) VALUES (?1, ?2, ?3, ?4, ?5, ?4)
 ON CONFLICT (contact, pairing_epoch, room) DO UPDATE SET
-    since = CASE WHEN remote_room_presence.gen > remote_room_presence.left_gen THEN remote_room_presence.since ELSE excluded.since END,
+    since = CASE WHEN excluded.gen > remote_room_presence.gen THEN excluded.since ELSE remote_room_presence.since END,
+    new_gen = CASE WHEN excluded.gen > remote_room_presence.gen THEN excluded.new_gen ELSE remote_room_presence.new_gen END,
     gen = MAX(remote_room_presence.gen, excluded.gen)`, c.contact, c.epoch, c.room, c.gen, stamp(c.at))
 	return true, err
 }

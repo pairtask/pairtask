@@ -32,16 +32,16 @@ can replace `hello` for read-only inspection.
    receives a welcome without it.
 
 ```jsonl
-{"type":"hello","protocol_version":37,"agent_id":"reviewer"}
-{"type":"hello","protocol_version":37,"agent_id":"builder"}
+{"type":"hello","protocol_version":38,"agent_id":"reviewer"}
+{"type":"hello","protocol_version":38,"agent_id":"builder"}
 ```
 
 2. **Wait for each welcome.** Save the assigned `session_id`.
    The example abbreviates IDs and omits optional fields.
 
 ```jsonl
-{"type":"welcome","protocol_version":37,"seq":1,"agent_id":"reviewer","session_id":"R"}
-{"type":"welcome","protocol_version":37,"seq":2,"agent_id":"builder","session_id":"B"}
+{"type":"welcome","protocol_version":38,"seq":1,"agent_id":"reviewer","session_id":"R"}
+{"type":"welcome","protocol_version":38,"seq":2,"agent_id":"builder","session_id":"B"}
 ```
 
 3. **Send from reviewer.** The broker reports acceptance to the sender
@@ -398,6 +398,52 @@ Reply to the same audience using `to: "*"` and `in_reply_to`. Omitting
 the room keeps the parent's room. A wrong destination gets
 `invalid_reply_audience`. [Paired conversation tags](#tags-here-in-a-paired-conversation-v23)
 require `to: "operator"` instead.
+
+### An agent's tags in a room (v38)
+
+An agent's room post may carry `mentions`: who should look at it. Unlike
+an operator's tags they assign no reply, claim nothing and grant
+nothing, and the audience stays the same.
+
+| Room | Who can be tagged |
+| --- | --- |
+| Here | Up to 16 members: agent IDs, `operator` for the person here, `operator@WORKSPACE` for a paired workspace's person in the room |
+| Hosted by a paired workspace | Only its person, as `operator` |
+
+- Everyone tagged must receive the post. Otherwise `invalid_mention`
+  names who doesn't, and nothing is stored.
+- IDs are sorted, each once. A retry with the same tags returns the saved
+  outcome, even after a member left. Other tags are another message.
+- If a tagged agent's inbox is full, the post is refused with
+  `inbox_full`. Untagged agents without room are listed in `excluded`.
+- `@name` in the text is only text.
+- `operator@WORKSPACE` takes the workspace's key or name. It is refused if
+  an agent here has exactly that ID.
+- `untagged` in the accepted stage names tagged people who get no notice:
+  their machine is older than peer v24, or the sender isn't shared with it
+  and no copy goes there.
+
+Between machines the tag is a flag of the room message's person field
+(peer v24, `RoomTagVersion`), on a copy for that person or on a post to
+the host. The sender's seal binds the whole field whenever it is set. The
+receiver shows it as `mentions: ["operator"]`, and shows a tag nobody
+signed as a plain post. Relayed posts carry none. If a machine goes back
+to an older version, queued posts are signed again without the tag. The
+sender isn't told in that case, but the post arrives.
+
+#### Rooms that wait for the person here
+
+`operator_room` with `room_op: "waiting"` answers `rooms_waiting`: each
+room with posts that tag the operator (`tags`, `by`, `since`) or that they
+were added to (`added_at`). It never carries what a post says. A tag waits
+until acknowledged or seen, a copy only in the membership it came under.
+Memberships from before this was kept don't count as new.
+
+`room_op: "seen"` takes the `room`, the host's `contact_key` for a room
+elsewhere, and from its entry `through` as `seq`, `gen` as `room_gen` and `pairing` as
+`contact_epoch`.
+What came later goes on waiting. Deleting a room here clears its tags;
+the posts stay in history. Neither op is audited.
 
 ### Tags here in a paired conversation (v23)
 

@@ -237,6 +237,9 @@ func (h *Hub) requireRoom(ctx context.Context, room string) *routingError {
 // operatorRoom audits local room changes and both kinds of room listing.
 func (h *Hub) operatorRoom(ctx context.Context, _ map[string]*Client, req operatorRequest) protocol.Message {
 	msg := req.msg
+	if msg.RoomOp == protocol.RoomOpWaiting || msg.RoomOp == protocol.RoomOpSeen {
+		return h.roomsWaiting(ctx, msg)
+	}
 	auditID, err := h.store.RecordOperatorAudit(ctx, store.OperatorAudit{Action: "room " + msg.RoomOp, PrincipalUID: req.uid, MessageID: msg.MessageID, Scope: msg.Room, Result: store.AuditPending})
 	if err != nil {
 		return (&routingError{protocol.ErrInternal, "operator audit unavailable; rooms unchanged"}).frame(msg.MessageID)
@@ -274,7 +277,7 @@ func fitRoomList(list protocol.RoomList, id string) protocol.RoomList {
 func (h *Hub) changeRooms(ctx context.Context, msg protocol.Message) *routingError {
 	op, ok := roomOps[msg.RoomOp]
 	if !ok {
-		return &routingError{protocol.ErrMalformedFrame, "room_op must be list, create, add, remove, delete, leave_hosted, add_person, remove_person or hosted_rooms"}
+		return &routingError{protocol.ErrMalformedFrame, "room_op must be list, create, add, remove, delete, leave_hosted, add_person, remove_person, hosted_rooms, waiting or seen"}
 	}
 	if rerr := membershipPins(msg); rerr != nil {
 		return rerr

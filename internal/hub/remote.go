@@ -372,7 +372,7 @@ func (h *Hub) sendRemote(ctx context.Context, clients map[string]*Client, in Inb
 	if out.AckRequested {
 		h.enqueue(clients, in.From, protocol.Message{Type: protocol.TypeAck, MessageID: out.MessageID, Stage: protocol.StageAccepted,
 			Seq: out.Seq, Durable: out.Durable, Repeated: out.Repeated, ReviewAdvisories: result.Advisories, ContactHeld: h.heldFor(ctx, route.contact),
-			RoomUnlisted: h.roomUnlisted(ctx, in.From.ID, result.Row)})
+			RoomUnlisted: h.roomUnlisted(ctx, in.From.ID, result.Row), Untagged: result.Untagged})
 	}
 	h.SyncMessages(route.contact)
 	h.MessagesChanged(route.contact)
@@ -422,6 +422,7 @@ var remoteReplyErrors = []struct {
 	{store.ErrRefsUnsupported, protocol.ErrRefsUnsupported, refsUnsupportedDetail},
 	{messaging.ErrConflict, protocol.ErrDuplicateMessage, "message ID already used for another message to that workspace"},
 	{store.ErrDuplicateMessage, protocol.ErrDuplicateMessage, store.ErrDuplicateMessage.Error()},
+	{store.ErrTagWithoutRoom, protocol.ErrInvalidMention, "mentions go with a post to a room"},
 	{store.ErrNotSupersedable, protocol.ErrNotSupersedable, store.ErrNotSupersedable.Error()},
 	{store.ErrAsksFull, protocol.ErrInboxFull, fmt.Sprintf("too many review requests are unfinished: at most %d from one agent to one workspace, %d from this workspace to it and %d in all; "+
 		"reviews_asked lists yours, and your operator can end one with /review cancel", store.AsksOutPerRequester, store.AsksOutPerContact, store.AsksOutTotal)},

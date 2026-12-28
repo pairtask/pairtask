@@ -84,7 +84,7 @@ func sealFrameAs(contact, own string, m messaging.Message, relay bool) (protocol
 		frame.SenderKind, frame.SenderID = signing.SenderRelay, protocol.CopyAuthorSender(m)
 		return link, frame
 	}
-	link := protocol.PeerLink{Contact: contact, Receiver: own, To: m.To, Operator: m.Operator, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Offers: m.Offers, Room: m.Room, Author: m.Author, Assigned: m.Assigned, Review: m.Review}
+	link := protocol.PeerLink{Contact: contact, Receiver: own, To: m.To, Operator: m.Operator, ReplyID: m.ReplyTo.ID, ReplyAuthor: m.ReplyTo.Author, Files: m.Files, Offers: m.Offers, Room: m.Room, Author: m.Author, Assigned: m.Assigned, Review: m.Review, Person: protocol.TagSigned(m.Person)}
 	return link, signing.Frame{MessageID: m.ID, SenderKind: kind, SenderID: id, Text: m.Text, Addresses: []string{link.Address()}}
 }
 

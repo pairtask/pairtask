@@ -32,15 +32,11 @@ func (m *Model) titleBand() string {
 
 // elsewhere is the narrow top line's right side: what waits for your ack
 // outside the open conversation, else what is unread there, then Go to's
-// key.
+// key; the line's own command where the footer says all of that already.
 func (m *Model) elsewhere() string {
-	needs, unread := 0, 0
-	if !m.conv.selected.common() { // All shows every one already
-		for _, it := range m.navItems() {
-			if countsOnce(it) && !it.view.Selected {
-				needs, unread = needs+it.needs, unread+it.unread
-			}
-		}
+	needs, unread := m.countsElsewhere()
+	if m.footerCounts(needs) {
+		return ""
 	}
 	key := mutedStyle.Render("Ctrl+G go to")
 	switch {
@@ -50,6 +46,27 @@ func (m *Model) elsewhere() string {
 		return mutedStyle.Render(thousands(unread)+" unread elsewhere · ") + key
 	}
 	return key
+}
+
+// countsElsewhere is what waits for your ack and what is unread outside the
+// open conversation; All shows every one already.
+func (m *Model) countsElsewhere() (needs, unread int) {
+	if m.conv.selected.common() {
+		return 0, 0
+	}
+	for _, it := range m.navItems() {
+		if countsOnce(it) && !it.view.Selected {
+			needs, unread = needs+it.needs, unread+it.unread
+		}
+	}
+	return needs, unread
+}
+
+// footerCounts: the footer names all that needs you elsewhere, with the
+// same key.
+func (m *Model) footerCounts(needs int) bool {
+	tags, _ := m.tagsElsewhere()
+	return tags > 0 && needs <= tags && m.waitingReminder() != ""
 }
 
 // render fits the line to width: the facts are cut with "…" first, then

@@ -46,6 +46,7 @@ choice. **Enter** can run it. Message numbers appear as you type.
 | --- | --- |
 | Answer a question or decision | `/reply`, pick the message, then send your answer |
 | Mark a message seen without replying | `/ack #12` |
+| See which rooms wait for you | The card at the end of the conversation, `!` in the list. **Ctrl+G** and the room's name opens it |
 | Check delivery or who took the task | `/stages #12` or `/claims #12` |
 | Let an agent work quietly | `/dnd @builder on`, then `/dnd @builder off` |
 | Get help or leave chat | `/help` or `/quit` |

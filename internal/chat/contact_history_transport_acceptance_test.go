@@ -39,8 +39,8 @@ func TestContactHistoryChatAcceptanceNegotiatesSessionVersion(t *testing.T) {
 	if req.ProtocolVersion != SessionVersion || SessionVersion != protocol.SpacePeopleVersion {
 		t.Fatalf("session_open protocol_version=%d, want %d (space tabs)", req.ProtocolVersion, protocol.SpacePeopleVersion)
 	}
-	if protocol.Version != protocol.FileShareVersion {
-		t.Fatalf("current protocol=%d, want %d", protocol.Version, protocol.FileShareVersion)
+	if protocol.Version != protocol.AgentMentionsVersion {
+		t.Fatalf("current protocol=%d, want %d", protocol.Version, protocol.AgentMentionsVersion)
 	}
 	if protocol.RemoteLeaveVersion != 36 {
 		t.Fatalf("remote leave compatibility version changed to %d", protocol.RemoteLeaveVersion)

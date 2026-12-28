@@ -45,6 +45,9 @@ type Launch struct {
 	SpaceAction chat.SpaceAction
 	// FilesApart: the chat's disk is a container's of its own (#721).
 	FilesApart bool
+	// Room is the room the chat opens at, "" for none, and Workspace the
+	// whole key of the paired machine that hosts it, "" for this one.
+	Room, Workspace string
 	// Background starts what runs beside the chat, and returns what stops
 	// it; nil runs nothing.
 	Background func(context.Context) (stop func())
@@ -64,7 +67,7 @@ func Run(ctx context.Context, l Launch, stdout, stderr io.Writer) int {
 	}
 	forges := forge.Registry{"github": github.New(github.Production())}
 	opts := chat.Options{Dial: chat.SocketDialer(l.Socket, l.Timeout), Bounds: chat.Bounds{ResolveChange: ChangeLookup(forges), CheckPins: PinCheck(forges)},
-		Seal: seal, SpaceAction: l.SpaceAction, Files: filexfer.Socket(l.Socket), FilesApart: l.FilesApart}
+		Seal: seal, SpaceAction: l.SpaceAction, Files: filexfer.Socket(l.Socket), FilesApart: l.FilesApart, Start: chat.StartRoom{Contact: l.Workspace, Room: l.Room}}
 	prefs := chatPrefsPath()
 	opts.Release = chat.ReleaseNotes{Version: buildinfo.Version(), Lines: buildinfo.WhatsNew(),
 		Opened: func() bool { return openedRelease(prefs, buildinfo.Version()) }}

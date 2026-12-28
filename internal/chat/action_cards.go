@@ -161,11 +161,6 @@ func (m *Model) cardLines(conv viewKey) []string {
 	return lines
 }
 
-var (
-	cardEdge  = lipgloss.NewStyle().Foreground(lipgloss.Color("39"))
-	cardTitle = lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true)
-)
-
 // drawCard is one card: a title, its steps, and what to know, each line
 // wrapped to the width.
 func (m *Model) drawCard(c *actionCard) []string {

@@ -24,21 +24,25 @@ func (h *Hub) sendAsAgent(ctx context.Context, clients map[string]*Client, in In
 	if err != nil {
 		return err
 	}
-	out, audience, err := h.persistRoute(ctx, in, recipients)
+	people, err := h.taggedPeople(ctx, in.Msg, recipients)
+	if err != nil {
+		return err
+	}
+	out, audience, err := h.persistRoute(ctx, in, recipients, people)
 	if err != nil {
 		return err
 	}
 	recipients = audience.Recipients
 	h.noteRouted(ctx, out, recipients)
 	if out.AckRequested {
-		h.enqueue(clients, in.From, protocol.Message{Type: protocol.TypeAck, MessageID: out.MessageID, Stage: protocol.StageAccepted, Seq: out.Seq, Recipients: h.advised(ctx, clients, out, publicRecipients(recipients)), Excluded: audience.Excluded, Durable: out.Durable})
+		h.enqueue(clients, in.From, protocol.Message{Type: protocol.TypeAck, MessageID: out.MessageID, Stage: protocol.StageAccepted, Seq: out.Seq, Recipients: h.advised(ctx, clients, out, publicRecipients(recipients)), Excluded: audience.Excluded, Untagged: audience.Untagged, Durable: out.Durable})
 	}
 	h.deliver(clients, in.From, out, recipients)
 	h.roomPosted(ctx, out)
 	return nil
 }
 
-func (h *Hub) persistRoute(ctx context.Context, in Inbound, recipients []protocol.Recipient) (protocol.Message, store.BroadcastAudience, *routingError) {
+func (h *Hub) persistRoute(ctx context.Context, in Inbound, recipients []protocol.Recipient, people map[string]string) (protocol.Message, store.BroadcastAudience, *routingError) {
 	audience := store.BroadcastAudience{Recipients: recipients}
 	h.seq++
 	ts := time.Now().UTC()
@@ -47,7 +51,7 @@ func (h *Hub) persistRoute(ctx context.Context, in Inbound, recipients []protoco
 		Type: protocol.TypeMsg, Seq: h.seq, TS: &ts,
 		From: in.From.ID, SessionID: in.From.SessionID, To: msg.To,
 		Payload: msg.Payload, MessageID: msg.MessageID, Origin: protocol.OriginAgent,
-		InReplyTo: msg.InReplyTo, AckRequested: msg.AckRequested, Durable: msg.Durable, Room: msg.Room,
+		InReplyTo: msg.InReplyTo, AckRequested: msg.AckRequested, Durable: msg.Durable, Room: msg.Room, Mentions: msg.Mentions,
 	}
 	// Added broker metadata must still fit the receiver's frame limit.
 	sized := out
@@ -57,7 +61,7 @@ func (h *Hub) persistRoute(ctx context.Context, in Inbound, recipients []protoco
 		return out, audience, &routingError{protocol.ErrMalformedFrame, "routed message exceeds the 1 MiB frame limit"}
 	}
 	if isPublic(msg.To, in.From.ProtocolVersion) {
-		audience, err = h.store.PersistPublicBroadcast(ctx, out, recipients)
+		audience, err = h.store.PersistPublicPost(ctx, store.PublicPost{Msg: out, Candidates: recipients, People: people})
 	} else {
 		err = h.store.PersistMessage(ctx, out, in.From.SessionID, recipients)
 	}

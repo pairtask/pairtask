@@ -37,6 +37,8 @@ type roomsRequest struct {
 	// hosted listed it (#664); 0 for the current one.
 	Pairing int64  `json:"pairing,omitempty"`
 	Gen     uint64 `json:"gen,omitempty"`
+	// Through is how far a room's tags were seen, as waiting listed it.
+	Through uint64 `json:"through,omitempty"`
 }
 
 // Whether an op takes a field: never, always, or either way.
@@ -53,6 +55,7 @@ type roomsOp struct {
 	roomOp               string
 	room, machine, agent int
 	leave                bool // this side's person leaves the machine's room
+	seen                 bool // it notes what this side's person saw of the room
 }
 
 // roomsOps are the only operations this command sends, by the name the
@@ -67,6 +70,8 @@ var roomsOps = map[string]roomsOp{
 	"remove_person": {roomOp: protocol.RoomOpRemovePerson, room: always, machine: always},
 	"leave":         {roomOp: protocol.RoomOpLeaveHosted, room: always, machine: always, leave: true},
 	"hosted":        {roomOp: protocol.RoomOpHostedRooms, machine: always},
+	"waiting":       {roomOp: protocol.RoomOpWaiting},
+	"seen":          {roomOp: protocol.RoomOpSeen, room: always, machine: either, seen: true},
 }
 
 // roomsAnswer is what the app gets back: the rooms here as they stand,
@@ -74,14 +79,18 @@ var roomsOps = map[string]roomsOp{
 // request wasn't carried out. Either list is written as itself, its rooms
 // under "rooms", as person-keys writes its keys.
 type roomsAnswer struct {
-	Rooms  *protocol.RoomList
-	Hosted *protocol.HostedRoomList
+	Rooms   *protocol.RoomList
+	Hosted  *protocol.HostedRoomList
+	Waiting *protocol.RoomsWaiting // for waiting and seen
 }
 
 // value is what is written: the list read, or nil for none.
 func (a roomsAnswer) value() any {
 	if a.Hosted != nil {
 		return a.Hosted
+	}
+	if a.Waiting != nil {
+		return a.Waiting
 	}
 	return a.Rooms
 }
@@ -97,7 +106,7 @@ func (r roomsRequest) roomMessage() (protocol.Message, error) {
 		return protocol.Message{}, err
 	}
 	return protocol.Message{Type: protocol.TypeOperatorRoom, MessageID: uuid.NewString(), RoomOp: op.roomOp,
-		Room: r.Room, ContactKey: r.Contact, AgentID: r.Agent, RoomPerson: op.leave, ContactEpoch: r.Pairing, RoomGen: r.Gen}, nil
+		Room: r.Room, ContactKey: r.Contact, AgentID: r.Agent, RoomPerson: op.leave, ContactEpoch: r.Pairing, RoomGen: r.Gen, Seq: r.Through}, nil
 }
 
 // check: the room, the machine and the agent exactly as the op takes
@@ -110,8 +119,14 @@ func (op roomsOp) check(r roomsRequest) error {
 }
 
 // takesPins: a membership is named only on a leave, and never below 0
-// (#664).
+// (#664); what was seen names one too, and how far.
 func (op roomsOp) takesPins(r roomsRequest) bool {
+	if op.seen {
+		return r.Pairing >= 0
+	}
+	if r.Through != 0 {
+		return false
+	}
 	if r.Pairing < 0 {
 		return false
 	}
@@ -182,13 +197,19 @@ func roomsResponse(m, resp protocol.Message) (roomsAnswer, error) {
 	if resp.Type != protocol.TypeOperatorRoomResult || resp.MessageID != m.MessageID {
 		return roomsAnswer{}, errors.New("missing or unexpected rooms response")
 	}
-	if m.RoomOp == protocol.RoomOpHostedRooms {
+	switch m.RoomOp {
+	case protocol.RoomOpHostedRooms:
 		return hostedAnswer(m, resp)
+	case protocol.RoomOpWaiting, protocol.RoomOpSeen:
+		if resp.RoomsWaiting != nil {
+			return roomsAnswer{Waiting: resp.RoomsWaiting}, nil
+		}
+	default:
+		if resp.RoomList != nil {
+			return roomsAnswer{Rooms: resp.RoomList}, nil
+		}
 	}
-	if resp.RoomList == nil {
-		return roomsAnswer{}, errors.New("missing or unexpected rooms response")
-	}
-	return roomsAnswer{Rooms: resp.RoomList}, nil
+	return roomsAnswer{}, errors.New("missing or unexpected rooms response")
 }
 
 // hostedAnswer is the hosted rooms, for the machine asked about only.

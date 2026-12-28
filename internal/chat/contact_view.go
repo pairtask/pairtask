@@ -83,12 +83,13 @@ func (m *Model) messageTabLines(key viewKey) contactLayout {
 	}
 	now := time.Now()
 	if t.render.matches(m, renderInput{c, t.revision, key}, now) {
-		l.lines = m.withContactActions(fingerprint, t.render.lines)
+		l.lines = m.withContactActions(key, t.render.lines)
 		l.spans = t.render.spans
 		return l
 	}
 	thread := m.tabRows(key, t)
 	breaks := epochBreaks(thread)
+	l.lines = m.hostedRoomStart(key, t)
 	var prev msgGroup
 	for i, v := range thread {
 		next := m.contactGroup(c, v)
@@ -96,9 +97,7 @@ func (m *Model) messageTabLines(key viewKey) contactLayout {
 			l.lines = append(l.lines, renderLine{}, renderLine{text: mutedStyle.Render("── " + epochLabel(v.PairingEpoch) + " ──")})
 			prev = msgGroup{} // a notice between brings the header back
 		}
-		if day := m.dayChange(prev, next, now); day != "" {
-			l.lines = append(l.lines, renderLine{}, renderLine{text: string(body) + mutedStyle.Render(day)})
-		}
+		l.lines = append(l.lines, dayRows(m.dayChange(prev, next, now))...)
 		l.lines = append(l.lines, renderLine{}) // a separator, which shows no message
 		from := len(l.lines)
 		l.lines = append(l.lines, withGutter(m.messageLinesGrouped(c, v, t, m.grouped(prev, next)), contactGutter(v))...)
@@ -111,18 +110,39 @@ func (m *Model) messageTabLines(key viewKey) contactLayout {
 	}
 	t.render = &contactRenderCache{key: m.contactRenderKey(renderInput{c, t.revision, key}),
 		checkedAt: now, expiresAt: contactSignaturesExpire(thread, now), lines: slices.Clip(l.lines), spans: l.spans}
-	l.lines = m.withContactActions(fingerprint, l.lines)
+	l.lines = m.withContactActions(key, l.lines)
 	return l
+}
+
+// dayRows is the day a message starts, above it; none for the same day.
+func dayRows(day string) []renderLine {
+	if day == "" {
+		return nil
+	}
+	return []renderLine{{}, {text: string(body) + mutedStyle.Render(day)}}
 }
 
 // withContactActions adds transient action cards without changing cached
 // message rows. Most redraws have no cards and need no copy of the history.
-func (m *Model) withContactActions(fingerprint string, lines []renderLine) []renderLine {
-	cards := m.cardLines(contactKey(fingerprint))
-	if len(cards) == 0 {
+func (m *Model) withContactActions(key viewKey, lines []renderLine) []renderLine {
+	cards := plainRows(m.cardLines(contactKey(key.contact)))
+	waiting := plainRows(m.waitingCard(key))
+	if len(cards)+len(waiting) == 0 {
 		return lines
 	}
-	return append(slices.Clone(lines), plainRows(cards)...)
+	out := append(slices.Clone(lines), cards...)
+	if len(waiting) == 0 {
+		return out
+	}
+	if !endsBlank(out) {
+		out = append(out, renderLine{})
+	}
+	return append(out, waiting...)
+}
+
+// endsBlank: the last line is empty, so what follows stands apart already.
+func endsBlank(lines []renderLine) bool {
+	return len(lines) > 0 && lines[len(lines)-1].text == ""
 }
 
 // contactRenderCache is the message area below the card. The card and action
@@ -147,9 +167,10 @@ type contactRenderKey struct {
 	mono     bool
 	links    bool
 	pending  bool
-	numbers  bool // headers show message numbers while a command takes one (§5)
-	names    int  // the name colours' version (name_slots.go)
-	day      int  // the local day: "Yesterday" and "18 Dec" move at midnight
+	numbers  bool   // headers show message numbers while a command takes one (§5)
+	names    int    // the name colours' version (name_slots.go)
+	day      int    // the local day: "Yesterday" and "18 Dec" move at midnight
+	members  string // a room tab's own agents and whether its start is loaded
 }
 
 // renderInput is what a tab's rows are drawn from: the machine, the
@@ -172,7 +193,11 @@ func (c *contactRenderCache) matches(m *Model, in renderInput, now time.Time) bo
 
 func (m *Model) contactRenderKey(in renderInput) contactRenderKey {
 	c := in.contact
-	return contactRenderKey{tab: in.tab, revision: in.revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
+	members := ""
+	if t := m.contacts.threads[c.IdentityKey]; in.tab.isHosted() && t != nil {
+		members = fmt.Sprint(t.more, m.hostedMembers(in.tab))
+	}
+	return contactRenderKey{members: members, tab: in.tab, revision: in.revision, width: m.width, label: machineLabelOf(c), tag: workspaceTag(c),
 		dotOff: m.reviewSig.dotOff, mono: m.look(false).mono, links: m.links, pending: m.pendingAvailable(), numbers: m.numbersShown(), names: m.namesVersion(), day: localDay(time.Now())}
 }
 

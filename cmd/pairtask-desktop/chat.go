@@ -25,7 +25,7 @@ import (
 // in its private data directory. Nothing is started here: without a
 // running node it says how to start one.
 
-const chatUsage = "usage: pairtask-desktop chat [--dir DIR] [--timeout 5s] [--unsigned]"
+const chatUsage = "usage: pairtask-desktop chat [--dir DIR] [--timeout 5s] [--unsigned] [--room NAME [--workspace KEY]]"
 
 // errNoNode: nothing answers on the node's operator socket.
 var errNoNode = errors.New("Pairtask isn't running here: open the Pairtask app (or start its agent), then run this again")
@@ -35,6 +35,7 @@ type chatFlags struct {
 	dir      string
 	timeout  time.Duration
 	unsigned bool
+	room     chat.StartRoom
 }
 
 func parseChat(args []string, stderr io.Writer) (chatFlags, error) {
@@ -44,13 +45,15 @@ func parseChat(args []string, stderr io.Writer) (chatFlags, error) {
 	fs.StringVar(&f.dir, "dir", "", "private data directory (default: the user config directory's pairtask-desktop)")
 	fs.DurationVar(&f.timeout, "timeout", 5*time.Second, "connect and open timeout, greater than zero and at most 30s")
 	fs.BoolVar(&f.unsigned, "unsigned", false, "send without your signature even though you have keys")
+	fs.StringVar(&f.room.Room, "room", "", "open this room")
+	fs.StringVar(&f.room.Contact, "workspace", "", "the whole key of the paired machine that hosts --room (default: this one)")
 	if err := fs.Parse(args); err != nil {
 		return f, err
 	}
 	if fs.NArg() != 0 || !f.timeoutOK() {
 		return f, errors.New(chatUsage)
 	}
-	return f, nil
+	return f, f.room.Check()
 }
 
 // timeoutOK: greater than zero and at most 30 s.
@@ -61,7 +64,7 @@ func (f chatFlags) timeoutOK() bool { return f.timeout > 0 && f.timeout <= 30*ti
 func chatLaunch(f chatFlags, dir string) chatcmd.Launch {
 	keys := filepath.Join(dir, desktop.PersonDir)
 	return chatcmd.Launch{Name: "pairtask chat", Socket: desktop.OperatorSocketPath(dir), Timeout: f.timeout,
-		KeysDir: keys, Unsigned: f.unsigned,
+		KeysDir: keys, Unsigned: f.unsigned, Room: f.room.Room, Workspace: f.room.Contact,
 		UnsignedHint: "; pass --unsigned to send without your signature",
 		// This Mac's signing key is made the first time you write as
 		// yourself (#654); only what you write in this chat is signed.
