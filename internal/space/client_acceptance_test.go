@@ -181,6 +181,20 @@ func TestClientAcceptanceRejectsBadDirectoryResponses(t *testing.T) {
 	}
 }
 
+func TestClientAcceptanceExplainsPersonalSpaceRefusal(t *testing.T) {
+	c := client(t, clientKey("node"), func(*http.Request) (*http.Response, error) {
+		return response(http.StatusForbidden, map[string]string{"error": "personal_spaces_off"}), nil
+	})
+	_, err := c.Create(clientContext, spaceID, "Engineering")
+	var refusal *space.Refusal
+	if !errors.As(err, &refusal) {
+		t.Fatalf("create returned %v, want a typed refusal", err)
+	}
+	clientEqual(t, refusal.Status, http.StatusForbidden, "refusal HTTP status")
+	clientEqual(t, refusal.Code, "personal_spaces_off", "refusal code")
+	clientEqual(t, refusal.Error(), "Only admins can create spaces on this Pairbook. Ask an admin to create one and invite you.", "operator message")
+}
+
 func assertJoinPrivacy(t *testing.T, r *http.Request, data []byte, inv space.Invite) {
 	t.Helper()
 	clientEqual(t, r.Method, "POST", "join method")

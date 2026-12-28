@@ -336,6 +336,9 @@ type Refusal struct {
 }
 
 func (r *Refusal) Error() string {
+	if r.Status == http.StatusForbidden && r.Code == "personal_spaces_off" {
+		return "Only admins can create spaces on this Pairbook. Ask an admin to create one and invite you."
+	}
 	if r.Code != "" {
 		return fmt.Sprintf("space: directory answered %d %s", r.Status, r.Code)
 	}
