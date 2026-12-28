@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -86,6 +87,11 @@ func (s *Store) DeleteRoom(ctx context.Context, room string) (bool, error) {
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
+		return false, err
+	}
+	// Its tags wait for nobody any more: they stay in history, and a later
+	// room of that name starts with its own.
+	if err := seeTags(ctx, tx, RoomSeen{Room: room, Through: math.MaxInt64}); err != nil {
 		return false, err
 	}
 	return n != 0, tx.Commit()

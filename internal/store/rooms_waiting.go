@@ -185,8 +185,7 @@ func (s *Store) SeeRoom(ctx context.Context, seen RoomSeen) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO rooms_seen (contact, room, seq) VALUES (?1, ?2, MIN(?3, (SELECT COALESCE(MAX(seq), 0) FROM messages)))
-ON CONFLICT (contact, room) DO UPDATE SET seq = MAX(rooms_seen.seq, excluded.seq)`, seen.Contact, seen.Room, int64(seen.Through)); err != nil {
+	if err := seeTags(ctx, tx, seen); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE remote_room_presence SET new_gen = 0
@@ -194,4 +193,12 @@ WHERE contact = ?1 AND room = ?2 AND new_gen = ?3 AND pairing_epoch = ?4`, seen.
 		return err
 	}
 	return tx.Commit()
+}
+
+// seeTags notes a room's tags as seen, up to Through or the newest message
+// now, whichever is older.
+func seeTags(ctx context.Context, tx *sql.Tx, seen RoomSeen) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO rooms_seen (contact, room, seq) VALUES (?1, ?2, MIN(?3, (SELECT COALESCE(MAX(seq), 0) FROM messages)))
+ON CONFLICT (contact, room) DO UPDATE SET seq = MAX(rooms_seen.seq, excluded.seq)`, seen.Contact, seen.Room, int64(seen.Through))
+	return err
 }

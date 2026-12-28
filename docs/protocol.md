@@ -428,7 +428,8 @@ Between machines the tag is a flag of the room message's person field
 the host. The sender's seal binds the whole field whenever it is set. The
 receiver shows it as `mentions: ["operator"]`, and shows a tag nobody
 signed as a plain post. Relayed posts carry none. If a machine goes back
-to an older version, queued posts are signed again without the tag.
+to an older version, queued posts are signed again without the tag. The
+sender isn't told in that case, but the post arrives.
 
 #### Rooms that wait for the person here
 
@@ -441,7 +442,8 @@ Memberships from before this was kept don't count as new.
 `room_op: "seen"` takes the `room`, the host's `contact_key` for a room
 elsewhere, and from its entry `through` as `seq`, `gen` as `room_gen` and `pairing` as
 `contact_epoch`.
-What came later goes on waiting. Neither op is audited.
+What came later goes on waiting. Deleting a room here clears its tags;
+the posts stay in history. Neither op is audited.
 
 ### Tags here in a paired conversation (v23)
 
