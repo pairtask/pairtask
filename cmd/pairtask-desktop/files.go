@@ -17,8 +17,8 @@ import (
 )
 
 // `pairtask-desktop files` (#640) is the app window's one call for files
-// shared with paired machines: list them, send one, save one, and allow,
-// deny or share one. It reads one JSON request on stdin and writes the
+// shared with paired machines: list them, send one, save one, allow, deny
+// or share one, and change one of this Mac's three file rules. It reads one JSON request on stdin and writes the
 // files as they stand, or {"error": …}. Like rooms it is no MCP tool, so
 // no agent session connected to the node can send or save a file through
 // it. The window hands it paths: one it chose for a file the person
@@ -38,6 +38,9 @@ type filesRequest struct {
 	// Dest is the folder, or the path, a save writes to.
 	Dest  string `json:"dest,omitempty"`
 	Agent string `json:"agent,omitempty"`
+	// Rule is the file rule to change, by its settings name; Value its mode.
+	Rule  string `json:"rule,omitempty"`
+	Value string `json:"value,omitempty"`
 }
 
 // filesTimeout bounds a file request: a save or a send moves up to 25 MiB.
@@ -86,12 +89,13 @@ type fieldRule struct {
 
 // filesTakes is each op's rule.
 var filesTakes = map[string]fieldRule{
-	"list":  {},
-	"send":  {need: []string{"contact", "path"}, may: []string{"label", "to"}},
-	"save":  {need: []string{"offer_id", "dest"}},
-	"allow": {need: []string{"offer_id"}},
-	"deny":  {need: []string{"offer_id"}},
-	"share": {need: []string{"offer_id", "agent"}},
+	"list":     {},
+	"send":     {need: []string{"contact", "path"}, may: []string{"label", "to"}},
+	"save":     {need: []string{"offer_id", "dest"}},
+	"allow":    {need: []string{"offer_id"}},
+	"deny":     {need: []string{"offer_id"}},
+	"share":    {need: []string{"offer_id", "agent"}},
+	"set_rule": {need: []string{"rule", "value"}},
 }
 
 // check: a known op with exactly the fields it takes, and a machine only
@@ -130,7 +134,7 @@ func (r filesRequest) named() []string {
 		name string
 		set  bool
 	}{{"contact", r.Contact != ""}, {"path", r.Path != ""}, {"label", r.Label != ""}, {"to", len(r.To) > 0},
-		{"offer_id", r.OfferID != ""}, {"dest", r.Dest != ""}, {"agent", r.Agent != ""}} {
+		{"offer_id", r.OfferID != ""}, {"dest", r.Dest != ""}, {"agent", r.Agent != ""}, {"rule", r.Rule != ""}, {"value", r.Value != ""}} {
 		if f.set {
 			out = append(out, f.name)
 		}
@@ -162,10 +166,28 @@ func (n fileNode) do(ctx context.Context, r filesRequest) (filesAnswer, error) {
 		res, err = n.socket.Do(ctx, protocol.FilesRequest{Op: protocol.FilesList})
 	case "send":
 		res, err = n.send(ctx, r)
+	case "set_rule":
+		res, err = n.setRule(ctx, r)
 	default:
 		res, err = n.decide(ctx, r)
 	}
 	return filesAnswer{FilesResult: res}, err
+}
+
+// setRule changes one file rule and keeps the other two as they stand
+// now. The node refuses a value the rule doesn't have.
+func (n fileNode) setRule(ctx context.Context, r filesRequest) (*protocol.FilesResult, error) {
+	res, err := n.socket.Do(ctx, protocol.FilesRequest{Op: protocol.FilesSettings})
+	if err != nil {
+		return nil, err
+	}
+	settings := res.Settings
+	rule := map[string]*string{"receive": &settings.Receive, "send": &settings.Send, "agent_access": &settings.AgentAccess}[r.Rule]
+	if rule == nil {
+		return nil, errors.New("no file rule named " + r.Rule)
+	}
+	*rule = r.Value
+	return n.socket.Do(ctx, protocol.FilesRequest{Op: protocol.FilesSetSettings, Settings: &settings})
 }
 
 // send signs the offer with this Mac's person key, made the first time
