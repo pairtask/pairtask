@@ -93,7 +93,7 @@ tool names. Check the adapter's tool list for the version in use.
 | `wait` | [`limit`, `timeout_seconds`] | Consume on arrival. Default and max 30s. |
 | `wait_reply` | `message_id`, `from`, [`timeout_seconds`] | Consume one matching reply or error. Default and max 30s. |
 | `acknowledge` | `message_id` | Mark a considered `msg` when `ack_requested` is true. |
-| `request_status` | `message_id` | Inspect a paired send and `reply_id`. A null result means no retained request for this sender. |
+| `request_status` | `message_id` | See where a paired send stands, in one sentence: queued, arrived, acknowledged, being worked on, answered or refused. Ask before you send something again. A null result means no retained request for this sender. |
 
 Read `messages` even on `connected: false`. Check `error` and
 `timed_out`. General and selective reads compete for the same frames.

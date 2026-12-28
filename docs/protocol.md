@@ -554,6 +554,16 @@ from the first imported correlated reply (`reply_id`). Request status
 can include `queued_at`, `delivered_at`, `refusal`, `link` and
 `failing_since`.
 
+Newer brokers add these optional fields. A missing one means unknown.
+
+| Field | Meaning |
+| --- | --- |
+| `acknowledged_at`, `acknowledged_by` | The first acknowledgment by an agent there, and every agent that sent one |
+| `claims` | Tasks agents there took on the message, ended ones included |
+| `review` | `state` and time of the review the message asked for |
+| `refused_at`, `refusal_code` | A send this broker refused itself. It has no `queued_at` and is kept for 24 hours without its text. |
+| `summary` | The furthest stage, in one sentence |
+
 From v35 a durable paired send may include `expected_by`, an RFC3339
 timestamp in the next 30 days. Keep it unchanged on retries. The
 sending broker persists it and reports it through `request_status`.
