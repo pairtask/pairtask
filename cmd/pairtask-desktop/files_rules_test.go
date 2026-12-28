@@ -27,9 +27,9 @@ func TestDesktopFileRuleRequests(t *testing.T) {
 
 // serveFileRules answers one request as a node, and hands over the rules
 // it was asked to set.
-func serveFileRules(t *testing.T, ln net.Listener) <-chan *protocol.FilesRequest {
+func serveFileRules(t *testing.T, ln net.Listener) <-chan protocol.FileSettingsView {
 	t.Helper()
-	asked := make(chan *protocol.FilesRequest, 1)
+	asked := make(chan protocol.FileSettingsView, 1)
 	go func() {
 		defer close(asked)
 		req, c, err := acceptFiles(ln)
@@ -38,10 +38,19 @@ func serveFileRules(t *testing.T, ln net.Listener) <-chan *protocol.FilesRequest
 			return
 		}
 		defer c.Close()
-		asked <- req.FilesRequest
+		asked <- settingsAsked(req.FilesRequest)
 		_ = protocol.WriteFrame(c, protocol.Message{Type: protocol.TypeOperatorFilesResult, RequestID: req.RequestID, FilesResult: &protocol.FilesResult{}})
 	}()
 	return asked
+}
+
+// settingsAsked are the settings a request sets, none for any other.
+func settingsAsked(r *protocol.FilesRequest) protocol.FileSettingsView {
+	switch {
+	case r.Op != protocol.FilesSetSettings, r.Settings == nil:
+		return protocol.FileSettingsView{}
+	}
+	return *r.Settings
 }
 
 func acceptFiles(ln net.Listener) (protocol.Message, net.Conn, error) {
@@ -75,9 +84,8 @@ func TestDesktopFileRuleNamesOnlyItself(t *testing.T) {
 			asked := serveFileRules(t, ln)
 			_, err := node.do(context.Background(), filesRequest{Op: "set_rule", Rule: tc.rule, Value: tc.value})
 			desktopFileOK(t, err)
-			got := <-asked
-			if got == nil || got.Op != protocol.FilesSetSettings || got.Settings == nil || *got.Settings != tc.want {
-				t.Fatalf("asked %+v, want only %+v set", got, tc.want)
+			if got := <-asked; got != tc.want {
+				t.Fatalf("asked for %+v, want only %+v set", got, tc.want)
 			}
 		})
 	}
