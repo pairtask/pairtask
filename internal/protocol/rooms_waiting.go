@@ -8,8 +8,8 @@ import (
 // RoomOpWaiting lists the rooms that wait for this workspace's person: a
 // post tags them, or they were added to a paired workspace's room and
 // haven't seen it. RoomOpSeen says they saw one, with seq the through its
-// entry had and room_gen its gen: a tag or an addition that came after it
-// goes on waiting.
+// entry had, room_gen its gen and contact_epoch its pairing: a tag or an
+// addition that came after it goes on waiting.
 const (
 	RoomOpWaiting = "waiting"
 	RoomOpSeen    = "seen"
@@ -43,7 +43,9 @@ type RoomWaiting struct {
 	// AddedAt is when the person was added, as this workspace learned it;
 	// unset once they saw it.
 	AddedAt *time.Time `json:"added_at,omitempty"`
-	Gen     uint64     `json:"gen,omitempty"` // the membership AddedAt is of, for RoomOpSeen
+	// Gen and Pairing are the membership AddedAt is of, for RoomOpSeen.
+	Gen     uint64 `json:"gen,omitempty"`
+	Pairing int64  `json:"pairing,omitempty"`
 }
 
 // RoomTagger is who tagged: an agent, or "" for a workspace's person, and
@@ -56,11 +58,11 @@ type RoomTagger struct {
 // ValidateRoomsWaiting: the list takes nothing; what is seen is one room,
 // here or, with contact_key, a paired workspace's.
 func ValidateRoomsWaiting(m Message) error {
-	if m.AgentID != "" || m.Workspace != "" || m.RoomPerson || m.ContactEpoch != 0 {
-		return errors.New(m.RoomOp + " takes no agent, workspace name or pairing")
+	if m.AgentID != "" || m.Workspace != "" || m.RoomPerson {
+		return errors.New(m.RoomOp + " takes no agent or workspace name")
 	}
 	if m.RoomOp == RoomOpWaiting {
-		if m.Room != "" || m.ContactKey != "" || m.Seq != 0 || m.RoomGen != 0 {
+		if m.Room != "" || m.ContactKey != "" || m.Seq != 0 || m.RoomGen != 0 || m.ContactEpoch != 0 {
 			return errors.New("waiting lists every room")
 		}
 		return nil

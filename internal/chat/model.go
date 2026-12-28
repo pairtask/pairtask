@@ -88,6 +88,8 @@ type Options struct {
 	// SidebarWidthChanged keeps a width the divider was dragged to.
 	SidebarWidth        int
 	SidebarWidthChanged func(int)
+	// Start is the room the chat opens at; the zero value opens as always.
+	Start StartRoom
 }
 
 // Connection states.
@@ -219,6 +221,7 @@ type Model struct {
 	sidebar        bool                   // the conversations are wanted in a sidebar (Ctrl+B)
 	names          *slotBook              // the agents' name colours (name_slots.go)
 	plainNames     bool                   // 16 colours or fewer (NO_COLOR too): names stay ink
+	startOpened    bool                   // Options.Start was opened, or said to be gone
 	navWidth       int                    // the sidebar's width as dragged; 0 for the default
 	navRollup      bool                   // the sidebar's "N not connected" is open (§2)
 	sideRows       []sideAction           // what each sidebar row does on a click, as last drawn

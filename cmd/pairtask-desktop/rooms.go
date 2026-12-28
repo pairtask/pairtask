@@ -122,7 +122,7 @@ func (op roomsOp) check(r roomsRequest) error {
 // (#664); what was seen names one too, and how far.
 func (op roomsOp) takesPins(r roomsRequest) bool {
 	if op.seen {
-		return r.Pairing == 0
+		return r.Pairing >= 0
 	}
 	if r.Through != 0 {
 		return false

@@ -15,7 +15,7 @@ func (h *Hub) roomsWaiting(ctx context.Context, msg protocol.Message) protocol.M
 		return (&routingError{protocol.ErrMalformedFrame, err.Error()}).frame(msg.MessageID)
 	}
 	if msg.RoomOp == protocol.RoomOpSeen {
-		if err := h.store.SeeRoom(ctx, store.RoomSeen{Contact: msg.ContactKey, Room: msg.Room, Through: msg.Seq, Gen: msg.RoomGen}); err != nil {
+		if err := h.store.SeeRoom(ctx, store.RoomSeen{Contact: msg.ContactKey, Room: msg.Room, Through: msg.Seq, Gen: msg.RoomGen, Pairing: msg.ContactEpoch}); err != nil {
 			return (&routingError{protocol.ErrInternal, "not stored"}).frame(msg.MessageID)
 		}
 		h.emit(protocol.SessionEvent{Kind: protocol.EventRoomsChanged})

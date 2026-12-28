@@ -56,9 +56,11 @@ func TestARoomHereWaitsUntilItsTagsAreAcknowledged(t *testing.T) {
 	r = oneWaits(t, waitingRooms(f, nil))
 	operatorEqual(t, "one is left", r.Tags, 1)
 	other, _ := roomPeer(f, "alpha-two", protocol.Version)
+	waitingRooms(f, map[string]any{"room_op": protocol.RoomOpSeen, "room": "alpha", "seq": 1 << 40})
+	operatorEqual(t, "all seen", len(waitingRooms(f, nil)), 0)
 	tagRoom(t, other, "third", "alpha", protocol.OperatorID)
 	left := waitingRooms(f, map[string]any{"room_op": protocol.RoomOpSeen, "room": "alpha", "seq": r.Through})
-	operatorEqual(t, "a tag after what was seen goes on waiting", oneWaits(t, left).Tags, 1)
+	operatorEqual(t, "a tag after what was seen goes on waiting, however far that claimed to be", oneWaits(t, left).Tags, 1)
 	inboxReceived(f, "third")
 	inboxAck(f, "third")
 	operatorEqual(t, "nothing waits once acknowledged", len(waitingRooms(f, nil)), 0)
@@ -79,7 +81,7 @@ func TestAnotherMachinesRoomWaitsAsAddedAndTagged(t *testing.T) {
 	operatorEqual(t, "added and tagged", r.AddedAt != nil && r.Tags == 1, true)
 	operatorEqual(t, "who tagged", r.By[0], protocol.RoomTagger{Agent: "author", Contact: guest.key})
 
-	seen := map[string]any{"room_op": protocol.RoomOpSeen, "room": room, "contact_key": guest.key, "seq": r.Through, "room_gen": r.Gen}
+	seen := map[string]any{"room_op": protocol.RoomOpSeen, "room": room, "contact_key": guest.key, "seq": r.Through, "room_gen": r.Gen, "contact_epoch": r.Pairing}
 	operatorEqual(t, "nothing waits once seen", len(waitingRooms(guest.f.operatorFixture, seen)), 0)
 
 	roomSend(author, roomScope("later", room))

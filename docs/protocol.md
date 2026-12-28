@@ -439,7 +439,8 @@ until acknowledged or seen, a copy only in the membership it came under.
 Memberships from before this was kept don't count as new.
 
 `room_op: "seen"` takes the `room`, the host's `contact_key` for a room
-elsewhere, and from its entry `through` as `seq` and `gen` as `room_gen`.
+elsewhere, and from its entry `through` as `seq`, `gen` as `room_gen` and `pairing` as
+`contact_epoch`.
 What came later goes on waiting. Neither op is audited.
 
 ### Tags here in a paired conversation (v23)

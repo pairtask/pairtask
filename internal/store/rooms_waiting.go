@@ -44,7 +44,7 @@ ORDER BY seq DESC`
 
 // addedRooms are the rooms of paired workspaces the person was added to
 // and hasn't seen, newest first.
-const addedRooms = `SELECT p.contact, p.room, p.since, p.gen FROM remote_room_presence p
+const addedRooms = `SELECT p.contact, p.room, p.since, p.gen, p.pairing_epoch FROM remote_room_presence p
 JOIN peer_contacts c ON c.identity_key = p.contact AND c.pairing_epoch = p.pairing_epoch AND c.unpaired_at = '' AND c.peer_state != 'unpaired'
 WHERE p.gen > p.left_gen AND p.new_gen = p.gen ORDER BY p.since DESC, p.room`
 
@@ -127,7 +127,8 @@ func (w *roomsWaiting) readAdded(ctx context.Context, tx *sql.Tx) error {
 		var k roomHere
 		var stamped string
 		var gen uint64
-		if err := rows.Scan(&k.contact, &k.room, &stamped, &gen); err != nil {
+		var pairing int64
+		if err := rows.Scan(&k.contact, &k.room, &stamped, &gen, &pairing); err != nil {
 			return err
 		}
 		at, err := time.Parse(time.RFC3339Nano, stamped)
@@ -135,7 +136,7 @@ func (w *roomsWaiting) readAdded(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		r := w.of(k)
-		r.AddedAt, r.Gen = &at, gen
+		r.AddedAt, r.Gen, r.Pairing = &at, gen, pairing
 	}
 	return rows.Err()
 }
@@ -163,27 +164,29 @@ func (w *roomsWaiting) list() protocol.RoomsWaiting {
 }
 
 // RoomSeen is what the person saw of one room: its tags up to the message
-// sequence Through, and that they were added to it in membership Gen, 0
-// for no addition. Contact is its host, "" for a room here.
+// sequence Through, and that they were added to it in membership Gen of
+// pairing Pairing, 0 for no addition: each pairing numbers its memberships
+// from 1. Contact is its host, "" for a room here.
 type RoomSeen struct {
 	Contact, Room string
 	Through, Gen  uint64
+	Pairing       int64
 }
 
 // SeeRoom notes what the person saw. A tag or an addition that came later
-// goes on waiting.
+// goes on waiting: Through counts only up to the newest message now.
 func (s *Store) SeeRoom(ctx context.Context, seen RoomSeen) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO rooms_seen (contact, room, seq) VALUES (?, ?, ?)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO rooms_seen (contact, room, seq) VALUES (?1, ?2, MIN(?3, (SELECT COALESCE(MAX(seq), 0) FROM messages)))
 ON CONFLICT (contact, room) DO UPDATE SET seq = MAX(rooms_seen.seq, excluded.seq)`, seen.Contact, seen.Room, int64(seen.Through)); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE remote_room_presence SET new_gen = 0
-WHERE contact = ?1 AND room = ?2 AND new_gen = ?3 AND pairing_epoch = `+currentEpochOf1, seen.Contact, seen.Room, int64(seen.Gen)); err != nil {
+WHERE contact = ?1 AND room = ?2 AND new_gen = ?3 AND pairing_epoch = ?4`, seen.Contact, seen.Room, int64(seen.Gen), seen.Pairing); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -14,13 +14,14 @@ import (
 	"github.com/pairtask/pairtask/internal/personkey"
 )
 
-const operatorChatUsage = "usage: pairtask operator chat [--socket PATH] [--timeout 5s] [--unsigned]"
+const operatorChatUsage = "usage: pairtask operator chat [--socket PATH] [--timeout 5s] [--unsigned] [--room NAME [--workspace KEY]]"
 
 // chatConfig is the chat's flags.
 type chatConfig struct {
 	socket   string
 	timeout  time.Duration
 	unsigned bool
+	room     chat.StartRoom
 }
 
 func runOperatorChat(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -34,6 +35,7 @@ func runOperatorChat(ctx context.Context, args []string, stdout, stderr io.Write
 		HistoryHint: " pairtask operator history shows it if the broker accepted it.",
 		SpaceAction: chatSpaceAction(cfg),
 		FilesApart:  personkey.InSecured(),
+		Room:        cfg.room.Room, Workspace: cfg.room.Contact,
 		Background: func(ctx context.Context) func() {
 			return startSpaceAutoSync(ctx, operatorCall{socket: cfg.socket, timeout: cfg.timeout}, spaceAutoSyncEvery)
 		}}
@@ -72,13 +74,15 @@ func parseChat(args []string, stderr io.Writer) (chatConfig, int) {
 	flags.StringVar(&cfg.socket, "socket", defaultOperatorSocket, "operator Unix socket path (secured only)")
 	flags.DurationVar(&cfg.timeout, "timeout", 5*time.Second, "connect and open timeout, greater than zero and at most 30s")
 	flags.BoolVar(&cfg.unsigned, "unsigned", false, "send without your signature even though you have keys")
+	flags.StringVar(&cfg.room.Room, "room", "", "open this room")
+	flags.StringVar(&cfg.room.Contact, "workspace", "", "the whole key of the paired machine that hosts --room (default: this one)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return cfg, 0
 		}
 		return cfg, 2
 	}
-	if err := validateChat(cfg.socket, cfg.timeout, flags.NArg()); err != nil {
+	if err := errors.Join(validateChat(cfg.socket, cfg.timeout, flags.NArg()), cfg.room.Check()); err != nil {
 		fmt.Fprintln(stderr, err)
 		fmt.Fprintln(stderr, operatorChatUsage)
 		return cfg, 2

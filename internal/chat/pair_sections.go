@@ -222,4 +222,5 @@ func (m *Model) keepSnapshot(snapshot *protocol.PairingSnapshot) {
 	m.pairing.snapshot, m.pairing.at, m.pairing.refreshErr = snapshot, time.Now(), ""
 	m.snapshotHolds(snapshot)
 	m.leaveDecidedRequest()
+	m.openStart(m.baseline)
 }
