@@ -58,10 +58,12 @@ func (r SendRequest) check() error {
 
 // checkMentions: they go with a room post, here or in a paired workspace.
 func (r SendRequest) checkMentions() error {
-	if len(r.Mentions) == 0 || r.To == protocol.Broadcast || r.remoteWithoutTo() {
+	switch {
+	case len(r.Mentions) == 0, r.To == protocol.Broadcast, r.remoteWithoutTo():
 		return nil
+	default:
+		return errors.New("mentions go with a post to a room: to * and room, or workspace and room")
 	}
-	return errors.New("mentions go with a post to a room: to * and room, or workspace and room")
 }
 
 // remoteWithoutTo: a message to a paired workspace that needs no

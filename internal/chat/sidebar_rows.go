@@ -332,6 +332,14 @@ func (m *Model) sideRight(it navItem) styledPart {
 		return styledPart{it.right, &goldStyle}
 	case it.added || it.unread > 0:
 		return newsPart(it)
+	}
+	return wherePart(it)
+}
+
+// wherePart is whose a row is or where: the owner, the host machine, or
+// what else stands at its right.
+func wherePart(it navItem) styledPart {
+	switch {
 	case it.owner != "":
 		return styledPart{it.owner, &mutedStyle}
 	case it.aside != "" && it.aside != noNameSet:

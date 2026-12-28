@@ -64,16 +64,16 @@ type RoomTagger struct {
 // ValidateRoomsWaiting: the list takes nothing; what is seen is one room,
 // here or, with contact_key, a paired workspace's.
 func ValidateRoomsWaiting(m Message) error {
-	if m.AgentID != "" || m.Workspace != "" || m.RoomPerson {
+	switch {
+	case m.AgentID != "", m.Workspace != "", m.RoomPerson:
 		return errors.New(m.RoomOp + " takes no agent or workspace name")
-	}
-	if m.RoomOp == RoomOpSeen {
+	case m.RoomOp == RoomOpSeen:
 		return ValidateRoomID(m.Room)
-	}
-	if namesRoom(m) || m.Seq != 0 {
+	case namesRoom(m), m.Seq != 0:
 		return errors.New("waiting lists every room")
+	default:
+		return nil
 	}
-	return nil
 }
 
 // namesRoom: m names a room or one membership of it.

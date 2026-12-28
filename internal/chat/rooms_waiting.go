@@ -89,12 +89,19 @@ func (m *Model) seenNow() (protocol.Message, bool) {
 	if !m.loaded(k, r.ThroughID) {
 		r.Through = 0 // that post isn't here yet: its tag goes on waiting
 	}
-	told := m.waiting.seen[k]
-	if r.Through <= told.Through && (r.Gen == 0 || r.Gen == told.Gen && r.Pairing == told.Pairing) {
+	if told := m.waiting.seen[k]; r.Through <= told.Through && sameAddition(r, told) {
 		return protocol.Message{}, false
 	}
 	m.waiting.telling = &seenRoom{k, r}
 	return protocol.Message{Type: protocol.TypeOperatorRoom, RoomOp: protocol.RoomOpSeen, Room: r.Room, ContactKey: r.Contact, Seq: r.Through, RoomGen: r.Gen, ContactEpoch: r.Pairing}, true
+}
+
+// sameAddition: r tells of no addition, or of the one told already.
+func sameAddition(r, told protocol.RoomWaiting) bool {
+	if r.Gen == 0 {
+		return true
+	}
+	return r.Gen == told.Gen && r.Pairing == told.Pairing
 }
 
 // loaded: the message, by its ID where the room is, is among the ones the

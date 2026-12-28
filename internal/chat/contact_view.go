@@ -125,17 +125,24 @@ func dayRows(day string) []renderLine {
 // withContactActions adds transient action cards without changing cached
 // message rows. Most redraws have no cards and need no copy of the history.
 func (m *Model) withContactActions(key viewKey, lines []renderLine) []renderLine {
-	cards := m.cardLines(contactKey(key.contact))
-	if card := m.waitingCard(key); card != nil {
-		if len(cards) > 0 || len(lines) == 0 || lines[len(lines)-1].text != "" {
-			cards = append(cards, "")
-		}
-		cards = append(cards, card...)
-	}
-	if len(cards) == 0 {
+	cards := plainRows(m.cardLines(contactKey(key.contact)))
+	waiting := plainRows(m.waitingCard(key))
+	if len(cards)+len(waiting) == 0 {
 		return lines
 	}
-	return append(slices.Clone(lines), plainRows(cards)...)
+	out := append(slices.Clone(lines), cards...)
+	if len(waiting) == 0 {
+		return out
+	}
+	if !endsBlank(out) {
+		out = append(out, renderLine{})
+	}
+	return append(out, waiting...)
+}
+
+// endsBlank: the last line is empty, so what follows stands apart already.
+func endsBlank(lines []renderLine) bool {
+	return len(lines) > 0 && lines[len(lines)-1].text == ""
 }
 
 // contactRenderCache is the message area below the card. The card and action
