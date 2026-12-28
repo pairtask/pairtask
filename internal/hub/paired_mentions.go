@@ -187,6 +187,10 @@ func (h *Hub) routePaired(ctx context.Context, clients map[string]*Client, in In
 	if h.store.ValidateOperatorReply(ctx, in.From.ID, rootOf(ctx, h.store, msg.InReplyTo)) != nil {
 		return false // not a tagged agent's: refused as any other reply
 	}
+	if len(msg.Mentions) > 0 {
+		h.enqueue(clients, in.From, errTagsNeedRoom.frame(msg.MessageID))
+		return true
+	}
 	msg.From = in.From.ID
 	result, err := h.store.PairedReply(ctx, store.PairedReply{Msg: msg, Session: in.From.SessionID, Now: time.Now().UTC(), Seq: h.seq + 1, Sealer: h.peerSealer(ctx)})
 	if err != nil {

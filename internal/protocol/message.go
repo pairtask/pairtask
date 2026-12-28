@@ -37,7 +37,7 @@ const (
 )
 
 const (
-	Version                 = FileShareVersion
+	Version                 = AgentMentionsVersion
 	AcknowledgmentVersion   = 2
 	DurableVersion          = 3
 	OriginVersion           = 4
@@ -279,7 +279,7 @@ type Message struct {
 	Group               []string            `json:"group,omitempty"`                // operator_send: explicit recipient set
 	Excluded            []string            `json:"excluded,omitempty"`             // accepted: connected agents left out of "*"
 	Room                string              `json:"room,omitempty"`                 // v9: a "*" message's room ("" is the Square); room_join/leave; operator_room
-	Mentions            []string            `json:"mentions,omitempty"`             // operator msg to a room or group: the members it addresses (#164); attention, not routing
+	Mentions            []string            `json:"mentions,omitempty"`             // operator msg to a room or group: the members it addresses (#164); attention, not routing. An agent's room post from v38
 	Assignment          *AssignmentView     `json:"assignment,omitempty"`           // operator msg to an agent its tag assigned (#278); set by the broker only
 	Rooms               []string            `json:"rooms,omitempty"`                // v9 hello: rooms to join; welcome, room_result: the agent's rooms
 	MemberRooms         []AgentHostedRoom   `json:"member_rooms,omitempty"`         // room_result: rooms paired workspaces host that the agent is in (#663)

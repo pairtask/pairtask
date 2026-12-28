@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -51,7 +52,7 @@ func sameRequest(a, b protocol.Message) bool {
 	if a.Room != b.Room {
 		return false // a retry never moves to another room
 	}
-	if a.InReplyTo != b.InReplyTo {
+	if a.InReplyTo != b.InReplyTo || !slices.Equal(a.Mentions, b.Mentions) {
 		return false
 	}
 	return bytes.Equal(compactPayload(a.Payload), compactPayload(b.Payload))

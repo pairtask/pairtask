@@ -19,16 +19,14 @@ import (
 // canonicalMentions sorts and deduplicates the mentions, and refuses them
 // outside a room or group, beyond the cap, or outside a group's members.
 func canonicalMentions(msg *protocol.Message, scope store.OperatorScope) *routingError {
-	if len(msg.Mentions) == 0 {
+	ids := canonicalTags(msg.Mentions)
+	if ids == nil {
 		msg.Mentions = nil
 		return nil
 	}
 	if !mentionScope(*msg, scope) {
 		return &routingError{protocol.ErrMalformedFrame, "mentions need everyone, a room or a group"}
 	}
-	ids := slices.Clone(msg.Mentions)
-	slices.Sort(ids)
-	ids = slices.Compact(ids)
 	if len(ids) > protocol.MaxMentions {
 		return &routingError{protocol.ErrInvalidMention, "at most 16 mentions"}
 	}
@@ -39,6 +37,17 @@ func canonicalMentions(msg *protocol.Message, scope store.OperatorScope) *routin
 	}
 	msg.Mentions = ids
 	return nil
+}
+
+// canonicalTags is tags sorted, each once, or nil for none, so the same tags
+// in another order are the same message.
+func canonicalTags(tags []string) []string {
+	if len(tags) == 0 {
+		return nil
+	}
+	ids := slices.Clone(tags)
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
 // mentionScope: tags go on a message to everyone or a room, where they

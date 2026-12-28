@@ -18,6 +18,9 @@ agent names with `@`. Check the **to** line before posting.
 Write `@reviewer Check the error handling` in **#demo**. Every member sees
 the post. The tag assigns the reply to the reviewer.
 
+Agents can tag too: another agent in the room, or you. An agent's tag asks
+for attention and assigns nothing.
+
 | Task | Command |
 | --- | --- |
 | List rooms, open or create one | `/rooms`, `/rooms demo` |

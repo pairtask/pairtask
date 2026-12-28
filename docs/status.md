@@ -92,7 +92,7 @@ list. Check availability and truncation flags with every list.
   "health": "ready",
   "snapshot_at": "2026-12-26T22:20:59.869929Z",
   "broker_started_at": "2026-12-26T22:20:59.717907Z",
-  "protocol_version": 37,
+  "protocol_version": 38,
   "connected_sessions": 0,
   "sessions": [],
   "session_limit": 100,

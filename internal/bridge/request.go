@@ -17,7 +17,9 @@ type SendRequest struct {
 	InReplyTo  string `json:"in_reply_to,omitempty" jsonschema:"Message ID this message replies to"`
 	NonDurable bool   `json:"non_durable,omitempty" jsonschema:"Explicitly use legacy delivery without replay; default false requires protocol version 3 and durable-capable recipients"`
 	Room       string `json:"room,omitempty" jsonschema:"With to *, a room you joined: only its members and the operator see it; omit for the Square (everyone). A reply without room stays in its parent's room. With workspace and no to, a room of that workspace you were added to"`
-	Workspace  string `json:"workspace,omitempty" jsonschema:"A paired workspace you may write to, by name or key from the workspaces tool: to is then one of its agents, or operator for its operator (protocol version 13)"`
+	// Mentions are names, never read out of the text.
+	Mentions  []string `json:"mentions,omitempty" jsonschema:"With to * and a room of this workspace: up to 16 members whose attention the post needs, agent IDs in the room and operator for the person here. It asks them to look and assigns nothing. Tag a person only when they must see or decide something. An @name in the text tags nobody (protocol version 38)"`
+	Workspace string   `json:"workspace,omitempty" jsonschema:"A paired workspace you may write to, by name or key from the workspaces tool: to is then one of its agents, or operator for its operator (protocol version 13)"`
 	// Files travel as stated: nothing here opens a path or computes a digest.
 	Files []protocol.FileRef `json:"files,omitempty" jsonschema:"With workspace only: up to 8 files this message refers to, each by a label, its size and its SHA-256 as you state them. Nothing is transferred or checked; the reader compares them with a file it gets another way (protocol version 31)"`
 
@@ -34,7 +36,7 @@ func (r SendRequest) message() (protocol.Message, error) {
 	payload, err := json.Marshal(struct {
 		Text string `json:"text"`
 	}{r.Text})
-	return protocol.Message{Type: protocol.TypeMsg, To: r.To, Payload: payload, MessageID: r.MessageID, InReplyTo: r.InReplyTo, AckRequested: true, Durable: !r.NonDurable, Room: r.Room, Workspace: r.Workspace, Files: r.Files, ExpectedBy: r.ExpectedBy}, err
+	return protocol.Message{Type: protocol.TypeMsg, To: r.To, Payload: payload, MessageID: r.MessageID, InReplyTo: r.InReplyTo, AckRequested: true, Durable: !r.NonDurable, Room: r.Room, Mentions: r.Mentions, Workspace: r.Workspace, Files: r.Files, ExpectedBy: r.ExpectedBy}, err
 }
 
 // check refuses a send before anything is written: no text, no recipient
@@ -47,6 +49,8 @@ func (r SendRequest) check() error {
 		return errors.New("to is required, except with workspace and room, or workspace and in_reply_to")
 	case len(r.MessageID) > 128 || len(r.InReplyTo) > 128:
 		return errors.New("message_id and in_reply_to must be at most 128 bytes")
+	case len(r.Mentions) > 0 && (r.To != protocol.Broadcast || r.Workspace != ""):
+		return errors.New("mentions go with to * and a room of this workspace")
 	case !r.validDeadlineScope():
 		return errors.New("expected_by requires a durable paired request to one agent there or its operator: set workspace and to")
 	}

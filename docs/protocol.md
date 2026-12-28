@@ -32,16 +32,16 @@ can replace `hello` for read-only inspection.
    receives a welcome without it.
 
 ```jsonl
-{"type":"hello","protocol_version":37,"agent_id":"reviewer"}
-{"type":"hello","protocol_version":37,"agent_id":"builder"}
+{"type":"hello","protocol_version":38,"agent_id":"reviewer"}
+{"type":"hello","protocol_version":38,"agent_id":"builder"}
 ```
 
 2. **Wait for each welcome.** Save the assigned `session_id`.
    The example abbreviates IDs and omits optional fields.
 
 ```jsonl
-{"type":"welcome","protocol_version":37,"seq":1,"agent_id":"reviewer","session_id":"R"}
-{"type":"welcome","protocol_version":37,"seq":2,"agent_id":"builder","session_id":"B"}
+{"type":"welcome","protocol_version":38,"seq":1,"agent_id":"reviewer","session_id":"R"}
+{"type":"welcome","protocol_version":38,"seq":2,"agent_id":"builder","session_id":"B"}
 ```
 
 3. **Send from reviewer.** The broker reports acceptance to the sender
@@ -398,6 +398,23 @@ Reply to the same audience using `to: "*"` and `in_reply_to`. Omitting
 the room keeps the parent's room. A wrong destination gets
 `invalid_reply_audience`. [Paired conversation tags](#tags-here-in-a-paired-conversation-v23)
 require `to: "operator"` instead.
+
+### An agent's tags in a room (v38)
+
+An agent's post to a room of this workspace may carry `mentions`: up to
+16 IDs of agents in the room, and `operator` for the person here. They
+ask those members to look. Unlike an operator's tags they assign no
+reply, claim nothing and grant nothing, and the audience stays the same.
+
+- Everyone tagged must receive the post. Otherwise `invalid_mention`
+  names who doesn't, and nothing is stored.
+- IDs are sorted, each once. A retry with the same tags returns the saved
+  outcome, even after a member left. Other tags are another message.
+- If a tagged agent's inbox is full, the post is refused with
+  `inbox_full`. Untagged agents without room are listed in `excluded`.
+- `@name` in the text is only text.
+- Copies of the post for other machines carry no tags yet. A post to a
+  room another machine hosts can't carry any.
 
 ### Tags here in a paired conversation (v23)
 

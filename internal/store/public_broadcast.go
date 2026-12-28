@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -35,6 +37,9 @@ func (s *Store) PersistPublicBroadcast(ctx context.Context, msg protocol.Message
 	if err != nil {
 		return BroadcastAudience{}, err
 	}
+	if err := taggedFit(msg.Mentions, audience.Excluded); err != nil {
+		return BroadcastAudience{}, err
+	}
 	missed, err := stageRoomCopies(ctx, tx, roomPost{msg: msg}) // #622
 	if err != nil {
 		return BroadcastAudience{}, err
@@ -46,6 +51,31 @@ func (s *Store) PersistPublicBroadcast(ctx context.Context, msg protocol.Message
 	}
 	return audience, tx.Commit()
 }
+
+// taggedFit refuses a post that tags an agent whose inbox has no room: the
+// post would leave out exactly who it asks to look.
+func taggedFit(tags, excluded []string) error {
+	var full []string
+	for _, id := range excluded {
+		if slices.Contains(tags, id) {
+			full = append(full, "@"+id)
+		}
+	}
+	if len(full) == 0 {
+		return nil
+	}
+	return taggedFullError(strings.Join(full, ", "))
+}
+
+// taggedFullError names the tagged agents without room; it is an
+// ErrInboxFull.
+type taggedFullError string
+
+func (e taggedFullError) Error() string {
+	return "no room in the inbox of " + string(e) + ", which this post tags; nothing was sent"
+}
+
+func (taggedFullError) Is(target error) bool { return target == ErrInboxFull }
 
 func publicAudience(ctx context.Context, tx *sql.Tx, msg protocol.Message, candidates []protocol.Recipient) (BroadcastAudience, error) {
 	wire, err := DurableWireBytes(msg)

@@ -216,6 +216,9 @@ func (h *Hub) routeRemote(ctx context.Context, clients map[string]*Client, in In
 	if !remote {
 		return false
 	}
+	if rerr == nil && len(in.Msg.Mentions) > 0 {
+		rerr = errTagsNeedRoom // a reply to a paired workspace's message leaves here
+	}
 	if rerr == nil {
 		rerr = h.sendRemote(ctx, clients, in, route)
 	}
