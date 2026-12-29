@@ -86,15 +86,20 @@ func labelOwners(agents []remoteAgent) map[string]map[string]bool {
 }
 
 // where names a's machine in a choice: its label, unless another machine
-// shares it or it isn't one plain word; then its key.
+// shares it, it isn't one plain word or it reads as ours; then its key.
 func (a remoteAgent) where(owners map[string]map[string]bool) string {
 	if len(owners[a.label]) > 1 {
 		return a.contact
 	}
-	if a.label == "" || strings.ContainsAny(a.label, " \t@") {
+	if !tellsMachine(a.label) {
 		return a.contact
 	}
 	return a.label
+}
+
+// tellsMachine: a label is one plain word, and not the one for ours.
+func tellsMachine(label string) bool {
+	return label != "" && label != hereScope && !strings.ContainsAny(label, " \t@")
 }
 
 // pickedContact is the machine a member word names, for a room change:
@@ -151,13 +156,13 @@ func pickLabel(c protocol.PairingContactView) string {
 }
 
 // barLabel names a's machine on a room's bar: its label, with the machine's
-// short ID where another machine shares the label, or the ID alone when it
-// has none.
+// short ID where another machine shares the label or it reads as ours, or
+// the ID alone when it has none.
 func (a remoteAgent) barLabel(owners map[string]map[string]bool) string {
 	switch {
 	case a.label == "":
 		return machineShortID(a.contact)
-	case len(owners[a.label]) > 1:
+	case a.label == hereScope || len(owners[a.label]) > 1:
 		return a.label + " (" + machineShortID(a.contact) + ")"
 	}
 	return a.label

@@ -272,11 +272,16 @@ func (m *Model) layoutBottom(l *frameLayout, rest int) int {
 }
 
 // roomMemberNames are a room's members as its bar names them: agents here,
-// paired machines' agents as agent@machine, people, then you.
+// paired machines' agents with their machine, people, then you. An agent
+// here says so when another member shares its name.
 func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
 	names := make([]string, 0, len(r.Members)+len(r.RemoteMembers)+len(r.People)+2)
 	for _, id := range r.Members {
-		names = append(names, safe(id))
+		name := safe(id)
+		if slices.ContainsFunc(r.RemoteMembers, func(o protocol.RoomRemoteMember) bool { return o.Agent == id }) {
+			name += "@" + hereScope // another machine's member has that name too
+		}
+		names = append(names, name)
 	}
 	if r.MembersTruncated {
 		names = append(names, fmt.Sprintf("+%d more", r.MembersTotal-len(r.Members)))
@@ -284,7 +289,7 @@ func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
 	agents := remoteAgents(r.RemoteMembers)
 	owners := labelOwners(agents)
 	for _, a := range agents {
-		names = append(names, safe(a.agent)+" · "+safe(a.barLabel(owners))) // a member elsewhere (§4)
+		names = append(names, safe(a.agent)+"@"+safe(a.barLabel(owners))) // a member elsewhere (§4)
 	}
 	return append(append(names, m.peopleNames(r)...), "you")
 }
@@ -348,7 +353,7 @@ func (m *Model) rule() string {
 // mainArea is the transcript, or an open panel in its place, with the
 // notice over its last rows when the layout puts it there.
 func (m *Model) mainArea(l frameLayout) []renderLine {
-	return withNotice(m.mainRows(l), m.noticeRows(l.noticeOver))
+	return withNotice(m.mainRows(l), m.noticeRows(l.noticeOver + l.notice)[:l.noticeOver])
 }
 
 // mainRows are the transcript's or the panel's rows, l.transcript of them.
@@ -605,7 +610,7 @@ func (m *Model) noticeRows(n int) []string {
 	lines := m.noticeLines(m.noticeText())
 	if len(lines) > n {
 		lines = lines[:n]
-		lines[n-1] = ansi.Truncate(lines[n-1]+" …", max(1, m.transcriptWidth()-len(body)), "…")
+		lines[n-1] = ansi.Truncate(lines[n-1]+" …", m.noticeWidth(), "…")
 	}
 	rows := make([]string, len(lines))
 	for i, line := range lines {
@@ -625,5 +630,9 @@ func (m *Model) noticeLines(text string) []string {
 	if text != m.notice.text {
 		m.notice = notice{text: text, at: time.Now()}
 	}
-	return wrap(m.notice.at.Format("15:04")+"  "+text, max(1, m.transcriptWidth()-len(body)))
+	return wrap(m.notice.at.Format("15:04")+"  "+text, m.noticeWidth())
 }
+
+// noticeWidth is a notice row's text width; the last column stays empty,
+// so a full row doesn't look cut off.
+func (m *Model) noticeWidth() int { return max(1, m.transcriptWidth()-len(body)-1) }

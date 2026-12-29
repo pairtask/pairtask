@@ -58,10 +58,10 @@ func TestCommandCompleteAcceptancePositionsAndEligibleMembers(t *testing.T) {
 		{"rooms a", []string{"alpha"}},
 		{"rooms remove al", []string{"alpha"}},
 		{"rooms add ", []string{"alpha", "beta"}},
-		{"rooms add alpha @", []string{"@bob", "@carol"}},
-		{"rooms add alpha @bob @", []string{"@carol"}},
-		{"rooms remove alpha @", []string{"@alice", "@zoe"}},
-		{"rooms remove alpha @alice @", []string{"@zoe"}},
+		{"rooms add alpha @", []string{"@bob@here", "@carol@here"}},
+		{"rooms add alpha @bob @", []string{"@carol@here"}},
+		{"rooms remove alpha @", []string{"@alice@here", "@zoe@here"}},
+		{"rooms remove alpha @alice@here @", []string{"@zoe@here"}},
 		{"chat @", []string{"@alice", "@bob", "@carol"}},
 		{"chat @alice @", []string{"@bob", "@carol"}},
 		{"chat @c", []string{"@carol"}},
@@ -186,9 +186,9 @@ func TestCommandCompleteAcceptanceDoesNotReplaceSuffixWhileEditingEarlierToken(t
 	h.input(chatKey(tea.KeyTab, 0))
 	chatEqual(t, "Tab preserves trailing token", h.m.State().CommandLine.Text, "rooms add alpha @b")
 	h.input(chatKey(tea.KeyEnd, 0))
-	commandCompleteItems(t, h, []string{"@bob"})
+	commandCompleteItems(t, h, []string{"@bob@here"})
 	h.input(chatKey(tea.KeyTab, 0))
-	chatEqual(t, "end-of-line completion works", h.m.State().CommandLine.Text, "rooms add alpha @bob ")
+	chatEqual(t, "end-of-line completion works", h.m.State().CommandLine.Text, "rooms add alpha @bob@here ")
 }
 
 func TestCommandCompleteAcceptanceUnsupportedAndPastedTextDoNotComplete(t *testing.T) {

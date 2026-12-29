@@ -238,7 +238,8 @@ type pendingRequest struct {
 	kind  string
 	ids   []string
 	page  protocol.PageRequest
-	epoch string // the broker epoch the request was made in
+	epoch string            // the broker epoch the request was made in
+	line  *memberLineResult // the /rooms add or remove line it is part of, else nil
 }
 
 // New builds a chat model; it connects when the program starts.
