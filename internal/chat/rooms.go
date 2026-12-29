@@ -86,8 +86,9 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 	// Every member is read first: one refused sends none, so a change is
 	// never sent in part.
 	reqs := make([]protocol.Message, 0, len(fields)-2)
+	ch := roomChange{op: op, action: fields[0], room: fields[1]}
 	for _, id := range fields[2:] {
-		req, ok := m.memberRequest(roomChange{op: op, action: fields[0], room: fields[1]}, id)
+		req, ok := m.memberRequest(ch, id)
 		if !ok {
 			m.status = safe(id) + ": that workspace's name changed since it was offered; pick it again"
 			return nil
@@ -98,22 +99,23 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 		}
 		reqs = append(reqs, req)
 	}
-	cmds := make([]tea.Cmd, 0, len(reqs))
-	for _, req := range reqs {
-		cmds = append(cmds, m.request(kindRoom, req))
-	}
 	m.status = fmt.Sprintf("%s %d in #%s…", op, len(fields)-2, fields[1])
-	return tea.Batch(cmds...)
+	return m.sendMembers(ch, reqs)
 }
 
-// roomResult installs the rooms and, after a create, opens the new tab.
+// roomResult installs the rooms and, after a create, opens the new tab;
+// after a member change it says who was added or removed, and what wasn't.
 func (m *Model) roomResult(req pendingRequest, resp protocol.Message) tea.Cmd {
 	if resp.Type != protocol.TypeOperatorRoomResult || resp.RoomList == nil {
-		m.status = "room change refused: " + brokerReason(resp)
+		m.status = req.line.refused("room change refused: " + brokerReason(resp))
 		return nil
 	}
 	m.rooms, m.roomsCut = resp.RoomList.Rooms, resp.RoomList.Truncated
 	m.refreshDirectory()
+	if req.line != nil {
+		m.status = req.line.made(req.ids[0])
+		return nil
+	}
 	if len(req.ids) == 1 {
 		m.selectView(roomKey(req.ids[0]))
 	}
@@ -258,6 +260,9 @@ func qualifiedMember(req protocol.Message) protocol.Message {
 	id := req.AgentID
 	if i := strings.LastIndex(id, "@"); i > 0 && i < len(id)-1 {
 		req.AgentID, req.Workspace = id[:i], id[i+1:]
+	}
+	if req.Workspace == hereScope {
+		req.Workspace = "" // ours, as the menu writes it
 	}
 	return req
 }

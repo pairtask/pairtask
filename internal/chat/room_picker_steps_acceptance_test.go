@@ -26,7 +26,7 @@ func TestRoomsPickerStartsWithRoomsThenOffersTheirActions(t *testing.T) {
 	for line, want := range map[string][]string{
 		"rooms ":               {"studio", "groups"},
 		"rooms studio ":        {"add", "add-person", "delete", "members", "offer", "remove", "remove-person"},
-		"rooms studio remove ": {"@worker", "@worker@home"},
+		"rooms studio remove ": {"@worker@here", "@worker@home"},
 	} {
 		got := choices(line)
 		slices.Sort(got)

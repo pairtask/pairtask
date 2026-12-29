@@ -35,7 +35,10 @@ Connect each machine to the room host. Follow the [sandbox](pairing.md)
 or [Mac app](mac-app.md#first-launch) steps. On each machine, choose
 [which agents to share](pairing.md#share-one-agent) with the host.
 
-Add people and agents separately. Use the machine key if names collide.
+Add people and agents separately. The menu names every agent with its
+machine: `@reviewer@here` is yours, `@reviewer@Office` is the one there.
+`@reviewer` alone always means yours. Use the machine key if machine names
+collide.
 
 | Who | Add | Remove |
 | --- | --- | --- |
