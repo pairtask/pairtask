@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -35,6 +36,14 @@ CREATE TABLE IF NOT EXISTS room_claims_told (
 );
 `
 
+// claimsArrival is a state the contact told of a message in one of its
+// rooms, and when it arrived.
+type claimsArrival struct {
+	k  pairingKey
+	c  messaging.RoomClaims
+	at time.Time
+}
+
 // ReceiveRoomClaims keeps the contact's state for a message in one of its
 // rooms this side is in, when it is newer than the one held.
 func (p *PeerMessages) ReceiveRoomClaims(ctx context.Context, contact string, c messaging.RoomClaims, at time.Time) (string, error) {
@@ -44,27 +53,30 @@ func (p *PeerMessages) ReceiveRoomClaims(ctx context.Context, contact string, c 
 		if err != nil {
 			return err
 		}
-		in, err := inHostedRoom(ctx, tx, hostedRoom{k, c.Room})
-		if err != nil {
-			return err
-		}
-		held, err := toldRev(ctx, tx, k, c.Message)
-		if err != nil {
-			return err
-		}
-		if !in || c.Rev < held {
-			reason = messaging.RoomClaimsStale
-			return nil
-		}
-		if c.Rev == held {
-			return nil // told again: kept already
-		}
-		if err := noticeClaimTurns(ctx, tx, k, c, at); err != nil {
-			return err
-		}
-		return keepToldClaims(ctx, tx, k, c, at)
+		reason, err = takeClaims(ctx, tx, claimsArrival{k, c, at})
+		return err
 	})
 	return reason, err
+}
+
+func takeClaims(ctx context.Context, tx *sql.Tx, a claimsArrival) (string, error) {
+	in, err := inHostedRoom(ctx, tx, hostedRoom{a.k, a.c.Room})
+	if err != nil || !in {
+		return messaging.RoomClaimsStale, err
+	}
+	held, err := toldRev(ctx, tx, a.k, a.c.Message)
+	switch {
+	case err != nil:
+		return "", err
+	case a.c.Rev < held:
+		return messaging.RoomClaimsStale, nil
+	case a.c.Rev == held:
+		return "", nil // told again: kept already
+	}
+	if err := noticeClaimTurns(ctx, tx, a); err != nil {
+		return "", err
+	}
+	return "", keepToldClaims(ctx, tx, a)
 }
 
 // inHostedRoom: somebody here is in the host's room, as the host last told
@@ -100,13 +112,14 @@ func toldRev(ctx context.Context, tx *sql.Tx, k pairingKey, ref messaging.ReplyR
 	return uint64(rev), err
 }
 
-func keepToldClaims(ctx context.Context, tx *sql.Tx, k pairingKey, c messaging.RoomClaims, at time.Time) error {
+func keepToldClaims(ctx context.Context, tx *sql.Tx, a claimsArrival) error {
+	c := a.c
 	claims, _ := json.Marshal(c.Claims) // strings and numbers always encode
 	_, err := tx.ExecContext(ctx, `INSERT INTO room_claims_told (contact, pairing_epoch, author, message_id, room, rev, claims, hidden, at, received_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (contact, pairing_epoch, author, message_id) DO UPDATE SET room = excluded.room, rev = excluded.rev, claims = excluded.claims,
     hidden = excluded.hidden, at = excluded.at, received_at = excluded.received_at`,
-		k.contact, k.epoch, int(c.Message.Author), c.Message.ID, c.Room, int64(c.Rev), string(claims), c.Hidden, stamp(c.At), stamp(at))
+		a.k.contact, a.k.epoch, int(c.Message.Author), c.Message.ID, c.Room, int64(c.Rev), string(claims), c.Hidden, stamp(c.At), stamp(a.at))
 	return err
 }
 
@@ -129,14 +142,14 @@ type toldClaims struct {
 // in.
 func importClaims(ctx context.Context, tx *sql.Tx, imp RemoteImport) (told toldClaims, room bool, err error) {
 	r, err := importRoom(ctx, tx, imp)
-	if err != nil || r.room == "" || r.post {
+	if err != nil || r.post {
 		return toldClaims{}, false, err
 	}
-	k := pairingKey{imp.Contact, imp.source().epoch}
-	if in, err := inHostedRoom(ctx, tx, hostedRoom{k, r.room}); err != nil || !in {
+	in, err := inHostedRoom(ctx, tx, hostedRoom{imp.source(), r.room}) // never for one without a room
+	if err != nil || !in {
 		return toldClaims{}, false, err
 	}
-	told, err = heldClaims(ctx, tx, k, messaging.ReplyRef{ID: imp.RemoteID, Author: messaging.ReplyBySender})
+	told, err = heldClaims(ctx, tx, imp.source(), messaging.ReplyRef{ID: imp.RemoteID, Author: messaging.ReplyBySender})
 	return told, true, err
 }
 
@@ -249,33 +262,31 @@ func (t toldClaims) theirs(host string) []protocol.Claim {
 
 // hostRefuses is why the host of an imported room copy makes a change of a
 // claim on it pointless: a claim on a part somebody there has, or the end
-// of a claim that came second.
+// of a claim that came second. Letting go is always possible.
 func hostRefuses(ctx context.Context, tx *sql.Tx, c claimChange) error {
-	if c.kind != protocol.TypeClaimSet && c.kind != protocol.TypeClaimDone {
+	if c.kind == protocol.TypeClaimRelease {
 		return nil
 	}
 	told, room, err := importClaims(ctx, tx, c.imp)
 	if err != nil || !room {
 		return err
 	}
-	claim := protocol.Claim{AgentID: c.req.Agent, Role: c.req.Role, Task: c.req.Task}
-	if claim.Role == "" {
-		claim.Role = protocol.RoleOwner
-	}
 	seqs, err := claimSeqs(ctx, tx, c.imp.source(), c.imp.RemoteID)
 	if err != nil {
 		return err
 	}
-	pending, second := told.hostStanding(claim, seqs[claimWho(claim)])
-	if c.kind == protocol.TypeClaimDone {
-		return refuseIf(second)
-	}
-	return refuseIf(pending && told.taken(slotOf(claim)))
-}
-
-func refuseIf(refused bool) error {
-	if refused {
+	claim := protocol.Claim{AgentID: c.req.Agent, Role: cmp.Or(c.req.Role, protocol.RoleOwner), Task: c.req.Task}
+	if told.refuses(c.kind, claim, seqs[claim]) {
 		return ErrClaimConflict
 	}
 	return nil
+}
+
+// refuses: as told, the host wouldn't take this change of a claim at seq.
+func (t toldClaims) refuses(kind string, c protocol.Claim, seq uint64) bool {
+	pending, second := t.hostStanding(c, seq)
+	if kind == protocol.TypeClaimDone {
+		return second
+	}
+	return pending && t.taken(slotOf(c))
 }

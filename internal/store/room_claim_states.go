@@ -185,33 +185,39 @@ func unansweredClaimStates(ctx context.Context, tx *sql.Tx, k pairingKey) ([]cla
 
 // tellClaims brings one state up to date and returns it as it is sent; ok
 // is false when the contact has answered exactly that already.
-func tellClaims(ctx context.Context, tx *sql.Tx, k pairingKey, s claimState) (messaging.RoomClaims, bool, error) {
-	var none messaging.RoomClaims
-	claims, hidden, err := claimsSeenBy(ctx, tx, k, s.message)
-	if err != nil {
-		return none, false, err
+func tellClaims(ctx context.Context, tx *sql.Tx, k pairingKey, s claimState) (told messaging.RoomClaims, ok bool, err error) {
+	if told.Claims, told.Hidden, err = claimsSeenBy(ctx, tx, k, s.message); err != nil {
+		return told, false, err
 	}
-	body, _ := json.Marshal(claims) // strings and numbers always encode
-	if text := string(body); text != s.claims || hidden != s.hidden {
-		s.rev, s.claims, s.hidden, s.at = s.rev+1, text, hidden, stamp(time.Now())
+	if s, err = keepClaimState(ctx, tx, k.contact, s.with(told)); err != nil || s.answered(k.epoch) {
+		return told, false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE room_claim_states SET owed = 0, rev = ?, claims = ?, hidden = ?, at = ? WHERE contact = ? AND message_id = ?`,
-		s.rev, s.claims, s.hidden, s.at, k.contact, s.message); err != nil {
-		return none, false, err
+	if told.Message, err = copyReply(ctx, tx, k.contact, s.message); err != nil {
+		return told, false, err
 	}
-	if s.ackedEpoch == k.epoch && s.acked >= s.rev {
-		return none, false, nil
+	told.Rev = uint64(s.rev)
+	told.At, err = time.Parse(time.RFC3339Nano, s.at)
+	err = errors.Join(err, tx.QueryRowContext(ctx, `SELECT room FROM message_metadata WHERE message_id = ?`, s.message).Scan(&told.Room))
+	return told, err == nil, err
+}
+
+// with is the state holding what is told now, under a new revision when
+// that differs.
+func (s claimState) with(told messaging.RoomClaims) claimState {
+	body, _ := json.Marshal(told.Claims) // strings and numbers always encode
+	if text := string(body); text != s.claims || told.Hidden != s.hidden {
+		s.rev, s.claims, s.hidden, s.at = s.rev+1, text, told.Hidden, stamp(time.Now())
 	}
-	ref, err := copyReply(ctx, tx, k.contact, s.message)
-	if err != nil {
-		return none, false, err
-	}
-	var room string
-	if err := tx.QueryRowContext(ctx, `SELECT room FROM message_metadata WHERE message_id = ?`, s.message).Scan(&room); err != nil {
-		return none, false, err
-	}
-	at, err := time.Parse(time.RFC3339Nano, s.at)
-	return messaging.RoomClaims{Room: room, Message: ref, Rev: uint64(s.rev), Claims: claims, Hidden: hidden, At: at}, err == nil, err
+	return s
+}
+
+// answered: the contact answered this revision in its pairing.
+func (s claimState) answered(epoch int64) bool { return s.ackedEpoch == epoch && s.acked >= s.rev }
+
+func keepClaimState(ctx context.Context, tx *sql.Tx, contact string, s claimState) (claimState, error) {
+	_, err := tx.ExecContext(ctx, `UPDATE room_claim_states SET owed = 0, rev = ?, claims = ?, hidden = ?, at = ? WHERE contact = ? AND message_id = ?`,
+		s.rev, s.claims, s.hidden, s.at, contact, s.message)
+	return s, err
 }
 
 // claimsSeenBy is where a message's claims stand as the contact may see
@@ -245,24 +251,10 @@ type standingClaim struct {
 }
 
 // standingClaims are a room message's claims that aren't released, this
-// side's first: a tag that assigns the reply holds it like a claim.
+// side's first.
 func standingClaims(ctx context.Context, tx *sql.Tx, messageID string) ([]standingClaim, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT task, role, agent_id, state, topic FROM claims WHERE operator_message_id = ?1 AND state != 'released'
-UNION ALL SELECT task, 'owner', agent_id, CASE state WHEN 'done' THEN 'done' ELSE 'active' END, '' FROM assignments WHERE operator_message_id = ?1 AND state != 'released'
-ORDER BY 1, 2, 3`, messageID)
+	out, err := localStanding(ctx, tx, messageID)
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []standingClaim
-	for rows.Next() {
-		var c standingClaim
-		if err := rows.Scan(&c.Task, &c.Role, &c.AgentID, &c.State, &c.Topic); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	if err := cmp.Or(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
 	guests, err := guestClaims(ctx, tx, messageID)
@@ -279,6 +271,27 @@ ORDER BY 1, 2, 3`, messageID)
 		}
 	}
 	return out, nil
+}
+
+// localStanding are the claims of agents here: a tag that assigns the reply
+// holds it like a claim.
+func localStanding(ctx context.Context, tx *sql.Tx, messageID string) ([]standingClaim, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT task, role, agent_id, state, topic FROM claims WHERE operator_message_id = ?1 AND state != 'released'
+UNION ALL SELECT task, 'owner', agent_id, CASE state WHEN 'done' THEN 'done' ELSE 'active' END, '' FROM assignments WHERE operator_message_id = ?1 AND state != 'released'
+ORDER BY 1, 2, 3`, messageID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []standingClaim
+	for rows.Next() {
+		var c standingClaim
+		if err := rows.Scan(&c.Task, &c.Role, &c.AgentID, &c.State, &c.Topic); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // claimViewer is one guest workspace reading a message's claims: which of

@@ -190,10 +190,7 @@ func wrapNamed(st Store, named nameSessionStore) Store {
 	if keepsRoomMembers(st) {
 		members.ms = st.(RoomMemberStore)
 	}
-	claims := claimStateHalf{}
-	if keepsRoomClaims(st) {
-		claims.rcs = st.(RoomClaimsStore)
-	}
+	claims := claimHalfOf(st)
 	offers := offerHalf{}
 	if keepsOffers(st) {
 		offers.os = st.(OfferStore)

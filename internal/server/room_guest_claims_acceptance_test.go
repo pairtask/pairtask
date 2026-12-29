@@ -155,30 +155,41 @@ func TestRoomGuestClaimsConcurrentAttemptsAgreeOnOneConfirmedOwner(t *testing.T)
 		operatorNoError(t, <-writes)
 	}
 	for _, p := range []*sessionProbe{f.local, v.worker} {
-		for {
-			response := p.frame()
-			if response.text("request_id") == "race-claim" {
-				if response.text("type") != protocol.TypeClaimResult && response.text("code") != protocol.ErrClaimConflict {
-					t.Fatalf("unexpected claim race result: %s", sessionJSON(response))
-				}
-				break
-			}
-		}
+		requireRaceAnswer(t, p)
 	}
 	guestView := waitGuestClaimView(t, func() sessionWire { return v.read(t) }, func(view sessionWire) bool {
 		return len(confirmedReplyAgents(t, view)) == 1
 	})
 	localView := f.change(protocol.TypeClaimGet, protocol.TaskReply, "")
-	if got, want := confirmedReplyAgents(t, guestView), confirmedReplyAgents(t, localView); len(want) != 1 || !slices.Equal(got, want) {
-		t.Fatalf("confirmed owners disagree: guest %q, host %q", got, want)
+	want := confirmedReplyAgents(t, localView)
+	operatorEqual(t, "confirmed owners at the host", len(want), 1)
+	operatorEqual(t, "confirmed owner at the guest", strings.Join(confirmedReplyAgents(t, guestView), ","), want[0])
+}
+
+// requireRaceAnswer reads up to the answer to a race-claim: held, or refused
+// because the other one has it.
+func requireRaceAnswer(t *testing.T, p *sessionProbe) {
+	t.Helper()
+	response := p.frame()
+	for response.text("request_id") != "race-claim" {
+		response = p.frame()
 	}
+	if answer := response.text("type") + response.text("code"); answer != protocol.TypeClaimResult && answer != protocol.TypeError+protocol.ErrClaimConflict {
+		t.Fatalf("unexpected claim race result: %s", sessionJSON(response))
+	}
+}
+
+// claimStanding is where a claim stands, whoever made it.
+type claimStanding struct {
+	task, role, state    string
+	pending, unconfirmed bool
 }
 
 func confirmedReplyAgents(t *testing.T, view sessionWire) []string {
 	t.Helper()
 	var agents []string
 	for _, c := range guestClaimRows(t, view) {
-		if c.Task == protocol.TaskReply && c.Role == protocol.RoleOwner && c.State == protocol.ClaimActive && !c.Pending && !c.Unconfirmed {
+		if (claimStanding{c.Task, c.Role, c.State, c.Pending, c.Unconfirmed}) == (claimStanding{task: protocol.TaskReply, role: protocol.RoleOwner, state: protocol.ClaimActive}) {
 			agents = append(agents, c.AgentID)
 		}
 	}

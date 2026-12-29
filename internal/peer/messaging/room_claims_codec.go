@@ -104,11 +104,17 @@ func validClaimList(claims []RoomClaim) bool {
 	}
 	held := map[[2]string]bool{}
 	for _, c := range claims {
-		part := [2]string{c.Task, c.Role}
-		if !c.valid() || !c.Second && held[part] {
+		if !c.valid() {
 			return false
 		}
-		held[part] = held[part] || !c.Second
+		if c.Second {
+			continue
+		}
+		part := [2]string{c.Task, c.Role}
+		if held[part] {
+			return false
+		}
+		held[part] = true
 	}
 	return true
 }

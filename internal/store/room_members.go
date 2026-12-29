@@ -364,20 +364,26 @@ func (p *PeerMessages) ReceiveRoomMember(ctx context.Context, contact string, m 
 		case m.Rev == held:
 			return nil // told again: kept already
 		}
-		if err := noticeRoomLost(ctx, tx, memberArrival{h, m, at}); err != nil {
-			return err
-		}
-		if err := keepMemberState(ctx, tx, memberArrival{h, m, at}); err != nil {
-			return err
-		}
-		if m.Out() {
-			if err := forgetToldClaims(ctx, tx, h); err != nil {
-				return err
-			}
-		}
-		return applyPersonState(ctx, tx, personCopy{h, m.Person, at})
+		return takeMemberState(ctx, tx, memberArrival{h, m, at})
 	})
 	return reason, err
+}
+
+// takeMemberState replaces the state held with a newer one, and what
+// follows from it: the notices, the claims told, the person's presence.
+func takeMemberState(ctx context.Context, tx *sql.Tx, a memberArrival) error {
+	if err := noticeRoomLost(ctx, tx, a); err != nil {
+		return err
+	}
+	if err := keepMemberState(ctx, tx, a); err != nil {
+		return err
+	}
+	if a.m.Out() {
+		if err := forgetToldClaims(ctx, tx, a.h); err != nil {
+			return err
+		}
+	}
+	return applyPersonState(ctx, tx, personCopy{a.h, a.m.Person, a.at})
 }
 
 func heldRev(ctx context.Context, tx *sql.Tx, h hostedRoom) (uint64, error) {

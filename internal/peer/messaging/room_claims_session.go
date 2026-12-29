@@ -115,3 +115,11 @@ func (h claimStateHalf) ReceiveRoomClaims(ctx context.Context, contact string, c
 	reason, err := h.rcs.ReceiveRoomClaims(ctx, contact, c, at)
 	return reason, storeErr(err)
 }
+
+// claimHalfOf is the store's claim state half, empty when it keeps none.
+func claimHalfOf(st Store) claimStateHalf {
+	if !keepsRoomClaims(st) {
+		return claimStateHalf{}
+	}
+	return claimStateHalf{st.(RoomClaimsStore)}
+}

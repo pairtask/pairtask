@@ -105,13 +105,19 @@ func (f *guestClaimRoomFixture) post(t *testing.T) {
 	operatorEqual(t, "host post accepted", got.text("stage"), "accepted")
 	operatorEqual(t, "local agent receives the parent", nextMessage(f.local).MessageID, guestClaimRoot)
 	for i := range f.guests {
-		v := &f.guests[i]
-		copy := nextMessage(v.worker)
-		if copy.Remote == nil || copy.Remote.Room != guestClaimRoom || copy.Remote.Contact != v.guest.key {
-			t.Fatalf("guest %d got the wrong parent: %+v", i, copy.Remote)
-		}
-		v.parent = copy.MessageID
+		f.guests[i].takeCopy(t)
 	}
+}
+
+// takeCopy reads the guest agent's copy of the host's post.
+func (v *guestClaimVisitor) takeCopy(t *testing.T) {
+	t.Helper()
+	copy := nextMessage(v.worker)
+	if copy.Remote == nil {
+		t.Fatalf("guest got no copy: %+v", copy)
+	}
+	operatorEqual(t, "guest's parent", copy.Remote.Room+" "+copy.Remote.Contact, guestClaimRoom+" "+v.guest.key)
+	v.parent = copy.MessageID
 }
 
 func (v guestClaimVisitor) claim(kind, task string) sessionWire {

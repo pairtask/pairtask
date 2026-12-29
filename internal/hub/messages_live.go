@@ -241,19 +241,32 @@ type outbox struct {
 // waiting: messages, read receipts, file pulls, room leaves and joins,
 // claims or review outcomes still to send.
 func (o outbox) waiting(ctx context.Context) bool {
+	for _, some := range []func(context.Context) bool{o.messagesWaiting, o.readsWaiting, o.pullsWaiting, o.roomNewsWaiting, o.claimsWaiting, o.outcomesWaiting} {
+		if some(ctx) {
+			return true
+		}
+	}
+	return false
+}
+
+func (o outbox) messagesWaiting(ctx context.Context) bool {
 	queued, err := o.s.Offer(ctx, o.contact, o.now, messaging.Limit{Count: 1, Bytes: messaging.SessionBytes})
-	if err == nil && len(queued) > 0 {
-		return true
-	}
-	if reads, err := o.s.PendingReads(ctx, o.contact, 1); err == nil && len(reads) > 0 {
-		return true
-	}
-	if pulls, err := o.s.PendingPulls(ctx, o.contact, 1, o.now); err == nil && len(pulls) > 0 {
-		return true // a file still being fetched: another round pulls more of it (#640)
-	}
-	if o.roomNewsWaiting(ctx) || o.claimsWaiting(ctx) {
-		return true
-	}
+	return err == nil && len(queued) > 0
+}
+
+func (o outbox) readsWaiting(ctx context.Context) bool {
+	reads, err := o.s.PendingReads(ctx, o.contact, 1)
+	return err == nil && len(reads) > 0
+}
+
+// pullsWaiting: a file still being fetched, of which another round pulls
+// more (#640).
+func (o outbox) pullsWaiting(ctx context.Context) bool {
+	pulls, err := o.s.PendingPulls(ctx, o.contact, 1, o.now)
+	return err == nil && len(pulls) > 0
+}
+
+func (o outbox) outcomesWaiting(ctx context.Context) bool {
 	outcomes, err := o.s.PendingOutcomes(ctx, o.contact, 1)
 	return err == nil && len(outcomes) > 0
 }
