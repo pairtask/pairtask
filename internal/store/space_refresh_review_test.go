@@ -49,7 +49,7 @@ func TestReviewRefreshRecovery(t *testing.T) {
 	spacePinCheck(t, active, "transient error lost valid cached authority")
 	spacePinCheck(t, got.Mark == signed.Mark(), "cached mark changed on transient error")
 
-	denied := &space.Refusal{Status: 403}
+	denied := &space.Refusal{Status: 403, Code: "forbidden"}
 	dir.err = denied
 	err = h.RefreshSpace(ctx, mapSpace)
 	spacePinCheck(t, errors.Is(err, denied), "expected refusal, got %v", err)

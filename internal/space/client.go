@@ -335,9 +335,25 @@ type Refusal struct {
 	Code   string
 }
 
+const (
+	codeForbidden         = "forbidden"
+	codePersonalSpacesOff = "personal_spaces_off"
+)
+
+// Denied: the directory itself refused this workspace, a 403 with its own
+// code. A proxy, firewall or captive portal in between can answer 403 too,
+// in its own words, and that says nothing about membership. It tells an
+// accident apart, it doesn't prove who answered.
+func (r *Refusal) Denied() bool {
+	return r.Status == http.StatusForbidden && r.Code == codeForbidden
+}
+
 func (r *Refusal) Error() string {
-	if r.Status == http.StatusForbidden && r.Code == "personal_spaces_off" {
+	if r.Status == http.StatusForbidden && r.Code == codePersonalSpacesOff {
 		return "Only admins can create spaces on this Pairbook. Ask an admin to create one and invite you."
+	}
+	if r.Status == http.StatusForbidden && !r.Denied() {
+		return "space: HTTP 403 that isn't the directory's own refusal; a proxy or firewall may be in the way"
 	}
 	if r.Code != "" {
 		return fmt.Sprintf("space: directory answered %d %s", r.Status, r.Code)
@@ -348,14 +364,31 @@ func (r *Refusal) Error() string {
 // refusal reads a non-2xx answer; a body that isn't exactly one JSON
 // object with an error string leaves the code empty.
 func refusal(status int, data []byte) *Refusal {
-	var body struct {
-		Error string `json:"error"`
+	return &Refusal{Status: status, Code: refusalCode(data)}
+}
+
+// refusalCode is CODE when data is exactly {"error":CODE}, or "". It reads
+// tokens because decoding into a struct also takes other keys, repeated
+// ones and "Error".
+func refusalCode(data []byte) string {
+	const open, key, code, end = 0, 1, 2, 3
+	dec := json.NewDecoder(bytes.NewReader(data))
+	var body [end + 1]json.Token
+	for i := range body {
+		t, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		body[i] = t
 	}
-	r := &Refusal{Status: status}
-	if json.Unmarshal(data, &body) == nil {
-		r.Code = body.Error
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return ""
 	}
-	return r
+	if body[open] != json.Delim('{') || body[key] != "error" {
+		return ""
+	}
+	text, _ := body[code].(string)
+	return text
 }
 
 // answer checks a response: a 2xx status, a bounded body, and JSON that

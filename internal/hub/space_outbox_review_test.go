@@ -122,7 +122,7 @@ func TestMapInviteReturnsDirectoryRefusal(t *testing.T) {
 	messageWorkerOK(t, f.h.KeepSpaceMap(ctx, f.m.Space, f.m))
 	invite, err := f.me.Invite(spaceowner.Current{Map: f.m, Mark: f.m.Mark()}, [32]byte{1}, time.Now(), time.Hour)
 	messageWorkerOK(t, err)
-	denied := &space.Refusal{Status: 403}
+	denied := &space.Refusal{Status: 403, Code: "forbidden"}
 	f.d.reply = denied
 	err = runMapOp(t, f.h, protocol.SpaceRequest{Op: protocol.SpaceOpMapInvite, Space: f.m.Space}, invite)
 	if !errors.Is(err, denied) {
