@@ -187,6 +187,7 @@ var afterSchemaSteps = []struct {
 }{
 	{"add room people columns", addRoomPeopleColumns},
 	{"add original seal columns", addOriginColumns},
+	{"add the order of guests' claims", addTakenColumn},
 	{"reset attention enforcement", resetAttentionEnforcement},
 	{"seed space refusals", seedSpaceRefusals},
 	{"classify space refusals", classifyRefusals},
@@ -327,6 +328,7 @@ var laterColumns = []struct{ table, column, decl string }{
 var columnAdded = map[string]func(*sql.Tx) error{
 	"peer_messages.acked_at":       seedAckFloors,
 	"peer_contacts.consent_legacy": markConsentLegacy,
+	"remote_claims.taken":          seedTaken,
 }
 
 // existingTables are the tables the file holds before Open creates any.

@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"context"
+
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 )
 
@@ -16,4 +18,22 @@ func (h *Hub) afterRoomRound(contact string, r messaging.Result) {
 	if r.RoomMembersKept > 0 {
 		h.RoomsChanged()
 	}
+	h.ClaimsTold(r.ClaimedMessages)
+}
+
+// ClaimsTold follows a round that kept claims on messages: for those in
+// rooms here it changes what everyone reads, so the Run goroutine
+// announces each. Safe from any goroutine.
+func (h *Hub) ClaimsTold(messages []string) {
+	if len(messages) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), PairingGrace)
+	defer cancel()
+	posts, err := h.store.RoomPosts(ctx, messages)
+	if err != nil {
+		h.log.Error("claimed room messages unavailable", "error", err)
+		return
+	}
+	h.noteChange(func(w *messageWiring) { w.claimed = append(w.claimed, posts...) })
 }

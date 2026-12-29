@@ -88,8 +88,9 @@ type messageWiring struct {
 	// either role (#276); notices asks the worker for a notice pass.
 	lastControl map[string]time.Time
 	notices     chan struct{}
-	holds       string // the holds last announced, as holdsMark writes them (#511)
-	rooms       bool   // a round changed this side's rooms; the Run goroutine announces it (#663)
+	holds       string   // the holds last announced, as holdsMark writes them (#511)
+	claimed     []string // room messages guests claimed, not announced yet
+	rooms       bool     // a round changed this side's rooms; the Run goroutine announces it (#663)
 }
 
 // init readies the wiring with the hub's announcement signal; New calls it.
@@ -138,8 +139,8 @@ func (h *Hub) announceMessages() {
 		contacts = append(contacts, c)
 	}
 	clear(w.pending)
-	rooms := w.rooms
-	w.rooms = false
+	rooms, claimed := w.rooms, w.claimed
+	w.rooms, w.claimed = false, nil
 	w.mu.Unlock()
 	slices.Sort(contacts)
 	for _, c := range contacts {
@@ -147,6 +148,10 @@ func (h *Hub) announceMessages() {
 	}
 	if rooms {
 		h.emit(protocol.SessionEvent{Kind: protocol.EventRoomsChanged})
+	}
+	slices.Sort(claimed)
+	for _, id := range slices.Compact(claimed) {
+		h.emit(protocol.SessionEvent{Kind: protocol.EventClaimsChanged, OperatorMessageID: id})
 	}
 }
 

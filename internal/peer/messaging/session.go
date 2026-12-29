@@ -49,6 +49,9 @@ type Result struct {
 	// Claim notices (#419): those this side sent and had answered, and the
 	// peer's this side kept or dropped for good.
 	ClaimNoticesSent, ClaimNoticesStored, ClaimNoticesDropped int
+	// ClaimedMessages are the messages the stored notices were about, one
+	// per notice.
+	ClaimedMessages []string
 	// Join notices for group rooms, at RoomJoinVersion.
 	RoomJoinsSent, RoomJoinsStored, RoomJoinsDropped int
 	// Leaves of another workspace's rooms, at RoomLeaveVersion (#643).

@@ -576,7 +576,7 @@ func (m *Model) receivedStatus(e *entry) string {
 // sentStatus is a sent message's state in the words of §6, then any
 // claims on it, muted, after the state.
 func (m *Model) sentStatus(e *entry) string {
-	state := stagesState(e.view().Stages).render()
+	state := m.seenState(e).render()
 	if e.conflict {
 		state = joinMuted(redStyle.Render("CONFLICT: content changed under this ID"), state)
 	}
@@ -603,17 +603,71 @@ func joinMuted(parts ...string) string {
 // tookWords are the claims on a sent message, muted: "claude-1 took it ·
 // done" for the answer alone, else who has which part: "codex-1:
 // acceptance tests · claude-1: answer (done)"; none for a released one.
+// Who came second to a part stands beside the one who has it.
 func (m *Model) tookWords(e *entry) string {
-	held := slices.DeleteFunc(slices.Clone(m.claimsOf(e)), func(c protocol.Claim) bool { return c.State == protocol.ClaimReleased })
-	if len(held) == 1 && tookAnswer(held[0]) {
-		return mutedStyle.Render(tookIt(held[0]))
+	parts := m.claimedParts(e)
+	if len(parts) == 1 && tookAnswer(parts[0].Claim) {
+		return joinMuted(tookIt(parts[0])...)
 	}
-	several := slices.ContainsFunc(held, func(c protocol.Claim) bool { return c.Task != held[0].Task })
-	parts := make([]string, 0, len(held))
-	for _, c := range held {
-		parts = append(parts, mutedStyle.Render(partWords(c, several)))
+	words := make([]string, 0, len(parts))
+	for _, p := range parts {
+		words = append(words, mutedStyle.Render(p.words(parts)))
 	}
-	return joinMuted(parts...)
+	return joinMuted(words...)
+}
+
+// claimedPart is a part of a sent message: the claim that has it, by whom,
+// and who else claimed it since.
+type claimedPart struct {
+	protocol.Claim
+	by   string
+	also []string
+}
+
+// claimedParts are the parts of a sent message somebody has, as sorted.
+func (m *Model) claimedParts(e *entry) []claimedPart {
+	var parts []claimedPart
+	var late []protocol.Claim
+	for _, c := range m.claimsOf(e) {
+		switch {
+		case c.State == protocol.ClaimReleased:
+		case c.Unconfirmed:
+			late = append(late, c)
+		default:
+			parts = append(parts, claimedPart{Claim: c, by: m.claimantIn(e, c)})
+		}
+	}
+	for _, c := range late {
+		i := slices.IndexFunc(parts, func(p claimedPart) bool { return p.Task == c.Task && p.Role == c.Role })
+		if i >= 0 {
+			parts[i].also = append(parts[i].also, m.claimantIn(e, c))
+		}
+	}
+	return parts
+}
+
+// claimantIn is who a claim on e is by, the machine named where the name
+// alone could be somebody else in e's room.
+func (m *Model) claimantIn(e *entry, c protocol.Claim) string {
+	if c.Remote != nil {
+		return m.claimant(c)
+	}
+	return m.nameIn(e, c.AgentID)
+}
+
+// nameIn is an agent here as e's room names it: with "here" when a guest
+// in the room, or with a part of the message, has the same name.
+func (m *Model) nameIn(e *entry, id string) string {
+	guest := slices.ContainsFunc(m.claimsOf(e), func(c protocol.Claim) bool { return c.Remote != nil && c.AgentID == id })
+	if guest || m.namesakeIn(e.msg.Room, id) {
+		return safe(id) + "@" + hereScope
+	}
+	return safe(id)
+}
+
+// namesakeIn: a paired machine's agent of that name is in the room.
+func (m *Model) namesakeIn(room, id string) bool {
+	return slices.ContainsFunc(m.roomInfo(room).RemoteMembers, func(r protocol.RoomRemoteMember) bool { return r.Agent == id })
 }
 
 // tookAnswer: the claim is on the message's reply, as its owner.
@@ -621,29 +675,53 @@ func tookAnswer(c protocol.Claim) bool {
 	return c.Task == protocol.TaskReply && c.Role != protocol.RoleReviewer
 }
 
-func tookIt(c protocol.Claim) string {
-	word := safe(c.AgentID) + " took it"
-	if c.State == protocol.ClaimDone {
-		word += " · done"
+// tookIt is the answer alone: who took it, then that it is done, or who
+// took it too.
+func tookIt(p claimedPart) []string {
+	words := []string{mutedStyle.Render(p.by + " took it")}
+	switch {
+	case p.State == protocol.ClaimDone:
+		words = append(words, mutedStyle.Render("done"))
+	case len(p.also) > 0:
+		words = append(words, mutedStyle.Render(andWords(p.also)+keptSpace+"too"))
 	}
-	return word
+	return words
 }
 
-// partWords is one agent and its part. A review names what it reviews only
-// when the message has several parts. A line break never parts the name
-// from its part's first word, nor "(done)" from the last.
-func partWords(c protocol.Claim, several bool) string {
-	part := strings.ReplaceAll(safe(c.Task), "-", " ")
-	if c.Task == protocol.TaskReply {
+// words is one agent and its part, among all parts. A review names what it
+// reviews only when the message has several. A line break never parts the
+// name from its part's first word, nor "(done)" from the last.
+func (p claimedPart) words(all []claimedPart) string {
+	part := strings.ReplaceAll(safe(p.Task), "-", " ")
+	if p.Task == protocol.TaskReply {
 		part = "answer"
 	}
-	if c.Role == protocol.RoleReviewer {
-		part = reviewWords(c, part, several)
+	if p.Role == protocol.RoleReviewer {
+		part = reviewWords(p.Claim, part, slices.ContainsFunc(all, func(o claimedPart) bool { return o.Task != p.Task }))
 	}
-	if c.State == protocol.ClaimDone {
+	switch {
+	case p.State == protocol.ClaimDone:
 		part += keptSpace + "(done)"
+	case len(p.also) > 0:
+		part += " (" + andWords(p.also) + " took it too)"
 	}
-	return strings.ReplaceAll(safe(c.AgentID), "-", keptHyphen) + ":" + keptSpace + part
+	return keptName(p.by) + ":" + keptSpace + part
+}
+
+// keptName is a name no line break parts.
+func keptName(name string) string { return strings.ReplaceAll(name, "-", keptHyphen) }
+
+// andWords names everyone: "a", "a and b", "a, b and c".
+func andWords(names []string) string {
+	kept := make([]string, len(names))
+	for i, n := range names {
+		kept[i] = keptName(n)
+	}
+	last := len(kept) - 1
+	if last < 1 {
+		return strings.Join(kept, "")
+	}
+	return strings.Join(kept[:last], ", ") + " and " + kept[last]
 }
 
 func reviewWords(c protocol.Claim, part string, several bool) string {
@@ -661,6 +739,23 @@ func reviewWords(c protocol.Claim, part string, several bool) string {
 const keptSpace, keptHyphen = "\u00a0", "\u2011"
 
 var plainBreaks = strings.NewReplacer(keptSpace, " ", keptHyphen, "-")
+
+// seenState is a sent message's state with everyone named as its room does.
+// A guest with a part of it has seen it, though its machine tells of the
+// claim alone.
+func (m *Model) seenState(e *entry) msgState {
+	stages := slices.Clone(e.view().Stages)
+	for i := range stages {
+		stages[i].AgentID = m.nameIn(e, stages[i].AgentID)
+	}
+	s := stagesState(stages)
+	for _, c := range m.claimsOf(e) {
+		if who := m.claimant(c); c.Remote != nil && !slices.Contains(s.seen, who) {
+			s.seen = append(s.seen, who)
+		}
+	}
+	return s
+}
 
 // stagesState is a local message's state: acknowledged is seen, received
 // by the agent's adapter is delivered, accepted but not yet received waits

@@ -64,8 +64,21 @@ func (m *Model) claimLines(e *entry, width int) []renderLine {
 	return m.assignmentLines(e, width) // who took it is in the receipts line (#673)
 }
 
-func claimText(c protocol.Claim) string {
-	return fmt.Sprintf("%s: %s (%s, %s)", safe(c.Task), safe(c.AgentID), c.Role, c.State)
+func (m *Model) claimText(c protocol.Claim) string {
+	state := c.State
+	if c.Unconfirmed {
+		state += ", came second"
+	}
+	return fmt.Sprintf("%s: %s (%s, %s)", safe(c.Task), m.claimant(c), c.Role, state)
+}
+
+// claimant is who a claim is by: a guest with its machine, since an agent
+// here can have the same name.
+func (m *Model) claimant(c protocol.Claim) string {
+	if c.Remote == nil {
+		return safe(c.AgentID)
+	}
+	return safe(c.AgentID) + "@" + m.machineOf(protocol.Message{ContactKey: c.Remote.Workspace})
 }
 
 // claimsCommand opens the claims of a sent message: every claim with its
@@ -88,7 +101,7 @@ func (m *Model) claimRows() []string {
 	page, loaded := m.claims.byMessage[m.panel.id]
 	claims := page.Claims
 	for _, c := range claims {
-		row := "  " + claimText(c)
+		row := "  " + m.claimText(c)
 		if topic := safe(c.Topic); topic != "" {
 			row += " · " + topic
 		}
@@ -143,10 +156,14 @@ func (m *Model) heldClaims(agent string) []protocol.Claim {
 	return held
 }
 
-// holding filters claims to the agent's unreleased ones.
+// holding filters claims to the unreleased ones of an agent here; a
+// guest's agent can have the same name.
 func holding(claims []protocol.Claim, agent string) []protocol.Claim {
 	var out []protocol.Claim
 	for _, c := range claims {
+		if c.Remote != nil {
+			continue
+		}
 		if c.AgentID == agent && c.State != protocol.ClaimReleased {
 			out = append(out, c)
 		}

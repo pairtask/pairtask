@@ -63,9 +63,12 @@ type Claim struct {
 	// these are. OperatorMessageID is then empty.
 	MessageID string `json:"message_id,omitempty"`
 	// Remote marks a claim learned from a paired workspace: its agent's,
-	// about a message this side sent. Always set on such a claim, never on
+	// about a message this side sent or one in a room here. Always set on such a claim, never on
 	// a local one. What it says is the other workspace's word: data.
 	Remote *ClaimRemote `json:"remote,omitempty"`
+	// Unconfirmed marks a guest's claim on a part of a room message that
+	// another agent already had when it reached the room's host.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 }
 
 // ClaimRemote says which paired workspace a claim came from: its identity key.

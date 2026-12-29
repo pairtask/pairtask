@@ -104,6 +104,7 @@ func (s Session) answerClaimNotice(ctx context.Context, cs ClaimStore, frame []b
 	}
 	if answer.Stored {
 		r.ClaimNoticesStored++
+		r.ClaimedMessages = append(r.ClaimedMessages, n.MessageID)
 	} else {
 		r.ClaimNoticesDropped++
 	}
