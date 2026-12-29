@@ -775,7 +775,9 @@ func (m *Model) seenState(e *entry) msgState {
 	}
 	s := stagesState(stages)
 	for _, r := range e.remoteSeen {
-		s.sawToo(m.guestName(r.AgentID, r.Workspace))
+		if m.stillPaired(r) {
+			s.sawToo(m.guestName(r.AgentID, r.Workspace))
+		}
 	}
 	for _, c := range m.claimsOf(e) {
 		if c.Remote != nil {
@@ -783,6 +785,13 @@ func (m *Model) seenState(e *entry) msgState {
 		}
 	}
 	return s
+}
+
+// stillPaired: the reader's machine is paired, as it was when it read. A
+// message loaded earlier can still list one that no longer is.
+func (m *Model) stillPaired(r protocol.RemoteReader) bool {
+	c, known := m.contact(r.Workspace)
+	return known && c.UnpairedAt == nil && c.PairingEpoch == r.PairingEpoch
 }
 
 // sawToo adds one more to those who saw the message, once.

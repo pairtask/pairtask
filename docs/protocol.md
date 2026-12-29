@@ -377,8 +377,10 @@ and `claims_truncated`. Changes share a per-agent rate limit
   first releases it. Only current pairings count.
 - **Guests that read.** A post to a room here has `remote_seen` in the
   snapshot's `recent_sent` and in history: up to 32 paired workspaces'
-  agents that acknowledged it, each `{agent_id, workspace}`. A new one is
-  announced with `claims_changed` too.
+  agents that acknowledged it, each `{agent_id, workspace, pairing_epoch}`.
+  Ignore one whose workspace is unpaired or in a later pairing. A new one is
+  announced with `claims_changed` too. The snapshot has only the newest
+  sends, so an older post shows it when its history is read again.
 - **Bounds.** Up to 16 held claims per message, listed first.
   `claims_changed {operator_message_id}` follows each change. Snapshots
   cover the newest 32 claimed messages with totals and truncation flags.

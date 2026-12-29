@@ -28,6 +28,7 @@ type entry struct {
 	stages          map[string]stageState
 	stagesTruncated bool
 	remoteSeen      []protocol.RemoteReader // paired machines' agents that acknowledged it
+	remoteSeenAt    protocol.Watermark      // when remoteSeen was read
 	conflict        bool
 	gapBelow        bool
 	gapUpper        uint64 // the upper_seq of the catch-up that left the gap
@@ -189,21 +190,23 @@ func (e *entry) applyStage(st protocol.RecipientStage, wm protocol.Watermark) {
 	e.stages[st.AgentID] = stageState{RecipientStage: st, wm: wm}
 }
 
-// keepRemoteSeen takes in who saw the recent messages on paired machines.
-func (t *timeline) keepRemoteSeen(sent []protocol.SentSummary) {
+// keepRemoteSeen takes in who saw the recent messages on paired machines,
+// as read at wm.
+func (t *timeline) keepRemoteSeen(sent []protocol.SentSummary, wm protocol.Watermark) {
 	for _, s := range sent {
 		if e := t.entries[s.MessageID]; e != nil {
-			e.sawThere(s.RemoteSeen)
+			e.sawThere(s.RemoteSeen, wm)
 		}
 	}
 }
 
-// sawThere keeps the longer list: who saw a message has seen it for good,
-// so a shorter one is an older read.
-func (e *entry) sawThere(readers []protocol.RemoteReader) {
-	if len(readers) > len(e.remoteSeen) {
-		e.remoteSeen = readers
+// sawThere replaces who saw the message on paired machines, unless wm is
+// older than the list held. A machine that was unpaired drops out.
+func (e *entry) sawThere(readers []protocol.RemoteReader, wm protocol.Watermark) {
+	if wm.Epoch == e.remoteSeenAt.Epoch && wm.Revision < e.remoteSeenAt.Revision {
+		return
 	}
+	e.remoteSeen, e.remoteSeenAt = readers, wm
 }
 
 // resetStages marks stages unknown at a new baseline; fresher reads refill them.

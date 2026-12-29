@@ -33,7 +33,7 @@ func TestRoomPostSaysWhoSawItOnOtherMachines(t *testing.T) {
 	for _, stage := range []string{protocol.StageAdapterReceived, protocol.StageAgentAcknowledged} {
 		reader.worker.send(map[string]any{"type": protocol.TypeAck, "message_id": reader.parent, "stage": stage})
 	}
-	want := fmt.Sprint([]protocol.RemoteReader{{AgentID: guestClaimAgent, Workspace: reader.host.key}})
+	want := fmt.Sprint([]protocol.RemoteReader{{AgentID: guestClaimAgent, Workspace: reader.host.key, PairingEpoch: 1}})
 	for heard := false; !heard; { // the open chat is told, and reads again
 		heard = len(claimsChanged(t, []sessionWire{session.frame()})) > 0
 	}

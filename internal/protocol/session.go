@@ -111,10 +111,12 @@ type SentSummary struct {
 // RemoteReaders bounds a message's RemoteSeen.
 const RemoteReaders = 32
 
-// RemoteReader is a paired workspace's agent, by that workspace's key.
+// RemoteReader is a paired workspace's agent, by that workspace's key and
+// the pairing it read the message in.
 type RemoteReader struct {
-	AgentID   string `json:"agent_id"`
-	Workspace string `json:"workspace"`
+	AgentID      string `json:"agent_id"`
+	Workspace    string `json:"workspace"`
+	PairingEpoch int64  `json:"pairing_epoch"`
 }
 
 type AgentPresence struct {
