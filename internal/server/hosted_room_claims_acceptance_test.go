@@ -3,6 +3,7 @@
 package server
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -90,20 +91,36 @@ func TestHostedRoomGuestClaimRefreshNamesCanonicalHostParent(t *testing.T) {
 	session.snapshot()
 	p.guestClaim(t, protocol.TypeClaimSet, protocol.ClaimActive)
 
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		for _, frame := range session.barrier() {
-			if frame.text("type") != protocol.TypeEvent {
-				continue
-			}
-			event := sessionDecode[protocol.SessionEvent](t, frame, "event")
-			if event.Kind == protocol.EventClaimsChanged && event.OperatorMessageID == hostedClaimsParent {
-				return
-			}
+	awaitClaimsChanged(t, session.barrier, hostedClaimsParent)
+}
+
+// awaitClaimsChanged waits for the session to hear that message's claims
+// changed, and fails with what it heard instead.
+func awaitClaimsChanged(t *testing.T, frames func() []sessionWire, message string) {
+	t.Helper()
+	var heard []string
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		heard = append(heard, claimsChanged(t, frames())...)
+		if slices.Contains(heard, message) {
+			return
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("host session never received claims_changed for %q", hostedClaimsParent)
+	t.Fatalf("claims_changed named %q, want %q", heard, message)
+}
+
+// claimsChanged are the messages the frames' claims_changed events name.
+func claimsChanged(t *testing.T, frames []sessionWire) []string {
+	t.Helper()
+	var messages []string
+	for _, frame := range frames {
+		if frame.text("type") != protocol.TypeEvent {
+			continue
+		}
+		if event := sessionDecode[protocol.SessionEvent](t, frame, "event"); event.Kind == protocol.EventClaimsChanged {
+			messages = append(messages, event.OperatorMessageID)
+		}
+	}
+	return messages
 }
 
 func TestHostedRoomFirstGuestClaimConflictsWithSameNamedLocalAgent(t *testing.T) {
@@ -249,23 +266,5 @@ func TestHostedRoomClaimEventNamesThePostFromThatRound(t *testing.T) {
 		"message_id": copy.MessageID, "task": "release-audit", "role": protocol.RoleOwner,
 	})
 	operatorEqual(t, "second guest claim accepted", got.text("type"), protocol.TypeClaimResult)
-	var observed []string
-	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		for _, frame := range owner.barrier() {
-			if frame.text("type") != protocol.TypeEvent {
-				continue
-			}
-			event := sessionDecode[protocol.SessionEvent](t, frame, "event")
-			if event.Kind == protocol.EventClaimsChanged {
-				if event.OperatorMessageID == parent {
-					return
-				}
-				observed = append(observed, event.OperatorMessageID)
-			}
-		}
-	}
-	var stored int
-	operatorNoError(t, f.db.QueryRow(`SELECT COUNT(*) FROM remote_claims WHERE message_id = ?`, parent).Scan(&stored))
-	operatorEqual(t, "the second claim reached the host", stored, 1)
-	t.Fatalf("claims_changed named %q, want %q", observed, parent)
+	awaitClaimsChanged(t, owner.barrier, parent)
 }

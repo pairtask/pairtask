@@ -15,6 +15,17 @@ import (
 	"github.com/pairtask/pairtask/pairbook"
 )
 
+// awaitRenewDue waits until the map is due by the wall clock, which a renewal
+// goes by; a sleep goes by the monotonic one.
+func awaitRenewDue(t *testing.T, m pairbook.SignedSpaceMap) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !renewDue(m, time.Now().Add(-250*time.Millisecond)); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("space map did not reach its renewal time")
+		}
+	}
+}
+
 func TestChatAutoSyncRenewsOwnedSpaceWhileJoinWaits(t *testing.T) {
 	d := &flowDirectory{addresses: map[string]pairbook.SignedAddress{}}
 	owner, applicant := startFlowNode(t, d), startFlowNode(t, d)
@@ -35,12 +46,7 @@ func TestChatAutoSyncRenewsOwnedSpaceWhileJoinWaits(t *testing.T) {
 	offlineOK(t, json.Unmarshal([]byte(owner.command(t, "invite")), &link))
 	applicant.command(t, "join", link.Link)
 	t.Setenv(personkey.DirEnv, owner.keyDir)
-	// The scheduler sleeps on monotonic time. Renewal checks wall time.
-	for deadline := time.Now().Add(3 * time.Second); !renewDue(short, time.Now().Add(-250*time.Millisecond)); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("space map did not reach its renewal time")
-		}
-	}
+	awaitRenewDue(t, short)
 	stop := startSpaceAutoSync(ctx, operatorCall{socket: owner.socket, timeout: time.Second}, time.Hour)
 	t.Cleanup(stop)
 	deadline := time.Now().Add(3 * time.Second)

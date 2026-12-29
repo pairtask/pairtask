@@ -64,22 +64,43 @@ WHERE rc.message_id = ? ORDER BY rc.taken, rc.at, rc.contact, rc.agent`, message
 	return out, rows.Err()
 }
 
-// withGuests adds the guests' claims to a message's own, held ones first,
-// within the same bound, and marks those that came to a slot already held.
-// own are all the message's local claims that hold a slot.
-func withGuests(set protocol.ClaimSet, own map[slot]bool, guests []guestClaim) protocol.ClaimSet {
+// confirmed marks the guests' claims that came to a slot already held, by
+// a local claim in own or by a guest before them.
+func confirmed(own map[slot]bool, guests []guestClaim) []protocol.Claim {
+	out := make([]protocol.Claim, 0, len(guests))
 	for _, g := range guests {
 		held := g.State != protocol.ClaimReleased
 		g.Unconfirmed = held && own[slotOf(g.Claim)]
 		if held {
 			own[slotOf(g.Claim)] = true
 		}
-		set.Claims = append(set.Claims, g.Claim)
+		out = append(out, g.Claim)
 	}
+	return out
+}
+
+// withGuests adds the guests' claims to a message's own, held ones first,
+// within the same bound.
+func withGuests(set protocol.ClaimSet, guests []protocol.Claim) protocol.ClaimSet {
+	set.Claims = append(set.Claims, guests...)
 	set.Total += len(guests)
 	slices.SortStableFunc(set.Claims, claimOrder)
 	set.Claims = set.Claims[:min(len(set.Claims), protocol.ClaimsPerMessage)]
 	return set
+}
+
+// allGuests are all the guests' claims on a room message here, marked;
+// more than a page shows.
+func allGuests(ctx context.Context, q rowsQuerier, messageID string) ([]protocol.Claim, error) {
+	guests, err := guestClaims(ctx, q, messageID)
+	if err != nil || len(guests) == 0 {
+		return nil, err
+	}
+	own, err := ownSlots(ctx, q, messageID)
+	if err != nil {
+		return nil, err
+	}
+	return confirmed(own, guests), nil
 }
 
 // claimOrder puts held claims before released ones, each by age.
@@ -123,16 +144,16 @@ WHERE rc.message_id = ? AND rc.task = ? AND rc.role = ? AND rc.state != 'release
 // guestHoldingReply is the guest that has a message's reply as owner and
 // hasn't finished it, as agent@workspace; none for one that came second.
 func (s *Store) guestHoldingReply(ctx context.Context, messageID string) ([]string, error) {
-	set, err := roomClaims(ctx, s.db, protocol.ClaimSet{OperatorMessageID: messageID})
+	guests, err := allGuests(ctx, s.db, messageID)
 	if err != nil {
 		return nil, err
 	}
 	reply := slot{protocol.TaskReply, protocol.RoleOwner}
-	i := slices.IndexFunc(set.Claims, func(c protocol.Claim) bool { return slotOf(c) == reply && confirmedActive(c) })
+	i := slices.IndexFunc(guests, func(c protocol.Claim) bool { return slotOf(c) == reply && confirmedActive(c) })
 	if i < 0 {
 		return nil, nil
 	}
-	c := set.Claims[i]
+	c := guests[i]
 	return s.column(ctx, `SELECT ?1 || '@' || COALESCE(NULLIF(local_name, ''), NULLIF(name, ''), identity_key) FROM peer_contacts WHERE identity_key = ?2`,
 		c.AgentID, c.Remote.Workspace)
 }

@@ -240,15 +240,11 @@ ORDER BY state = 'released', claimed_at, task, role LIMIT ?`, messageID, protoco
 // roomClaims is a message's own claims with its guests', for one in a room
 // here; any other set is as it was.
 func roomClaims(ctx context.Context, q rowsQuerier, set protocol.ClaimSet) (protocol.ClaimSet, error) {
-	guests, err := guestClaims(ctx, q, set.OperatorMessageID)
+	guests, err := allGuests(ctx, q, set.OperatorMessageID)
 	if err != nil || len(guests) == 0 {
 		return set, err
 	}
-	own, err := ownSlots(ctx, q, set.OperatorMessageID)
-	if err != nil {
-		return set, err
-	}
-	return withGuests(set, own, guests), nil
+	return withGuests(set, guests), nil
 }
 
 // RecentClaims is the claims of the newest operator messages that have any,
