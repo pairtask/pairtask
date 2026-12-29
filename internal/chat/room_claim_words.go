@@ -30,13 +30,15 @@ func roomClaimWords(s contactSides, v protocol.ContactMessageView) string {
 }
 
 // openWords is a claim the host hasn't answered: "claude-1@here: answer
-// (not confirmed by alex-mac)", or "(done)" once the agent finished.
+// (not confirmed by alex-mac)". A finished one says so as well: somebody
+// this side hasn't heard of may still have the part.
 func openWords(p claimedPart, host workspaceLabel) string {
+	open := "not" + keptSpace + "confirmed by" + keptSpace + keptName(string(host)) + ")"
 	words := p.words([]claimedPart{p})
 	if p.State == protocol.ClaimDone {
-		return words
+		return strings.TrimSuffix(words, ")") + ", " + open
 	}
-	return words + " (not" + keptSpace + "confirmed by" + keptSpace + keptName(string(host)) + ")"
+	return words + " (" + open
 }
 
 // roomClaimant is who a claim is by, always with the machine: this side

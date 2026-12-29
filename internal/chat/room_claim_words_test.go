@@ -18,6 +18,10 @@ func TestClaimsInAnotherMachinesRoom(t *testing.T) {
 	second.Unconfirmed, pending.Pending = true, true
 	finished := pending
 	finished.State = done
+	late := second
+	late.State = done
+	audited := late
+	audited.Task = "audit"
 	for name, tc := range map[string]struct {
 		claims []protocol.Claim
 		hidden int
@@ -29,7 +33,10 @@ func TestClaimsInAnotherMachinesRoom(t *testing.T) {
 		"ours second":           {[]protocol.Claim{second, theirs(reply, "claude-1", active)}, 0, "claude-1@alex-mac took it · claude-1@here too"},
 		"claimed while offline": {[]protocol.Claim{pending, theirs(reply, "codex-1", active)}, 0, "codex-1@alex-mac took it · claude-1@here: answer (not confirmed by alex-mac)"},
 		"unnamed":               {[]protocol.Claim{theirs(reply, "", active)}, 0, "another agent took it"},
-		"done, not answered":    {[]protocol.Claim{finished}, 0, "claude-1@here: answer (done)"},
+		"done, not answered":    {[]protocol.Claim{finished}, 0, "claude-1@here: answer (done, not confirmed by alex-mac)"},
+		"done, second":          {[]protocol.Claim{late, theirs(reply, "worker", active)}, 0, "worker@alex-mac took it · claude-1@here: answer (done)"},
+		"done, second, part":    {[]protocol.Claim{audited, theirs("audit", "worker", active)}, 0, "worker@alex-mac: audit · claude-1@here: audit (done)"},
+		"done, nobody has it":   {[]protocol.Claim{late}, 0, "claude-1@here: answer (done)"},
 		"unnamed, ours second":  {[]protocol.Claim{second, theirs(reply, "", active)}, 0, "another agent took it · claude-1@here too"},
 		"several counted":       {nil, 2, "2 parts taken"},
 		"parts":                 {[]protocol.Claim{ours, theirs("window-inventory", "codex-1", done)}, 2, "claude-1@here: answer · codex-1@alex-mac: window inventory (done) · 2 more parts taken"},

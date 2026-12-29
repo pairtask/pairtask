@@ -614,14 +614,22 @@ func (m *Model) tookWords(e *entry) string {
 
 // partWords words a message's parts, unstyled.
 func partWords(parts []claimedPart) []string {
-	if len(parts) == 1 && tookAnswer(parts[0].Claim) {
-		return tookIt(parts[0])
+	var words []string
+	rest := parts
+	if onlyAnswer(parts) {
+		words, rest = tookIt(parts[0]), parts[1:]
 	}
-	words := make([]string, 0, len(parts))
-	for _, p := range parts {
+	for _, p := range rest {
 		words = append(words, p.words(parts))
 	}
 	return words
+}
+
+// onlyAnswer: one agent has a part of the message, and it is the answer.
+// Holders come first in parts.
+func onlyAnswer(parts []claimedPart) bool {
+	holders := slices.DeleteFunc(slices.Clone(parts), func(p claimedPart) bool { return p.aside })
+	return len(holders) == 1 && tookAnswer(holders[0].Claim)
 }
 
 // claimedPart is a part of a message: the claim that has it, by whom,
@@ -630,6 +638,9 @@ type claimedPart struct {
 	protocol.Claim
 	by   string
 	also []string
+	// aside is a claim that came second and is done: finished work beside
+	// whoever has the part, if anybody does.
+	aside bool
 }
 
 // partsOf are the parts of a message somebody has, as sorted, with each
@@ -646,8 +657,13 @@ func partsOf(claims []protocol.Claim, by func(protocol.Claim) string) []claimedP
 			parts = append(parts, claimedPart{Claim: c, by: by(c)})
 		}
 	}
+	holders := len(parts)
 	for _, c := range late {
-		i := slices.IndexFunc(parts, func(p claimedPart) bool { return p.Task == c.Task && p.Role == c.Role })
+		if c.State == protocol.ClaimDone {
+			parts = append(parts, claimedPart{Claim: c, by: by(c), aside: true})
+			continue
+		}
+		i := slices.IndexFunc(parts[:holders], func(p claimedPart) bool { return p.Task == c.Task && p.Role == c.Role })
 		if i >= 0 {
 			parts[i].also = append(parts[i].also, by(c))
 		}
