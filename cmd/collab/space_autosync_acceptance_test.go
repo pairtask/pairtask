@@ -35,7 +35,7 @@ func TestChatAutoSyncRenewsOwnedSpaceWhileJoinWaits(t *testing.T) {
 	offlineOK(t, json.Unmarshal([]byte(owner.command(t, "invite")), &link))
 	applicant.command(t, "join", link.Link)
 	t.Setenv(personkey.DirEnv, owner.keyDir)
-	time.Sleep(time.Until(now.Add(2 * time.Second)))
+	time.Sleep(time.Until(now.Add(2*time.Second + 100*time.Millisecond))) // past the half-life, not on it
 	stop := startSpaceAutoSync(ctx, operatorCall{socket: owner.socket, timeout: time.Second}, time.Hour)
 	t.Cleanup(stop)
 	deadline := time.Now().Add(3 * time.Second)
