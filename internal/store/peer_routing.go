@@ -155,6 +155,9 @@ func (p *PeerMessages) grantChange(ctx context.Context, contact string, change f
 	if err := change(tx); err != nil {
 		return nil, err
 	}
+	if err := oweAllRoomClaims(ctx, tx, contact); err != nil { // whom it may see among a message's claims changed
+		return nil, err
+	}
 	granted, err := grantedAgents(ctx, tx, contact)
 	if err != nil {
 		return nil, err

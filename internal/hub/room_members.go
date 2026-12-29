@@ -36,4 +36,5 @@ func (h *Hub) ClaimsTold(messages []string) {
 		return
 	}
 	h.noteChange(func(w *messageWiring) { w.claimed = append(w.claimed, posts...) })
+	h.tellClaims(ctx, posts)
 }

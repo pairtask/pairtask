@@ -34,9 +34,8 @@ const RoomClaimsStale = "stale"
 const (
 	// MaxRoomClaims bounds the claims one state names.
 	MaxRoomClaims = 16
-	// ClaimTopicBytes bounds a topic, ClaimLabelBytes a workspace's name.
+	// ClaimTopicBytes bounds a topic.
 	ClaimTopicBytes = 120
-	ClaimLabelBytes = 256
 	// maxHiddenClaims bounds the number of hidden parts.
 	maxHiddenClaims = 9999
 )
@@ -55,20 +54,18 @@ type RoomClaims struct {
 
 // RoomClaim is one claim that holds its part or came second to it. Agent
 // is "" for a holder the receiver may not see, told only for a task it
-// knows: the reply, or one it claimed; the workspace and topic are then
-// left out too. Workspace is the claimant's key, "" for the sender's
-// own agent. Seq is, for the receiver's own claim, the sequence number of
-// the notice it reflects, else 0.
+// knows: the reply, or one it claimed; the topic is then left out too. Own
+// says the agent is the receiver's; Seq is then the sequence number of the
+// notice it reflects. Any other named agent is the sender's.
 type RoomClaim struct {
-	Task      string `json:"task"`
-	Role      string `json:"role"`
-	State     string `json:"state"`
-	Agent     string `json:"agent,omitempty"`
-	Workspace string `json:"workspace,omitempty"`
-	Label     string `json:"label,omitempty"`
-	Topic     string `json:"topic,omitempty"`
-	Seq       uint64 `json:"seq,omitempty"`
-	Second    bool   `json:"second,omitempty"`
+	Task   string `json:"task"`
+	Role   string `json:"role"`
+	State  string `json:"state"`
+	Agent  string `json:"agent,omitempty"`
+	Topic  string `json:"topic,omitempty"`
+	Own    bool   `json:"own,omitempty"`
+	Seq    uint64 `json:"seq,omitempty"`
+	Second bool   `json:"second,omitempty"`
 }
 
 // RoomClaimsReply answers a state, naming the message and revision.
@@ -126,20 +123,16 @@ func (c RoomClaim) valid() bool {
 	return c.validClaimant() && c.Seq <= maxClaimSequence
 }
 
-// validClaimant: an agent with bounded words about it, or none at all.
+// validClaimant: an agent, with its sequence when it is the receiver's; or
+// a hidden one, which nothing else is said of.
 func (c RoomClaim) validClaimant() bool {
 	if c.Agent == "" {
-		return c == RoomClaim{Task: c.Task, Role: c.Role, State: c.State, Second: c.Second}
+		return c == RoomClaim{Task: c.Task, Role: c.Role, State: c.State}
 	}
-	if !ValidAgent(c.Agent) || len(c.Workspace) > ClaimLabelBytes {
+	if !ValidAgent(c.Agent) || c.Own != (c.Seq > 0) {
 		return false
 	}
-	return claimWords(c.Topic, ClaimTopicBytes) && claimWords(c.Label, ClaimLabelBytes)
-}
-
-// claimWords: one bounded line.
-func claimWords(text string, max int) bool {
-	return len(text) <= max && !strings.ContainsAny(text, "\n\r")
+	return len(c.Topic) <= ClaimTopicBytes && !strings.ContainsAny(c.Topic, "\n\r")
 }
 
 func validRoomClaimsReply(r RoomClaimsReply) bool {

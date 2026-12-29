@@ -238,8 +238,8 @@ type outbox struct {
 	now     time.Time
 }
 
-// waiting: messages, read receipts, file pulls or review outcomes still
-// to send.
+// waiting: messages, read receipts, file pulls, claims or review outcomes
+// still to send.
 func (o outbox) waiting(ctx context.Context) bool {
 	queued, err := o.s.Offer(ctx, o.contact, o.now, messaging.Limit{Count: 1, Bytes: messaging.SessionBytes})
 	if err == nil && len(queued) > 0 {
@@ -251,8 +251,21 @@ func (o outbox) waiting(ctx context.Context) bool {
 	if pulls, err := o.s.PendingPulls(ctx, o.contact, 1, o.now); err == nil && len(pulls) > 0 {
 		return true // a file still being fetched: another round pulls more of it (#640)
 	}
+	if o.claimsWaiting(ctx) {
+		return true
+	}
 	outcomes, err := o.s.PendingOutcomes(ctx, o.contact, 1)
 	return err == nil && len(outcomes) > 0
+}
+
+// claimsWaiting: claims of agents here on the contact's messages, or where
+// the claims in a room here stand, still to tell it.
+func (o outbox) claimsWaiting(ctx context.Context) bool {
+	if notices, err := o.s.PendingClaimNotices(ctx, o.contact, 1); err == nil && len(notices) > 0 {
+		return true
+	}
+	states, err := o.s.RoomClaimsWaiting(ctx, o.contact)
+	return err == nil && states
 }
 
 // runLink keeps a link until it ends or is stopped. Its opening and its

@@ -267,6 +267,8 @@ WHERE contact = ?1 AND pairing_epoch = ` + currentEpochOf1 + ` AND agent = ?2`,
 // installGrant installs one scope's grant. Publication follows its
 // review's: shown undecided alone, it raises the grant there is.
 func installGrant(ctx context.Context, tx *sql.Tx, c decided, sc consentScope) error {
-	_, err := tx.ExecContext(ctx, grantStatements[sc.operation], sc.contact, sc.agent, msgStamp(c.d.Now), askedFormal(sc, c.held.Review))
-	return err
+	if _, err := tx.ExecContext(ctx, grantStatements[sc.operation], sc.contact, sc.agent, msgStamp(c.d.Now), askedFormal(sc, c.held.Review)); err != nil {
+		return err
+	}
+	return oweAllRoomClaims(ctx, tx, sc.contact)
 }

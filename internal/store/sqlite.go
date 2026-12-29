@@ -143,6 +143,8 @@ var laterSchemas = []struct{ what, sql string }{
 	{"room joins schema", roomJoinsSchema},
 	{"room leaves schema", roomLeavesSchema},
 	{"room members schema", roomMembersSchema},
+	{"room claim states schema", roomClaimStatesSchema},
+	{"room claims told schema", roomClaimsToldSchema},
 	{"room copies schema", roomCopiesSchema},
 	{"room people schema", roomPeopleSchema},
 	{"attention schema", attentionSchema},

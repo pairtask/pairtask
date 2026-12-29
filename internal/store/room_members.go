@@ -196,6 +196,11 @@ func reconcile(ctx context.Context, tx *sql.Tx, k pairingKey, c change) (sentSta
 	if c.never() {
 		return sentState{}, false, nil
 	}
+	if c.want.out() {
+		if err := unansweredRoomClaims(ctx, tx, k.contact, c.room); err != nil {
+			return sentState{}, false, err
+		}
+	}
 	next := c.next(k)
 	_, err := tx.ExecContext(ctx, `INSERT INTO room_member_states (contact, room, rev, person, agents, at, sent_epoch) VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (contact, room) DO UPDATE SET rev = excluded.rev, person = excluded.person, agents = excluded.agents, at = excluded.at,
@@ -365,6 +370,11 @@ func (p *PeerMessages) ReceiveRoomMember(ctx context.Context, contact string, m 
 		if err := keepMemberState(ctx, tx, memberArrival{h, m, at}); err != nil {
 			return err
 		}
+		if m.Out() {
+			if err := forgetToldClaims(ctx, tx, h); err != nil {
+				return err
+			}
+		}
 		return applyPersonState(ctx, tx, personCopy{h, m.Person, at})
 	})
 	return reason, err
@@ -415,8 +425,10 @@ func applyPersonState(ctx context.Context, tx *sql.Tx, c personCopy) error {
 // with its pairing; and what this side told it, so a new pairing is told
 // afresh.
 func dropRoomMemberStates(ctx context.Context, tx execer, contact string) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM hosted_room_members WHERE contact = ?`, contact); err != nil {
-		return err
+	for _, table := range []string{"hosted_room_members", "room_claims_told"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE contact = ?`, contact); err != nil {
+			return err
+		}
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE room_member_states SET acked_rev = 0, acked_epoch = 0, sent_epoch = 0 WHERE contact = ?`, contact)
 	return err

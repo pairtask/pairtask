@@ -12,8 +12,8 @@ func roomClaimsState() m.RoomClaims {
 	return m.RoomClaims{Room: "design", Message: m.ReplyRef{ID: "question", Author: m.ReplyBySender}, Rev: 3, Hidden: 2, At: time.Unix(1700000000, 5).UTC(),
 		Claims: []m.RoomClaim{
 			{Task: "reply", Role: "owner", State: m.ClaimActive},
-			{Task: "reply", Role: "owner", State: m.ClaimActive, Agent: "worker", Workspace: "guest-key", Seq: 4, Second: true},
-			{Task: "tests", Role: "owner", State: m.ClaimDone, Agent: "builder", Label: "studio", Topic: "Write the tests"},
+			{Task: "reply", Role: "owner", State: m.ClaimActive, Agent: "worker", Own: true, Seq: 4, Second: true},
+			{Task: "tests", Role: "owner", State: m.ClaimDone, Agent: "builder", Topic: "Write the tests"},
 		}}
 }
 
@@ -43,7 +43,8 @@ func TestRoomClaimsRefuseWhatNoHostSays(t *testing.T) {
 	for name, change := range map[string]func(*m.RoomClaims){
 		"two holders":      func(c *m.RoomClaims) { c.Claims[1].Second = false },
 		"released":         func(c *m.RoomClaims) { c.Claims[0].State = m.ClaimReleased },
-		"hidden, labelled": func(c *m.RoomClaims) { c.Claims[0].Label = "studio" },
+		"hidden, second":   func(c *m.RoomClaims) { c.Claims[0].Second = true },
+		"own, no sequence": func(c *m.RoomClaims) { c.Claims[1].Seq = 0 },
 		"hidden, topic":    func(c *m.RoomClaims) { c.Claims[0].Topic = "secret" },
 		"two lines":        func(c *m.RoomClaims) { c.Claims[2].Topic = "a\nb" },
 		"no message":       func(c *m.RoomClaims) { c.Message = m.ReplyRef{} },
