@@ -75,7 +75,7 @@ func TestChatCacheAcceptanceSentClaimsAndStagesRefresh(t *testing.T) {
 	e.applyStage(protocol.RecipientStage{AgentID: "reviewer", Stage: protocol.StageAgentAcknowledged}, protocol.Watermark{Epoch: "e", Revision: 1})
 	m.Update(statusTick{})
 	got := cacheAcceptanceText(m)
-	for _, want := range []string{"reviewer took it", "seen by reviewer"} {
+	for _, want := range []string{"reviewer: cache review", "seen by reviewer"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("updated sent row missing %q:\n%s", want, got)
 		}
@@ -84,7 +84,7 @@ func TestChatCacheAcceptanceSentClaimsAndStagesRefresh(t *testing.T) {
 	m.timeline.resetStages()
 	m.Update(statusTick{})
 	got = cacheAcceptanceText(m)
-	if strings.Contains(got, "took it") || strings.Contains(got, "seen by") {
+	if strings.Contains(got, "cache review") || strings.Contains(got, "seen by") {
 		t.Fatalf("removed claim/stage still cached:\n%s", got)
 	}
 }
@@ -184,5 +184,62 @@ func TestChatCompactSentStatus(t *testing.T) {
 	const want = "seen by codex-1 · delivered to claude-1 · codex-1 took it · done" // the chat design (§6)
 	if got := ansi.Strip(m.sentStatus(e)); got != want {
 		t.Fatalf("receipt line %q, want %q", got, want)
+	}
+}
+
+// Several claims on one message are several parts of it, each by its name.
+func TestSentMessageNamesThePartEachAgentHas(t *testing.T) {
+	own, review := protocol.RoleOwner, protocol.RoleReviewer
+	claim := func(agent, task, role, state string) protocol.Claim {
+		return protocol.Claim{AgentID: agent, Task: task, Role: role, State: state}
+	}
+	link := claim("codex-1", "install-page-link", own, protocol.ClaimActive)
+	for want, claims := range map[string][]protocol.Claim{
+		"claude-1 took it · done": {claim("claude-1", "reply", own, protocol.ClaimDone), claim("builder", "old-part", own, protocol.ClaimReleased)},
+		"codex-1: acceptance tests · claude-1: answer · writer: window inventory (done)": {claim("claude-1", "reply", own, protocol.ClaimActive),
+			claim("codex-1", "acceptance-tests", own, protocol.ClaimActive), claim("writer", "window-inventory", own, protocol.ClaimDone)},
+		"codex-1: install page link":                    {link},
+		"codex-1: install page link · claude-1: review": {link, claim("claude-1", "install-page-link", review, protocol.ClaimActive)},
+		"claude-1: answer (done) · codex-1: review":     {claim("claude-1", "reply", own, protocol.ClaimDone), claim("codex-1", "reply", review, protocol.ClaimActive)},
+		"codex-1: install page link · claude-1: review of install page link · writer: answer": {link,
+			claim("claude-1", "install-page-link", review, protocol.ClaimActive), claim("writer", "reply", own, protocol.ClaimActive)},
+		"codex-1: install page link · claude-1: answer · writer: review of the answer": {link,
+			claim("claude-1", "reply", own, protocol.ClaimActive), claim("writer", "reply", review, protocol.ClaimActive)},
+	} {
+		if got := plainBreaks.Replace(ansi.Strip(claimedEntry(t, claims))); got != want {
+			t.Errorf("parts %q, want %q", got, want)
+		}
+	}
+}
+
+// claimedEntry is the claims' words under a sent message that has them.
+func claimedEntry(t *testing.T, claims []protocol.Claim) string {
+	t.Helper()
+	m, e := cacheAcceptanceEntry(t)
+	e.direction = "sent"
+	m.claims.set(&protocol.OperatorSnapshot{Claims: []protocol.ClaimSet{{OperatorMessageID: e.msg.MessageID, ClaimPage: protocol.ClaimPage{Claims: claims}}}})
+	return m.tookWords(e)
+}
+
+// At any width a row keeps a name with its part and "(done)" with the word
+// before it, and leaves the last column empty.
+func TestPartsOfAMessageWrapBetweenWords(t *testing.T) {
+	words := claimedEntry(t, []protocol.Claim{{AgentID: "codex-1", Task: "acceptance-tests", Role: protocol.RoleOwner, State: protocol.ClaimDone},
+		{AgentID: "claude-1", Task: "window-inventory", Role: protocol.RoleOwner, State: protocol.ClaimDone}})
+	for width := 26; width < 90; width++ {
+		var rows []string
+		for _, line := range statusLines(nil, words, width) {
+			row := ansi.Strip(line.text)
+			if ansi.StringWidth(row) >= width {
+				t.Errorf("width %d: %q fills the last column", width, row)
+			}
+			rows = append(rows, strings.TrimSpace(row))
+		}
+		all := strings.Join(rows, "\n")
+		for _, whole := range []string{"codex-1: acceptance", "tests (done)", "claude-1: window", "inventory (done)"} {
+			if !strings.Contains(all, whole) {
+				t.Errorf("width %d parts %q:\n%s", width, whole, all)
+			}
+		}
 	}
 }

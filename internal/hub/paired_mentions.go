@@ -31,7 +31,7 @@ func checkNoConversation(msg protocol.Message) *routingError {
 
 // brokerSet is, for each field only the broker sets, whether msg carries it.
 func brokerSet(msg protocol.Message) []bool {
-	return []bool{msg.Conversation != nil, msg.PeerDelivery != nil, msg.ContactHeld != nil, msg.RoomUnlisted}
+	return []bool{msg.Conversation != nil, msg.PeerDelivery != nil, msg.ContactHeld != nil, msg.RoomUnlisted, len(msg.ReplyHeldBy) > 0}
 }
 
 // homeRecipients are the agents a ⇄ send tags here, each one known to this

@@ -50,7 +50,7 @@ func claimChatHarness(t *testing.T, snapshot protocol.Message, parentID string, 
 func TestTaskClaimsChatAcceptanceShowsOwnersUnderRequestAndRefreshes(t *testing.T) {
 	h := claimChatHarness(t, claimChatSnapshot(t, 1, "active"), "task-parent", 7)
 	frame := ansi.Strip(h.m.View().Content)
-	for _, want := range []string{"alpha took it", "beta took it"} { // muted, after the state (the chat design, §5); /claims has the rest
+	for _, want := range []string{"alpha: answer", "beta: review"} { // muted, after the state (the chat design, §5); /claims has the rest
 		v3Contains(t, frame, want)
 	}
 	chatEqual(t, "claims do not invent messages", len(h.m.State().Entries), 1)

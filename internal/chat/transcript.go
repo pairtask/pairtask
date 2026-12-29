@@ -2,6 +2,7 @@ package chat
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -293,9 +294,14 @@ func (m *Model) statusText(e *entry) string {
 	return m.sentStatus(e)
 }
 
-// statusLines wraps the delivery state; a sent message's is muted.
+// statusLines wraps the delivery state; a sent message's is muted. The last
+// column stays empty, so a full row doesn't look cut off.
 func statusLines(e *entry, text string, width int) []renderLine {
-	return wrappedRows(text, wrapStyled(text, width-len(body)), body) // the text comes styled
+	parts := wrapStyled(text, width-len(body)-1) // the text comes styled
+	for i, part := range parts {
+		parts[i] = plainBreaks.Replace(part)
+	}
+	return wrappedRows(plainBreaks.Replace(text), parts, body)
 }
 
 func styled(parts []string, style lipgloss.Style) []string {
@@ -595,21 +601,66 @@ func joinMuted(parts ...string) string {
 }
 
 // tookWords are the claims on a sent message, muted: "claude-1 took it ·
-// done"; none for a released one.
+// done" for the answer alone, else who has which part: "codex-1:
+// acceptance tests · claude-1: answer (done)"; none for a released one.
 func (m *Model) tookWords(e *entry) string {
-	var took []string
-	for _, c := range m.claimsOf(e) {
-		if c.State == protocol.ClaimReleased {
-			continue
-		}
-		word := safe(c.AgentID) + " took it"
-		if c.State == protocol.ClaimDone {
-			word += " · done"
-		}
-		took = append(took, mutedStyle.Render(word))
+	held := slices.DeleteFunc(slices.Clone(m.claimsOf(e)), func(c protocol.Claim) bool { return c.State == protocol.ClaimReleased })
+	if len(held) == 1 && tookAnswer(held[0]) {
+		return mutedStyle.Render(tookIt(held[0]))
 	}
-	return strings.Join(took, mutedStyle.Render(", "))
+	several := slices.ContainsFunc(held, func(c protocol.Claim) bool { return c.Task != held[0].Task })
+	parts := make([]string, 0, len(held))
+	for _, c := range held {
+		parts = append(parts, mutedStyle.Render(partWords(c, several)))
+	}
+	return joinMuted(parts...)
 }
+
+// tookAnswer: the claim is on the message's reply, as its owner.
+func tookAnswer(c protocol.Claim) bool {
+	return c.Task == protocol.TaskReply && c.Role != protocol.RoleReviewer
+}
+
+func tookIt(c protocol.Claim) string {
+	word := safe(c.AgentID) + " took it"
+	if c.State == protocol.ClaimDone {
+		word += " · done"
+	}
+	return word
+}
+
+// partWords is one agent and its part. A review names what it reviews only
+// when the message has several parts. A line break never parts the name
+// from its part's first word, nor "(done)" from the last.
+func partWords(c protocol.Claim, several bool) string {
+	part := strings.ReplaceAll(safe(c.Task), "-", " ")
+	if c.Task == protocol.TaskReply {
+		part = "answer"
+	}
+	if c.Role == protocol.RoleReviewer {
+		part = reviewWords(c, part, several)
+	}
+	if c.State == protocol.ClaimDone {
+		part += keptSpace + "(done)"
+	}
+	return strings.ReplaceAll(safe(c.AgentID), "-", keptHyphen) + ":" + keptSpace + part
+}
+
+func reviewWords(c protocol.Claim, part string, several bool) string {
+	switch {
+	case !several:
+		return "review"
+	case c.Task == protocol.TaskReply:
+		return "review of the " + part
+	}
+	return "review of " + part
+}
+
+// keptSpace and keptHyphen are where a status line doesn't break; plainBreaks
+// makes them an ordinary space and hyphen again once it is wrapped.
+const keptSpace, keptHyphen = "\u00a0", "\u2011"
+
+var plainBreaks = strings.NewReplacer(keptSpace, " ", keptHyphen, "-")
 
 // stagesState is a local message's state: acknowledged is seen, received
 // by the agent's adapter is delivered, accepted but not yet received waits

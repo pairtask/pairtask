@@ -58,6 +58,21 @@ func (h *Hub) claim(ctx context.Context, in Inbound) protocol.Message {
 		ClaimPage: forVersion(page(set), in.From.ProtocolVersion)}
 }
 
+// replyHeldBy are the other agents that hold the reply of the message a
+// public answer answers, for its sender to know. It refuses nothing and
+// changes no delivery: a claim coordinates.
+func (h *Hub) replyHeldBy(ctx context.Context, answer protocol.Message) []string {
+	if answer.To != protocol.Broadcast || answer.InReplyTo == "" {
+		return nil
+	}
+	held, err := h.store.ReplyHeldBy(ctx, answer.InReplyTo, answer.From)
+	if err != nil {
+		h.log.Error("reply holders unavailable", "message_id", answer.MessageID, "error", err)
+		return nil
+	}
+	return held
+}
+
 // claimPreflight refuses a frame before the store sees it: a missing
 // request_id, an old protocol, bad fields, or a spent change budget.
 func (h *Hub) claimPreflight(in Inbound, now time.Time) *protocol.Message {

@@ -285,7 +285,14 @@ type SendResult struct {
 	// RoomAdvisory: the room of that workspace, as last told here, doesn't
 	// list this agent, so the post will likely be refused (#748).
 	RoomAdvisory string `json:"room_advisory,omitempty"`
+	// ReplyHeldBy: other agents hold the reply of the message this answers.
+	// It was sent all the same; ReplyAdvisory says so in words.
+	ReplyHeldBy   []string `json:"reply_held_by,omitempty"`
+	ReplyAdvisory string   `json:"reply_advisory,omitempty"`
 }
+
+// replyHeldAdvice is SendResult.ReplyAdvisory's one text.
+const replyHeldAdvice = "sent, but the agents in reply_held_by hold this message's reply: leave the answer to them, or tell them what yours covers"
 
 // roomUnlistedAdvice is SendResult.RoomAdvisory's one text.
 const roomUnlistedAdvice = "that workspace doesn't list you in this room now, so it will likely refuse the post; list_rooms shows the rooms you are in. A message from pairtask follows if it is refused"
@@ -356,6 +363,9 @@ func (out *SendResult) applySendAnswer(frame protocol.Message, report bool) {
 	out.PeerDelivery, out.Held, out.Untagged = frame.PeerDelivery, frame.ContactHeld, frame.Untagged
 	if frame.RoomUnlisted {
 		out.RoomAdvisory = roomUnlistedAdvice
+	}
+	if out.ReplyHeldBy = frame.ReplyHeldBy; len(out.ReplyHeldBy) > 0 {
+		out.ReplyAdvisory = replyHeldAdvice
 	}
 	if !report && frame.Code != protocol.ErrInvalidMention {
 		return

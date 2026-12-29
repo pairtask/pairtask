@@ -100,10 +100,12 @@ func (s *Store) ValidateOperatorReply(ctx context.Context, sender, inReplyTo str
 
 // publicParent matches a public message: an operator "*", or an agent "*"
 // whose frozen recipients kept the operator inbox (a legacy agent-only
-// broadcast never qualifies). The sender must have been a recipient, or be
-// the author of an agent's public message.
+// broadcast never qualifies), or a paired workspace's post to a room here.
+// The sender must have been a recipient, or be the author of an agent's
+// public message. A paired workspace's agent can share a name with one
+// here, so its post counts by receipt alone.
 const publicParent = `SELECT COUNT(*) FROM message_metadata mm JOIN messages m USING(seq) WHERE mm.message_id = ? AND m.recipient = '*' AND (
-	(mm.origin = 'operator' AND EXISTS (SELECT 1 FROM message_receipts r WHERE r.message_id = mm.message_id AND r.agent_id = ?))
+	(mm.origin IN ('operator', 'remote') AND EXISTS (SELECT 1 FROM message_receipts r WHERE r.message_id = mm.message_id AND r.agent_id = ?))
 	OR (mm.origin = 'agent' AND EXISTS (SELECT 1 FROM durable_inbox o WHERE o.message_id = mm.message_id AND o.agent_id = 'operator')
 		AND (m.sender = ? OR EXISTS (SELECT 1 FROM message_receipts r WHERE r.message_id = mm.message_id AND r.agent_id = ?))))`
 
