@@ -123,41 +123,17 @@ func (c filesCommand) request(ctx context.Context, stderr io.Writer) (protocol.M
 }
 
 // plain serves the verbs that carry no bytes. Setting only some of the
-// settings keeps the others.
+// settings keeps the others: the broker changes only those named.
 func (c filesCommand) plain(ctx context.Context, stdout, stderr io.Writer) error {
 	req, err := c.request(ctx, stderr)
 	if err != nil {
 		return err
-	}
-	if req.FilesRequest.Op == protocol.FilesSetSettings {
-		if err := c.keepSettings(ctx, req.FilesRequest.Settings, stderr); err != nil {
-			return err
-		}
 	}
 	resp, err := c.call.expect(ctx, req, expectation{protocol.TypeOperatorFilesResult, "files " + c.verb}, stderr)
 	if err != nil {
 		return err
 	}
 	return c.write(stdout, resp)
-}
-
-// keepSettings fills the settings not named from the current ones.
-func (c filesCommand) keepSettings(ctx context.Context, s *protocol.FileSettingsView, stderr io.Writer) error {
-	resp, err := c.call.expect(ctx, protocol.Message{Type: protocol.TypeOperatorFiles, RequestID: uuid.NewString(),
-		FilesRequest: &protocol.FilesRequest{Op: protocol.FilesSettings}}, expectation{protocol.TypeOperatorFilesResult, "files settings"}, stderr)
-	if err != nil || resp.FilesResult == nil {
-		return errors.Join(err, errors.New("no settings in the answer"))
-	}
-	now := resp.FilesResult.Settings
-	for _, f := range []struct {
-		set *string
-		was string
-	}{{&s.Receive, now.Receive}, {&s.Send, now.Send}, {&s.AgentAccess, now.AgentAccess}} {
-		if *f.set == "" {
-			*f.set = f.was
-		}
-	}
-	return nil
 }
 
 // offer reads the file here, signs the offer and sends its bytes after
