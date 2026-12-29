@@ -29,8 +29,22 @@ def sha256(path):
     return digest.hexdigest()
 
 
+# What release files are called, newest first. Each release carries one naming;
+# those published before the rename keep the second.
+PREFIXES = ("pairtask", "collab-ai")
+
+
+def release_names(kind, label):
+    """A release file's name for an architecture label under every naming."""
+    return [f"{prefix}-{kind}-linux-{label}" for prefix in PREFIXES]
+
+
+def asset_names(architecture):
+    return release_names("workspace", ARCHITECTURES[architecture])
+
+
 def asset_name(architecture):
-    return f"collab-ai-workspace-linux-{ARCHITECTURES[architecture]}"
+    return asset_names(architecture)[0]
 
 
 def image_variables(directory, digest, image_directory=None):
@@ -65,26 +79,27 @@ def from_zip(archive, name, destination):
 
 
 def install_artifact(output, architecture, obtain):
-    manifest = fetch_manifest(output, architecture, obtain)
-    fetch_image(output, architecture, manifest, obtain)
+    manifest, name = fetch_manifest(output, architecture, obtain)
+    fetch_image(output, name, manifest, obtain)
     return manifest
 
 
 def fetch_manifest(output, architecture, obtain):
     """The small manifest names the image fingerprint, so a cached image can be
-    recognised before the large download starts."""
-    obtain(f"{asset_name(architecture)}.json", output / "manifest.json")
+    recognised before the large download starts. Returned with the name its
+    image goes by in the same source."""
+    found = obtain_first(obtain, [f"{name}.json" for name in asset_names(architecture)], output / "manifest.json")
     manifest = json.loads((output / "manifest.json").read_text())
     if manifest["architecture"] != architecture:
         raise ValueError("Image manifest architecture does not match the Incus server")
     fingerprint(manifest["image_fingerprint"])
-    return manifest
+    return manifest, found[:-len(".json")]
 
 
-def fetch_image(output, architecture, manifest, obtain):
+def fetch_image(output, name, manifest, obtain):
     expected = manifest["image_fingerprint"]
     partial = output / "workspace.tar.gz.partial"
-    obtain(f"{asset_name(architecture)}.tar.gz", partial)
+    obtain(f"{name}.tar.gz", partial)
     if sha256(partial) != expected:
         partial.unlink()
         raise ValueError("Workspace image checksum mismatch; nothing was imported")
@@ -92,8 +107,19 @@ def fetch_image(output, architecture, manifest, obtain):
     image_variables(output, expected)
 
 
+def bundles_names(architecture):
+    return [f"{name}.json" for name in release_names("bundles", ARCHITECTURES[architecture])]
+
+
 def bundles_name(architecture):
-    return f"collab-ai-bundles-linux-{ARCHITECTURES[architecture]}.json"
+    return bundles_names(architecture)[0]
+
+
+def recorded_bundles(directory, architecture):
+    """The bundle manifest kept next to an image, or None. An image directory
+    made before the rename has it under its older name."""
+    paths = [Path(directory) / name for name in bundles_names(architecture)]
+    return next((path for path in paths if path.exists()), None)
 
 
 BUNDLE_KINDS = {"playwright": False, "chromium-deps": True, "docker": True, "pi": False}  # name: is a deb set
@@ -137,12 +163,16 @@ SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*")  # dot-s
 def safe_file_name(value, architecture):
     if not SAFE_NAME.fullmatch(value or ""):
         raise ValueError(f"unsafe bundle file name {value!r}")
-    if value in reserved_names(architecture) or value.startswith((asset_name(architecture), "collab-ai-bundle-inputs-")):
+    if value in reserved_names(architecture) or value.startswith(reserved_starts(architecture)):
         raise ValueError(f"bundle file name {value!r} is reserved")
 
 
 def reserved_names(architecture):
-    return RESERVED | {bundles_name(architecture)}
+    return RESERVED | set(bundles_names(architecture))
+
+
+def reserved_starts(architecture):
+    return (*asset_names(architecture), *(f"{prefix}-bundle-inputs-" for prefix in PREFIXES))
 
 
 def confirmed_absent(error):
@@ -163,6 +193,22 @@ def fresh(obtain, name, target):
         raise
 
 
+def obtain_first(obtain, names, target):
+    """Obtain the first of names the source has into target, and say which. An
+    older name is tried only when the newer one is confirmed absent; when the
+    source has none, the error is about the newest."""
+    absent = None
+    for name in names:
+        try:
+            fresh(obtain, name, target)
+            return name
+        except (FileNotFoundError, urllib.error.HTTPError) as error:
+            if not confirmed_absent(error):
+                raise
+            absent = error if absent is None else absent
+    raise absent
+
+
 def fetch_bundles(output, architecture, obtain, origin=BundleSource()):
     """Record where this image's optional tool bundles come from.
 
@@ -175,7 +221,7 @@ def fetch_bundles(output, architecture, obtain, origin=BundleSource()):
     manifest_path = output / bundles_name(architecture)
     source = output / "bundle-source.json"
     try:
-        fresh(obtain, bundles_name(architecture), manifest_path)
+        obtain_first(obtain, bundles_names(architecture), manifest_path)
     except (FileNotFoundError, urllib.error.HTTPError) as error:
         if not confirmed_absent(error):
             raise

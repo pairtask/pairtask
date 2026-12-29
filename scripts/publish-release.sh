@@ -150,7 +150,7 @@ if [[ "$redo" == yes ]]; then
   gh release delete "$tag" --repo "$repo" --yes
 fi
 # The bundles live in their bundles-<digest> releases, named by each bundle manifest.
-rm -f release/collab-ai-bundle-*.tar.gz release/collab-ai-bundle-inputs-linux-*.json
+rm -f release/pairtask-bundle-*.tar.gz release/pairtask-bundle-inputs-linux-*.json
 gh release create "$tag" release/* --repo "$repo" --target "$GITHUB_SHA" --draft --title "$tag" --notes-file "$notes_file"
 # Keep incomplete uploads out of latest. Published assets are never overwritten.
 gh release edit "$tag" --repo "$repo" --draft=false "$latest"

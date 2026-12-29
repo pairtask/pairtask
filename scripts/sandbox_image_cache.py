@@ -20,13 +20,13 @@ def prepare_image(architecture, obtain, output=None, cache=Path("dist/images")):
         raise ValueError(f"Refusing to replace {current}; it must be a managed image link")
     with tempfile.TemporaryDirectory(prefix=".download-", dir=cache) as temporary:
         staging = Path(temporary)
-        manifest = fetch_manifest(staging, architecture, obtain)
+        manifest, name = fetch_manifest(staging, architecture, obtain)
         destination = (cache / manifest["image_fingerprint"]).absolute()
         if destination.exists():
             verify_cached(destination, manifest)
             print(f"Reusing cached image {destination.name}", flush=True)
         else:
-            fetch_image(staging, architecture, manifest, obtain)
+            fetch_image(staging, name, manifest, obtain)
             image_variables(staging, manifest["image_fingerprint"], destination)
             staging.rename(destination)
     select_image(current, destination)

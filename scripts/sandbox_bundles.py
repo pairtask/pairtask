@@ -36,11 +36,11 @@ BUNDLE_KINDS = ("playwright", "chromium-deps", "docker", "pi")
 
 
 def bundle_file(kind, arch):
-    return f"collab-ai-bundle-{kind}-linux-{arch}.tar.gz"
+    return f"pairtask-bundle-{kind}-linux-{arch}.tar.gz"
 
 
 def manifest_file(arch):
-    return f"collab-ai-bundles-linux-{arch}.json"
+    return f"pairtask-bundles-linux-{arch}.json"
 
 
 def docker_packages(root=ROOT):

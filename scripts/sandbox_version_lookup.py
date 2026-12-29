@@ -20,6 +20,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request
 
+from sandbox_artifacts import release_names
 from sandbox_https import urlopen
 from sandbox_releases import api_headers, repository
 
@@ -144,6 +145,14 @@ def published(release):
     return isinstance(release, dict) and is_tag(release.get("tag_name")) and not release.get("draft")
 
 
+def manifest_asset(release, arch):
+    """The ID of the release's image manifest for arch, or None. Releases
+    before the rename list it under its older name."""
+    assets = {a.get("name"): a.get("id") for a in release.get("assets") or []}
+    ids = (assets.get(name + ".json") for name in release_names("workspace", arch))
+    return next((asset for asset in ids if isinstance(asset, int)), None)
+
+
 class Lookup:
     """GitHub reads under one deadline, each bounded in time and size. The
     release page and manifests are read at most once per lookup."""
@@ -193,13 +202,12 @@ class Lookup:
         return [r for r in self.page if published(r) and r.get("target_commitish") == commit]
 
     def manifest(self, release, arch):
-        name = "collab-ai-workspace-linux-%s.json" % arch
-        ids = [a["id"] for a in release.get("assets") or [] if a.get("name") == name and isinstance(a.get("id"), int)]
-        if not ids:
+        asset = manifest_asset(release, arch)
+        if asset is None:
             return None
-        if ids[0] not in self.manifests:
-            self.manifests[ids[0]] = self.get("/releases/assets/%d" % ids[0], accept="application/octet-stream")
-        return self.manifests[ids[0]]
+        if asset not in self.manifests:
+            self.manifests[asset] = self.get("/releases/assets/%d" % asset, accept="application/octet-stream")
+        return self.manifests[asset]
 
     def problem_of(self, instances):
         """Why the release of a container seen now could not be checked: a

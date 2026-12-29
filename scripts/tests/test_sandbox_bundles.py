@@ -54,11 +54,11 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(set(manifest["bundles"]), set(bundles.BUNDLE_KINDS))
         for kind, details in manifest["bundles"].items():
             path = self.output / details["file"]
-            self.assertEqual(details["file"], f"collab-ai-bundle-{kind}-linux-arm64.tar.gz")
+            self.assertEqual(details["file"], f"pairtask-bundle-{kind}-linux-arm64.tar.gz")
             self.assertEqual(details["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual(manifest["bundles"]["chromium-deps"]["packages"]["libnss3"], "2:3.98-1build1")
         self.assertEqual(manifest["bundles"]["playwright"]["playwright_mcp"], "0.0.83")
-        written = json.loads((self.output / "collab-ai-bundles-linux-arm64.json").read_text())
+        written = json.loads((self.output / "pairtask-bundles-linux-arm64.json").read_text())
         self.assertEqual(written, manifest)
 
     def test_deb_downloads_are_pinned_without_recommends_and_tars_are_reproducible(self):

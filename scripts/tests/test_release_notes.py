@@ -93,7 +93,7 @@ class ReleaseNotesTests(unittest.TestCase):
         manifest = self.archive(TAG, self.revision)
         self.assertIn(notes.DOCUMENT, manifest["files_sha256"])
         for arch in ("amd64", "arm64"):
-            asset = path / f"collab-ai-workspace-linux-{arch}.json"
+            asset = path / f"pairtask-workspace-linux-{arch}.json"
             asset.write_text(json.dumps(manifest))
         self.assertEqual(notes.for_publication(self.root, path, self.revision, TAG), EXPECTED)
         self.assertFalse(notes.for_publication(self.root, path, self.revision, "v2021.3"))

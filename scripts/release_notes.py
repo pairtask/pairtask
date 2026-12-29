@@ -64,7 +64,7 @@ def for_publication(root, assets, revision, tag):
     """Both tested images must contain precisely the document we would post."""
     body = document(root, revision, tag)
     checksum = hashlib.sha256(body.encode()).hexdigest()
-    manifests = (assets / f"collab-ai-workspace-linux-{arch}.json" for arch in ("amd64", "arm64"))
+    manifests = (assets / f"pairtask-workspace-linux-{arch}.json" for arch in ("amd64", "arm64"))
     return body if all(matches(path, revision, checksum) for path in manifests) else ""
 
 

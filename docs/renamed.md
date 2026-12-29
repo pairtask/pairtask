@@ -54,6 +54,9 @@ and `pairtask-operator-*`.
 
 Leave existing data paths, `/var/lib/collab-ai*`, `/mnt/collab-*`,
 `~/.local/state/collab-ai/` within the image, `/tmp/collab-ai.sock`,
-`collab-clients`, `sshd_config.collab-ai` and legacy release assets alone.
+`collab-clients` and `sshd_config.collab-ai` alone. Releases published before
+the files were renamed keep their `collab-ai-` names, and `pairtask` still
+installs them. If an older host command can't download a newer release,
+[refresh it once](troubleshooting.md#install-or-update-failed).
 Saved Codex threads still use `collab_runtime`, `collab_receive` and
 `collab_*`. [How resume works](host-integration.md#codex-terminal)

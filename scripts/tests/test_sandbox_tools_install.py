@@ -201,9 +201,9 @@ class InstallTests(unittest.TestCase):
 
 
 BUNDLES = {"manifest": {"architecture": "arm64", "bundles": {
-    "playwright": {"file": "collab-ai-bundle-playwright-linux-arm64.tar.gz", "sha256": "1" * 64, "playwright_mcp": "0.0.83"},
-    "chromium-deps": {"file": "collab-ai-bundle-chromium-deps-linux-arm64.tar.gz", "sha256": "2" * 64, "packages": {"libnss3": "2:3.98"}},
-    "docker": {"file": "collab-ai-bundle-docker-linux-arm64.tar.gz", "sha256": "3" * 64, "packages": {"docker-ce": "5:29"}}}},
+    "playwright": {"file": "pairtask-bundle-playwright-linux-arm64.tar.gz", "sha256": "1" * 64, "playwright_mcp": "0.0.83"},
+    "chromium-deps": {"file": "pairtask-bundle-chromium-deps-linux-arm64.tar.gz", "sha256": "2" * 64, "packages": {"libnss3": "2:3.98"}},
+    "docker": {"file": "pairtask-bundle-docker-linux-arm64.tar.gz", "sha256": "3" * 64, "packages": {"docker-ce": "5:29"}}}},
     "base": "file:///release/"}
 
 
@@ -234,7 +234,7 @@ class BundleDeliveryTests(unittest.TestCase):
     def test_bundle_items_resolve_from_the_recorded_source(self):
         entries = install.bundle_entries(self.release, self.selected, "workspace", True)
         item = install.artifact_item(self.release, "docker", entries["docker"])
-        self.assertEqual(item["url"], "file:///release/collab-ai-bundle-docker-linux-arm64.tar.gz")
+        self.assertEqual(item["url"], "file:///release/pairtask-bundle-docker-linux-arm64.tar.gz")
         self.assertEqual(item["sha256"], "3" * 64)
         go = install.artifact_item(self.release, "go", {"version": "x", "kind": "archive", "entry": "go/bin/go", "file": "f", "sha256": "0" * 64})
         self.assertTrue(go["url"].startswith("https://go.dev/"))
@@ -243,7 +243,7 @@ class BundleDeliveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.assertIsNone(install.load_bundles(root, "aarch64"))
-            (root / "collab-ai-bundles-linux-arm64.json").write_text(json.dumps(BUNDLES["manifest"]))
+            (root / "pairtask-bundles-linux-arm64.json").write_text(json.dumps(BUNDLES["manifest"]))
             (root / "bundle-source.json").write_text(json.dumps({"base": None}))
             self.assertIsNone(install.load_bundles(root, "aarch64"))
             (root / "bundle-source.json").write_text(json.dumps({"base": "https://x/"}))

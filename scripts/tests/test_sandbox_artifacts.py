@@ -63,17 +63,17 @@ class BundleSourceTests(unittest.TestCase):
     def test_a_remote_base_records_the_source_without_downloading_bundles(self):
         manifest = {"architecture": "arm64", "bundles": {"docker": {
             "file": "docker.tar.gz", "sha256": hashlib.sha256(b"d").hexdigest(), "packages": {"docker-ce": "5:29"}}}}
-        files = {"collab-ai-bundles-linux-arm64.json": json.dumps(manifest).encode(), "docker.tar.gz": b"d"}
+        files = {"pairtask-bundles-linux-arm64.json": json.dumps(manifest).encode(), "docker.tar.gz": b"d"}
         with tempfile.TemporaryDirectory() as directory:
             fetched = []
             artifacts.fetch_bundles(Path(directory), "aarch64", self.obtain_from(files, fetched), artifacts.BundleSource("https://r/"))
-            self.assertEqual(fetched, ["collab-ai-bundles-linux-arm64.json"])
+            self.assertEqual(fetched, ["pairtask-bundles-linux-arm64.json"])
             self.assertEqual(json.loads((Path(directory) / "bundle-source.json").read_text())["base"], "https://r/")
 
     def test_a_local_source_copies_and_verifies_the_bundles(self):
         manifest = {"architecture": "arm64", "bundles": {"docker": {
             "file": "docker.tar.gz", "sha256": hashlib.sha256(b"d").hexdigest(), "packages": {"docker-ce": "5:29"}}}}
-        files = {"collab-ai-bundles-linux-arm64.json": json.dumps(manifest).encode(), "docker.tar.gz": b"d"}
+        files = {"pairtask-bundles-linux-arm64.json": json.dumps(manifest).encode(), "docker.tar.gz": b"d"}
         with tempfile.TemporaryDirectory() as directory:
             artifacts.fetch_bundles(Path(directory), "aarch64", self.obtain_from(files, []))
             self.assertEqual((Path(directory) / "docker.tar.gz").read_bytes(), b"d")
@@ -91,7 +91,7 @@ class BundleSourceTests(unittest.TestCase):
                  ({"architecture": "arm64", "bundles": {"vim": good}}, "unknown bundle")]
         for manifest, message in cases:
             with self.subTest(message), tempfile.TemporaryDirectory() as directory:
-                files = {"collab-ai-bundles-linux-arm64.json": json.dumps(manifest).encode()}
+                files = {"pairtask-bundles-linux-arm64.json": json.dumps(manifest).encode()}
                 with self.assertRaisesRegex(ValueError, message):
                     artifacts.fetch_bundles(Path(directory), "aarch64", self.obtain_from(files, []))
                 self.assertEqual(list(Path(directory).iterdir()), [])
@@ -101,7 +101,7 @@ class BundleSourceTests(unittest.TestCase):
             root = Path(directory)
             archive = root / "release.zip"
             with zipfile.ZipFile(archive, "w") as bundle:
-                bundle.writestr("collab-ai-workspace-linux-arm64.json", "{}")
+                bundle.writestr("pairtask-workspace-linux-arm64.json", "{}")
             output = root / "image"
             output.mkdir()
             obtain = lambda name, target: artifacts.from_zip(archive, name, target)
@@ -110,7 +110,7 @@ class BundleSourceTests(unittest.TestCase):
             with warnings.catch_warnings(), zipfile.ZipFile(archive, "a") as bundle:
                 warnings.simplefilter("ignore", UserWarning)
                 for _ in range(2):
-                    bundle.writestr("collab-ai-bundles-linux-arm64.json", "{}")
+                    bundle.writestr("pairtask-bundles-linux-arm64.json", "{}")
             other = root / "other"
             other.mkdir()
             with self.assertRaisesRegex(ValueError, "exactly one"):
