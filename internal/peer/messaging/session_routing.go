@@ -86,6 +86,7 @@ func (s Session) recordAgentRead(ctx context.Context, rs RoutingStore, read Agen
 		return nil
 	case err == nil:
 		r.ReadsStored++
+		r.ReadMessages = append(r.ReadMessages, read.ID)
 	}
 	return err
 }

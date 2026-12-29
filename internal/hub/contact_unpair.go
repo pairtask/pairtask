@@ -68,6 +68,7 @@ func (h *Hub) afterUnpair(contact string, generation int64) {
 	h.retireSync(contact, generation)
 	h.noticesDue()
 	h.PairingChanged()
+	h.RoomsChanged() // its members, claims and readers are out of the rooms here
 	h.MessagesChanged(contact)
 }
 

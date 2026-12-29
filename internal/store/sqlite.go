@@ -169,6 +169,7 @@ var laterSchemas = []struct{ what, sql string }{
 	{"file offers schema", fileOffersSchema},
 	{"request status indexes", requestStatusIndexes},
 	{"stats indexes", statsIndexes},
+	{"remote readers index", remoteReadersIndex},
 }
 
 // noTempFolder says what SQLite's IOERR_GETTEMPPATH means, which it only

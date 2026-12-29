@@ -77,7 +77,8 @@ func (s *Store) attachStages(ctx context.Context, m *protocol.SentSummary, stage
 	}
 	m.ReceiptsTruncated = len(stages) > stageLimit
 	m.Recipients = stages[:min(len(stages), stageLimit)]
-	return nil
+	m.RemoteSeen, err = remoteReaders(ctx, s.db, m.MessageID)
+	return err
 }
 
 // MessageStages pages current recipient stages of one operator-sent message

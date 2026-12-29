@@ -774,12 +774,58 @@ func (m *Model) seenState(e *entry) msgState {
 		stages[i].AgentID = m.nameIn(e, stages[i].AgentID)
 	}
 	s := stagesState(stages)
-	for _, c := range m.claimsOf(e) {
-		if who := m.claimant(c); c.Remote != nil && !slices.Contains(s.seen, who) {
-			s.seen = append(s.seen, who)
-		}
+	for _, who := range slices.Concat(m.readersThere(e), m.claimantsThere(e)) {
+		s.sawToo(who)
 	}
 	return s
+}
+
+// readersThere are the paired machines' agents that acknowledged e.
+func (m *Model) readersThere(e *entry) []string {
+	var names []string
+	for _, r := range e.remoteSeen {
+		if m.stillPaired(r) {
+			names = append(names, m.guestName(r.AgentID, r.Workspace))
+		}
+	}
+	return names
+}
+
+// claimantsThere are the paired machines' agents that claimed a part of e:
+// they saw it too.
+func (m *Model) claimantsThere(e *entry) []string {
+	var names []string
+	for _, c := range m.claimsOf(e) {
+		if c.Remote != nil {
+			names = append(names, m.claimant(c))
+		}
+	}
+	return names
+}
+
+// stillPaired: the reader's machine is paired, as it was when it read. A
+// message loaded earlier can still list one that no longer is. The broker
+// lists only paired ones, so a machine missing from a partial contact list
+// stays.
+func (m *Model) stillPaired(r protocol.RemoteReader) bool {
+	c, known := m.contact(r.Workspace)
+	if !known {
+		return m.contactsPartial()
+	}
+	return c.UnpairedAt == nil && c.PairingEpoch == r.PairingEpoch
+}
+
+// contactsPartial: contacts may exist that the chat hasn't listed.
+func (m *Model) contactsPartial() bool {
+	s := m.pairing.snapshot
+	return s == nil || s.ContactsTruncated
+}
+
+// sawToo adds one more to those who saw the message, once.
+func (s *msgState) sawToo(who string) {
+	if !slices.Contains(s.seen, who) {
+		s.seen = append(s.seen, who)
+	}
 }
 
 // stagesState is a local message's state: acknowledged is seen, received

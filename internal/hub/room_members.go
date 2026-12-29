@@ -19,22 +19,36 @@ func (h *Hub) afterRoomRound(contact string, r messaging.Result) {
 		h.RoomsChanged()
 	}
 	h.ClaimsTold(r.ClaimedMessages)
+	h.roomPostsChanged(r.ReadMessages)
 }
 
 // ClaimsTold follows a round that kept claims on messages: for those in
-// rooms here it changes what everyone reads, so the Run goroutine
-// announces each. Safe from any goroutine.
+// rooms here it changes what everyone reads, here and on the machines in
+// the room. Safe from any goroutine.
 func (h *Hub) ClaimsTold(messages []string) {
-	if len(messages) == 0 {
+	posts := h.roomPostsChanged(messages)
+	if len(posts) == 0 {
 		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), PairingGrace)
+	defer cancel()
+	h.tellClaims(ctx, posts)
+}
+
+// roomPostsChanged has the Run goroutine announce those of the messages
+// that are in rooms here: who claimed or saw them changed. It answers them.
+// Safe from any goroutine.
+func (h *Hub) roomPostsChanged(messages []string) []string {
+	if len(messages) == 0 {
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), PairingGrace)
 	defer cancel()
 	posts, err := h.store.RoomPosts(ctx, messages)
 	if err != nil {
-		h.log.Error("claimed room messages unavailable", "error", err)
-		return
+		h.log.Error("changed room messages unavailable", "error", err)
+		return nil
 	}
 	h.noteChange(func(w *messageWiring) { w.claimed = append(w.claimed, posts...) })
-	h.tellClaims(ctx, posts)
+	return posts
 }

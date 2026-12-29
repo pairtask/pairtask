@@ -52,6 +52,8 @@ type Result struct {
 	// ClaimedMessages are the messages the stored notices were about, one
 	// per notice.
 	ClaimedMessages []string
+	// ReadMessages are the messages the peer's agents acknowledged.
+	ReadMessages []string
 	// Join notices for group rooms, at RoomJoinVersion.
 	RoomJoinsSent, RoomJoinsStored, RoomJoinsDropped int
 	// Leaves of another workspace's rooms, at RoomLeaveVersion (#643).

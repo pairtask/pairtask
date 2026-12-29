@@ -275,6 +275,7 @@ func (m *Model) snapshotLoaded(resp protocol.Message) tea.Cmd {
 			e.stagesTruncated = s.ReceiptsTruncated
 		}
 	}
+	m.timeline.keepRemoteSeen(snap.RecentSent, snap.Watermark)
 	m.openStart(false)
 	m.waiting = waitingState{stale: true}
 	m.pairing.listed = false // a /pair picker reads again after a reconnection
