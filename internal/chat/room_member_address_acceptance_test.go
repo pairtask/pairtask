@@ -185,8 +185,8 @@ func TestRoomMemberEnterDoesNotImplicitlyPickAPairedPrefix(t *testing.T) {
 	m := memberAddressModel("work-mac", false)
 	typeRoomMemberLine(m, "rooms studio add @remote")
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if got := m.compose.cmd.input.Value(); len(m.outbox) != 0 || got != "rooms studio add @remote-only@work-mac " {
-		t.Fatalf("queued %d, line %q", len(m.outbox), got)
+	if got := m.compose.cmd.input.Value(); len(m.outbox) != 0 || got != "rooms studio add @remote-only@work-mac " || m.status != "remote-only is on work-mac · Enter again to add" {
+		t.Fatalf("queued %d, line %q, status %q", len(m.outbox), got, m.status)
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	assertRoomMemberAddress(t, m, memberChange{protocol.RoomOpAdd, "remote-only", homeKey})
@@ -214,7 +214,7 @@ func TestRemoteAuthorDoesNotBecomeALocalRoomMemberChoice(t *testing.T) {
 func TestRoomBarNamesTheMachineOfBothNamesakes(t *testing.T) {
 	m := memberAddressModel("work-mac", true)
 	got := strings.Join(m.roomMemberNames(m.rooms[0]), ", ")
-	if want := "claude-1 · here, claude-1 · work-mac, you"; got != want {
+	if want := "claude-1@here, claude-1@work-mac, you"; got != want {
 		t.Fatalf("members %q, want %q", got, want)
 	}
 }
@@ -246,5 +246,18 @@ func TestRoomMemberBareRemoveOfAGuestAsksForTheMachine(t *testing.T) {
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if want := "no claude-1 here, nobody removed · did you mean @claude-1@work-mac?"; len(m.outbox) != 0 || m.status != want {
 		t.Fatalf("sent %d, status %q, want %q", len(m.outbox), m.status, want)
+	}
+}
+
+// The answer names whom it added and where, each of a line's members.
+func TestRoomMemberChangeSaysWhoAndWhere(t *testing.T) {
+	m := memberAddressModel("work-mac", false)
+	typeRoomMemberLine(m, "rooms studio add @claude-1 @claude-1@work-mac")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	for _, req := range m.outbox {
+		m.roomResult(m.pending[req.RequestID], protocol.Message{Type: protocol.TypeOperatorRoomResult, RoomList: &protocol.RoomList{Rooms: m.rooms}})
+	}
+	if want := "added claude-1@here, claude-1@work-mac"; m.status != want {
+		t.Fatalf("status %q, want %q", m.status, want)
 	}
 }

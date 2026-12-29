@@ -101,22 +101,29 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 	}
 	cmds := make([]tea.Cmd, 0, len(reqs))
 	for _, req := range reqs {
-		cmds = append(cmds, m.request(kindRoom, req))
+		cmds = append(cmds, m.request(kindRoom, req, memberDone[fields[0]], m.memberName(req)))
 	}
 	m.status = fmt.Sprintf("%s %d in #%s…", op, len(fields)-2, fields[1])
 	return tea.Batch(cmds...)
 }
 
-// roomResult installs the rooms and, after a create, opens the new tab.
+const roomRefused = "room change refused: "
+
+// roomResult installs the rooms and, after a create, opens the new tab;
+// after a member change it says who was added or removed.
 func (m *Model) roomResult(req pendingRequest, resp protocol.Message) tea.Cmd {
 	if resp.Type != protocol.TypeOperatorRoomResult || resp.RoomList == nil {
-		m.status = "room change refused: " + brokerReason(resp)
+		m.status = roomRefused + brokerReason(resp)
 		return nil
 	}
 	m.rooms, m.roomsCut = resp.RoomList.Rooms, resp.RoomList.Truncated
 	m.refreshDirectory()
-	if len(req.ids) == 1 {
+	switch len(req.ids) {
+	case 1:
 		m.selectView(roomKey(req.ids[0]))
+	case 2:
+		m.sayMember(req.ids[0], req.ids[1])
+		return nil
 	}
 	m.status = "rooms updated"
 	return nil

@@ -391,10 +391,10 @@ func (m *Model) escCommandLine() {
 func (m *Model) enterCommandLine() tea.Cmd {
 	switch {
 	case m.completingArgument():
-		guess := m.guessesElsewhere()
+		guess := m.guessElsewhere()
 		m.completeArgument()
-		if guess {
-			m.status = "on another machine: Enter again to run this"
+		if guess != "" {
+			m.status = guess
 			return nil
 		}
 		return m.runIfComplete()

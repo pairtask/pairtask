@@ -279,7 +279,7 @@ func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
 	for _, id := range r.Members {
 		name := safe(id)
 		if slices.ContainsFunc(r.RemoteMembers, func(o protocol.RoomRemoteMember) bool { return o.Agent == id }) {
-			name += " · " + hereScope // another machine's member has that name too
+			name += "@" + hereScope // another machine's member has that name too
 		}
 		names = append(names, name)
 	}
@@ -289,7 +289,7 @@ func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
 	agents := remoteAgents(r.RemoteMembers)
 	owners := labelOwners(agents)
 	for _, a := range agents {
-		names = append(names, safe(a.agent)+" · "+safe(a.barLabel(owners))) // a member elsewhere (§4)
+		names = append(names, safe(a.agent)+"@"+safe(a.barLabel(owners))) // a member elsewhere (§4)
 	}
 	return append(append(names, m.peopleNames(r)...), "you")
 }
@@ -610,7 +610,7 @@ func (m *Model) noticeRows(n int) []string {
 	lines := m.noticeLines(m.noticeText())
 	if len(lines) > n {
 		lines = lines[:n]
-		lines[n-1] = ansi.Truncate(lines[n-1]+" …", max(1, m.transcriptWidth()-len(body)), "…")
+		lines[n-1] = ansi.Truncate(lines[n-1]+" …", m.noticeWidth(), "…")
 	}
 	rows := make([]string, len(lines))
 	for i, line := range lines {
@@ -630,5 +630,9 @@ func (m *Model) noticeLines(text string) []string {
 	if text != m.notice.text {
 		m.notice = notice{text: text, at: time.Now()}
 	}
-	return wrap(m.notice.at.Format("15:04")+"  "+text, max(1, m.transcriptWidth()-len(body)))
+	return wrap(m.notice.at.Format("15:04")+"  "+text, m.noticeWidth())
 }
+
+// noticeWidth is a notice row's text width; the last column stays empty,
+// so a full row doesn't look cut off.
+func (m *Model) noticeWidth() int { return max(1, m.transcriptWidth()-len(body)-1) }

@@ -124,14 +124,45 @@ func (m *Model) memberProblem(line string) string {
 // memberDone is what a member change did, once it is done.
 var memberDone = map[string]string{"add": "added", "remove": "removed"}
 
-// guessesElsewhere: Enter would take a paired machine's agent that only
-// the typing brought up, no arrow. It then fills the line and waits for a
-// second Enter: a room is opened to another machine on purpose only.
-func (m *Model) guessesElsewhere() bool {
+// guessElsewhere is what Enter says when it would take a paired machine's
+// agent that only the typing brought up, no arrow: it then fills the line
+// and waits for a second Enter, since a room is opened to another machine
+// on purpose only. "" when Enter may take the row at once.
+func (m *Model) guessElsewhere() string {
 	p := m.compose.openPicker(PickerArgument)
 	l, _ := splitArgLine(m.compose.cmd.input.Value())
-	if _, ok := memberLine(l); !ok || p.moved {
-		return false
+	ch, ok := memberLine(l)
+	if !ok || p.moved {
+		return ""
 	}
-	return !strings.HasSuffix(p.items[p.selected], "@"+hereScope)
+	req, _ := m.memberRequest(ch, p.items[p.selected])
+	if req.ContactKey == "" {
+		return ""
+	}
+	return safe(req.AgentID) + " is on " + safe(m.contactTitle(contactKey(req.ContactKey))) + " · Enter again to " + ch.action
+}
+
+// memberName is whom a member change names, with the machine.
+func (m *Model) memberName(req protocol.Message) string {
+	machine := req.Workspace
+	switch {
+	case req.ContactKey != "":
+		machine = m.contactTitle(contactKey(req.ContactKey))
+	case machine == "":
+		machine = hereScope
+	}
+	return safe(req.AgentID) + "@" + safe(machine)
+}
+
+// sayMember says that a member change is done, after those of the same
+// line already said; one refused stays to be read.
+func (m *Model) sayMember(done, name string) {
+	switch {
+	case strings.HasPrefix(m.status, done+" "):
+		m.status += ", " + name
+	case strings.HasPrefix(m.status, roomRefused):
+		m.status += " · " + done + " " + name
+	default:
+		m.status = done + " " + name
+	}
 }
