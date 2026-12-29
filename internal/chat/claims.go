@@ -78,7 +78,12 @@ func (m *Model) claimant(c protocol.Claim) string {
 	if c.Remote == nil {
 		return safe(c.AgentID)
 	}
-	return safe(c.AgentID) + "@" + m.machineOf(protocol.Message{ContactKey: c.Remote.Workspace})
+	return m.guestName(c.AgentID, c.Remote.Workspace)
+}
+
+// guestName is a paired machine's agent, by that workspace's key.
+func (m *Model) guestName(agent, workspace string) string {
+	return safe(agent) + "@" + m.machineOf(protocol.Message{ContactKey: workspace})
 }
 
 // claimsCommand opens the claims of a sent message: every claim with its

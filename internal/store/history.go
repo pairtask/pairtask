@@ -215,7 +215,8 @@ func attachHistoryStages(ctx context.Context, tx *sql.Tx, entry *protocol.Histor
 	}
 	entry.ReceiptsTruncated = len(stages) > protocol.HistoryStages
 	entry.Recipients = stages[:min(len(stages), protocol.HistoryStages)]
-	return nil
+	entry.RemoteSeen, err = remoteReaders(ctx, tx, entry.Message.MessageID)
+	return err
 }
 
 func historyBelow(ctx context.Context, tx *sql.Tx, page protocol.HistoryPage) (bool, error) {

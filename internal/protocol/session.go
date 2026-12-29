@@ -103,6 +103,18 @@ type SentSummary struct {
 	Mentions          []string         `json:"mentions,omitempty"` // the members it addressed (#164)
 	Recipients        []RecipientStage `json:"recipients"`
 	ReceiptsTruncated bool             `json:"receipts_truncated"`
+	// RemoteSeen are paired workspaces' agents that acknowledged a post to
+	// a room here, the first RemoteReaders of them.
+	RemoteSeen []RemoteReader `json:"remote_seen,omitempty"`
+}
+
+// RemoteReaders bounds a message's RemoteSeen.
+const RemoteReaders = 32
+
+// RemoteReader is a paired workspace's agent, by that workspace's key.
+type RemoteReader struct {
+	AgentID   string `json:"agent_id"`
+	Workspace string `json:"workspace"`
 }
 
 type AgentPresence struct {
@@ -197,5 +209,6 @@ type HistoryEntry struct {
 	SenderSession     string           `json:"sender_session,omitempty"`
 	Recipients        []RecipientStage `json:"recipients,omitempty"`
 	ReceiptsTruncated bool             `json:"receipts_truncated,omitempty"`
+	RemoteSeen        []RemoteReader   `json:"remote_seen,omitempty"` // as in SentSummary
 	OperatorStage     string           `json:"operator_stage,omitempty"`
 }

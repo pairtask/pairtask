@@ -774,12 +774,22 @@ func (m *Model) seenState(e *entry) msgState {
 		stages[i].AgentID = m.nameIn(e, stages[i].AgentID)
 	}
 	s := stagesState(stages)
+	for _, r := range e.remoteSeen {
+		s.sawToo(m.guestName(r.AgentID, r.Workspace))
+	}
 	for _, c := range m.claimsOf(e) {
-		if who := m.claimant(c); c.Remote != nil && !slices.Contains(s.seen, who) {
-			s.seen = append(s.seen, who)
+		if c.Remote != nil {
+			s.sawToo(m.claimant(c))
 		}
 	}
 	return s
+}
+
+// sawToo adds one more to those who saw the message, once.
+func (s *msgState) sawToo(who string) {
+	if !slices.Contains(s.seen, who) {
+		s.seen = append(s.seen, who)
+	}
 }
 
 // stagesState is a local message's state: acknowledged is seen, received

@@ -166,6 +166,7 @@ func (m *Model) applyHistoryStages(e *entry, h protocol.HistoryEntry, wm protoco
 		e.applyStage(st, wm)
 	}
 	e.stagesTruncated = h.ReceiptsTruncated
+	e.sawThere(h.RemoteSeen)
 }
 
 // loadOlder fills the gap below gap, or loads history below the oldest
