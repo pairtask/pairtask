@@ -36,6 +36,8 @@ func TestSeenByNamesGuestsThatOnlyRead(t *testing.T) {
 	}
 	m.pairing.snapshot.Contacts[0].PairingEpoch = 4
 	alone("paired anew, the message not read again")
+	m.pairing.snapshot.Contacts = nil
+	alone("no longer a contact, the message not read again")
 	read(4)
 	alone("read again without it")
 }

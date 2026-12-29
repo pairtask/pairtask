@@ -788,10 +788,21 @@ func (m *Model) seenState(e *entry) msgState {
 }
 
 // stillPaired: the reader's machine is paired, as it was when it read. A
-// message loaded earlier can still list one that no longer is.
+// message loaded earlier can still list one that no longer is. The broker
+// lists only paired ones, so a machine missing from a partial contact list
+// stays.
 func (m *Model) stillPaired(r protocol.RemoteReader) bool {
 	c, known := m.contact(r.Workspace)
-	return known && c.UnpairedAt == nil && c.PairingEpoch == r.PairingEpoch
+	if !known {
+		return m.contactsPartial()
+	}
+	return c.UnpairedAt == nil && c.PairingEpoch == r.PairingEpoch
+}
+
+// contactsPartial: contacts may exist that the chat hasn't listed.
+func (m *Model) contactsPartial() bool {
+	s := m.pairing.snapshot
+	return s == nil || s.ContactsTruncated
 }
 
 // sawToo adds one more to those who saw the message, once.
