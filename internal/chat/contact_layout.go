@@ -188,7 +188,7 @@ func (m *Model) messageStatusRows(s contactSides, v protocol.ContactMessageView,
 		out = append(out, m.stateRows(v)...)
 	}
 	rows := nonEmpty(expiredNote(v), m.signedRow(v))
-	rows = append(rows, contactClaimRows(s, v)...)
+	rows = append(rows, m.contactClaimRows(s, v)...)
 	rows = append(rows, fileRefRows(v.Files)...)
 	return append(out, m.mutedRows(append(rows, reviewIDRows(v)...))...)
 }
@@ -224,11 +224,12 @@ func nonEmpty(rows ...string) []string {
 	return out
 }
 
-func contactClaimRows(s contactSides, v protocol.ContactMessageView) []string {
+func (m *Model) contactClaimRows(s contactSides, v protocol.ContactMessageView) []string {
 	if v.MessageClaims == nil {
 		return nil
 	}
 	if v.Room != "" {
+		s.ws = workspaceLabel(m.machineOf(protocol.Message{ContactKey: s.c.IdentityKey})) // never reads as "here" or another machine
 		return nonEmpty(roomClaimWords(s, v))
 	}
 	var rows []string

@@ -44,7 +44,9 @@ func TestGuestRoomClaimsDistinguishLocalAgentFromHostNamedHere(t *testing.T) {
 	second.Remote = nil
 	second.Unconfirmed = true
 	view := protocol.ContactMessageView{Room: "engineering", MessageClaims: &protocol.MessageClaims{Claims: []protocol.Claim{confirmed, second}}}
-	line := plainBreaks.Replace(roomClaimWords(sidesOf(c), view))
+	m := New(Options{})
+	m.pairing.snapshot = &protocol.PairingSnapshot{Contacts: []protocol.PairingContactView{c}}
+	line := plainBreaks.Replace(strings.Join(m.contactClaimRows(sidesOf(c), view), "\n"))
 	if strings.Contains(line, "worker@here took it") || !strings.Contains(line, "worker@here too") {
 		t.Fatalf("room claim text does not distinguish the host from the local namesake: %q", line)
 	}
