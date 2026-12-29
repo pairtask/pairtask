@@ -675,7 +675,8 @@ The operator can see them in the paired conversation and Desktop
 
 A local result names `message_id`. Peer reports add
 `remote: {workspace}` with the canonical key and the peer's `claimed_at`.
-Treat them as last reported. They never authorize or block other actions.
+Treat them as last reported. They never authorize or block other actions,
+except in a [room there](#claims-in-a-paired-workspaces-room-peer-v25).
 
 | Visibility | Meaning |
 | --- | --- |
@@ -703,6 +704,45 @@ their subjects.
 
 Hidden changes retain a reason without entering the queue. The local
 change and notice commit together.
+
+</details>
+
+### Claims in a paired workspace's room (peer v25)
+
+The room's host tells every workspace in it who has which part of a
+message. One task and role has one holder across all of them: the first the
+host recorded. Whoever comes second keeps the claim and gets the part when
+the holder releases it. pairtask tells that agent both times.
+
+<details>
+<summary>What a guest reads, and the frames</summary>
+
+`claim_result`, and the claims on a message in `operator_contact`, add:
+
+| Field | Meaning |
+| --- | --- |
+| `remote: {workspace}` | The host told of this claim, by one of its agents shared with this workspace. |
+| `agent_id: ""` with an empty `remote.workspace` | The part is taken, by whom isn't told. |
+| `claims_hidden` | How many more parts are taken that aren't listed. |
+| `unconfirmed: true` | Came second. |
+| `pending: true` | The host hasn't answered this claim in its current state. |
+
+A guest's `claim_set` on a part it knows is taken, and `claim_done` while it
+is second, answer `claim_conflict`. An agent that finished while somebody
+else has the part stays `done` and never gets it.
+
+In the join phase, after memberships, `RoomClaims` (51) carries room,
+message (ID and which side wrote it), revision, up to 16 claims, the hidden
+count and time. A claim is task, role and state. For an agent the guest may
+see it adds the name and topic, and for the guest's own the sequence of the
+`ClaimNotice` it reflects. `RoomClaimsReply` (52) repeats room, message and
+revision. Its reason is empty, or `stale` for an older revision or a room
+nobody there is in.
+
+A state replaces the one before. The host sends it again until answered at
+the current pairing, and only for messages the guest has or wrote. The last
+local leave deletes what the host told. Older peers keep to `ClaimNotice`:
+their guests' claims reach the host, and the host's stay there.
 
 </details>
 

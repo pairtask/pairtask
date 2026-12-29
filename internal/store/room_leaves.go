@@ -110,11 +110,24 @@ func (s *Store) LeaveHostedRoom(ctx context.Context, l RoomLeave, at time.Time) 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO room_leaves (contact, pairing_epoch, direction, room, agent, seq, at, pending, person)
 VALUES (?1, ?2, 'out', ?3, ?4, 1, ?5, 1, ?6)
 ON CONFLICT (contact, pairing_epoch, direction, room, agent) DO UPDATE SET seq = room_leaves.seq + 1, at = excluded.at, pending = 1, reason = '',
-    person = excluded.person`,
+    settled_rev = 0, person = excluded.person`,
 		k.contact, k.epoch, l.Room, l.Agent, stamp(at), int64(gen)); err != nil {
 		return err
 	}
+	if err := forgetLeftRoom(ctx, tx, hostedRoom{k, l.Room}); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// forgetLeftRoom drops what the host told of its room's claims once nobody
+// here is in it, so a later membership never shows them again.
+func forgetLeftRoom(ctx context.Context, tx *sql.Tx, h hostedRoom) error {
+	in, err := inHostedRoom(ctx, tx, h)
+	if err != nil || in {
+		return err
+	}
+	return forgetToldClaims(ctx, tx, h)
 }
 
 // leavePairing is the pairing a new leave goes under, once the contact
@@ -208,9 +221,10 @@ func scanRoomLeave(rows *sql.Rows) (messaging.RoomLeave, error) {
 // A leave asked again since stays pending under its newer number.
 func (p *PeerMessages) SettleRoomLeave(ctx context.Context, contact string, r messaging.RoomLeaveReply) error {
 	return p.inTx(ctx, contact, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE room_leaves SET pending = 0, reason = ?
-WHERE contact = ? AND pairing_epoch = `+currentEpoch+` AND direction = 'out' AND room = ? AND agent = ? AND seq = ?`,
-			r.Reason, contact, contact, r.Room, r.Agent, int64(r.Seq))
+		_, err := tx.ExecContext(ctx, `UPDATE room_leaves SET pending = 0, reason = ?2, settled_rev = CASE WHEN ?2 != '' THEN 0 ELSE
+    COALESCE((SELECT rev FROM hosted_room_members h WHERE h.contact = ?1 AND h.pairing_epoch = room_leaves.pairing_epoch AND h.room = ?3), 0) END
+WHERE contact = ?1 AND pairing_epoch = `+currentEpochOf1+` AND direction = 'out' AND room = ?3 AND agent = ?4 AND seq = ?5`,
+			contact, r.Reason, r.Room, r.Agent, int64(r.Seq))
 		return err
 	})
 }
@@ -271,5 +285,16 @@ func leaveMembership(ctx context.Context, tx *sql.Tx, k pairingKey, n messaging.
 	if gone, err := res.RowsAffected(); err != nil || gone == 0 {
 		return messaging.RoomLeaveNotMember, err
 	}
-	return "", nil
+	return "", tellAfterLeave(ctx, tx, k, n.Room)
+}
+
+// tellAfterLeave has the workspace told afresh of the room it left with
+// one of its members: its membership under a new number, even when the
+// member is added again before the next session, and the claims, which it
+// may have refused while it was leaving.
+func tellAfterLeave(ctx context.Context, tx *sql.Tx, k pairingKey, room string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE room_member_states SET rev = rev + 1 WHERE contact = ? AND room = ?`, k.contact, room); err != nil {
+		return err
+	}
+	return unansweredRoomClaims(ctx, tx, k.contact, room)
 }

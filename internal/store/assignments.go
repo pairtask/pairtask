@@ -40,7 +40,10 @@ func insertAssignments(ctx context.Context, tx *sql.Tx, m OperatorMessage) error
 			return err
 		}
 	}
-	return nil
+	if len(m.Assignees) == 0 {
+		return nil
+	}
+	return oweRoomClaims(ctx, tx, m.Msg.MessageID) // it holds the reply like a claim
 }
 
 // assignmentOp is what a claim frame does to its sender's assignment.

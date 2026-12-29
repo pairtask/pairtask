@@ -204,6 +204,13 @@ func TestHostedRoomGuestBehindTheHostIsUnconfirmedUntilTheSlotIsFree(t *testing.
 	operatorEqual(t, "the guest has the part now", confirmed, true)
 	operatorEqual(t, "and it is taken", claimCall(p.local, protocol.TypeClaimSet, own).text("code"), protocol.ErrClaimConflict)
 
+	waitGuestClaimView(t, func() sessionWire { // it can finish once it knows
+		got, _ := p.worker.request(protocol.TypeClaimGet, map[string]any{"message_id": p.guestParent})
+		return got
+	}, func(view sessionWire) bool {
+		own, ok := guestClaimFor(t, view, "local", "release-audit")
+		return ok && !own.Pending && !own.Unconfirmed
+	})
 	p.guestClaim(t, protocol.TypeClaimDone, protocol.ClaimDone)
 	state, confirmed := heldByGuest(t, p.hostClaims(t))
 	operatorEqual(t, "finished and still its own", state+" "+strconv.FormatBool(confirmed), protocol.ClaimDone+" true")

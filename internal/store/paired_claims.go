@@ -99,7 +99,9 @@ func (s *Store) PairedClaim(ctx context.Context, kind string, req ClaimRequest) 
 	if err != nil {
 		return PairedClaim{}, err
 	}
-	out.Set = pairedSet(set, req.MessageID)
+	if out.Set, err = withTold(ctx, tx, pairedSet(set, req.MessageID), imp); err != nil {
+		return PairedClaim{}, err
+	}
 	if changeErr != nil {
 		return out, changeErr // a conflict names the holder and commits nothing
 	}
@@ -132,6 +134,9 @@ type claimChange struct {
 // to the sender, or as hidden from it with the reason: both commit or
 // neither does. A read reports what the caller's claims there were told.
 func claimReceived(ctx context.Context, tx *sql.Tx, c claimChange) (PairedClaim, error) {
+	if err := hostRefuses(ctx, tx, c); err != nil {
+		return PairedClaim{}, err
+	}
 	state, err := changeClaim(ctx, tx, c.kind, c.req)
 	if err != nil {
 		return PairedClaim{}, err
@@ -147,6 +152,9 @@ func claimReceived(ctx context.Context, tx *sql.Tx, c claimChange) (PairedClaim,
 		return out, err
 	}
 	out.Visible = out.Reason == ""
+	if err := oweRoomClaims(ctx, tx, c.req.MessageID); err != nil { // a guest's post in a room here
+		return out, err
+	}
 	return out, recordClaimNotice(ctx, tx, c, claimTold{state, out.Reason})
 }
 
@@ -302,6 +310,9 @@ func sentMessageClaims(ctx context.Context, tx *sql.Tx, messageID, agent string)
 	if sent == 0 {
 		return set, ErrClaimTarget
 	}
+	if post, told, err := roomPostClaims(ctx, tx, messageID, agent); err != nil || told {
+		return pairedSet(post, messageID), err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT rc.contact, rc.agent, rc.role, rc.task, rc.state, rc.at FROM remote_claims rc
 JOIN peer_messages pm ON pm.contact = rc.contact AND pm.pairing_epoch = rc.pairing_epoch AND pm.message_id = rc.message_id
 JOIN peer_contacts c ON c.identity_key = rc.contact AND c.unpaired_at = '' AND c.pairing_epoch = rc.pairing_epoch
@@ -312,6 +323,20 @@ WHERE `+sentByAgent+` ORDER BY rc.state = 'released', rc.at, rc.task, rc.role, r
 	defer rows.Close()
 	set.ClaimPage, err = remoteClaimPage(rows, messageID)
 	return set, err
+}
+
+// roomPostClaims is what the host of a paired workspace's room told of the
+// claims on a post there, when the message is one and the host told of it.
+func roomPostClaims(ctx context.Context, tx *sql.Tx, messageID, agent string) (protocol.ClaimSet, bool, error) {
+	var k pairingKey
+	var id string
+	err := tx.QueryRowContext(ctx, `SELECT t.contact, t.pairing_epoch, t.message_id FROM room_claims_told t
+JOIN peer_messages pm ON pm.contact = t.contact AND pm.pairing_epoch = t.pairing_epoch AND pm.message_id = t.message_id
+WHERE t.author = ?3 AND `+sentByAgent, messageID, agent, int(messaging.ReplyByReceiver)).Scan(&k.contact, &k.epoch, &id)
+	if err != nil {
+		return protocol.ClaimSet{}, false, ignoreNoRows(err)
+	}
+	return toldOfOwnPost(ctx, tx, id, k)
 }
 
 func remoteClaimPage(rows *sql.Rows, messageID string) (protocol.ClaimPage, error) {
@@ -467,13 +492,20 @@ func holdClaim(ctx context.Context, tx *sql.Tx, t toldClaim) (string, error) {
 	if err != nil || full {
 		return fullReason(full), err
 	}
+	late, err := finishedSecond(ctx, tx, t)
+	if err != nil {
+		return "", err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO remote_claims (contact, pairing_epoch, message_id, agent, role, task, state, seq, at, received_at, taken)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?7 = 'released' THEN 0 ELSE (SELECT COALESCE(MAX(taken), 0) + 1 FROM remote_claims) END)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?7 = 'released' OR ?11 THEN 0 ELSE (SELECT COALESCE(MAX(taken), 0) + 1 FROM remote_claims) END)
 ON CONFLICT (contact, pairing_epoch, message_id, agent, role, task)
 DO UPDATE SET state = excluded.state, seq = excluded.seq, at = excluded.at, received_at = excluded.received_at,
-    taken = CASE WHEN excluded.state = 'released' OR remote_claims.taken = 0 THEN excluded.taken ELSE remote_claims.taken END`,
-		t.k.contact, t.k.epoch, t.n.MessageID, t.n.Agent, t.n.Role, t.n.Task, t.n.State, t.n.Seq, stamp(t.n.At), stamp(t.at))
-	return "", err
+    taken = CASE WHEN excluded.taken = 0 OR remote_claims.taken = 0 THEN excluded.taken ELSE remote_claims.taken END`,
+		t.k.contact, t.k.epoch, t.n.MessageID, t.n.Agent, t.n.Role, t.n.Task, t.n.State, t.n.Seq, stamp(t.n.At), stamp(t.at), late)
+	if err != nil {
+		return "", err
+	}
+	return "", oweRoomClaims(ctx, tx, t.n.MessageID)
 }
 
 // keptClaim is what this side keeps for a notice's key, if anything.

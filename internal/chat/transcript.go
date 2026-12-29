@@ -605,42 +605,67 @@ func joinMuted(parts ...string) string {
 // acceptance tests · claude-1: answer (done)"; none for a released one.
 // Who came second to a part stands beside the one who has it.
 func (m *Model) tookWords(e *entry) string {
-	parts := m.claimedParts(e)
-	if len(parts) == 1 && tookAnswer(parts[0].Claim) {
-		return joinMuted(tookIt(parts[0])...)
-	}
-	words := make([]string, 0, len(parts))
-	for _, p := range parts {
-		words = append(words, mutedStyle.Render(p.words(parts)))
+	words := partWords(partsOf(m.claimsOf(e), func(c protocol.Claim) string { return m.claimantIn(e, c) }))
+	for i, w := range words {
+		words[i] = mutedStyle.Render(w)
 	}
 	return joinMuted(words...)
 }
 
-// claimedPart is a part of a sent message: the claim that has it, by whom,
+// partWords words a message's parts, unstyled.
+func partWords(parts []claimedPart) []string {
+	var words []string
+	rest := parts
+	if onlyAnswer(parts) {
+		words, rest = tookIt(parts[0]), parts[1:]
+	}
+	for _, p := range rest {
+		words = append(words, p.words(parts))
+	}
+	return words
+}
+
+// onlyAnswer: one agent has a part of the message, and it is the answer.
+// Holders come first in parts.
+func onlyAnswer(parts []claimedPart) bool {
+	holders := slices.DeleteFunc(slices.Clone(parts), func(p claimedPart) bool { return p.aside })
+	return len(holders) == 1 && tookAnswer(holders[0].Claim)
+}
+
+// claimedPart is a part of a message: the claim that has it, by whom,
 // and who else claimed it since.
 type claimedPart struct {
 	protocol.Claim
 	by   string
 	also []string
+	// aside is a claim that came second and is done: finished work beside
+	// whoever has the part, if anybody does.
+	aside bool
 }
 
-// claimedParts are the parts of a sent message somebody has, as sorted.
-func (m *Model) claimedParts(e *entry) []claimedPart {
+// partsOf are the parts of a message somebody has, as sorted, with each
+// claimant's name by by.
+func partsOf(claims []protocol.Claim, by func(protocol.Claim) string) []claimedPart {
 	var parts []claimedPart
 	var late []protocol.Claim
-	for _, c := range m.claimsOf(e) {
+	for _, c := range claims {
 		switch {
 		case c.State == protocol.ClaimReleased:
 		case c.Unconfirmed:
 			late = append(late, c)
 		default:
-			parts = append(parts, claimedPart{Claim: c, by: m.claimantIn(e, c)})
+			parts = append(parts, claimedPart{Claim: c, by: by(c)})
 		}
 	}
+	holders := len(parts)
 	for _, c := range late {
-		i := slices.IndexFunc(parts, func(p claimedPart) bool { return p.Task == c.Task && p.Role == c.Role })
+		if c.State == protocol.ClaimDone {
+			parts = append(parts, claimedPart{Claim: c, by: by(c), aside: true})
+			continue
+		}
+		i := slices.IndexFunc(parts[:holders], func(p claimedPart) bool { return p.Task == c.Task && p.Role == c.Role })
 		if i >= 0 {
-			parts[i].also = append(parts[i].also, m.claimantIn(e, c))
+			parts[i].also = append(parts[i].also, by(c))
 		}
 	}
 	return parts
@@ -678,12 +703,12 @@ func tookAnswer(c protocol.Claim) bool {
 // tookIt is the answer alone: who took it, then that it is done, or who
 // took it too.
 func tookIt(p claimedPart) []string {
-	words := []string{mutedStyle.Render(p.by + " took it")}
+	words := []string{p.by + " took it"}
 	switch {
 	case p.State == protocol.ClaimDone:
-		words = append(words, mutedStyle.Render("done"))
+		words = append(words, "done")
 	case len(p.also) > 0:
-		words = append(words, mutedStyle.Render(andWords(p.also)+keptSpace+"too"))
+		words = append(words, andWords(p.also)+keptSpace+"too")
 	}
 	return words
 }

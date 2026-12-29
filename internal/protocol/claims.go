@@ -69,6 +69,9 @@ type Claim struct {
 	// Unconfirmed marks a guest's claim on a part of a room message that
 	// another agent already had when it reached the room's host.
 	Unconfirmed bool `json:"unconfirmed,omitempty"`
+	// Pending marks this side's claim on a message in a paired workspace's
+	// room while the room's host hasn't said where it stands.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // ClaimRemote says which paired workspace a claim came from: its identity key.
@@ -98,6 +101,9 @@ type ClaimPage struct {
 	Claims    []Claim `json:"claims"`
 	Total     int     `json:"claims_total"`
 	Truncated bool    `json:"claims_truncated"`
+	// Hidden counts parts of a message in a paired workspace's room that
+	// agents hold whom this side may not see.
+	Hidden int `json:"claims_hidden,omitempty"`
 	// Assignments (#278), with their own bound, only for a caller at
 	// AssignVersion, which always gets all three fields: an older one sees
 	// claims exactly as before.

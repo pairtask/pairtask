@@ -96,6 +96,9 @@ func (s *Store) claimTx(ctx context.Context, messageID, agent string, change fun
 	if changeErr != nil {
 		return set, changeErr
 	}
+	if err := oweRoomClaims(ctx, tx, messageID); err != nil {
+		return set, err
+	}
 	return set, tx.Commit()
 }
 

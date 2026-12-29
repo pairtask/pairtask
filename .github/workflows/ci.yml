@@ -157,12 +157,17 @@ jobs:
   race-heavy:
     # internal/store took 41m16s and internal/server 35m41s in the same
     # job for #534. Give each package its own runner and timeout (#456).
+    # internal/server alone reached 60 minutes, so its tests run in two
+    # halves by name: the second is everything the first leaves out.
     needs: [classify]
     if: needs.classify.outputs.go != 'false'
     strategy:
       fail-fast: false
       matrix:
-        package: [internal/store, internal/server]
+        include:
+          - package: internal/store
+          - {package: internal/server, half: first}
+          - {package: internal/server, half: second}
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     steps:
@@ -175,7 +180,15 @@ jobs:
       - name: Run the package with the race detector
         env:
           TEST_PACKAGE: ${{ matrix.package }}
-        run: go test -race -timeout=3600s "./$TEST_PACKAGE"
+          TEST_HALF: ${{ matrix.half }}
+          FIRST_HALF: '^Test[A-O]'
+        run: |
+          case "$TEST_HALF" in
+            first) names=(-run "$FIRST_HALF") ;;
+            second) names=(-skip "$FIRST_HALF") ;;
+            *) names=() ;;
+          esac
+          go test -race -timeout=3600s "${names[@]}" "./$TEST_PACKAGE"
 
   checks:
     # Keep the existing gate for images and releases. An unexpectedly

@@ -53,9 +53,24 @@ func (h *Hub) claim(ctx context.Context, in Inbound) protocol.Message {
 	}
 	if msg.Type != protocol.TypeClaimGet {
 		h.emit(protocol.SessionEvent{Kind: protocol.EventClaimsChanged, OperatorMessageID: msg.OperatorMessageID})
+		h.tellClaims(ctx, []string{msg.OperatorMessageID})
 	}
 	return protocol.Message{Type: protocol.TypeClaimResult, RequestID: msg.RequestID, OperatorMessageID: msg.OperatorMessageID,
 		ClaimPage: forVersion(page(set), in.From.ProtocolVersion)}
+}
+
+// tellClaims asks for a session with every workspace in the rooms of these
+// messages, which tells it where their claims stand now. Safe from any
+// goroutine; a workspace not reached is told at its next session.
+func (h *Hub) tellClaims(ctx context.Context, messages []string) {
+	contacts, err := h.store.RoomClaimContacts(ctx, messages)
+	if err != nil {
+		h.log.Error("workspaces to tell of claims unavailable", "error", err)
+		return
+	}
+	for _, c := range contacts {
+		h.SyncMessages(c)
+	}
 }
 
 // replyHeldBy are the other agents that hold the reply of the message a
@@ -224,6 +239,7 @@ func (h *Hub) pairedClaim(ctx context.Context, in Inbound, now time.Time) protoc
 		return answer
 	}
 	h.MessagesChanged(out.Contact)
+	h.tellClaims(ctx, []string{msg.MessageID}) // a guest's post in a room here
 	if out.Visible {
 		h.SyncMessages(out.Contact)
 	}

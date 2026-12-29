@@ -13,9 +13,9 @@ type identityEnabled struct{ *store.PeerMessages }
 
 func (identityEnabled) ExchangesIdentity() bool { return true }
 
-// A default store keeps tags for people, but never negotiates the
+// A default store keeps claim states of room messages, but never negotiates the
 // experimental identity phase. Room-only peers must still agree on v15.
-func TestIdentityExchangeDefaultsToRoomTagVersion(t *testing.T) {
+func TestIdentityExchangeDefaultsToRoomClaimsVersion(t *testing.T) {
 	for _, tc := range []struct{ offer, want byte }{
 		{15, messaging.RoomVersion},
 		{16, messaging.RoomJoinVersion},
@@ -27,7 +27,8 @@ func TestIdentityExchangeDefaultsToRoomTagVersion(t *testing.T) {
 		{22, messaging.CopySealVersion},
 		{23, messaging.ReviewBindVersion},
 		{24, messaging.RoomTagVersion},
-		{25, messaging.RoomTagVersion},
+		{25, messaging.RoomClaimsVersion},
+		{26, messaging.RoomClaimsVersion},
 	} {
 		db, _ := sessionFixture(t)
 		bound, err := db.PeerMessages().Admit(context.Background(), sessionContact)
