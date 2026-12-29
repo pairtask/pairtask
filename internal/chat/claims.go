@@ -161,7 +161,10 @@ func (m *Model) heldClaims(agent string) []protocol.Claim {
 func holding(claims []protocol.Claim, agent string) []protocol.Claim {
 	var out []protocol.Claim
 	for _, c := range claims {
-		if c.Remote == nil && c.AgentID == agent && c.State != protocol.ClaimReleased {
+		if c.Remote != nil {
+			continue
+		}
+		if c.AgentID == agent && c.State != protocol.ClaimReleased {
 			out = append(out, c)
 		}
 	}

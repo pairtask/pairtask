@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
@@ -119,19 +120,33 @@ WHERE rc.message_id = ? AND rc.task = ? AND rc.role = ? AND rc.state != 'release
 	return n > 0, err
 }
 
-// guestsHolding are the guests that hold a message's reply as owner and
-// haven't finished, each as agent@workspace.
-func (s *Store) guestsHolding(ctx context.Context, messageID string) ([]string, error) {
-	return s.column(ctx, `SELECT DISTINCT rc.agent || '@' || COALESCE(NULLIF(c.local_name, ''), NULLIF(c.name, ''), rc.contact)`+guestClaimsFrom+`
-WHERE rc.message_id = ? AND rc.task = ? AND rc.role = ? AND rc.state = ? ORDER BY 1`,
-		messageID, protocol.TaskReply, protocol.RoleOwner, protocol.ClaimActive)
+// guestHoldingReply is the guest that has a message's reply as owner and
+// hasn't finished it, as agent@workspace; none for one that came second.
+func (s *Store) guestHoldingReply(ctx context.Context, messageID string) ([]string, error) {
+	set, err := roomClaims(ctx, s.db, protocol.ClaimSet{OperatorMessageID: messageID})
+	if err != nil {
+		return nil, err
+	}
+	reply := slot{protocol.TaskReply, protocol.RoleOwner}
+	i := slices.IndexFunc(set.Claims, func(c protocol.Claim) bool { return slotOf(c) == reply && confirmedActive(c) })
+	if i < 0 {
+		return nil, nil
+	}
+	c := set.Claims[i]
+	return s.column(ctx, `SELECT ?1 || '@' || COALESCE(NULLIF(local_name, ''), NULLIF(name, ''), identity_key) FROM peer_contacts WHERE identity_key = ?2`,
+		c.AgentID, c.Remote.Workspace)
 }
 
-// RoomMessagesClaimed are the room messages here that the contact's newest
-// claim notices were about, at most as many as notices.
-func (s *Store) RoomMessagesClaimed(ctx context.Context, contact string, notices int) ([]string, error) {
-	return s.column(ctx, `SELECT DISTINCT message_id FROM (SELECT rc.message_id`+guestClaimsFrom+`
-WHERE rc.contact = ? ORDER BY rc.received_at DESC LIMIT ?) ORDER BY message_id`, contact, notices)
+// confirmedActive: the claim has its slot and works on it.
+func confirmedActive(c protocol.Claim) bool {
+	return !c.Unconfirmed && c.State == protocol.ClaimActive
+}
+
+// RoomPosts are those of the messages that are in a room here, each once.
+func (s *Store) RoomPosts(ctx context.Context, messages []string) ([]string, error) {
+	ids, _ := json.Marshal(messages) // a []string always encodes
+	return s.column(ctx, `SELECT message_id FROM message_metadata WHERE message_id IN (SELECT value FROM json_each(?)) AND COALESCE(room, '') != ''
+ORDER BY message_id`, string(ids))
 }
 
 // addTakenColumn adds that order to a database made before it; its table

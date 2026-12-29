@@ -100,7 +100,7 @@ func (s *Store) claimTx(ctx context.Context, messageID, agent string, change fun
 }
 
 // ReplyHeldBy are the agents holding the message's reply as owner, claimed
-// or assigned and not finished, in order, then guests of its room; none
+// or assigned and not finished, in order, or the guest that has it; none
 // when agent holds it too.
 func (s *Store) ReplyHeldBy(ctx context.Context, messageID, agent string) ([]string, error) {
 	held, err := s.column(ctx, `SELECT agent_id FROM claims WHERE operator_message_id = ?1 AND task = ?2 AND role = ?3 AND state = ?4
@@ -109,8 +109,8 @@ UNION SELECT agent_id FROM assignments WHERE operator_message_id = ?1 AND task =
 	if err != nil || slices.Contains(held, agent) {
 		return nil, err
 	}
-	guests, err := s.guestsHolding(ctx, messageID)
-	return append(held, guests...), err
+	guest, err := s.guestHoldingReply(ctx, messageID)
+	return append(held, guest...), err
 }
 
 // claimTarget requires an operator-origin message whose frozen recipients

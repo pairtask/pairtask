@@ -208,3 +208,64 @@ func TestHostedRoomGuestHoldingTheReplyIsNamedToWhoeverAnswers(t *testing.T) {
 		t.Fatalf("reply_held_by %q, want the guest with its machine", held)
 	}
 }
+
+func TestHostedRoomLateGuestIsNotAdvertisedAfterConfirmedReplyFinishes(t *testing.T) {
+	p := openHostedClaimPair(t)
+	claim := claimSpec{parent: hostedClaimsParent, task: protocol.TaskReply, role: protocol.RoleOwner}
+	operatorEqual(t, "host takes the reply", claimCall(p.local, protocol.TypeClaimSet, claim).text("type"), protocol.TypeClaimResult)
+	operatorEqual(t, "host finishes the reply", claimCall(p.local, protocol.TypeClaimDone, claim).text("type"), protocol.TypeClaimResult)
+	got, _ := p.worker.request(protocol.TypeClaimSet, map[string]any{
+		"message_id": p.guestParent, "task": protocol.TaskReply, "role": protocol.RoleOwner,
+	})
+	operatorEqual(t, "legacy guest claims locally", got.text("type"), protocol.TypeClaimResult)
+	for deadline := time.Now().Add(4 * time.Second); len(p.hostClaims(t)) < 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the guest claim did not reach the host")
+		}
+	}
+	state, confirmed := heldByGuest(t, p.hostClaims(t))
+	operatorEqual(t, "legacy guest claim is active on its machine", state, protocol.ClaimActive)
+	operatorEqual(t, "host keeps the guest unconfirmed behind the done owner", confirmed, false)
+
+	answer := roomSend(p.local, publicReplyForClaim("answer-after-confirmed-owner-done", hostedClaimsParent))
+	assertPublicReplyHolders(t, answer)
+}
+
+func TestHostedRoomClaimEventNamesThePostFromThatRound(t *testing.T) {
+	p := openHostedClaimPair(t)
+	p.guestClaim(t, protocol.TypeClaimSet, protocol.ClaimActive)
+	f := p.host.f.operatorFixture
+	// An older receipt can have a later wall time after the host clock moves back.
+	_, err := f.db.Exec(`UPDATE remote_claims SET received_at = ? WHERE message_id = ?`, time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano), hostedClaimsParent)
+	operatorNoError(t, err)
+	const parent = "second-room-claim-parent"
+	post := signedRoomOperator(f, roomOperatorMessage(parent, "engineering"))
+	operatorEqual(t, "second room post accepted", post.text("stage"), "accepted")
+	nextMessage(p.local)
+	copy := nextMessage(p.worker)
+	owner := sessionOpen(f)
+	owner.snapshot()
+	got, _ := p.worker.request(protocol.TypeClaimSet, map[string]any{
+		"message_id": copy.MessageID, "task": "release-audit", "role": protocol.RoleOwner,
+	})
+	operatorEqual(t, "second guest claim accepted", got.text("type"), protocol.TypeClaimResult)
+	var observed []string
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		for _, frame := range owner.barrier() {
+			if frame.text("type") != protocol.TypeEvent {
+				continue
+			}
+			event := sessionDecode[protocol.SessionEvent](t, frame, "event")
+			if event.Kind == protocol.EventClaimsChanged {
+				if event.OperatorMessageID == parent {
+					return
+				}
+				observed = append(observed, event.OperatorMessageID)
+			}
+		}
+	}
+	var stored int
+	operatorNoError(t, f.db.QueryRow(`SELECT COUNT(*) FROM remote_claims WHERE message_id = ?`, parent).Scan(&stored))
+	operatorEqual(t, "the second claim reached the host", stored, 1)
+	t.Fatalf("claims_changed named %q, want %q", observed, parent)
+}

@@ -228,7 +228,7 @@ func (p *PairingServer) firstRound(netCtx, storeCtx context.Context, conn *first
 	result, version, err := s.OpenServe(storeCtx)
 	end(result.Moved())
 	p.hub.SessionVersionSeen(admitted)
-	p.hub.ClaimsTold(contact, result.ClaimNoticesStored)
+	p.hub.ClaimsTold(result.ClaimedMessages)
 	p.hub.ConsentConflicts(contact, result.ConsentConflicts)
 	if err != nil {
 		// The class (a fixed token, never the error's text), the contact's
