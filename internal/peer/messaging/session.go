@@ -58,6 +58,8 @@ type Result struct {
 	RoomLeavesSent, RoomLeavesApplied int
 	// Membership states of rooms, at RoomMemberVersion (#663).
 	RoomMembersSent, RoomMembersKept int
+	// Claim states of messages in rooms, at RoomClaimsVersion.
+	RoomClaimsSent, RoomClaimsKept int
 	// File pulls (#640): chunks this side received and served, and its
 	// pulls the contact refused.
 	ChunksReceived, ChunksSent, PullsRefused int
@@ -88,7 +90,7 @@ func (r Result) counted() int {
 	receipts := r.ReadsSent + r.ReadsStored
 	claims := r.ClaimNoticesSent + r.ClaimNoticesStored + r.ClaimNoticesDropped
 	claims += r.RoomJoinsSent + r.RoomJoinsStored + r.RoomJoinsDropped + r.RoomLeavesSent + r.RoomLeavesApplied
-	claims += r.RoomMembersSent + r.RoomMembersKept
+	claims += r.RoomMembersSent + r.RoomMembersKept + r.RoomClaimsSent + r.RoomClaimsKept
 	return messages + receipts + r.OutcomesSent + r.OutcomesStored + r.consentCounted() + claims + r.IdentitySent + r.IdentityReceived
 }
 

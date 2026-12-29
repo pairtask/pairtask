@@ -45,6 +45,7 @@ var protocolDetails = map[string]bool{
 	"answer for another notice":                true,
 	"answer for another outcome":               true,
 	"answer for another receipt":               true,
+	"answer for another room claims":           true,
 	"answer for another room join":             true,
 	"answer for another room leave":            true,
 	"answer for another room membership":       true,
