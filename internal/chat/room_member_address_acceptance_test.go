@@ -218,3 +218,33 @@ func TestRoomBarNamesTheMachineOfBothNamesakes(t *testing.T) {
 		t.Fatalf("members %q, want %q", got, want)
 	}
 }
+
+func TestRoomMemberBareNameOfEnrolledGuestDoesNotCreateLocalMember(t *testing.T) {
+	m := memberAddressModel("work-mac", false)
+	m.rooms[0].RemoteMembers = []protocol.RoomRemoteMember{{Agent: "remote-only", Contact: homeKey, Workspace: "work-mac"}}
+	typeRoomMemberLine(m, "rooms studio add @remote-only")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(m.outbox) != 0 {
+		t.Fatalf("bare add of an existing guest queued address %q, want no request", memberRequestAddress(m.outbox[0]))
+	}
+}
+
+func TestRoomBarDistinguishesNamesakeOnPeerNamedHere(t *testing.T) {
+	m := memberAddressModel("here", true)
+	names := m.roomMemberNames(m.rooms[0])
+	if names[0] == names[1] {
+		t.Fatalf("local and paired namesakes have the same roster label: %q", names)
+	}
+}
+
+// Removing a name only the other machine's member has removes nobody, also
+// when an agent here, outside the room, has that name.
+func TestRoomMemberBareRemoveOfAGuestAsksForTheMachine(t *testing.T) {
+	m := memberAddressModel("work-mac", true)
+	m.rooms[0].Members = nil
+	typeRoomMemberLine(m, "rooms studio remove @claude-1")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if want := "no claude-1 here, nobody removed · did you mean @claude-1@work-mac?"; len(m.outbox) != 0 || m.status != want {
+		t.Fatalf("sent %d, status %q, want %q", len(m.outbox), m.status, want)
+	}
+}

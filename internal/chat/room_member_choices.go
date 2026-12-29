@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -75,17 +76,22 @@ func bareName(word string) string {
 	return id
 }
 
-// isHere: this machine has an agent of that name, connected, in the room
-// or seen in the loaded conversation.
+// isHere: this machine has an agent of that name for the change: one in
+// the room, or, to add, one connected or seen in the loaded conversation.
 func (m *Model) isHere(ch roomChange, id string) bool {
-	return m.memberOf(ch.room)(id) || slices.Contains(m.agentCandidates(id), id)
+	if m.memberOf(ch.room)(id) {
+		return true
+	}
+	return ch.action == "add" && slices.Contains(m.agentCandidates(id), id)
 }
 
-// namesakesElsewhere are the paired machines' agents of that name the change can
-// name, in full.
+// namesakesElsewhere are the paired machines' agents of that name, in
+// full: those the change can name, and those in the room already.
 func (m *Model) namesakesElsewhere(ch roomChange, id string) []string {
+	known := m.remoteChoiceMap(ch)
+	maps.Copy(known, m.labelled(remoteAgents(m.roomInfo(ch.room).RemoteMembers)))
 	var out []string
-	for choice := range m.remoteChoiceMap(ch) {
+	for choice := range known {
 		if strings.HasPrefix(choice, "@"+id+"@") {
 			out = append(out, choice)
 		}

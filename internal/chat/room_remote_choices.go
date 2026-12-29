@@ -156,13 +156,13 @@ func pickLabel(c protocol.PairingContactView) string {
 }
 
 // barLabel names a's machine on a room's bar: its label, with the machine's
-// short ID where another machine shares the label, or the ID alone when it
-// has none.
+// short ID where another machine shares the label or it reads as ours, or
+// the ID alone when it has none.
 func (a remoteAgent) barLabel(owners map[string]map[string]bool) string {
 	switch {
 	case a.label == "":
 		return machineShortID(a.contact)
-	case len(owners[a.label]) > 1:
+	case a.label == hereScope || len(owners[a.label]) > 1:
 		return a.label + " (" + machineShortID(a.contact) + ")"
 	}
 	return a.label
