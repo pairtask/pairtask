@@ -15,7 +15,7 @@ func TestRoomsPickAUserWithoutRetyping(t *testing.T) {
 	v2Type(h, "ad")
 	h.input(chatKey(tea.KeyTab, 0))
 	chatEqual(t, "action selected", h.m.State().CommandLine.Text, "rooms alpha add ")
-	commandCompleteItems(t, h, []string{"@bob", "@carol"})
+	commandCompleteItems(t, h, []string{"@bob@here", "@carol@here"})
 	chatEqual(t, "no add while navigating", h.m.State().InFlight, 0)
 	h.input(chatKey(tea.KeyDown, 0))
 	h.input(chatKey(tea.KeyEnter, 0))

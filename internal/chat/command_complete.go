@@ -195,8 +195,7 @@ func (m *Model) roomActionCompletions(l argLine) []string {
 	}
 	swapped := l
 	swapped.words = append([]string{action, room}, l.words[2:]...)
-	local := m.roomCompletions(swapped)
-	return append(local, m.remoteChoices(room, action, l)...)
+	return m.memberChoices(swapped)
 }
 
 // remoteChoices are the paired machines' agents /rooms ROOM add or remove
@@ -236,13 +235,7 @@ func (m *Model) roomCompletions(l argLine) []string {
 	case l.words[0] == "delete" || l.words[0] == actionOpen:
 		return nil // /rooms delete NAME and /rooms open NAME take nothing more
 	}
-	room := l.words[1]
-	if l.words[0] == "remove" {
-		return m.mentionCompletions(l, func(frag string) []string { return withPrefix(m.sortedMembers(room), frag) })
-	}
-	return m.mentionCompletions(l, func(frag string) []string {
-		return slices.DeleteFunc(m.agentCandidates(frag), m.memberOf(room))
-	})
+	return m.memberChoices(l)
 }
 
 // mentionCompletions offers "@ID" for an "@fragment" being typed, leaving
@@ -369,6 +362,9 @@ func (m *Model) completingArgument() bool {
 		return false
 	}
 	value := m.compose.cmd.input.Value()
+	if l, ok := splitArgLine(value); ok && !p.moved && m.bareMember(l) {
+		return false
+	}
 	return p.items[p.selected] != value[strings.LastIndex(value, " ")+1:]
 }
 

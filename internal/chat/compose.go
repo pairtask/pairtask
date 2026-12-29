@@ -66,6 +66,7 @@ type picker struct {
 	kind     string
 	items    []string
 	selected int
+	moved    bool   // an arrow chose the row, not the typing
 	action   string // what a review picker does with its choice
 }
 
@@ -294,9 +295,9 @@ func (m *Model) pickerKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	p := m.compose.picker
 	switch msg.String() {
 	case "up":
-		p.selected = (p.selected - 1 + len(p.items)) % len(p.items)
+		p.selected, p.moved = (p.selected-1+len(p.items))%len(p.items), true
 	case "down":
-		p.selected = (p.selected + 1) % len(p.items)
+		p.selected, p.moved = (p.selected+1)%len(p.items), true
 	case "enter", "tab":
 		m.complete(p.items[p.selected])
 	case "esc":

@@ -86,12 +86,12 @@ func labelOwners(agents []remoteAgent) map[string]map[string]bool {
 }
 
 // where names a's machine in a choice: its label, unless another machine
-// shares it or it isn't one plain word; then its key.
+// shares it, it isn't one plain word or it reads as ours; then its key.
 func (a remoteAgent) where(owners map[string]map[string]bool) string {
 	if len(owners[a.label]) > 1 {
 		return a.contact
 	}
-	if a.label == "" || strings.ContainsAny(a.label, " \t@") {
+	if a.label == "" || a.label == hereScope || strings.ContainsAny(a.label, " \t@") {
 		return a.contact
 	}
 	return a.label
