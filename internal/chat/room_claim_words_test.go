@@ -16,18 +16,23 @@ func TestClaimsInAnotherMachinesRoom(t *testing.T) {
 	ours := protocol.Claim{Task: reply, Role: owner, AgentID: "claude-1", State: active}
 	second, pending := ours, ours
 	second.Unconfirmed, pending.Pending = true, true
+	finished := pending
+	finished.State = done
 	for name, tc := range map[string]struct {
 		claims []protocol.Claim
 		hidden int
 		want   string
 	}{
 		"theirs":                {[]protocol.Claim{theirs(reply, "codex-1", active)}, 0, "codex-1@alex-mac took it"},
-		"ours":                  {[]protocol.Claim{ours}, 0, "claude-1 took it"},
-		"not answered yet":      {[]protocol.Claim{pending}, 0, "claude-1 took it"},
+		"ours":                  {[]protocol.Claim{ours}, 0, "claude-1@here took it"},
+		"not answered yet":      {[]protocol.Claim{pending}, 0, "claude-1@here: answer (waiting for alex-mac)"},
 		"ours second":           {[]protocol.Claim{second, theirs(reply, "claude-1", active)}, 0, "claude-1@alex-mac took it · claude-1@here too"},
-		"claimed while offline": {[]protocol.Claim{pending, theirs(reply, "codex-1", active)}, 0, "codex-1@alex-mac took it · claude-1 too"},
+		"claimed while offline": {[]protocol.Claim{pending, theirs(reply, "codex-1", active)}, 0, "codex-1@alex-mac took it · claude-1@here: answer (waiting for alex-mac)"},
 		"unnamed":               {[]protocol.Claim{theirs(reply, "", active)}, 0, "another agent took it"},
-		"parts":                 {[]protocol.Claim{ours, theirs("window-inventory", "codex-1", done)}, 2, "claude-1: answer · codex-1@alex-mac: window inventory (done) · 2 more parts taken"},
+		"done, not answered":    {[]protocol.Claim{finished}, 0, "claude-1@here: answer (done)"},
+		"unnamed, ours second":  {[]protocol.Claim{second, theirs(reply, "", active)}, 0, "another agent took it · claude-1@here too"},
+		"several counted":       {nil, 2, "2 parts taken"},
+		"parts":                 {[]protocol.Claim{ours, theirs("window-inventory", "codex-1", done)}, 2, "claude-1@here: answer · codex-1@alex-mac: window inventory (done) · 2 more parts taken"},
 		"only counted":          {nil, 1, "1 part taken"},
 	} {
 		v := protocol.ContactMessageView{Room: "docs", MessageClaims: &protocol.MessageClaims{Claims: tc.claims, Hidden: tc.hidden}}
