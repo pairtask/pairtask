@@ -238,8 +238,8 @@ type outbox struct {
 	now     time.Time
 }
 
-// waiting: messages, read receipts, file pulls, claims or review outcomes
-// still to send.
+// waiting: messages, read receipts, file pulls, room leaves and joins,
+// claims or review outcomes still to send.
 func (o outbox) waiting(ctx context.Context) bool {
 	queued, err := o.s.Offer(ctx, o.contact, o.now, messaging.Limit{Count: 1, Bytes: messaging.SessionBytes})
 	if err == nil && len(queued) > 0 {
@@ -251,11 +251,21 @@ func (o outbox) waiting(ctx context.Context) bool {
 	if pulls, err := o.s.PendingPulls(ctx, o.contact, 1, o.now); err == nil && len(pulls) > 0 {
 		return true // a file still being fetched: another round pulls more of it (#640)
 	}
-	if o.claimsWaiting(ctx) {
+	if o.roomNewsWaiting(ctx) || o.claimsWaiting(ctx) {
 		return true
 	}
 	outcomes, err := o.s.PendingOutcomes(ctx, o.contact, 1)
 	return err == nil && len(outcomes) > 0
+}
+
+// roomNewsWaiting: a leave of the contact's room, or a request to join one,
+// or the answer to one, still to send.
+func (o outbox) roomNewsWaiting(ctx context.Context) bool {
+	if leaves, err := o.s.PendingRoomLeaves(ctx, o.contact, 1); err == nil && len(leaves) > 0 {
+		return true
+	}
+	joins, err := o.s.PendingRoomJoins(ctx, o.contact, 1)
+	return err == nil && len(joins) > 0
 }
 
 // claimsWaiting: claims of agents here on the contact's messages, or where

@@ -114,7 +114,20 @@ ON CONFLICT (contact, pairing_epoch, direction, room, agent) DO UPDATE SET seq =
 		k.contact, k.epoch, l.Room, l.Agent, stamp(at), int64(gen)); err != nil {
 		return err
 	}
+	if err := forgetLeftRoom(ctx, tx, hostedRoom{k, l.Room}); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// forgetLeftRoom drops what the host told of its room's claims once nobody
+// here is in it, so a later membership never shows them again.
+func forgetLeftRoom(ctx context.Context, tx *sql.Tx, h hostedRoom) error {
+	in, err := inHostedRoom(ctx, tx, h)
+	if err != nil || in {
+		return err
+	}
+	return forgetToldClaims(ctx, tx, h)
 }
 
 // leavePairing is the pairing a new leave goes under, once the contact
