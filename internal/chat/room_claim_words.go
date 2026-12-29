@@ -11,32 +11,32 @@ import (
 // worded as under a message of a room here: "codex-1@alex-mac took it".
 // The room's host told who has what. A holder it doesn't name is "another
 // agent", and parts it only counted come last. A claim it hasn't answered
-// waits for it, and never reads as won.
+// is not confirmed, and never reads as won.
 func roomClaimWords(s contactSides, v protocol.ContactMessageView) string {
-	var answered, waiting []protocol.Claim
+	var answered, open []protocol.Claim
 	for _, c := range sortedClaims(v.Claims) {
 		if c.Pending {
-			waiting = append(waiting, c)
+			open = append(open, c)
 		} else {
 			answered = append(answered, c)
 		}
 	}
 	by := func(c protocol.Claim) string { return roomClaimant(s, c) }
 	words := partWords(partsOf(answered, by))
-	for _, p := range partsOf(waiting, by) {
-		words = append(words, waitingWords(p, s.ws))
+	for _, p := range partsOf(open, by) {
+		words = append(words, openWords(p, s.ws))
 	}
 	return strings.Join(append(words, hiddenParts(v.Hidden, len(words) > 0)...), " · ")
 }
 
-// waitingWords is a claim the host hasn't answered: "claude-1@here: answer
-// (waiting for alex-mac)", or "(done)" once the agent finished.
-func waitingWords(p claimedPart, host workspaceLabel) string {
+// openWords is a claim the host hasn't answered: "claude-1@here: answer
+// (not confirmed by alex-mac)", or "(done)" once the agent finished.
+func openWords(p claimedPart, host workspaceLabel) string {
 	words := p.words([]claimedPart{p})
 	if p.State == protocol.ClaimDone {
 		return words
 	}
-	return words + " (waiting for" + keptSpace + keptName(string(host)) + ")"
+	return words + " (not" + keptSpace + "confirmed by" + keptSpace + keptName(string(host)) + ")"
 }
 
 // roomClaimant is who a claim is by, always with the machine: this side

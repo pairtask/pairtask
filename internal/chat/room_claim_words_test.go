@@ -25,9 +25,9 @@ func TestClaimsInAnotherMachinesRoom(t *testing.T) {
 	}{
 		"theirs":                {[]protocol.Claim{theirs(reply, "codex-1", active)}, 0, "codex-1@alex-mac took it"},
 		"ours":                  {[]protocol.Claim{ours}, 0, "claude-1@here took it"},
-		"not answered yet":      {[]protocol.Claim{pending}, 0, "claude-1@here: answer (waiting for alex-mac)"},
+		"not answered yet":      {[]protocol.Claim{pending}, 0, "claude-1@here: answer (not confirmed by alex-mac)"},
 		"ours second":           {[]protocol.Claim{second, theirs(reply, "claude-1", active)}, 0, "claude-1@alex-mac took it · claude-1@here too"},
-		"claimed while offline": {[]protocol.Claim{pending, theirs(reply, "codex-1", active)}, 0, "codex-1@alex-mac took it · claude-1@here: answer (waiting for alex-mac)"},
+		"claimed while offline": {[]protocol.Claim{pending, theirs(reply, "codex-1", active)}, 0, "codex-1@alex-mac took it · claude-1@here: answer (not confirmed by alex-mac)"},
 		"unnamed":               {[]protocol.Claim{theirs(reply, "", active)}, 0, "another agent took it"},
 		"done, not answered":    {[]protocol.Claim{finished}, 0, "claude-1@here: answer (done)"},
 		"unnamed, ours second":  {[]protocol.Claim{second, theirs(reply, "", active)}, 0, "another agent took it · claude-1@here too"},

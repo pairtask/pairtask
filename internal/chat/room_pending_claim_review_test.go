@@ -27,7 +27,7 @@ func TestGuestRoomPendingReplyIsNotRenderedAsWon(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			view := protocol.ContactMessageView{Room: "engineering", MessageClaims: &protocol.MessageClaims{Claims: test.claims}}
 			line := plainBreaks.Replace(roomClaimWords(contactSides{ws: "host-mac"}, view))
-			if strings.Contains(line, test.incorrect) || (!strings.Contains(line, "pending") && !strings.Contains(line, "waiting")) {
+			if strings.Contains(line, test.incorrect) || !strings.Contains(line, "not confirmed by host-mac") {
 				t.Fatalf("unanswered guest claim reads as %q, want a pending status", line)
 			}
 		})
