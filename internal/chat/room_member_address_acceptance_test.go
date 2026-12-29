@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/pairtask/pairtask/internal/protocol"
 )
 
@@ -259,5 +260,18 @@ func TestRoomMemberChangeSaysWhoAndWhere(t *testing.T) {
 	}
 	if want := "added claude-1@here, claude-1@work-mac"; m.status != want {
 		t.Fatalf("status %q, want %q", m.status, want)
+	}
+}
+
+// A notice of two rows is one text: its first row, over the messages, isn't
+// marked as cut when the second follows.
+func TestNoticeOfTwoRowsIsNotMarkedAsCut(t *testing.T) {
+	m := memberAddressModel("work-mac", false)
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 30})
+	m.status = "no remote-only here, nobody added and the rest of this goes on the next row"
+	m.view.following = true
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "the next row") || strings.Contains(view, "…\n") {
+		t.Fatalf("notice cut:\n%s", view)
 	}
 }

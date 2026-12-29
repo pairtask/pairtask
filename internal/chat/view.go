@@ -353,7 +353,7 @@ func (m *Model) rule() string {
 // mainArea is the transcript, or an open panel in its place, with the
 // notice over its last rows when the layout puts it there.
 func (m *Model) mainArea(l frameLayout) []renderLine {
-	return withNotice(m.mainRows(l), m.noticeRows(l.noticeOver))
+	return withNotice(m.mainRows(l), m.noticeRows(l.noticeOver + l.notice)[:l.noticeOver])
 }
 
 // mainRows are the transcript's or the panel's rows, l.transcript of them.
