@@ -88,10 +88,6 @@ func (m *Model) roomMembersCommand(fields []string) tea.Cmd {
 	reqs := make([]protocol.Message, 0, len(fields)-2)
 	ch := roomChange{op: op, action: fields[0], room: fields[1]}
 	for _, id := range fields[2:] {
-		if problem := m.onlyElsewhere(ch, id); problem != "" {
-			m.status = problem
-			return nil
-		}
 		req, ok := m.memberRequest(ch, id)
 		if !ok {
 			m.status = safe(id) + ": that workspace's name changed since it was offered; pick it again"

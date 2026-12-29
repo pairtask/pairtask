@@ -97,7 +97,8 @@ func (m *Model) onlineIDs(fragment string) []string {
 	return pickable(ids, fragment, nil)
 }
 
-// conversationIDs lists agents seen in the loaded conversation that aren't online.
+// conversationIDs lists this machine's agents seen in the loaded
+// conversation that aren't online; a paired machine's author is none.
 func (m *Model) conversationIDs(fragment string) []string {
 	online := map[string]bool{}
 	for _, a := range m.agents.list {
@@ -105,7 +106,10 @@ func (m *Model) conversationIDs(fragment string) []string {
 	}
 	var ids []string
 	for _, e := range m.timeline.order {
-		ids = append(append(ids, e.msg.From, e.msg.To), e.msg.Group...)
+		if e.msg.Remote == nil {
+			ids = append(ids, e.msg.From)
+		}
+		ids = append(append(ids, e.msg.To), e.msg.Group...)
 	}
 	return pickable(ids, fragment, online)
 }

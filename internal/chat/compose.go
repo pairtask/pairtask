@@ -391,7 +391,12 @@ func (m *Model) escCommandLine() {
 func (m *Model) enterCommandLine() tea.Cmd {
 	switch {
 	case m.completingArgument():
+		guess := m.guessesElsewhere()
 		m.completeArgument()
+		if guess {
+			m.status = "on another machine: Enter again to run this"
+			return nil
+		}
 		return m.runIfComplete()
 	case m.compose.openPicker(PickerCommand) != nil:
 		return m.runPicked()

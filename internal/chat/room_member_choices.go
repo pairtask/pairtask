@@ -53,20 +53,32 @@ func memberLine(l argLine) (ch roomChange, ok bool) {
 	return roomChange{op: op, action: words[0], room: words[1]}, ok
 }
 
-// bareMember: the word being typed is a whole agent name without its
+// bareMember: the word the line ends in is a whole agent name without its
 // machine, so Enter takes it as it is and completes it to no other agent.
-func (m *Model) bareMember(l argLine) bool {
+func (m *Model) bareMember(line string) bool {
+	l, _ := splitArgLine(line)
 	ch, ok := memberLine(l)
-	id, tag := strings.CutPrefix(l.current, "@")
-	if !ok || !tag || strings.Contains(id, "@") {
+	id := bareName(l.current)
+	if !ok || id == "" {
 		return false
 	}
 	return m.isHere(ch, id) || len(m.namesakesElsewhere(ch, id)) > 0
 }
 
-// isHere: this machine has an agent of that name, connected or in the room.
+// bareName is the agent an @agent word names; "" when it names a machine
+// too, or no agent.
+func bareName(word string) string {
+	id, tag := strings.CutPrefix(word, "@")
+	if !tag || strings.Contains(id, "@") {
+		return ""
+	}
+	return id
+}
+
+// isHere: this machine has an agent of that name, connected, in the room
+// or seen in the loaded conversation.
 func (m *Model) isHere(ch roomChange, id string) bool {
-	return m.memberOf(ch.room)(id) || slices.Contains(m.localAgents(""), id)
+	return m.memberOf(ch.room)(id) || slices.Contains(m.agentCandidates(id), id)
 }
 
 // namesakesElsewhere are the paired machines' agents of that name the change can
@@ -82,16 +94,38 @@ func (m *Model) namesakesElsewhere(ch roomChange, id string) []string {
 	return out
 }
 
-// onlyElsewhere is why a name without its machine isn't sent: no agent
-// here has it, and one on a paired machine does. "" when it can be sent.
-func (m *Model) onlyElsewhere(ch roomChange, word string) string {
-	id := strings.TrimPrefix(word, "@")
-	if strings.Contains(id, "@") || m.isHere(ch, id) {
+// memberProblem is why a /rooms add or remove line isn't sent as typed: it
+// names an agent without its machine that nobody here has and a paired
+// machine does. The line stays, to be corrected. "" for any other line.
+func (m *Model) memberProblem(line string) string {
+	l, _ := splitArgLine(line + " ")
+	ch, ok := memberLine(l)
+	if !ok {
 		return ""
 	}
-	others := m.namesakesElsewhere(ch, id)
-	if len(others) == 0 {
-		return ""
+	for _, word := range roomFirst(l.words)[2:] {
+		id := bareName(word)
+		if id == "" || m.isHere(ch, id) {
+			continue
+		}
+		if others := m.namesakesElsewhere(ch, id); len(others) > 0 {
+			return "no " + safe(id) + " here, nobody " + memberDone[ch.action] + " · did you mean " + safe(strings.Join(others, " or ")) + "?"
+		}
 	}
-	return "no " + safe(id) + " here; did you mean " + safe(strings.Join(others, " or ")) + "?"
+	return ""
+}
+
+// memberDone is what a member change did, once it is done.
+var memberDone = map[string]string{"add": "added", "remove": "removed"}
+
+// guessesElsewhere: Enter would take a paired machine's agent that only
+// the typing brought up, no arrow. It then fills the line and waits for a
+// second Enter: a room is opened to another machine on purpose only.
+func (m *Model) guessesElsewhere() bool {
+	p := m.compose.openPicker(PickerArgument)
+	l, _ := splitArgLine(m.compose.cmd.input.Value())
+	if _, ok := memberLine(l); !ok || p.moved {
+		return false
+	}
+	return !strings.HasSuffix(p.items[p.selected], "@"+hereScope)
 }

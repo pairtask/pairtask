@@ -91,10 +91,15 @@ func (a remoteAgent) where(owners map[string]map[string]bool) string {
 	if len(owners[a.label]) > 1 {
 		return a.contact
 	}
-	if a.label == "" || a.label == hereScope || strings.ContainsAny(a.label, " \t@") {
+	if !tellsMachine(a.label) {
 		return a.contact
 	}
 	return a.label
+}
+
+// tellsMachine: a label is one plain word, and not the one for ours.
+func tellsMachine(label string) bool {
+	return label != "" && label != hereScope && !strings.ContainsAny(label, " \t@")
 }
 
 // pickedContact is the machine a member word names, for a room change:

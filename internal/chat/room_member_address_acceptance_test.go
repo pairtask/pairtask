@@ -34,7 +34,10 @@ func memberRequestAddress(req protocol.Message) [3]string {
 	return [3]string{req.AgentID, req.ContactKey, req.Workspace}
 }
 
-func assertRoomMemberAddress(t *testing.T, m *Model, op, agent, contact string) {
+// memberChange is the one room request a line should queue.
+type memberChange struct{ op, agent, contact string }
+
+func assertRoomMemberAddress(t *testing.T, m *Model, want memberChange) {
 	t.Helper()
 	if len(m.outbox) != 1 {
 		addresses := make([][3]string, 0, len(m.outbox))
@@ -44,11 +47,11 @@ func assertRoomMemberAddress(t *testing.T, m *Model, op, agent, contact string) 
 		t.Fatalf("want exactly one room request, got %d addresses: %q", len(addresses), addresses)
 	}
 	req := m.outbox[0]
-	if got, want := [3]string{req.Type, req.RoomOp, req.Room}, [3]string{protocol.TypeOperatorRoom, op, "studio"}; got != want {
-		t.Errorf("operation = %q, want %q", got, want)
+	if got, wanted := [3]string{req.Type, req.RoomOp, req.Room}, [3]string{protocol.TypeOperatorRoom, want.op, "studio"}; got != wanted {
+		t.Errorf("operation = %q, want %q", got, wanted)
 	}
-	if got, want := memberRequestAddress(req), [3]string{agent, contact, ""}; got != want {
-		t.Errorf("address = %q, want %q", got, want)
+	if got, wanted := memberRequestAddress(req), [3]string{want.agent, want.contact, ""}; got != wanted {
+		t.Errorf("address = %q, want %q", got, wanted)
 	}
 }
 
@@ -69,7 +72,7 @@ func TestRoomMemberEnterUsesOnlyTheCompletedLocalName(t *testing.T) {
 				t.Errorf("picker offers more members after a completed address: %q", p.items)
 			}
 			m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-			assertRoomMemberAddress(t, m, tc.op, "claude-1", "")
+			assertRoomMemberAddress(t, m, memberChange{tc.op, "claude-1", ""})
 		})
 	}
 }
@@ -78,7 +81,7 @@ func TestRoomMemberBareNameNeverCompletesToAnotherMachine(t *testing.T) {
 	m := memberAddressModel("work-mac", true)
 	typeRoomMemberLine(m, "rooms studio add @claude-1")
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	assertRoomMemberAddress(t, m, protocol.RoomOpAdd, "claude-1", "")
+	assertRoomMemberAddress(t, m, memberChange{protocol.RoomOpAdd, "claude-1", ""})
 }
 
 // A name only another machine has is sent to neither: the line says how to
@@ -87,13 +90,17 @@ func TestRoomMemberBareNameOnlyElsewhereAsksForTheMachine(t *testing.T) {
 	m := memberAddressModel("work-mac", false)
 	typeRoomMemberLine(m, "rooms studio add @remote-only")
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if len(m.outbox) != 0 || !strings.Contains(m.status, "@remote-only@work-mac") {
-		t.Fatalf("sent %d, status %q", len(m.outbox), m.status)
+	want := "no remote-only here, nobody added · did you mean @remote-only@work-mac?"
+	if len(m.outbox) != 0 || m.status != want {
+		t.Fatalf("sent %d, status %q, want %q", len(m.outbox), m.status, want)
+	}
+	if line := m.compose.cmd; line == nil || line.input.Value() != "rooms studio add @remote-only" {
+		t.Fatal("the line isn't kept to be corrected")
 	}
 	m = memberAddressModel("work-mac", false)
 	typeRoomMemberLine(m, "rooms studio add @remote-only@here")
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	assertRoomMemberAddress(t, m, protocol.RoomOpAdd, "remote-only", "")
+	assertRoomMemberAddress(t, m, memberChange{protocol.RoomOpAdd, "remote-only", ""})
 }
 
 // A row chosen with an arrow is a choice, whatever was typed before it.
@@ -102,7 +109,7 @@ func TestRoomMemberArrowPicksTheOtherMachinesAgent(t *testing.T) {
 	typeRoomMemberLine(m, "rooms studio add @claude-1")
 	m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	assertRoomMemberAddress(t, m, protocol.RoomOpAdd, "claude-1", homeKey)
+	assertRoomMemberAddress(t, m, memberChange{protocol.RoomOpAdd, "claude-1", homeKey})
 }
 
 func TestRoomMemberMenuQualifiesBothMachines(t *testing.T) {
@@ -142,7 +149,7 @@ func TestRoomMemberExplicitHereIsLocalEvenWhenAPeerUsesThatName(t *testing.T) {
 			if strings.HasSuffix(word, "@here") {
 				want = ""
 			}
-			assertRoomMemberAddress(t, m, protocol.RoomOpAdd, "claude-1", want)
+			assertRoomMemberAddress(t, m, memberChange{protocol.RoomOpAdd, "claude-1", want})
 		})
 	}
 }
@@ -155,7 +162,7 @@ func TestRoomMemberTabThenEnterDoesNotAddAnotherAgent(t *testing.T) {
 		t.Fatal("Tab queued a room edit")
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	assertRoomMemberAddress(t, m, protocol.RoomOpAdd, "claude-1", "")
+	assertRoomMemberAddress(t, m, memberChange{protocol.RoomOpAdd, "claude-1", ""})
 }
 
 func TestRoomMemberMayTypeTwoExplicitMachines(t *testing.T) {
@@ -169,5 +176,45 @@ func TestRoomMemberMayTypeTwoExplicitMachines(t *testing.T) {
 		if got := memberRequestAddress(m.outbox[i]); got != want {
 			t.Errorf("address %d = %q, want %q", i, got, want)
 		}
+	}
+}
+
+// A name only half typed never opens the room to another machine at once:
+// Enter fills the line, and a second Enter runs it.
+func TestRoomMemberEnterDoesNotImplicitlyPickAPairedPrefix(t *testing.T) {
+	m := memberAddressModel("work-mac", false)
+	typeRoomMemberLine(m, "rooms studio add @remote")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got := m.compose.cmd.input.Value(); len(m.outbox) != 0 || got != "rooms studio add @remote-only@work-mac " {
+		t.Fatalf("queued %d, line %q", len(m.outbox), got)
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	assertRoomMemberAddress(t, m, memberChange{protocol.RoomOpAdd, "remote-only", homeKey})
+}
+
+func TestRemoteAuthorDoesNotBecomeALocalRoomMemberChoice(t *testing.T) {
+	m := memberAddressModel("work-mac", false)
+	guestPost := protocol.Message{
+		MessageID: "guest-post", Seq: 1, Room: "studio", From: "remote-only",
+		To: protocol.Broadcast, Origin: protocol.OriginRemote,
+		Remote: &protocol.Remote{Contact: homeKey, Sender: "remote-only"},
+	}
+	m.timeline.insert(newEntry(guestPost, "received", false))
+	line, _ := splitArgLine("rooms studio add @remote")
+	choices := m.argumentCandidates(line)
+	if slices.Contains(choices, "@remote-only@here") {
+		t.Errorf("a remote-only author is advertised as local: %q", choices)
+	}
+	if !slices.Contains(choices, "@remote-only@work-mac") {
+		t.Errorf("qualified remote agent is missing: %q", choices)
+	}
+}
+
+// The room's bar tells two members of one name apart.
+func TestRoomBarNamesTheMachineOfBothNamesakes(t *testing.T) {
+	m := memberAddressModel("work-mac", true)
+	got := strings.Join(m.roomMemberNames(m.rooms[0]), ", ")
+	if want := "claude-1 · here, claude-1 · work-mac, you"; got != want {
+		t.Fatalf("members %q, want %q", got, want)
 	}
 }

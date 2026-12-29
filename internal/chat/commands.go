@@ -245,6 +245,10 @@ func (m *Model) runCommandLine() tea.Cmd {
 	if cmd, handled := m.awaitsWord(); handled {
 		return cmd
 	}
+	if problem := m.memberProblem(text); problem != "" {
+		m.status = problem
+		return nil
+	}
 	name, arg, _ := strings.Cut(text, " ")
 	if c, _ := lookupCommand(argument(name)); m.spaceRefusesCommand(c.name) {
 		return nil

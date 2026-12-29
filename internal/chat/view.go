@@ -272,11 +272,16 @@ func (m *Model) layoutBottom(l *frameLayout, rest int) int {
 }
 
 // roomMemberNames are a room's members as its bar names them: agents here,
-// paired machines' agents as agent@machine, people, then you.
+// paired machines' agents with their machine, people, then you. An agent
+// here says so when another member shares its name.
 func (m *Model) roomMemberNames(r protocol.RoomInfo) []string {
 	names := make([]string, 0, len(r.Members)+len(r.RemoteMembers)+len(r.People)+2)
 	for _, id := range r.Members {
-		names = append(names, safe(id))
+		name := safe(id)
+		if slices.ContainsFunc(r.RemoteMembers, func(o protocol.RoomRemoteMember) bool { return o.Agent == id }) {
+			name += " · " + hereScope // another machine's member has that name too
+		}
+		names = append(names, name)
 	}
 	if r.MembersTruncated {
 		names = append(names, fmt.Sprintf("+%d more", r.MembersTotal-len(r.Members)))

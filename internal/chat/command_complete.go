@@ -362,7 +362,7 @@ func (m *Model) completingArgument() bool {
 		return false
 	}
 	value := m.compose.cmd.input.Value()
-	if l, ok := splitArgLine(value); ok && !p.moved && m.bareMember(l) {
+	if !p.moved && m.bareMember(value) {
 		return false
 	}
 	return p.items[p.selected] != value[strings.LastIndex(value, " ")+1:]
