@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-from sandbox_artifacts import ARCHITECTURES, bundles_name
+from sandbox_artifacts import ARCHITECTURES, recorded_bundles
 from sandbox_layout import discover
 from sandbox_tools import CACHE, cache_artifact, resolve
 
@@ -208,9 +208,9 @@ class Release:
 
 def load_bundles(image_dir, machine):
     """The bundle manifest and source recorded next to the image, if any."""
-    manifest_path = Path(image_dir) / bundles_name(machine)
+    manifest_path = recorded_bundles(image_dir, machine)
     source = Path(image_dir) / "bundle-source.json"
-    if not manifest_path.exists() or not source.exists():
+    if manifest_path is None or not source.exists():
         return None
     base = json.loads(source.read_text()).get("base")
     if not base:

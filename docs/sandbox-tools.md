@@ -111,9 +111,9 @@ image budget is 400 MiB. The release points to separately verified tools.
 
 ### Bundle releases
 
-`scripts/sandbox-bundles.py` builds `collab-ai-bundle-<kind>-linux-<arch>.tar.gz`
-and `collab-ai-bundles-linux-<arch>.json` on the pinned base. The
-`collab-ai-bundle-inputs-linux-<arch>.json` digest covers recipes, Node,
+`scripts/sandbox-bundles.py` builds `pairtask-bundle-<kind>-linux-<arch>.tar.gz`
+and `pairtask-bundles-linux-<arch>.json` on the pinned base. The
+`pairtask-bundle-inputs-linux-<arch>.json` digest covers recipes, Node,
 base pin, architecture and kinds. CI uses `--reuse`. `bundle-publish`
 publishes once or verifies byte identity. Keep `bundles-<digest>`
 while a release references it. Bundles never become `latest`.

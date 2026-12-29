@@ -39,6 +39,11 @@ inspect `listener_status` in the existing session.
 - **Unknown release or old tag format** — pre-v1828 host tools can miss
   larger manifests. [Refresh just the host](host-commands.md#install-and-upgrade),
   then run `pairtask version --refresh` before deciding to replace containers.
+- **`HTTP Error 404` from `pairtask upgrade`** — release files now start with
+  `pairtask-` instead of `collab-ai-`, and older host tools look for the old
+  names. [Refresh just the host](host-commands.md#install-and-upgrade) once,
+  which keeps your sessions, then run `pairtask upgrade`. The new host tools
+  still install older releases.
 - **`CERTIFICATE_VERIFY_FAILED`** — check Python's CA installation.
   For python.org macOS builds, use the bundled `Install Certificates.command`.
   The host scripts also recognize `certifi`.

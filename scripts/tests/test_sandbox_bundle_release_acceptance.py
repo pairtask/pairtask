@@ -35,14 +35,14 @@ class BundleFixture(unittest.TestCase):
         self.manifest = {"architecture": "arm64", "release": self.tag, "bundles": {}}
         self.payload = {}
         for kind in self.inputs["kinds"]:
-            name = f"collab-ai-bundle-{kind}-linux-arm64.tar.gz"
+            name = f"pairtask-bundle-{kind}-linux-arm64.tar.gz"
             data = (kind + " verified payload").encode()
             self.payload[name] = data
             self.manifest["bundles"][kind] = {"file": name, "sha256": hashlib.sha256(data).hexdigest()}
             if kind in ("chromium-deps", "docker"):
                 self.manifest["bundles"][kind]["packages"] = {"package": "1.2.3"}
-        self.manifest_name = "collab-ai-bundles-linux-arm64.json"
-        self.inputs_name = "collab-ai-bundle-inputs-linux-arm64.json"
+        self.manifest_name = "pairtask-bundles-linux-arm64.json"
+        self.inputs_name = "pairtask-bundle-inputs-linux-arm64.json"
         self.payload[self.manifest_name] = encoded(self.manifest)
         self.payload[self.inputs_name] = encoded(self.inputs)
 

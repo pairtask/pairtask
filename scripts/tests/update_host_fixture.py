@@ -63,8 +63,8 @@ class HostBoundary:
     def release(self, tag):
         return {"tag_name": tag, "draft": False, "prerelease": False,
                 "target_commitish": self.manifests[tag]["collab"]["commit"],
-                "assets": [{"id": self.asset_id(tag), "name": "collab-ai-workspace-linux-arm64.json",
-                            "browser_download_url": f"https://github.com/{self.repo}/releases/download/{tag}/collab-ai-workspace-linux-arm64.json"}]}
+                "assets": [{"id": self.asset_id(tag), "name": "pairtask-workspace-linux-arm64.json",
+                            "browser_download_url": f"https://github.com/{self.repo}/releases/download/{tag}/pairtask-workspace-linux-arm64.json"}]}
 
     def http(self, request, timeout=None, **_kwargs):
         url = getattr(request, "full_url", request)

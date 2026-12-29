@@ -68,7 +68,7 @@ def fetch_json(url, token, opener):
 
 def github_request(url, token):
     """A request to url carrying token only to it: never on a redirect."""
-    request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "collab-ai-sandbox"})
+    request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "pairtask-sandbox"})
     if token:
         request.add_unredirected_header("Authorization", "Bearer " + token)
     return request
@@ -86,7 +86,7 @@ def api_headers(token=""):
     """Unauthenticated GitHub API calls share 60 requests per hour per address;
     GITHUB_TOKEN or GH_TOKEN lifts that limit, as does token when given. The
     token goes only in this header and is never printed."""
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "collab-ai-sandbox"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "pairtask-sandbox"}
     token = environment_token() or token
     if token:
         headers["Authorization"] = "Bearer " + token

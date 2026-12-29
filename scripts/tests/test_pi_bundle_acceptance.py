@@ -144,7 +144,7 @@ class PiBundleInputsAcceptance(unittest.TestCase):
         self.assertIn("node", install.tools_for("workspace", selected, store_mode=True))
         self.assertNotIn("pi", install.tools_for("secured", selected, store_mode=True))
         for machine, arch in (("aarch64", "arm64"), ("x86_64", "amd64")):
-            details = {"file": f"collab-ai-bundle-pi-linux-{arch}.tar.gz", "sha256": "a" * 64,
+            details = {"file": f"pairtask-bundle-pi-linux-{arch}.tar.gz", "sha256": "a" * 64,
                        "pi_coding_agent": "1.4.0", "pi_mcp": "1.4.0", "node_min": "22.19.0",
                        "cli": "node_modules/@earendil-works/pi-coding-agent/dist/cli.js"}
             manifest = {"architecture": arch, "bundles": {"pi": details}}

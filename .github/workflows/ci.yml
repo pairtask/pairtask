@@ -450,7 +450,7 @@ jobs:
       - name: Enforce the image size budget
         if: needs.classify.outputs.images != 'false'
         run: |
-          size=$(stat -c %s dist/workspace/release/collab-ai-workspace-linux-*.tar.gz)
+          size=$(stat -c %s dist/workspace/release/pairtask-workspace-linux-*.tar.gz)
           echo "image: $((size / 1048576)) MiB (budget 400 MiB)"
           test "$size" -lt $((400 * 1024 * 1024))
       - name: Build the optional tool bundles inside Incus

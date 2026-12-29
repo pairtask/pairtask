@@ -73,7 +73,7 @@ def release_name(digest):
 
 
 def inputs_file(arch):
-    return f"collab-ai-bundle-inputs-linux-{arch}.json"
+    return f"pairtask-bundle-inputs-linux-{arch}.json"
 
 
 def expected_assets(inputs):

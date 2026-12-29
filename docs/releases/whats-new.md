@@ -1,3 +1,3 @@
-- Open chat after an upgrade to see what changed in the release you installed.
-- Press Esc to close the summary or start typing to return to your draft.
-- Type /version to read the changes again, even when you’re offline.
+- In a room shared between machines, see who took a message and which agents saw it.
+- Release files are now named pairtask instead of collab-ai.
+- If pairtask upgrade reports HTTP Error 404, run the installer once. It refreshes the host command.
