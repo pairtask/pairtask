@@ -774,17 +774,33 @@ func (m *Model) seenState(e *entry) msgState {
 		stages[i].AgentID = m.nameIn(e, stages[i].AgentID)
 	}
 	s := stagesState(stages)
-	for _, r := range e.remoteSeen {
-		if m.stillPaired(r) {
-			s.sawToo(m.guestName(r.AgentID, r.Workspace))
-		}
-	}
-	for _, c := range m.claimsOf(e) {
-		if c.Remote != nil {
-			s.sawToo(m.claimant(c))
-		}
+	for _, who := range slices.Concat(m.readersThere(e), m.claimantsThere(e)) {
+		s.sawToo(who)
 	}
 	return s
+}
+
+// readersThere are the paired machines' agents that acknowledged e.
+func (m *Model) readersThere(e *entry) []string {
+	var names []string
+	for _, r := range e.remoteSeen {
+		if m.stillPaired(r) {
+			names = append(names, m.guestName(r.AgentID, r.Workspace))
+		}
+	}
+	return names
+}
+
+// claimantsThere are the paired machines' agents that claimed a part of e:
+// they saw it too.
+func (m *Model) claimantsThere(e *entry) []string {
+	var names []string
+	for _, c := range m.claimsOf(e) {
+		if c.Remote != nil {
+			names = append(names, m.claimant(c))
+		}
+	}
+	return names
 }
 
 // stillPaired: the reader's machine is paired, as it was when it read. A
