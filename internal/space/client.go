@@ -336,24 +336,40 @@ type Refusal struct {
 }
 
 const (
+	codeUnauthorized      = "unauthorized"
 	codeForbidden         = "forbidden"
 	codePersonalSpacesOff = "personal_spaces_off"
 )
 
-// Denied: the directory itself refused this workspace, a 403 with its own
-// code. A proxy, firewall or captive portal in between can answer 403 too,
-// in its own words, and that says nothing about membership. It tells an
-// accident apart, it doesn't prove who answered.
+// Denied: the directory itself refused this workspace.
 func (r *Refusal) Denied() bool {
 	return r.Status == http.StatusForbidden && r.Code == codeForbidden
+}
+
+// ownCodes are the statuses a proxy, firewall or captive portal in between
+// also answers with, and the codes the directory gives with each; it never
+// sends one without a code.
+var ownCodes = map[int][]string{
+	http.StatusUnauthorized:               {codeUnauthorized},
+	http.StatusForbidden:                  {codeForbidden, codePersonalSpacesOff},
+	http.StatusProxyAuthRequired:          nil,
+	http.StatusUnavailableForLegalReasons: nil,
+}
+
+// Foreign: something in between answered, not the directory, so the answer
+// says nothing about the request or this workspace's membership. It tells
+// an accident apart, it doesn't prove who answered.
+func (r *Refusal) Foreign() bool {
+	own, shared := ownCodes[r.Status]
+	return shared && !slices.Contains(own, r.Code)
 }
 
 func (r *Refusal) Error() string {
 	if r.Status == http.StatusForbidden && r.Code == codePersonalSpacesOff {
 		return "Only admins can create spaces on this Pairbook. Ask an admin to create one and invite you."
 	}
-	if r.Status == http.StatusForbidden && !r.Denied() {
-		return "space: HTTP 403 that isn't the directory's own refusal; a proxy or firewall may be in the way"
+	if r.Foreign() {
+		return fmt.Sprintf("space: HTTP %d that isn't the directory's own refusal; a proxy or firewall may be in the way", r.Status)
 	}
 	if r.Code != "" {
 		return fmt.Sprintf("space: directory answered %d %s", r.Status, r.Code)
@@ -384,10 +400,10 @@ func refusalCode(data []byte) string {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return ""
 	}
-	if body[open] != json.Delim('{') || body[key] != "error" {
-		return ""
-	}
 	text, _ := body[code].(string)
+	if body != [...]json.Token{open: json.Delim('{'), key: "error", code: text, end: json.Delim('}')} {
+		return "" // cut off after another key, or not that object at all
+	}
 	return text
 }
 

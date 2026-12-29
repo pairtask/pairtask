@@ -23,6 +23,9 @@ func TestRefusalCodeIsReadOnlyFromTheDirectorysExactAnswer(t *testing.T) {
 		`{"error":"forbidden"}{"error":"forbidden"}`: "",
 		`{"error":"forbidden"} trailing`:             "",
 		`{"error":"forbidden"`:                       "",
+		`{"error":"forbidden",`:                      "",
+		`{"error":"forbidden","request":`:            "",
+		`{"error":"forbidden","request"`:             "",
 	} {
 		if got := refusal(http.StatusForbidden, []byte(body)).Code; got != want {
 			t.Errorf("%q: code %q, want %q", body, got, want)
@@ -43,6 +46,31 @@ func TestOnlyTheDirectorysOwnForbiddenIsDenied(t *testing.T) {
 	} {
 		if got := tc.r.Denied(); got != tc.want {
 			t.Errorf("%+v: denied %v, want %v", tc.r, got, tc.want)
+		}
+	}
+}
+
+func TestForeignAnswersAreToldFromTheDirectorys(t *testing.T) {
+	for _, tc := range []struct {
+		r    Refusal
+		want bool
+	}{
+		{Refusal{http.StatusUnauthorized, ""}, true},
+		{Refusal{http.StatusUnauthorized, "unauthorized"}, false},
+		{Refusal{http.StatusForbidden, ""}, true},
+		{Refusal{http.StatusForbidden, "blocked"}, true},
+		{Refusal{http.StatusForbidden, "forbidden"}, false},
+		{Refusal{http.StatusForbidden, "personal_spaces_off"}, false},
+		{Refusal{http.StatusProxyAuthRequired, ""}, true},
+		{Refusal{http.StatusUnavailableForLegalReasons, ""}, true},
+		// An older directory answers a call it doesn't know without a code.
+		{Refusal{http.StatusNotFound, ""}, false},
+		{Refusal{http.StatusMethodNotAllowed, ""}, false},
+		{Refusal{http.StatusConflict, "conflict"}, false},
+		{Refusal{http.StatusGone, "gone"}, false},
+	} {
+		if got := tc.r.Foreign(); got != tc.want {
+			t.Errorf("%+v: foreign %v, want %v", tc.r, got, tc.want)
 		}
 	}
 }

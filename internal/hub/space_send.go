@@ -17,13 +17,13 @@ import (
 // now or the refresher sends it again later: it decodes the record kept
 // (never the request in hand), sends it, and finishes it the same way. A
 // definitive answer settles the record (and erases a join's secret) and is
-// returned; a retryable one (network, 408, 429, 5xx) keeps it for the next
-// pass.
+// returned; a retryable one (network, 408, 429, 5xx, or a proxy's answer in
+// the directory's place) keeps it for the next pass.
 
 // sendRetryable: err may go away by sending the same record again.
 func sendRetryable(err error) bool {
 	var r *space.Refusal
-	if !errors.As(err, &r) {
+	if !errors.As(err, &r) || r.Foreign() {
 		return true
 	}
 	return r.Status == http.StatusRequestTimeout || r.Status == http.StatusTooManyRequests || r.Status >= 500
