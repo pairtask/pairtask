@@ -67,13 +67,10 @@ func (m *Model) claimLines(e *entry, width int) []renderLine {
 func (m *Model) claimText(c protocol.Claim) string {
 	state := c.State
 	if c.Unconfirmed {
-		state += ", " + unconfirmed
+		state += ", came second"
 	}
 	return fmt.Sprintf("%s: %s (%s, %s)", safe(c.Task), m.claimant(c), c.Role, state)
 }
-
-// unconfirmed is a guest's claim on a part somebody else already had.
-const unconfirmed = "not confirmed"
 
 // claimant is who a claim is by: a guest with its machine, since an agent
 // here can have the same name.
@@ -81,7 +78,7 @@ func (m *Model) claimant(c protocol.Claim) string {
 	if c.Remote == nil {
 		return safe(c.AgentID)
 	}
-	return safe(c.AgentID) + "@" + safe(m.contactTitle(contactKey(c.Remote.Workspace)))
+	return safe(c.AgentID) + "@" + m.machineOf(protocol.Message{ContactKey: c.Remote.Workspace})
 }
 
 // claimsCommand opens the claims of a sent message: every claim with its

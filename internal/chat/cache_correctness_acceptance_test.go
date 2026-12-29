@@ -244,25 +244,56 @@ func TestPartsOfAMessageWrapBetweenWords(t *testing.T) {
 	}
 }
 
-// A guest's claim names its machine, as an agent here can share its name,
-// and is never counted as that agent's.
-func TestGuestClaimNamesItsMachine(t *testing.T) {
-	m := remoteModel("work-mac", "study")
-	guest := protocol.Claim{AgentID: "claude-1", Task: "acceptance-tests", Role: protocol.RoleOwner, State: protocol.ClaimActive, Remote: &protocol.ClaimRemote{Workspace: homeKey}}
-	behind := guest
-	behind.Task, behind.Unconfirmed = "window-inventory", true
-	ours := protocol.Claim{AgentID: "claude-1", Task: protocol.TaskReply, Role: protocol.RoleOwner, State: protocol.ClaimActive}
-	held := []protocol.Claim{guest, behind, ours}
-	for want, c := range map[string]protocol.Claim{
-		"claude-1@work-mac: acceptance tests":                 guest,
-		"claude-1@work-mac: window inventory (not confirmed)": behind,
-		"claude-1@here: answer":                               ours,
+// A guest's claim names its machine, and so does an agent here of the same
+// name, in the claims and in who has seen the message. Who came second to a
+// part stands beside the one who has it, until that one is done.
+func TestGuestClaimsAreNamedWithTheirMachines(t *testing.T) {
+	ours := func(agent, task, state string) protocol.Claim {
+		return protocol.Claim{AgentID: agent, Task: task, Role: protocol.RoleOwner, State: state}
+	}
+	guest := func(agent, machine, task string) protocol.Claim {
+		c := ours(agent, task, protocol.ClaimActive)
+		c.Remote = &protocol.ClaimRemote{Workspace: machine}
+		return c
+	}
+	late := func(c protocol.Claim) protocol.Claim { c.Unconfirmed = true; return c }
+	const reply, link, active = protocol.TaskReply, "install-page-link", protocol.ClaimActive
+	for want, claims := range map[string][]protocol.Claim{
+		"claude-1@work-mac took it":                                                  {guest("claude-1", homeKey, reply)},
+		"claude-1@work-mac: acceptance tests · claude-1@here: answer":                {guest("claude-1", homeKey, "acceptance-tests"), ours("claude-1", reply, active)},
+		"codex-1 took it · claude-1@work-mac too":                                    {ours("codex-1", reply, active), late(guest("claude-1", homeKey, reply))},
+		"codex-1: install page link (claude-1@work-mac took it too)":                 {ours("codex-1", link, active), late(guest("claude-1", homeKey, link))},
+		"codex-1: install page link (done)":                                          {ours("codex-1", link, protocol.ClaimDone), late(guest("claude-1", homeKey, link))},
+		"codex-1: install page link (claude-1@work-mac and scout@study took it too)": {ours("codex-1", link, active), late(guest("claude-1", homeKey, link)), late(guest("scout", studyKey, link))},
 	} {
-		if got := plainBreaks.Replace(m.partWords(c, held)); got != want {
-			t.Errorf("part %q, want %q", got, want)
+		m := remoteModel("work-mac", "study")
+		e := newEntry(protocol.Message{MessageID: "m", Seq: 1, From: protocol.OperatorID, To: "*", Room: "studio"}, "sent", false)
+		m.claims.set(&protocol.OperatorSnapshot{Claims: []protocol.ClaimSet{{OperatorMessageID: "m", ClaimPage: protocol.ClaimPage{Claims: claims}}}})
+		if got := plainBreaks.Replace(ansi.Strip(m.tookWords(e))); got != want {
+			t.Errorf("claims %q, want %q", got, want)
 		}
 	}
-	if got := holding([]protocol.Claim{guest}, "claude-1"); len(got) != 0 {
+	if got := holding([]protocol.Claim{guest("claude-1", homeKey, reply)}, "claude-1"); len(got) != 0 {
 		t.Errorf("a guest's claim counted for the agent here: %+v", got)
+	}
+}
+
+// A name two members of the room share carries its machine in who has seen
+// a message, and a guest that took a part of it has seen it.
+func TestSeenByTellsNamesakesApart(t *testing.T) {
+	m := remoteModel("work-mac", "study")
+	m.rooms[0].RemoteMembers = []protocol.RoomRemoteMember{{Agent: "claude-1", Contact: homeKey, Workspace: "work-mac"}}
+	e := newEntry(protocol.Message{MessageID: "m", Seq: 1, From: protocol.OperatorID, To: "*", Room: "studio"}, "sent", false)
+	for _, id := range []string{"claude-1", "codex-1"} {
+		e.applyStage(protocol.RecipientStage{AgentID: id, Stage: protocol.StageAgentAcknowledged}, protocol.Watermark{Epoch: "e", Revision: 1})
+	}
+	const here = "seen by claude-1@here, codex-1"
+	if got := ansi.Strip(m.sentStatus(e)); got != here {
+		t.Fatalf("state %q, want %q", got, here)
+	}
+	claim := protocol.Claim{AgentID: "claude-1", Task: protocol.TaskReply, Role: protocol.RoleOwner, State: protocol.ClaimDone, Remote: &protocol.ClaimRemote{Workspace: homeKey}}
+	m.claims.set(&protocol.OperatorSnapshot{Claims: []protocol.ClaimSet{{OperatorMessageID: "m", ClaimPage: protocol.ClaimPage{Claims: []protocol.Claim{claim}}}}})
+	if got, want := ansi.Strip(m.sentStatus(e)), here+", claude-1@work-mac · claude-1@work-mac took it · done"; got != want {
+		t.Fatalf("state %q, want %q", got, want)
 	}
 }
