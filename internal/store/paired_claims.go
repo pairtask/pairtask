@@ -22,7 +22,8 @@ import (
 // claim_notices_out is what this side owes: one row per claim, holding its
 // latest state and how many states it has had (seq), pending until the
 // other side answered that state. remote_claims is what this side was
-// told about messages it sent. Both are scoped to the pairing, so a notice
+// told about messages it sent; taken is a held claim's place in the order
+// they took their slots here, kept until it is released. Both are scoped to the pairing, so a notice
 // queued before a re-pair never reaches the new pairing, and a message ID
 // reused under it never meets an old claim.
 const pairedClaimsSchema = `
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS remote_claims (
     seq           INTEGER NOT NULL,
     at            TEXT NOT NULL,
     received_at   TEXT NOT NULL,
+    taken         INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (contact, pairing_epoch, message_id, agent, role, task)
 );
 `
@@ -465,10 +467,11 @@ func holdClaim(ctx context.Context, tx *sql.Tx, t toldClaim) (string, error) {
 	if err != nil || full {
 		return fullReason(full), err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO remote_claims (contact, pairing_epoch, message_id, agent, role, task, state, seq, at, received_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err = tx.ExecContext(ctx, `INSERT INTO remote_claims (contact, pairing_epoch, message_id, agent, role, task, state, seq, at, received_at, taken)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?7 = 'released' THEN 0 ELSE (SELECT COALESCE(MAX(taken), 0) + 1 FROM remote_claims) END)
 ON CONFLICT (contact, pairing_epoch, message_id, agent, role, task)
-DO UPDATE SET state = excluded.state, seq = excluded.seq, at = excluded.at, received_at = excluded.received_at`,
+DO UPDATE SET state = excluded.state, seq = excluded.seq, at = excluded.at, received_at = excluded.received_at,
+    taken = CASE WHEN excluded.state = 'released' OR remote_claims.taken = 0 THEN excluded.taken ELSE remote_claims.taken END`,
 		t.k.contact, t.k.epoch, t.n.MessageID, t.n.Agent, t.n.Role, t.n.Task, t.n.State, t.n.Seq, stamp(t.n.At), stamp(t.at))
 	return "", err
 }

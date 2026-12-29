@@ -606,12 +606,11 @@ func joinMuted(parts ...string) string {
 func (m *Model) tookWords(e *entry) string {
 	held := slices.DeleteFunc(slices.Clone(m.claimsOf(e)), func(c protocol.Claim) bool { return c.State == protocol.ClaimReleased })
 	if len(held) == 1 && tookAnswer(held[0]) {
-		return mutedStyle.Render(tookIt(held[0]))
+		return mutedStyle.Render(m.tookIt(held[0]))
 	}
-	several := slices.ContainsFunc(held, func(c protocol.Claim) bool { return c.Task != held[0].Task })
 	parts := make([]string, 0, len(held))
 	for _, c := range held {
-		parts = append(parts, mutedStyle.Render(partWords(c, several)))
+		parts = append(parts, mutedStyle.Render(m.partWords(c, held)))
 	}
 	return joinMuted(parts...)
 }
@@ -621,29 +620,42 @@ func tookAnswer(c protocol.Claim) bool {
 	return c.Task == protocol.TaskReply && c.Role != protocol.RoleReviewer
 }
 
-func tookIt(c protocol.Claim) string {
-	word := safe(c.AgentID) + " took it"
+func (m *Model) tookIt(c protocol.Claim) string {
+	word := m.claimant(c) + " took it"
 	if c.State == protocol.ClaimDone {
 		word += " · done"
 	}
 	return word
 }
 
-// partWords is one agent and its part. A review names what it reviews only
-// when the message has several parts. A line break never parts the name
+// partWords is one agent and its part, among all held ones. A review names
+// what it reviews only when the message has several parts. A line break never parts the name
 // from its part's first word, nor "(done)" from the last.
-func partWords(c protocol.Claim, several bool) string {
+func (m *Model) partWords(c protocol.Claim, held []protocol.Claim) string {
 	part := strings.ReplaceAll(safe(c.Task), "-", " ")
 	if c.Task == protocol.TaskReply {
 		part = "answer"
 	}
 	if c.Role == protocol.RoleReviewer {
+		several := slices.ContainsFunc(held, func(o protocol.Claim) bool { return o.Task != c.Task })
 		part = reviewWords(c, part, several)
 	}
-	if c.State == protocol.ClaimDone {
+	switch {
+	case c.Unconfirmed:
+		part += keptSpace + "(" + strings.ReplaceAll(unconfirmed, " ", keptSpace) + ")"
+	case c.State == protocol.ClaimDone:
 		part += keptSpace + "(done)"
 	}
-	return strings.ReplaceAll(safe(c.AgentID), "-", keptHyphen) + ":" + keptSpace + part
+	name := m.claimant(c)
+	if namesake(c, held) {
+		name += "@" + hereScope
+	}
+	return strings.ReplaceAll(name, "-", keptHyphen) + ":" + keptSpace + part
+}
+
+// namesake: c is an agent here, and a guest of the same name has a part too.
+func namesake(c protocol.Claim, held []protocol.Claim) bool {
+	return c.Remote == nil && slices.ContainsFunc(held, func(o protocol.Claim) bool { return o.Remote != nil && o.AgentID == c.AgentID })
 }
 
 func reviewWords(c protocol.Claim, part string, several bool) string {

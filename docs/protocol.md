@@ -368,6 +368,13 @@ and `claims_truncated`. Changes share a per-agent rate limit
 - **Answers.** A public answer to a message whose `reply` others hold is
   sent all the same. Its accepted stage names them in `reply_held_by`,
   unless the sender holds it too. MCP adds `reply_advisory`.
+- **Guests in a room.** Claims by paired workspaces' agents on a message in
+  a room here come with the others, each with `remote: {workspace}`. In
+  `reply_held_by` they read `agent@workspace`. A task and role is one
+  holder's across all workspaces, the first the host recorded. A local
+  claim on a guest's part is a `claim_conflict`. A guest that comes second
+  keeps its claim with `unconfirmed: true` and holds the part once the
+  first releases it. Only current pairings count.
 - **Bounds.** Up to 16 held claims per message, listed first.
   `claims_changed {operator_message_id}` follows each change. Snapshots
   cover the newest 32 claimed messages with totals and truncation flags.

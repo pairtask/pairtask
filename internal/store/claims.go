@@ -100,7 +100,8 @@ func (s *Store) claimTx(ctx context.Context, messageID, agent string, change fun
 }
 
 // ReplyHeldBy are the agents holding the message's reply as owner, claimed
-// or assigned and not finished, in order; none when agent holds it too.
+// or assigned and not finished, in order, then guests of its room; none
+// when agent holds it too.
 func (s *Store) ReplyHeldBy(ctx context.Context, messageID, agent string) ([]string, error) {
 	held, err := s.column(ctx, `SELECT agent_id FROM claims WHERE operator_message_id = ?1 AND task = ?2 AND role = ?3 AND state = ?4
 UNION SELECT agent_id FROM assignments WHERE operator_message_id = ?1 AND task = ?2 AND state = ?5 ORDER BY agent_id`,
@@ -108,7 +109,8 @@ UNION SELECT agent_id FROM assignments WHERE operator_message_id = ?1 AND task =
 	if err != nil || slices.Contains(held, agent) {
 		return nil, err
 	}
-	return held, nil
+	guests, err := s.guestsHolding(ctx, messageID)
+	return append(held, guests...), err
 }
 
 // claimTarget requires an operator-origin message whose frozen recipients
@@ -141,12 +143,22 @@ func setClaim(ctx context.Context, tx *sql.Tx, req ClaimRequest) error {
 	case holder != "":
 		return ErrClaimConflict
 	}
+	if taken, err := guestsHold(ctx, tx, req); taken || err != nil {
+		return errors.Join(err, conflictIf(taken))
+	}
 	if err := checkNewClaim(ctx, tx, req); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO claims (operator_message_id, task, role, agent_id, topic, state, claimed_at) VALUES (?, ?, ?, ?, ?, 'active', ?)`,
 		req.MessageID, req.Task, req.Role, req.Agent, req.Topic, stamp(req.At))
 	return err
+}
+
+func conflictIf(taken bool) error {
+	if taken {
+		return ErrClaimConflict
+	}
+	return nil
 }
 
 // heldBy is the agent holding the slot ("" when free) and whether the owner
@@ -215,11 +227,28 @@ ORDER BY state = 'released', claimed_at, task, role LIMIT ?`, messageID, protoco
 		}
 		set.Claims = append(set.Claims, c)
 	}
-	set.Truncated = set.Total > len(set.Claims)
-	if err := rows.Err(); err != nil {
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return set, err
 	}
+	if set, err = roomClaims(ctx, q, set); err != nil {
+		return set, err
+	}
+	set.Truncated = set.Total > len(set.Claims)
 	return withAssignments(ctx, q, set)
+}
+
+// roomClaims is a message's own claims with its guests', for one in a room
+// here; any other set is as it was.
+func roomClaims(ctx context.Context, q rowsQuerier, set protocol.ClaimSet) (protocol.ClaimSet, error) {
+	guests, err := guestClaims(ctx, q, set.OperatorMessageID)
+	if err != nil || len(guests) == 0 {
+		return set, err
+	}
+	own, err := ownSlots(ctx, q, set.OperatorMessageID)
+	if err != nil {
+		return set, err
+	}
+	return withGuests(set, own, guests), nil
 }
 
 // RecentClaims is the claims of the newest operator messages that have any,
@@ -249,6 +278,7 @@ func (s *Store) RecentClaims(ctx context.Context, limit int) ([]protocol.ClaimSe
 const claimedMessages = `SELECT operator_message_id, MAX(at) AS latest FROM (
     SELECT operator_message_id, claimed_at AS at FROM claims
     WHERE operator_message_id NOT IN (SELECT local_id FROM remote_imports)
+    UNION ALL SELECT rc.message_id, rc.at` + guestClaimsFrom + ` AND mm.origin = 'operator'
     UNION ALL SELECT operator_message_id, assigned_at AS at FROM assignments
 ) GROUP BY operator_message_id`
 

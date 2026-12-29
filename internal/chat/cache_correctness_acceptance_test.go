@@ -243,3 +243,26 @@ func TestPartsOfAMessageWrapBetweenWords(t *testing.T) {
 		}
 	}
 }
+
+// A guest's claim names its machine, as an agent here can share its name,
+// and is never counted as that agent's.
+func TestGuestClaimNamesItsMachine(t *testing.T) {
+	m := remoteModel("work-mac", "study")
+	guest := protocol.Claim{AgentID: "claude-1", Task: "acceptance-tests", Role: protocol.RoleOwner, State: protocol.ClaimActive, Remote: &protocol.ClaimRemote{Workspace: homeKey}}
+	behind := guest
+	behind.Task, behind.Unconfirmed = "window-inventory", true
+	ours := protocol.Claim{AgentID: "claude-1", Task: protocol.TaskReply, Role: protocol.RoleOwner, State: protocol.ClaimActive}
+	held := []protocol.Claim{guest, behind, ours}
+	for want, c := range map[string]protocol.Claim{
+		"claude-1@work-mac: acceptance tests":                 guest,
+		"claude-1@work-mac: window inventory (not confirmed)": behind,
+		"claude-1@here: answer":                               ours,
+	} {
+		if got := plainBreaks.Replace(m.partWords(c, held)); got != want {
+			t.Errorf("part %q, want %q", got, want)
+		}
+	}
+	if got := holding([]protocol.Claim{guest}, "claude-1"); len(got) != 0 {
+		t.Errorf("a guest's claim counted for the agent here: %+v", got)
+	}
+}
