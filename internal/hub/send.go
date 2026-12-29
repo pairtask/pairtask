@@ -35,7 +35,8 @@ func (h *Hub) sendAsAgent(ctx context.Context, clients map[string]*Client, in In
 	recipients = audience.Recipients
 	h.noteRouted(ctx, out, recipients)
 	if out.AckRequested {
-		h.enqueue(clients, in.From, protocol.Message{Type: protocol.TypeAck, MessageID: out.MessageID, Stage: protocol.StageAccepted, Seq: out.Seq, Recipients: h.advised(ctx, clients, out, publicRecipients(recipients)), Excluded: audience.Excluded, Untagged: audience.Untagged, Durable: out.Durable})
+		h.enqueue(clients, in.From, protocol.Message{Type: protocol.TypeAck, MessageID: out.MessageID, Stage: protocol.StageAccepted, Seq: out.Seq, Recipients: h.advised(ctx, clients, out, publicRecipients(recipients)), Excluded: audience.Excluded, Untagged: audience.Untagged,
+			ReplyHeldBy: h.replyHeldBy(ctx, out), Durable: out.Durable})
 	}
 	h.deliver(clients, in.From, out, recipients)
 	h.roomPosted(ctx, out)

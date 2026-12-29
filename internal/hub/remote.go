@@ -250,7 +250,7 @@ func (h *Hub) remoteRoute(ctx context.Context, in Inbound) (remoteRoute, bool, *
 		route, rerr := h.workspaceRoute(ctx, in)
 		return route, true, rerr
 	}
-	if in.Msg.InReplyTo == "" {
+	if in.Msg.InReplyTo == "" || roomAnswer(in.Msg) {
 		return remoteRoute{}, false, nil
 	}
 	parent, found, err := h.store.RemoteParent(ctx, in.Msg.InReplyTo)
@@ -258,6 +258,13 @@ func (h *Hub) remoteRoute(ctx context.Context, in Inbound) (remoteRoute, bool, *
 		return remoteRoute{}, false, nil
 	}
 	return h.replyRoute(in, parent), true, nil
+}
+
+// roomAnswer: a public answer in a room here. Its room is its parent's
+// (replyRoom), so a guest's post is answered in the room, where its copies
+// go to every member's workspace, and not to that guest alone.
+func roomAnswer(msg protocol.Message) bool {
+	return msg.To == protocol.Broadcast && msg.Room != ""
 }
 
 // replyRoute answers an imported message, back to the workspace it came from.

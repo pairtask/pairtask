@@ -279,6 +279,7 @@ type Message struct {
 	Group               []string            `json:"group,omitempty"`                // operator_send: explicit recipient set
 	Excluded            []string            `json:"excluded,omitempty"`             // accepted: connected agents left out of "*"
 	Untagged            []string            `json:"untagged,omitempty"`             // accepted: tagged people whose machine reads no tags yet, or gets no copy (v38)
+	ReplyHeldBy         []string            `json:"reply_held_by,omitempty"`        // output only, on an accepted public answer: other agents holding the answered message's reply
 	Room                string              `json:"room,omitempty"`                 // v9: a "*" message's room ("" is the Square); room_join/leave; operator_room
 	Mentions            []string            `json:"mentions,omitempty"`             // operator msg to a room or group: the members it addresses (#164); attention, not routing. An agent's room post from v38
 	Assignment          *AssignmentView     `json:"assignment,omitempty"`           // operator msg to an agent its tag assigned (#278); set by the broker only

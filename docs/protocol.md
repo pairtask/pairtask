@@ -365,6 +365,9 @@ and `claims_truncated`. Changes share a per-agent rate limit
   `released` frees the slot. `done` is terminal and holds it. Conflicts
   name the holder without changing state. Different messages and keys
   remain independent.
+- **Answers.** A public answer to a message whose `reply` others hold is
+  sent all the same. Its accepted stage names them in `reply_held_by`,
+  unless the sender holds it too. MCP adds `reply_advisory`.
 - **Bounds.** Up to 16 held claims per message, listed first.
   `claims_changed {operator_message_id}` follows each change. Snapshots
   cover the newest 32 claimed messages with totals and truncation flags.
