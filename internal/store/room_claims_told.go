@@ -225,20 +225,26 @@ func withTold(ctx context.Context, tx *sql.Tx, set protocol.ClaimSet, imp Remote
 			set.Claims[i].Pending, set.Claims[i].Unconfirmed = told.hostStanding(c, seqs[claimWho(c)])
 		}
 	}
-	var theirs []protocol.Claim
-	for _, o := range told.claims {
+	set = withGuests(set, told.theirs(imp.Contact))
+	set.Truncated, set.Hidden = set.Total > len(set.Claims), told.hidden
+	return set, nil
+}
+
+// theirs are the claims the host told of that aren't from here, each under
+// the host; a holder it doesn't name has no agent and no workspace.
+func (t toldClaims) theirs(host string) []protocol.Claim {
+	var out []protocol.Claim
+	for _, o := range t.claims {
 		if o.Own {
 			continue
 		}
-		c := protocol.Claim{Task: o.Task, Role: o.Role, State: o.State, AgentID: o.Agent, Topic: o.Topic, Unconfirmed: o.Second, ClaimedAt: told.at, Remote: &protocol.ClaimRemote{}}
+		c := protocol.Claim{Task: o.Task, Role: o.Role, State: o.State, AgentID: o.Agent, Topic: o.Topic, Unconfirmed: o.Second, ClaimedAt: t.at, Remote: &protocol.ClaimRemote{}}
 		if o.Agent != "" {
-			c.Remote.Workspace = imp.Contact
+			c.Remote.Workspace = host
 		}
-		theirs = append(theirs, c)
+		out = append(out, c)
 	}
-	set = withGuests(set, theirs)
-	set.Truncated, set.Hidden = set.Total > len(set.Claims), told.hidden
-	return set, nil
+	return out
 }
 
 // hostRefuses is why the host of an imported room copy makes a change of a

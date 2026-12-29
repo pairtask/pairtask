@@ -141,7 +141,7 @@ const (
 )
 
 // MessageClaims is the claims on one paired message as its conversation
-// shows them (#419): the same three fields a claim answer carries, each
+// shows them (#419): the same fields a claim answer carries, each
 // left out when empty, and never an operator message's assignments. A
 // message without claims carries none of them, so a reader's schema treats
 // them as optional.
@@ -149,14 +149,15 @@ type MessageClaims struct {
 	Claims    []Claim `json:"claims,omitempty"`
 	Total     int     `json:"claims_total,omitempty"`
 	Truncated bool    `json:"claims_truncated,omitempty"`
+	Hidden    int     `json:"claims_hidden,omitempty"`
 }
 
 // ClaimsOf is a page of claims as a message carries them: nil for none.
 func ClaimsOf(page *ClaimPage) *MessageClaims {
-	if page == nil || page.Total == 0 {
+	if page == nil || page.Total+page.Hidden == 0 {
 		return nil
 	}
-	return &MessageClaims{Claims: page.Claims, Total: page.Total, Truncated: page.Truncated}
+	return &MessageClaims{Claims: page.Claims, Total: page.Total, Truncated: page.Truncated, Hidden: page.Hidden}
 }
 
 // ContactMessageView is one message with a contact, as the operator sees
@@ -638,7 +639,9 @@ var foreignFields = []func(Message) bool{
 	func(m Message) bool { return m.RoomGen != 0 && m.ContactOp != ContactOpRoomPost },                 // and its membership (#663)
 	func(m Message) bool { return m.To != "" || m.Group != nil || len(m.Payload) != 0 },
 	func(m Message) bool { return m.FilesRequest != nil || m.FilesResult != nil },
-	func(m Message) bool { return m.FilePut != nil || m.FileOffer != nil || m.FileGet != nil || m.FileChunk != nil },
+	func(m Message) bool {
+		return m.FilePut != nil || m.FileOffer != nil || m.FileGet != nil || m.FileChunk != nil
+	},
 }
 
 // foreignAction: a field another operator frame acts on.

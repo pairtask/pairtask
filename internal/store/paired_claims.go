@@ -310,6 +310,9 @@ func sentMessageClaims(ctx context.Context, tx *sql.Tx, messageID, agent string)
 	if sent == 0 {
 		return set, ErrClaimTarget
 	}
+	if post, told, err := roomPostClaims(ctx, tx, messageID, agent); err != nil || told {
+		return pairedSet(post, messageID), err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT rc.contact, rc.agent, rc.role, rc.task, rc.state, rc.at FROM remote_claims rc
 JOIN peer_messages pm ON pm.contact = rc.contact AND pm.pairing_epoch = rc.pairing_epoch AND pm.message_id = rc.message_id
 JOIN peer_contacts c ON c.identity_key = rc.contact AND c.unpaired_at = '' AND c.pairing_epoch = rc.pairing_epoch
@@ -320,6 +323,20 @@ WHERE `+sentByAgent+` ORDER BY rc.state = 'released', rc.at, rc.task, rc.role, r
 	defer rows.Close()
 	set.ClaimPage, err = remoteClaimPage(rows, messageID)
 	return set, err
+}
+
+// roomPostClaims is what the host of a paired workspace's room told of the
+// claims on a post there, when the message is one and the host told of it.
+func roomPostClaims(ctx context.Context, tx *sql.Tx, messageID, agent string) (protocol.ClaimSet, bool, error) {
+	var k pairingKey
+	var id string
+	err := tx.QueryRowContext(ctx, `SELECT t.contact, t.pairing_epoch, t.message_id FROM room_claims_told t
+JOIN peer_messages pm ON pm.contact = t.contact AND pm.pairing_epoch = t.pairing_epoch AND pm.message_id = t.message_id
+WHERE t.author = ?3 AND `+sentByAgent, messageID, agent, int(messaging.ReplyByReceiver)).Scan(&k.contact, &k.epoch, &id)
+	if err != nil {
+		return protocol.ClaimSet{}, false, ignoreNoRows(err)
+	}
+	return toldOfOwnPost(ctx, tx, id, k)
 }
 
 func remoteClaimPage(rows *sql.Rows, messageID string) (protocol.ClaimPage, error) {

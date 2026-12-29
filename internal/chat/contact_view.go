@@ -306,7 +306,10 @@ func (m *Model) contactDetailRows(text string, style lipgloss.Style) []renderLin
 // detailRowsAt are contactDetailRows at a width of their own.
 func (m *Model) detailRowsAt(text string, style lipgloss.Style, width int) []renderLine {
 	parts := wrapStyled(text, width) // a styled state keeps its colour past a break
-	return wrappedRows(text, styled(parts, style), body)
+	for i, part := range parts {
+		parts[i] = plainBreaks.Replace(part)
+	}
+	return wrappedRows(plainBreaks.Replace(text), styled(parts, style), body)
 }
 
 // departureNote says when a message written now leaves: at once over a

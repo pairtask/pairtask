@@ -228,6 +228,9 @@ func contactClaimRows(s contactSides, v protocol.ContactMessageView) []string {
 	if v.MessageClaims == nil {
 		return nil
 	}
+	if v.Room != "" {
+		return nonEmpty(roomClaimWords(s, v))
+	}
 	var rows []string
 	for _, claim := range v.Claims {
 		name := safe(claim.AgentID)
