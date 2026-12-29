@@ -262,9 +262,9 @@ func (t toldClaims) theirs(host string) []protocol.Claim {
 
 // hostRefuses is why the host of an imported room copy makes a change of a
 // claim on it pointless: a claim on a part somebody there has, or the end
-// of a claim that came second. Letting go is always possible.
+// of a claim that came second. Reading and letting go are always possible.
 func hostRefuses(ctx context.Context, tx *sql.Tx, c claimChange) error {
-	if c.kind == protocol.TypeClaimRelease {
+	if !slices.Contains([]string{protocol.TypeClaimSet, protocol.TypeClaimDone}, c.kind) {
 		return nil
 	}
 	told, room, err := importClaims(ctx, tx, c.imp)

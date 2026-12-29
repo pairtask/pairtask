@@ -62,3 +62,16 @@ func TestRoomGuestSeesClaimsOnItsOwnPost(t *testing.T) {
 		return found
 	})
 }
+
+// Reading the claims is never refused, also when the frame names a part
+// somebody else has.
+func TestRoomGuestReadsClaimsNamingATakenPart(t *testing.T) {
+	f := openGuestClaimRoom(t, 1)
+	f.guests[0].host.shareRemoteAgents(t, hostClaimAgent)
+	f.post(t)
+	v := f.guests[0]
+	f.change(protocol.TypeClaimSet, protocol.TaskReply, "Reply")
+	awaitGuestClaim(t, v, hostClaimAgent, protocol.TaskReply)
+	operatorEqual(t, "a claim on it is refused", v.claim(protocol.TypeClaimSet, protocol.TaskReply).text("code"), protocol.ErrClaimConflict)
+	operatorEqual(t, "a read isn't", v.claim(protocol.TypeClaimGet, protocol.TaskReply).text("type"), protocol.TypeClaimResult)
+}
