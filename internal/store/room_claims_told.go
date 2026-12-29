@@ -59,6 +59,9 @@ func (p *PeerMessages) ReceiveRoomClaims(ctx context.Context, contact string, c 
 		if c.Rev == held {
 			return nil // told again: kept already
 		}
+		if err := noticeClaimTurns(ctx, tx, k, c, at); err != nil {
+			return err
+		}
 		return keepToldClaims(ctx, tx, k, c, at)
 	})
 	return reason, err
@@ -133,17 +136,23 @@ func importClaims(ctx context.Context, tx *sql.Tx, imp RemoteImport) (told toldC
 	if in, err := inHostedRoom(ctx, tx, hostedRoom{k, r.room}); err != nil || !in {
 		return toldClaims{}, false, err
 	}
+	told, err = heldClaims(ctx, tx, k, messaging.ReplyRef{ID: imp.RemoteID, Author: messaging.ReplyBySender})
+	return told, true, err
+}
+
+// heldClaims is the state held of one message; the zero value for none.
+func heldClaims(ctx context.Context, tx *sql.Tx, k pairingKey, ref messaging.ReplyRef) (told toldClaims, err error) {
 	var claims, at string
 	err = tx.QueryRowContext(ctx, `SELECT claims, hidden, at FROM room_claims_told WHERE contact = ? AND pairing_epoch = ? AND author = ? AND message_id = ?`,
-		k.contact, k.epoch, int(messaging.ReplyBySender), imp.RemoteID).Scan(&claims, &told.hidden, &at)
+		k.contact, k.epoch, int(ref.Author), ref.ID).Scan(&claims, &told.hidden, &at)
 	if errors.Is(err, sql.ErrNoRows) {
-		return toldClaims{}, true, nil
+		return toldClaims{}, nil
 	}
 	if err != nil {
-		return toldClaims{}, true, err
+		return toldClaims{}, err
 	}
 	told.at, err = time.Parse(time.RFC3339Nano, at)
-	return told, true, errors.Join(err, json.Unmarshal([]byte(claims), &told.claims))
+	return told, errors.Join(err, json.Unmarshal([]byte(claims), &told.claims))
 }
 
 // own is what the host told of an agent's own claim on a part.
@@ -164,11 +173,11 @@ func (t toldClaims) taken(part slot) bool {
 	})
 }
 
-// claimSeqs are the sequence numbers this side's claims on an import are
-// at, by who claimed which part.
-func claimSeqs(ctx context.Context, tx *sql.Tx, imp RemoteImport) (map[protocol.Claim]uint64, error) {
+// claimSeqs are the sequence numbers this side's claims on a contact's
+// message are at, by who claimed which part.
+func claimSeqs(ctx context.Context, tx *sql.Tx, k pairingKey, remoteID string) (map[protocol.Claim]uint64, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT agent, role, task, seq FROM claim_notices_out WHERE contact = ? AND pairing_epoch = ? AND remote_id = ?`,
-		imp.Contact, imp.source().epoch, imp.RemoteID)
+		k.contact, k.epoch, remoteID)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +216,7 @@ func withTold(ctx context.Context, tx *sql.Tx, set protocol.ClaimSet, imp Remote
 	if err != nil || !room {
 		return set, err
 	}
-	seqs, err := claimSeqs(ctx, tx, imp)
+	seqs, err := claimSeqs(ctx, tx, imp.source(), imp.RemoteID)
 	if err != nil {
 		return set, err
 	}
@@ -247,7 +256,7 @@ func hostRefuses(ctx context.Context, tx *sql.Tx, c claimChange) error {
 	if claim.Role == "" {
 		claim.Role = protocol.RoleOwner
 	}
-	seqs, err := claimSeqs(ctx, tx, c.imp)
+	seqs, err := claimSeqs(ctx, tx, c.imp.source(), c.imp.RemoteID)
 	if err != nil {
 		return err
 	}
