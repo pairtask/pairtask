@@ -186,8 +186,13 @@ func TestRoomMemberEnterDoesNotImplicitlyPickAPairedPrefix(t *testing.T) {
 	m := memberAddressModel("work-mac", false)
 	typeRoomMemberLine(m, "rooms studio add @remote")
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if got := m.compose.cmd.input.Value(); len(m.outbox) != 0 || got != "rooms studio add @remote-only@work-mac " || m.status != "remote-only is on work-mac · Enter again to add" {
-		t.Fatalf("queued %d, line %q, status %q", len(m.outbox), got, m.status)
+	type step struct {
+		queued       int
+		line, status string
+	}
+	want := step{0, "rooms studio add @remote-only@work-mac ", "remote-only is on work-mac · Enter again to add"}
+	if got := (step{len(m.outbox), m.compose.cmd.input.Value(), m.status}); got != want {
+		t.Fatalf("after one Enter %+v, want %+v", got, want)
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	assertRoomMemberAddress(t, m, memberChange{protocol.RoomOpAdd, "remote-only", homeKey})
@@ -273,5 +278,36 @@ func TestNoticeOfTwoRowsIsNotMarkedAsCut(t *testing.T) {
 	view := ansi.Strip(m.View().Content)
 	if !strings.Contains(view, "the next row") || strings.Contains(view, "…\n") {
 		t.Fatalf("notice cut:\n%s", view)
+	}
+}
+
+func TestRoomMemberResultsPreserveSuccessBeforeRefusal(t *testing.T) {
+	m := memberAddressModel("work-mac", false)
+	typeRoomMemberLine(m, "rooms studio add @claude-1@here @remote-only@work-mac")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(m.outbox) != 2 {
+		t.Fatalf("wanted two requests, got %d", len(m.outbox))
+	}
+	m.roomResult(m.pending[m.outbox[0].RequestID], protocol.Message{
+		Type: protocol.TypeOperatorRoomResult, RoomList: &protocol.RoomList{Rooms: m.rooms},
+	})
+	m.roomResult(m.pending[m.outbox[1].RequestID], protocol.Message{
+		Type: protocol.TypeError, Code: protocol.ErrRoomRemote, Detail: "that workspace is paused",
+	})
+	if !strings.Contains(m.status, "added claude-1@here") || !strings.Contains(m.status, "that workspace is paused") {
+		t.Fatalf("partially successful add should report both outcomes, got %q", m.status)
+	}
+}
+
+func TestRoomMemberResultForPeerNamedHereKeepsItsOwnIdentity(t *testing.T) {
+	m := memberAddressModel("here", false)
+	typeRoomMemberLine(m, "rooms studio add @remote-only@"+homeKey)
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	assertRoomMemberAddress(t, m, memberChange{protocol.RoomOpAdd, "remote-only", homeKey})
+	m.roomResult(m.pending[m.outbox[0].RequestID], protocol.Message{
+		Type: protocol.TypeOperatorRoomResult, RoomList: &protocol.RoomList{Rooms: m.rooms},
+	})
+	if m.status == "added remote-only@here" {
+		t.Fatalf("guest added on %q reported as a local member: %q", homeKey, m.status)
 	}
 }

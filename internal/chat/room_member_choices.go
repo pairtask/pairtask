@@ -1,9 +1,13 @@
 package chat
 
 import (
+	"cmp"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -26,7 +30,7 @@ func (m *Model) memberChoices(l argLine) []string {
 		typed[strings.TrimSuffix(w, "@"+hereScope)] = true
 	}
 	var ours []string
-	for _, id := range m.ourChoices(action, room) {
+	for _, id := range m.ourChoices(roomChange{action: action, room: room}) {
 		if mentionID.MatchString(id) && !typed["@"+id] {
 			ours = append(ours, "@"+id+"@"+hereScope)
 		}
@@ -36,11 +40,11 @@ func (m *Model) memberChoices(l argLine) []string {
 
 // ourChoices are the agents here an action can name: remove the room's
 // members, add everyone else.
-func (m *Model) ourChoices(action, room string) []string {
-	if action == "remove" {
-		return m.sortedMembers(room)
+func (m *Model) ourChoices(ch roomChange) []string {
+	if ch.action == "remove" {
+		return m.sortedMembers(ch.room)
 	}
-	return slices.DeleteFunc(m.agentCandidates(""), m.memberOf(room))
+	return slices.DeleteFunc(m.agentCandidates(""), m.memberOf(ch.room))
 }
 
 // memberLine is the change a /rooms add or remove line asks for; ok is
@@ -56,8 +60,8 @@ func memberLine(l argLine) (ch roomChange, ok bool) {
 
 // bareMember: the word the line ends in is a whole agent name without its
 // machine, so Enter takes it as it is and completes it to no other agent.
-func (m *Model) bareMember(line string) bool {
-	l, _ := splitArgLine(line)
+func (m *Model) bareMember(line argument) bool {
+	l, _ := splitArgLine(string(line))
 	ch, ok := memberLine(l)
 	id := bareName(l.current)
 	if !ok || id == "" {
@@ -103,8 +107,8 @@ func (m *Model) namesakesElsewhere(ch roomChange, id string) []string {
 // memberProblem is why a /rooms add or remove line isn't sent as typed: it
 // names an agent without its machine that nobody here has and a paired
 // machine does. The line stays, to be corrected. "" for any other line.
-func (m *Model) memberProblem(line string) string {
-	l, _ := splitArgLine(line + " ")
+func (m *Model) memberProblem(line argument) string {
+	l, _ := splitArgLine(string(line) + " ")
 	ch, ok := memberLine(l)
 	if !ok {
 		return ""
@@ -139,30 +143,69 @@ func (m *Model) guessElsewhere() string {
 	if req.ContactKey == "" {
 		return ""
 	}
-	return safe(req.AgentID) + " is on " + safe(m.contactTitle(contactKey(req.ContactKey))) + " · Enter again to " + ch.action
+	return safe(req.AgentID) + " is on " + m.machineOf(req) + " · Enter again to " + ch.action
 }
 
 // memberName is whom a member change names, with the machine.
 func (m *Model) memberName(req protocol.Message) string {
-	machine := req.Workspace
-	switch {
-	case req.ContactKey != "":
-		machine = m.contactTitle(contactKey(req.ContactKey))
-	case machine == "":
-		machine = hereScope
-	}
-	return safe(req.AgentID) + "@" + safe(machine)
+	return safe(req.AgentID) + "@" + m.machineOf(req)
 }
 
-// sayMember says that a member change is done, after those of the same
-// line already said; one refused stays to be read.
-func (m *Model) sayMember(done, name string) {
-	switch {
-	case strings.HasPrefix(m.status, done+" "):
-		m.status += ", " + name
-	case strings.HasPrefix(m.status, roomRefused):
-		m.status += " · " + done + " " + name
-	default:
-		m.status = done + " " + name
+// machineOf is what the chat calls the machine a member change names: here
+// for ours, a paired one's title, with its short ID where the title alone
+// would read as ours or as another machine's.
+func (m *Model) machineOf(req protocol.Message) string {
+	if req.ContactKey == "" {
+		return safe(cmp.Or(req.Workspace, hereScope))
 	}
+	a := remoteAgent{label: m.contactTitle(contactKey(req.ContactKey)), contact: req.ContactKey}
+	return safe(a.barLabel(m.withNamesakes(labelOwners([]remoteAgent{a}))))
+}
+
+// memberLineResult is what became of one /rooms add or remove line: whom it
+// added or removed so far, and what was refused. Each member is its own
+// request, so a line can succeed in part, and says both.
+type memberLineResult struct {
+	done   string // added or removed
+	names  []string
+	errors []string
+}
+
+// made is the line's result once name is in or out too.
+func (r *memberLineResult) made(name string) string {
+	r.names = append(r.names, name)
+	return r.String()
+}
+
+// refused is the line's result once a member was refused for reason; for a
+// request that is no member's (nil), the reason alone.
+func (r *memberLineResult) refused(reason string) string {
+	if r == nil {
+		return reason
+	}
+	r.errors = append(r.errors, reason)
+	return r.String()
+}
+
+func (r *memberLineResult) String() string {
+	parts := slices.Clone(r.errors)
+	if len(r.names) > 0 {
+		parts = append([]string{r.done + " " + strings.Join(r.names, ", ")}, parts...)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// sendMembers sends a line's member changes, their answers told as one.
+func (m *Model) sendMembers(ch roomChange, reqs []protocol.Message) tea.Cmd {
+	line := &memberLineResult{done: memberDone[ch.action]}
+	cmds := make([]tea.Cmd, 0, len(reqs))
+	for _, req := range reqs {
+		cmds = append(cmds, m.request(kindRoom, req, m.memberName(req)))
+		id := "q" + strconv.Itoa(m.nextReq)
+		if sent, ok := m.pending[id]; ok {
+			sent.line = line
+			m.pending[id] = sent
+		}
+	}
+	return tea.Batch(cmds...)
 }

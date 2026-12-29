@@ -245,7 +245,7 @@ func (m *Model) runCommandLine() tea.Cmd {
 	if cmd, handled := m.awaitsWord(); handled {
 		return cmd
 	}
-	if problem := m.memberProblem(text); problem != "" {
+	if problem := m.memberProblem(argument(text)); problem != "" {
 		m.status = problem
 		return nil
 	}

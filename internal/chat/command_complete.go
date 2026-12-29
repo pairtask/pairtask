@@ -362,7 +362,7 @@ func (m *Model) completingArgument() bool {
 		return false
 	}
 	value := m.compose.cmd.input.Value()
-	if !p.moved && m.bareMember(value) {
+	if !p.moved && m.bareMember(argument(value)) {
 		return false
 	}
 	return p.items[p.selected] != value[strings.LastIndex(value, " ")+1:]
