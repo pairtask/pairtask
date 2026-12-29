@@ -90,7 +90,8 @@ ON CONFLICT (contact, message_id) DO UPDATE SET acked_epoch = excluded.acked_epo
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO room_claim_states (contact, message_id)
 SELECT ?1, c.id FROM (SELECT operator_message_id AS id, MAX(claimed_at) AS at FROM claims GROUP BY 1
-    UNION ALL SELECT message_id, MAX(at) FROM remote_claims GROUP BY 1) c
+    UNION ALL SELECT message_id, MAX(at) FROM remote_claims GROUP BY 1
+    UNION ALL SELECT operator_message_id, MAX(assigned_at) FROM assignments GROUP BY 1) c
 JOIN message_metadata mm ON mm.message_id = c.id AND COALESCE(mm.room, '') != ''
 WHERE EXISTS (SELECT 1 FROM peer_messages pm WHERE pm.contact = ?1 AND pm.pairing_epoch = ?2 AND pm.direction = 'out' AND pm.message_id = c.id)
 GROUP BY c.id ORDER BY MAX(c.at) DESC LIMIT ?3
@@ -315,11 +316,26 @@ func (v claimViewer) view(all []standingClaim) (claims []messaging.RoomClaim, hi
 			hidden++
 		}
 	}
-	slices.SortStableFunc(claims, func(a, b messaging.RoomClaim) int { return cmp.Compare(boolInt(a.Second), boolInt(b.Second)) })
 	if over := len(claims) - messaging.MaxRoomClaims; over > 0 {
-		claims, hidden = claims[:messaging.MaxRoomClaims], hidden+over
+		claims, hidden = mostRelevant(claims)[:messaging.MaxRoomClaims], hidden+over
 	}
+	slices.SortStableFunc(claims, func(a, b messaging.RoomClaim) int { return cmp.Compare(boolInt(a.Second), boolInt(b.Second)) })
 	return claims, hidden
+}
+
+// mostRelevant puts first what a full state must not lose: the viewer's
+// own claims, then the others on the same parts, which say why one of them
+// came second.
+func mostRelevant(claims []messaging.RoomClaim) []messaging.RoomClaim {
+	own := map[slot]bool{}
+	for _, c := range claims {
+		if c.Own {
+			own[slot{c.Task, c.Role}] = true
+		}
+	}
+	rank := func(c messaging.RoomClaim) int { return 2 - boolInt(own[slot{c.Task, c.Role}]) - boolInt(c.Own) }
+	slices.SortStableFunc(claims, func(a, b messaging.RoomClaim) int { return cmp.Compare(rank(a), rank(b)) })
+	return claims
 }
 
 // named is a claim the viewer sees, second when it is or when somebody it

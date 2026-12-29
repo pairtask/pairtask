@@ -62,6 +62,9 @@ var roomPeopleColumns = []struct{ table, column, decl string }{
 	{"peer_message_rooms", "author_person", "INTEGER NOT NULL DEFAULT 0"},
 	// A person's leave, by the generation it leaves; 0 for an agent's.
 	{"room_leaves", "person", "INTEGER NOT NULL DEFAULT 0"},
+	// The host's membership state held here when it applied a leave: the
+	// agent is out until a newer one arrives. 0 for a leave it didn't apply.
+	{"room_leaves", "settled_rev", "INTEGER NOT NULL DEFAULT 0"},
 	// A message to the operator beside the agents in to_agents (#663,
 	// peer v20): 1 when it is, 0 otherwise.
 	{"peer_messages", "to_operator", "INTEGER NOT NULL DEFAULT 0"},

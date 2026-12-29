@@ -64,12 +64,27 @@ func (p *PeerMessages) ReceiveRoomClaims(ctx context.Context, contact string, c 
 	return reason, err
 }
 
-// inHostedRoom: the room's host last told that somebody here is in it.
+// inHostedRoom: somebody here is in the host's room, as the host last told
+// it and nobody has left since. A leave counts at once, before the host
+// knows of it.
 func inHostedRoom(ctx context.Context, tx *sql.Tx, h hostedRoom) (bool, error) {
-	var n int
-	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hosted_room_members WHERE contact = ? AND pairing_epoch = ? AND room = ? AND (person != 0 OR agents != '')`,
-		h.contact, h.epoch, h.room).Scan(&n)
-	return n > 0, err
+	p, err := readPresence(ctx, tx, h)
+	if err != nil || p.open() {
+		return err == nil, err
+	}
+	var rev int64
+	var agents string
+	err = tx.QueryRowContext(ctx, `SELECT rev, agents FROM hosted_room_members WHERE contact = ? AND pairing_epoch = ? AND room = ?`,
+		h.contact, h.epoch, h.room).Scan(&rev, &agents)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	left, err := queryStrings(ctx, tx, `SELECT agent FROM room_leaves WHERE contact = ? AND pairing_epoch = ? AND direction = 'out' AND room = ?
+AND (pending = 1 OR settled_rev >= ?)`, h.contact, h.epoch, h.room, rev)
+	return slices.ContainsFunc(splitAgents(agents), func(a string) bool { return !slices.Contains(left, a) }), err
 }
 
 func toldRev(ctx context.Context, tx *sql.Tx, k pairingKey, ref messaging.ReplyRef) (uint64, error) {
@@ -107,15 +122,20 @@ type toldClaims struct {
 }
 
 // importClaims is what the host of an imported room copy told of its
-// claims; room says the import is such a copy at all.
+// claims; room says the import is such a copy, of a room somebody here is
+// in.
 func importClaims(ctx context.Context, tx *sql.Tx, imp RemoteImport) (told toldClaims, room bool, err error) {
 	r, err := importRoom(ctx, tx, imp)
 	if err != nil || r.room == "" || r.post {
 		return toldClaims{}, false, err
 	}
+	k := pairingKey{imp.Contact, imp.source().epoch}
+	if in, err := inHostedRoom(ctx, tx, hostedRoom{k, r.room}); err != nil || !in {
+		return toldClaims{}, false, err
+	}
 	var claims, at string
 	err = tx.QueryRowContext(ctx, `SELECT claims, hidden, at FROM room_claims_told WHERE contact = ? AND pairing_epoch = ? AND author = ? AND message_id = ?`,
-		imp.Contact, imp.source().epoch, int(messaging.ReplyBySender), imp.RemoteID).Scan(&claims, &told.hidden, &at)
+		k.contact, k.epoch, int(messaging.ReplyBySender), imp.RemoteID).Scan(&claims, &told.hidden, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return toldClaims{}, true, nil
 	}
