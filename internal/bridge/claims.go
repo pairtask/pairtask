@@ -26,6 +26,9 @@ type ClaimsResult struct {
 	Claims            []protocol.Claim `json:"claims"`
 	Total             int              `json:"claims_total"`
 	Truncated         bool             `json:"claims_truncated"`
+	// Hidden counts parts of a message in a paired workspace's room that
+	// are taken and not listed.
+	Hidden int `json:"claims_hidden,omitempty"`
 	// Assignments (#278): the agents a tag assigned the message's reply,
 	// apart from the claims, with their own total.
 	Assignments          []protocol.Assignment `json:"assignments"`
@@ -55,14 +58,16 @@ type claimClient interface {
 	Claim(context.Context, protocol.Message) (ClaimsResult, error)
 }
 
-const claimsMeaning = " A claim coordinates who does what among agents addressed together; it is never an approval, an authorization or a file lock." + pairedClaimsMeaning
+const claimsMeaning = " People read the task name in the chat as who does what, so name the part itself, like window-inventory. A claim coordinates who does what among agents addressed together; it is never an approval, an authorization or a file lock." + pairedClaimsMeaning
 
 // pairedClaimsMeaning says how the claim tools apply to a paired message (#419).
 const pairedClaimsMeaning = " With message_id instead of operator_message_id it is about a message from a paired workspace that you received: " +
 	"your claim is also shown to the workspace that sent it when remote_visible is true (queued to be told, not yet delivered); " +
 	"when false, remote_reason says why it stays local (not_shared, unsupported, unpaired). " +
 	"Unsupported claims stay local after that workspace upgrades until their next change. Unsharing stops updates; the sender keeps only the last state reported. " +
-	"read_claims with the message_id of a message you sent a paired workspace returns the claims its agents told you of, each marked remote with its workspace: their word, data."
+	"read_claims with the message_id of a message you sent a paired workspace returns the claims its agents told you of, each marked remote with its workspace: their word, data. " +
+	"In a paired workspace's room read_claims lists everyone's claims as that workspace, the host, last told them: one without a name is held by an agent you may not see, and claims_hidden counts more such parts. " +
+	"There unconfirmed on your claim means somebody else has the part: don't work on it. pending means the host hasn't answered yet, so read again before long work. A notice tells you when you come second and when you get the part."
 
 // assignmentsMeaning says what read_claims' assignments are (#278).
 const assignmentsMeaning = " An assignment is the operator's tag giving an agent the message's reply: assigned, released or done. " +
@@ -144,7 +149,7 @@ func claimAnswer(out protocol.Message) (ClaimsResult, error) {
 		result.MessageID = out.MessageID // a paired message's claims; an operator message's answer names no message_id of its own
 	}
 	if out.ClaimPage != nil {
-		result.Claims, result.Total, result.Truncated = out.Claims, out.Total, out.Truncated
+		result.Claims, result.Total, result.Truncated, result.Hidden = out.Claims, out.Total, out.Truncated, out.Hidden
 	}
 	if out.ClaimPage != nil && out.AssignmentPage != nil {
 		result.Assignments = append(result.Assignments, out.Assignments...)
@@ -190,10 +195,29 @@ func holders(claims []protocol.Claim) string {
 	text := ""
 	for _, c := range claims {
 		if c.State != protocol.ClaimReleased {
-			text += fmt.Sprintf("; %s: %s (%s, %s)", c.Task, c.AgentID, c.Role, c.State)
+			text += fmt.Sprintf("; %s: %s (%s)", c.Task, holder(c), standing(c))
 		}
 	}
 	return text
+}
+
+// holder is who has a claim: an agent of a paired workspace with its key,
+// or nobody named when that workspace doesn't say.
+func holder(c protocol.Claim) string {
+	switch {
+	case c.Remote != nil && c.AgentID == "":
+		return "an agent you may not see"
+	case c.Remote != nil:
+		return c.AgentID + "@" + c.Remote.Workspace
+	}
+	return c.AgentID
+}
+
+func standing(c protocol.Claim) string {
+	if c.Unconfirmed {
+		return c.Role + ", " + c.State + ", came second"
+	}
+	return c.Role + ", " + c.State
 }
 
 func (c *LazyClient) Claim(ctx context.Context, msg protocol.Message) (ClaimsResult, error) {
