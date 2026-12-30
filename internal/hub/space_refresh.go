@@ -68,13 +68,31 @@ func (h *Hub) rereadWhenDated(k spaceKey, issued time.Time) {
 	a := h.authority
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.stopReread(k) // it was for the map this one replaces
 	wait := max(issued.Sub(a.timing.Now()), rereadLeast)
 	if a.closed || wait >= refreshEvery {
 		return
 	}
-	a.stopReread(k)
-	a.rereads[k] = a.timing.After(wait, h.kickRefresh)
+	a.rereads[k] = a.timing.After(wait, func() { h.rereadSpace(k) })
 	h.log.Info("space map is dated ahead of this machine's clock; reading it again then", "space", string(k), "wait", wait)
+}
+
+// rereadSpace reads k alone, not in a pass, where another space's slow
+// directory would come first. A map it takes is followed by what a pass
+// does after the maps, as it may be the first to bind this workspace.
+func (h *Hub) rereadSpace(k spaceKey) {
+	r := h.refresher
+	if r == nil || !h.authority.beginCall() {
+		return
+	}
+	defer h.authority.endCall()
+	if h.RefreshSpace(r.ctx, string(k)) != nil || !h.boundHere(string(k)) {
+		return
+	}
+	h.renewAddress(r.ctx, string(k))
+	if pin, ok, err := h.store.SpacePin(r.ctx, string(k)); err == nil && ok {
+		_ = h.publishAgents(r.ctx, pin)
+	}
 }
 
 // stopReread ends k's timer, if any; a.mu held.

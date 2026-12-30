@@ -35,7 +35,7 @@ func newAheadFixture(t *testing.T, ahead time.Duration) *aheadFixture {
 		f.timers[id] = rereadTimer{d, run}
 		return func() bool { delete(f.timers, id); return true }
 	}})
-	f.hub.refresher = &spaceRefresher{kick: make(chan struct{}, 1), cancel: func() {}}
+	f.hub.refresher = &spaceRefresher{ctx: f.ctx, kick: make(chan struct{}, 1), cancel: func() {}}
 	f.serve(ahead)
 	return f
 }
@@ -75,7 +75,7 @@ func (f *aheadFixture) waits(t *testing.T, want ...time.Duration) {
 	}
 }
 
-// due advances the clock by the one timer's wait and runs the pass it asks for.
+// due advances the clock by the one timer's wait and runs it.
 func (f *aheadFixture) due(t *testing.T) {
 	t.Helper()
 	for id, timer := range f.timers {
@@ -83,12 +83,24 @@ func (f *aheadFixture) due(t *testing.T) {
 		f.now = f.now.Add(timer.wait)
 		timer.f()
 	}
-	select {
-	case <-f.hub.refresher.kick:
-		_ = f.hub.RefreshSpace(f.ctx, f.next.Space)
-	default:
-		t.Fatal("the timer asked for no pass")
+	messageSyncEqual(t, len(f.hub.refresher.kick), 0) // it needs no pass over every space
+}
+
+func TestAReReadThatFiresAfterStoppingDoesNothing(t *testing.T) {
+	f := newAheadFixture(t, time.Minute)
+	f.refused(t)
+	f.hub.authority.mu.Lock()
+	late := f.timers
+	f.timers = map[int]rereadTimer{}
+	f.hub.authority.mu.Unlock()
+	f.now = f.now.Add(time.Minute)
+	f.hub.authority.close()
+	for _, timer := range late {
+		timer.f()
 	}
+	mark, err := f.hub.store.SpaceMapMark(f.ctx, f.next.Space)
+	messageWorkerOK(t, err)
+	messageSyncEqual(t, mark, f.mapBefore.Mark())
 }
 
 func TestAMapDatedAheadIsReadAgainWhenItsTimeComes(t *testing.T) {
@@ -109,6 +121,15 @@ func TestTheReReadTakesWhatTheDirectoryHasThen(t *testing.T) {
 	f.serve(30 * time.Second)
 	f.due(t)
 	f.inUse(t, f.next)
+}
+
+func TestAMapDatedFarAheadEndsTheTimerOfTheOneItReplaces(t *testing.T) {
+	f := newAheadFixture(t, 2*time.Second)
+	f.refused(t)
+	f.waits(t, 2*time.Second)
+	f.serve(2 * refreshEvery)
+	f.refused(t)
+	f.waits(t)
 }
 
 func TestReReadsKeepADistanceAndLeaveFarDatesToThePasses(t *testing.T) {

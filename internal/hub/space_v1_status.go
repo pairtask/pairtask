@@ -135,7 +135,9 @@ func (h *Hub) refusedByDirectory(id string) bool {
 }
 
 // spaceRefresher runs refresh passes until stopped; at most one at a time.
+// ctx is theirs, and that of a read between passes (rereadSpace).
 type spaceRefresher struct {
+	ctx    context.Context
 	kick   chan struct{}
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -147,7 +149,7 @@ func (h *Hub) startSpaceRefresher(ctx context.Context) {
 		return
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	r := &spaceRefresher{kick: make(chan struct{}, 1), cancel: cancel}
+	r := &spaceRefresher{ctx: ctx, kick: make(chan struct{}, 1), cancel: cancel}
 	h.refresher = r
 	r.wg.Add(1)
 	go r.loop(ctx, h)
