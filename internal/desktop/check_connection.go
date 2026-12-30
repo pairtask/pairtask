@@ -91,7 +91,7 @@ func checkProblem(p pendingSync, s protocol.ContactSyncView) (problem string, wa
 	case p.refused != "":
 		return p.refused, false
 	case s.Failures > p.failures && s.LastFailure != "":
-		return s.LastFailure, false
+		return s.FailureWords(), false
 	case !s.Dials:
 		return "it opens the connection to this Mac, and hasn't yet", true
 	}

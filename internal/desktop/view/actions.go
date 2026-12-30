@@ -86,6 +86,9 @@ func linkCardFor(c *protocol.PairingContactView, title string, b Book) *cardFor 
 }
 
 func unreachableCard(c protocol.PairingContactView, title string, b Book) *cardFor {
+	if words, ok := relayRefused(c); ok {
+		return &cardFor{card: LinkCard{Tone: "warn", Title: words.short, Text: strings.ReplaceAll(words.detail, "%s", title)}}
+	}
 	if c.Summary != nil && c.Summary.Sync.LastFailure == "protocol" {
 		return &cardFor{card: LinkCard{Tone: "warn", Title: title + " answers, but syncing fails",
 			Text: "The connection works, but each sync ends with an error before it finishes. Messages still go through; who is online, agents and rooms wait. This is a fault on one side, not the address: check for updates on both machines."},
