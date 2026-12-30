@@ -54,7 +54,11 @@ func (p period) check(limit time.Duration, now time.Time) error {
 	if !p.valid(limit) {
 		return ErrInvalid
 	}
-	if !p.holds(Millis(now)) {
+	at := Millis(now)
+	if at < p.issued {
+		return ErrNotYetValid
+	}
+	if at >= p.expires {
 		return ErrExpired
 	}
 	return nil
@@ -63,8 +67,6 @@ func (p period) check(limit time.Duration, now time.Time) error {
 func (p period) valid(limit time.Duration) bool {
 	return p.issued >= 0 && p.expires > p.issued && p.expires-p.issued <= limit.Milliseconds()
 }
-
-func (p period) holds(at int64) bool { return at >= p.issued && at < p.expires }
 
 // stamp is a record's moment in Unix milliseconds.
 type stamp int64
@@ -77,9 +79,17 @@ func (s stamp) near(limit time.Duration, now time.Time) error {
 	}
 	current := stamp(Millis(now))
 	if current < 0 || s.from(current) > limit.Milliseconds() {
-		return ErrExpired
+		return s.outside(current)
 	}
 	return nil
+}
+
+// outside is which way a stamp too far from current lies.
+func (s stamp) outside(current stamp) error {
+	if s > current {
+		return ErrNotYetValid
+	}
+	return ErrExpired
 }
 
 // from is |s-other| for non-negative stamps.
