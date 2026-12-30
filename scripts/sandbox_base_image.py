@@ -18,7 +18,7 @@ import tempfile
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 
-from sandbox_https import urlopen
+from sandbox_https import download, urlopen
 from sandbox_releases import github_json, repository
 
 
@@ -137,8 +137,7 @@ def mirror_release(repo, fp):
 
 def fetch(url, destination):
     try:
-        with urlopen(url, timeout=120) as response, Path(destination).open("xb") as output:
-            shutil.copyfileobj(response, output, length=1024 * 1024)
+        download(url, Path(destination))
     except HTTPError as error:
         raise Unavailable(f"{url}: HTTP {error.code}") from error
     except (URLError, OSError) as error:
