@@ -134,19 +134,26 @@ func take(slots chan struct{}) bool {
 	}
 }
 
-// syncRequests are the contacts somebody wants a session with, each once,
-// in the order asked for; safe from any goroutine.
+// syncRequests are the contacts somebody wants a session with, and those
+// whose notice is to be tried now, each once, in the order asked for; safe
+// from any goroutine.
 type syncRequests struct {
 	mu       sync.Mutex
 	contacts []string
+	notices  []string
 	wake     chan struct{} // tells the worker there are some
 }
 
 // post puts contact on the list and wakes the worker; it never blocks.
-func (r *syncRequests) post(contact string) {
+func (r *syncRequests) post(contact string) { r.add(&r.contacts, contact) }
+
+// postNotice is post for contact's notice.
+func (r *syncRequests) postNotice(contact string) { r.add(&r.notices, contact) }
+
+func (r *syncRequests) add(list *[]string, contact string) {
 	r.mu.Lock()
-	if !slices.Contains(r.contacts, contact) {
-		r.contacts = append(r.contacts, contact)
+	if !slices.Contains(*list, contact) {
+		*list = append(*list, contact)
 	}
 	r.mu.Unlock()
 	select {
@@ -155,11 +162,16 @@ func (r *syncRequests) post(contact string) {
 	}
 }
 
-// take is the list, which is then empty.
-func (r *syncRequests) take() []string {
+// take is the list of contacts to sync, which is then empty.
+func (r *syncRequests) take() []string { return r.empty(&r.contacts) }
+
+// takeNotices is take for the notices.
+func (r *syncRequests) takeNotices() []string { return r.empty(&r.notices) }
+
+func (r *syncRequests) empty(list *[]string) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	contacts := r.contacts
-	r.contacts = nil
-	return contacts
+	taken := *list
+	*list = nil
+	return taken
 }

@@ -73,6 +73,9 @@ func (h *Hub) askedJobs(ctx context.Context) []syncJob {
 	for _, contact := range h.msgs.requests.take() {
 		jobs = append(jobs, h.syncJob(ctx, contact))
 	}
+	for _, contact := range h.msgs.requests.takeNotices() {
+		jobs = append(jobs, h.noticeJob(ctx, contact))
+	}
 	return jobs
 }
 

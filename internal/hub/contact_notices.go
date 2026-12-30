@@ -42,8 +42,12 @@ func (h *Hub) noticePass(ctx context.Context, pool *syncPool) {
 		return
 	}
 	for _, n := range due {
-		pool.ask(syncJob{key: "notice " + n.Contact, run: func() { h.deliverDueNotice(ctx, n.Contact) }})
+		pool.ask(h.noticeJob(ctx, n.Contact))
 	}
+}
+
+func (h *Hub) noticeJob(ctx context.Context, contact string) syncJob {
+	return syncJob{key: "notice " + contact, run: func() { h.deliverDueNotice(ctx, contact) }}
 }
 
 // deliverDueNotice attempts the notice contact is owed when its turn comes:
@@ -65,6 +69,9 @@ func (h *Hub) deliverDueNotice(ctx context.Context, contact string) {
 // deliverNotice attempts n when this side holds the peer's address and no
 // other session with the contact runs.
 func (h *Hub) deliverNotice(ctx context.Context, n store.NoticeDue) {
+	if !h.lookupDue(n) {
+		return
+	}
 	c, routes, ok := h.noticeContact(ctx, n.Contact)
 	if !ok {
 		if h.firstUnreached(n) {
@@ -140,21 +147,61 @@ func (h *Hub) noticeContact(ctx context.Context, contact string) (peer.Contact, 
 // repeated (#804). After the last one its notice is left to the ticks.
 var lookupWaits = []time.Duration{time.Second, 3 * time.Second, 9 * time.Second}
 
-// lookAgainSoon asks for a notice pass after the next pause, if one is left
-// since the last lookup that got an answer.
+// routeLookup is how looking up a contact's route goes for its notice gen.
+type routeLookup struct {
+	gen     int64
+	failed  int  // in a row
+	waiting bool // for the next try; no other pass looks meanwhile
+}
+
+// lookupDue: n's route may be looked up now. While a try is due soon, a pass
+// that something else asked for leaves it alone. A newer notice starts afresh.
+func (h *Hub) lookupDue(n store.NoticeDue) bool {
+	w := &h.msgs
+	w.init()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	l := w.lookups[n.Contact]
+	if l == nil || l.gen != n.Gen {
+		w.lookups[n.Contact] = &routeLookup{gen: n.Gen}
+		return true
+	}
+	return !l.waiting
+}
+
+// lookAgainSoon tries contact's notice again after the next pause, if one is
+// left since the last lookup that got an answer. No other contact's notice
+// is touched.
 func (h *Hub) lookAgainSoon(contact string) {
-	if failed := h.msgs.lookupFailed(contact); failed <= len(lookupWaits) {
-		h.authority.after(lookupWaits[failed-1], h.noticesDue)
+	w := &h.msgs
+	w.mu.Lock()
+	l := w.lookups[contact]
+	if l == nil {
+		l = &routeLookup{}
+		w.lookups[contact] = l
+	}
+	again := l.failed < len(lookupWaits)
+	pause := time.Duration(0)
+	if again {
+		pause = lookupWaits[l.failed]
+		l.failed, l.waiting = l.failed+1, true
+	}
+	w.mu.Unlock()
+	if again {
+		h.authority.after(pause, func() { h.msgs.lookNow(contact, l) })
 	}
 }
 
-// lookupFailed counts a failed lookup of contact's route, and is how many
-// have failed in a row.
-func (w *messageWiring) lookupFailed(contact string) int {
+// lookNow ends l's pause and asks for contact's notice, unless a newer one
+// took its place.
+func (w *messageWiring) lookNow(contact string, l *routeLookup) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.lookups[contact]++
-	return w.lookups[contact]
+	l.waiting = false
+	current := w.lookups[contact] == l
+	w.mu.Unlock()
+	if current {
+		w.requests.postNotice(contact)
+	}
 }
 
 // lookedUp: a lookup of contact's route got an answer, be it that there is
@@ -162,7 +209,9 @@ func (w *messageWiring) lookupFailed(contact string) int {
 func (w *messageWiring) lookedUp(contact string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	delete(w.lookups, contact)
+	if l := w.lookups[contact]; l != nil {
+		l.failed = 0
+	}
 }
 
 // controlDial runs one dialled control session with c at the first of

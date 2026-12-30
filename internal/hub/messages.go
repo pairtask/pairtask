@@ -96,7 +96,7 @@ type messageWiring struct {
 	calls      map[string]*controlCall // the control sessions this side is dialing
 	handed     map[string]bool         // contacts whose next inbound one takes a dropped call's place
 	unreached  map[string]int64        // the notice last logged as without a route, by contact
-	lookups    map[string]int          // how often in a row looking up a contact's route failed
+	lookups    map[string]*routeLookup // looking up a contact's route for its notice
 	notices    chan struct{}
 	holds      string   // the holds last announced, as holdsMark writes them (#511)
 	claimed    []string // room messages guests claimed, not announced yet
@@ -116,7 +116,7 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 		w.requests.wake, w.pending = make(chan struct{}, 1), map[string]bool{}
 		w.lastControl, w.notices, w.owedNotice = map[string]time.Time{}, make(chan struct{}, 1), map[string]bool{}
 		w.calls, w.handed = map[string]*controlCall{}, map[string]bool{}
-		w.unreached, w.lookups = map[string]int64{}, map[string]int{}
+		w.unreached, w.lookups = map[string]int64{}, map[string]*routeLookup{}
 	}
 }
 

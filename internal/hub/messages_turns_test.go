@@ -269,19 +269,31 @@ func TestADroppedCallsPlaceLapsesWithItsMinute(t *testing.T) {
 func TestAFailedRouteLookupIsRepeatedAFewTimes(t *testing.T) {
 	h := newAddressFixture(t).h
 	var waits []time.Duration
-	h.SetSpaceTiming(SpaceTiming{Now: time.Now, After: func(d time.Duration, _ func()) func() bool {
-		waits = append(waits, d)
+	var due func()
+	h.SetSpaceTiming(SpaceTiming{Now: time.Now, After: func(d time.Duration, f func()) func() bool {
+		waits, due = append(waits, d), f
 		return func() bool { return true }
 	}})
-	fail := func(times int) []time.Duration {
-		waits = nil
-		for range times {
-			h.lookAgainSoon("peer")
-		}
-		return waits
+	n := store.NoticeDue{Contact: "peer", Gen: 1}
+	for range lookupWaits {
+		messageSyncEqual(t, h.lookupDue(n), true)
+		h.lookAgainSoon("peer")
+		messageSyncEqual(t, h.lookupDue(n), false) // another contact's pass leaves it alone
+		messageSyncEqual(t, h.lookupDue(store.NoticeDue{Contact: "other", Gen: 1}), true)
+		due()
+		messageSyncEqual(t, fmt.Sprint(h.msgs.requests.takeNotices()), "[peer]")
 	}
-	messageSyncEqual(t, fmt.Sprint(fail(5)), fmt.Sprint(lookupWaits))
-	messageSyncEqual(t, len(fail(1)), 0) // left to the ticks
+	messageSyncEqual(t, fmt.Sprint(waits), fmt.Sprint(lookupWaits))
+	h.lookAgainSoon("peer")
+	messageSyncEqual(t, len(waits), len(lookupWaits)) // left to the ticks
+	messageSyncEqual(t, h.lookupDue(n), true)
 	h.msgs.lookedUp("peer")
-	messageSyncEqual(t, fmt.Sprint(fail(1)), fmt.Sprint(lookupWaits[:1]))
+	h.lookAgainSoon("peer")
+	messageSyncEqual(t, waits[len(waits)-1], lookupWaits[0]) // an answer in between starts over
+
+	old := due
+	n.Gen++ // the notice changed while the old one waits
+	messageSyncEqual(t, h.lookupDue(n), true)
+	old()
+	messageSyncEqual(t, len(h.msgs.requests.takeNotices()), 0)
 }
