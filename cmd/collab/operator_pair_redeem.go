@@ -233,6 +233,9 @@ func reportRedeem(stdout, stderr io.Writer, asJSON bool, join protocol.PairingJo
 	fmt.Fprintln(stderr, explanation)
 	if join.RedeemError != "" {
 		fmt.Fprintf(stderr, "redemption cause: %q\n", join.RedeemError)
+		if advice := protocol.RedeemAdvice(join.RedeemError); advice != "" {
+			fmt.Fprintln(stderr, advice)
+		}
 	}
 	return 1
 }

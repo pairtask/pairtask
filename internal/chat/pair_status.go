@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -113,7 +114,7 @@ func (m *Model) joinRow(j protocol.PairingJoinView) string {
 	}
 	row := fmt.Sprintf("  → %s  %s · started %s · updated %s", safe(j.Destination), state, when(j.CreatedAt), when(j.UpdatedAt))
 	if j.RedeemError != "" {
-		row += ": " + safe(j.RedeemError)
+		row += ": " + safe(cmp.Or(protocol.RedeemAdvice(j.RedeemError), j.RedeemError))
 	}
 	if j.SettleError != "" {
 		row += ": " + safe(j.SettleError)
