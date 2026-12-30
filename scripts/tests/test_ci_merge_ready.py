@@ -135,6 +135,11 @@ class HostTestedTest(unittest.TestCase):
             section = WORKFLOW[WORKFLOW.index("\n  {}:".format(job)):WORKFLOW.index("\n  {}:".format(until))]
             self.assertEqual(re.search(r"    needs: \[(.*)\]", section).group(1).split(", "), waits)
 
+    def test_a_push_without_images_mirrors_nothing(self):
+        section = WORKFLOW[WORKFLOW.index("\n  base-mirror:"):WORKFLOW.index("\n  bundle-publish:")]
+        condition = re.search(r"    if: >-\n((?:      .*\n)+)", section).group(1)
+        self.assertIn("&&\n      needs.classify.outputs.images != 'false'\n", condition)
+
     def test_another_commit_or_go_keeps_the_tests_in_the_image(self):
         self.assertIn('if [[ -z "$COLLAB_REF$GO_VERSION" && "$GO_JOBS" == true ]]; then args+=(--host-tested); fi', WORKFLOW)
 
