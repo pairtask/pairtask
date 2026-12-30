@@ -49,7 +49,58 @@ func (h *Hub) refreshSpace(ctx context.Context, id string) ([]func(string), erro
 	if err == nil {
 		h.refreshLabel(ctx, r.dir, r.pin)
 	}
+	if errors.Is(err, pairbook.ErrNotYetValid) {
+		h.rereadWhenDated(spaceKey(id), time.UnixMilli(m.IssuedAt))
+	}
 	return notify, err
+}
+
+// rereadLeast keeps a clock that is being set back from reading a map again
+// and again.
+const rereadLeast = time.Second
+
+// rereadWhenDated reads k's directory again once this machine's clock
+// reaches issued, the date of a map it just refused as not yet valid
+// (#792): a clock a second behind then costs a second, not the time to the
+// next pass. The map is checked in full again, no less strictly. One dated
+// further ahead than a pass away is left to the passes.
+func (h *Hub) rereadWhenDated(k spaceKey, issued time.Time) {
+	a := h.authority
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.stopReread(k) // it was for the map this one replaces
+	wait := max(issued.Sub(a.timing.Now()), rereadLeast)
+	if a.closed || wait >= refreshEvery {
+		return
+	}
+	a.rereads[k] = a.timing.After(wait, func() { h.rereadSpace(k) })
+	h.log.Info("space map is dated ahead of this machine's clock; reading it again then", "space", string(k), "wait", wait)
+}
+
+// rereadSpace reads k alone, not in a pass, where another space's slow
+// directory would come first. A map it takes is followed by what a pass
+// does after the maps, as it may be the first to bind this workspace.
+func (h *Hub) rereadSpace(k spaceKey) {
+	r := h.refresher
+	if r == nil || !h.authority.beginCall() {
+		return
+	}
+	defer h.authority.endCall()
+	if h.RefreshSpace(r.ctx, string(k)) != nil || !h.boundHere(string(k)) {
+		return
+	}
+	h.renewAddress(r.ctx, string(k))
+	if pin, ok, err := h.store.SpacePin(r.ctx, string(k)); err == nil && ok {
+		_ = h.publishAgents(r.ctx, pin)
+	}
+}
+
+// stopReread ends k's timer, if any; a.mu held.
+func (a *spaceAuthority) stopReread(k spaceKey) {
+	if stop := a.rereads[k]; stop != nil {
+		stop()
+		delete(a.rereads, k)
+	}
 }
 
 func (h *Hub) prepareRefresh(ctx context.Context, id string) (mapRefresh, error) {
@@ -139,6 +190,7 @@ func (a *spaceAuthority) noteRefresh(k spaceKey, err error) {
 	defer a.mu.Unlock()
 	if err == nil {
 		delete(a.refused, k)
+		a.stopReread(k)
 		return
 	}
 	a.refused[k] = err.Error()

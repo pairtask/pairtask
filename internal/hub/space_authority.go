@@ -44,9 +44,10 @@ type spaceAuthority struct {
 	// contactsMu orders installs, retires and map changes: taken after a
 	// space lock, never before one, and never while calling listeners.
 	contactsMu sync.Mutex
-	refused    map[spaceKey]string // why the last refresh failed, for status
-	forbidden  map[spaceKey]bool   // explicit directory refusal suspended the map
-	hosted     hostedGroups        // the groups this workspace hosts a room for (#628)
+	refused    map[spaceKey]string      // why the last refresh failed, for status
+	rereads    map[spaceKey]func() bool // stops the timer that reads a map dated ahead again
+	forbidden  map[spaceKey]bool        // explicit directory refusal suspended the map
+	hosted     hostedGroups             // the groups this workspace hosts a room for (#628)
 	notify     []func(space string)
 	closed     bool       // Run ended: no timer, no activation, no callback
 	calls      int        // listener calls running now
@@ -60,7 +61,7 @@ type activeMap struct {
 }
 
 func newSpaceAuthority() *spaceAuthority {
-	a := &spaceAuthority{timing: realSpaceTiming(), active: map[spaceKey]activeMap{}, writing: map[spaceKey]*sync.Mutex{}, refreshing: map[spaceKey]*sync.Mutex{}, refused: map[spaceKey]string{}, forbidden: map[spaceKey]bool{}}
+	a := &spaceAuthority{timing: realSpaceTiming(), active: map[spaceKey]activeMap{}, writing: map[spaceKey]*sync.Mutex{}, refreshing: map[spaceKey]*sync.Mutex{}, refused: map[spaceKey]string{}, rereads: map[spaceKey]func() bool{}, forbidden: map[spaceKey]bool{}}
 	a.drained = sync.NewCond(&a.mu)
 	return a
 }
@@ -324,6 +325,7 @@ func (a *spaceAuthority) forget(k spaceKey) []func(string) {
 	defer a.mu.Unlock()
 	delete(a.forbidden, k)
 	delete(a.refused, k)
+	a.stopReread(k)
 	cur, ok := a.active[k]
 	if !ok || a.closed {
 		return nil
@@ -342,6 +344,9 @@ func (a *spaceAuthority) close() {
 	for space, cur := range a.active {
 		cur.stop()
 		delete(a.active, space)
+	}
+	for space := range a.rereads {
+		a.stopReread(space)
 	}
 	for a.calls > 0 {
 		a.drained.Wait()

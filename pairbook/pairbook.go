@@ -43,9 +43,11 @@ const (
 
 // Errors.
 var (
-	ErrInvalid  = errors.New("pairbook: invalid record") // malformed, wrong space, bad key or signature
-	ErrExpired  = errors.New("pairbook: expired or not yet valid")
-	ErrNotOwner = errors.New("pairbook: not signed by the space owner")
+	ErrInvalid = errors.New("pairbook: invalid record") // malformed, wrong space, bad key or signature
+	ErrExpired = errors.New("pairbook: expired")
+	// ErrNotYetValid: a record dated after the checking machine's clock.
+	ErrNotYetValid = errors.New("pairbook: dated in the future, so this machine's clock may be behind or the signer's ahead")
+	ErrNotOwner    = errors.New("pairbook: not signed by the space owner")
 )
 
 // Invite is what the owner's node issues: the hash of a one-time join token.
