@@ -210,6 +210,18 @@ var redeemStates = map[string]string{
 // inviter, for its decision or as an address update.
 var redeemed = map[string]bool{string(peer.JoinAwaitingAcceptance): true, string(peer.JoinAddressMoved): true}
 
+// reportCause names why a redemption failed, when it says so, and what to
+// check.
+func reportCause(stderr io.Writer, cause string) {
+	if cause == "" {
+		return
+	}
+	fmt.Fprintf(stderr, "redemption cause: %q\n", cause)
+	if advice := protocol.RedeemAdvice(cause); advice != "" {
+		fmt.Fprintln(stderr, advice)
+	}
+}
+
 func reportRedeem(stdout, stderr io.Writer, asJSON bool, join protocol.PairingJoinView) int {
 	if asJSON {
 		if code := encodeJSON(stdout, stderr, join); code != 0 {
@@ -231,12 +243,7 @@ func reportRedeem(stdout, stderr io.Writer, asJSON bool, join protocol.PairingJo
 		explanation = fmt.Sprintf("still exchanging; check later with: pairtask operator pair status %q", join.OperationID)
 	}
 	fmt.Fprintln(stderr, explanation)
-	if join.RedeemError != "" {
-		fmt.Fprintf(stderr, "redemption cause: %q\n", join.RedeemError)
-		if advice := protocol.RedeemAdvice(join.RedeemError); advice != "" {
-			fmt.Fprintln(stderr, advice)
-		}
-	}
+	reportCause(stderr, join.RedeemError)
 	return 1
 }
 
