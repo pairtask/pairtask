@@ -16,25 +16,27 @@ import (
 
 // Settlement (#178): a worker settles joins with their inviters over pinned
 // contact connections, one at a time, from a deduplicated, bounded queue.
-// Automatic passes queue what still needs settling within SettleWindow, its
-// budget and its backoff; an operator's settle queues at once, ignoring them.
+// Automatic passes queue what still needs settling within SettleWindow and
+// not before its next time; an operator's settle queues at once, ignoring both.
 
 const (
 	SettleInterval    = 5 * time.Minute
 	SettleWindow      = 7 * 24 * time.Hour
 	SettleBackoffBase = time.Minute
 	SettleBackoffMax  = time.Hour
-	// SettleMaxAttempts bounds automatic passes for one join, pending replies
-	// included; an operator's settle still tries, and resets it.
-	SettleMaxAttempts = 12
-	SettleQueue       = 64
+	// SettleOften is how many automatic passes a join has before they grow
+	// rarer, up to SettleBackoffMax apart. Nothing but SettleWindow ends them:
+	// a person may accept the next day, on a machine that was off all night
+	// (#788).
+	SettleOften = 12
+	SettleQueue = 64
 )
 
 // SettleSoon are the early automatic passes after a redemption (#284),
 // measured from its end: the inviter usually accepts within a minute or
 // two, and the operator should not wait for the next SettleInterval tick to
-// see the contact. Each pass counts against SettleMaxAttempts and respects
-// the backoff like any other.
+// see the contact. Each pass counts for SettleOften and respects the backoff
+// like any other.
 var SettleSoon = []time.Duration{10 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute}
 
 // settleSoon queues the join at each SettleSoon time while it still needs
@@ -76,9 +78,9 @@ func (h *Hub) settleSoonPass(ctx context.Context, id string) bool {
 	return true
 }
 
-// settleAttempt is one join's automatic retry state: every automatic pass
-// counts against SettleMaxAttempts whatever its result, and only failures
-// back off. An operator's settle resets both.
+// settleAttempt is one join's automatic retry state: all its passes, the
+// failures since the last answer, and when the next pass may go. An
+// operator's settle resets it.
 type settleAttempt struct {
 	passes   int
 	failures int
@@ -144,8 +146,8 @@ func (s *settleState) enqueue(ids []string, automatic bool) protocol.PairingSett
 	return view
 }
 
-// claimManual marks a waiting join as an operator's, so its pass is not
-// counted against the automatic budget.
+// claimManual marks a waiting join as an operator's, so its pass doesn't
+// count as an automatic one.
 func (s *settleState) claimManual(id string, automatic bool) {
 	if automatic {
 		return
@@ -169,9 +171,9 @@ func (s *settleState) next() (settleItem, bool) {
 	return item, true
 }
 
-// record finishes a settlement: it counts an automatic pass, keeps the fixed
-// cause and backs off when it failed, and lets the join be queued again. It
-// reports whether the shown cause changed or cleared.
+// record finishes a settlement: it keeps the fixed cause, sets when an
+// automatic pass may try again, and lets the join be queued again. It reports
+// whether the shown cause changed or cleared.
 func (s *settleState) record(item settleItem, cause string, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -183,14 +185,22 @@ func (s *settleState) record(item settleItem, cause string, now time.Time) bool 
 	}
 	if cause == "" {
 		delete(s.errors, item.id)
-		a.failures, a.next = 0, time.Time{}
+		a.failures, a.next = 0, now.Add(a.pause())
 	} else {
 		s.errors[item.id] = cause
 		a.failures++
-		a.next = now.Add(min(SettleBackoffBase<<min(a.failures-1, 16), SettleBackoffMax))
+		backoff := min(SettleBackoffBase<<min(a.failures-1, 16), SettleBackoffMax)
+		a.next = now.Add(max(backoff, a.pause()))
 	}
 	s.attempts[item.id] = a
 	return shown
+}
+
+// drop lets a join that was never tried be queued again.
+func (s *settleState) drop(item settleItem) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.queued, item.id)
 }
 
 func (s *settleState) failure(id string) string {
@@ -204,8 +214,14 @@ func (s *settleState) failure(id string) string {
 func (s *settleState) due(id string, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	a := s.attempts[id]
-	return a.passes < SettleMaxAttempts && !now.Before(a.next)
+	return !now.Before(s.attempts[id].next)
+}
+
+// pause is the least time until the next pass, whatever this one brought:
+// nothing at first, then one SettleInterval more after each. So an inviter
+// that comes and goes isn't asked more often than one that stays.
+func (a settleAttempt) pause() time.Duration {
+	return min(time.Duration(max(a.passes-SettleOften, 0))*SettleInterval, SettleBackoffMax)
 }
 
 // settleCandidate is a join that still needs settling and can be; one an
@@ -273,13 +289,25 @@ func (h *Hub) queueAutomatic(ctx context.Context) {
 	h.pair.settle.enqueue(ids, true)
 }
 
-// automaticDue reports a candidate within SettleWindow, its budget and its
-// backoff.
+// automaticDue reports a candidate within SettleWindow whose next pass is due.
 func (h *Hub) automaticDue(ctx context.Context, r peer.JoinRecord, now time.Time) bool {
-	if !h.liveCandidate(ctx, r) || now.Sub(r.CreatedAt) > SettleWindow {
+	if !h.liveCandidate(ctx, r) || pastWindow(r, now) {
 		return false
 	}
 	return h.pair.settle.due(r.OperationID, now)
+}
+
+// pastWindow: only an operator settles the join any more.
+func pastWindow(r peer.JoinRecord, now time.Time) bool { return now.Sub(r.CreatedAt) > SettleWindow }
+
+// expired is an automatic pass whose join left SettleWindow while it waited
+// behind slow ones.
+func (h *Hub) expired(ctx context.Context, item settleItem) bool {
+	if !item.automatic {
+		return false
+	}
+	r, found, err := h.store.GetJoin(ctx, item.id)
+	return err == nil && found && pastWindow(r, h.pair.cfg.Clock())
 }
 
 // liveCandidate is a candidate whose exchange can still install: one
@@ -304,6 +332,10 @@ func (h *Hub) drainSettle(ctx context.Context) {
 		item, ok := h.pair.settle.next()
 		if !ok {
 			return
+		}
+		if h.expired(ctx, item) {
+			h.pair.settle.drop(item)
+			continue
 		}
 		changed, err := h.settleOne(ctx, item.id)
 		// A new or cleared cause is news too: a changed peer identity
