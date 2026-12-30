@@ -211,13 +211,13 @@ func (p *PairingServer) firstRound(netCtx, storeCtx context.Context, conn *first
 	contact := conn.Connection().PeerLeaf
 	end, free := ep.BeginMessages(contact)
 	if !free {
-		p.log.Info("message session refused: one already running for this contact")
+		p.log.Info("message session refused: one already running for this contact", "contact", protocol.ShortKey(contact))
 		return nil, hub.FirstRound{}
 	}
 	admitted, err := ep.Admit(storeCtx, contact)
 	if err != nil {
 		end(false)
-		p.log.Info("message session refused", "cause", hub.PairingCause(err))
+		p.log.Info("message session refused", "cause", hub.PairingCause(err), "contact", protocol.ShortKey(contact))
 		return nil, hub.FirstRound{}
 	}
 	p.hub.NoteWorkspaceKey(storeCtx, conn.PeerKey())

@@ -445,7 +445,7 @@ var pairingCauses = []struct {
 	{peer.ErrPeerTooOld, protocol.ErrPairingPeerTooOld}, // before exchange_failed, which wraps it on the joiner
 	{peer.ErrJoinOutcomeUnknown, "outcome_unknown"},
 	{peer.ErrJoinRefused, "refused"},
-	{context.DeadlineExceeded, "timeout"},
+	{context.DeadlineExceeded, protocol.CauseTimeout},
 	{context.Canceled, "cancelled"},
 	{peer.ErrExchangeFailed, "exchange_failed"},
 	{peer.ErrSelfPairing, "self_pairing"},
@@ -475,6 +475,10 @@ func PairingCause(err error) string {
 			return c.cause
 		}
 	}
+	var dial dialError
+	if errors.As(err, &dial) {
+		return dialCause(dial)
+	}
 	return "other"
 }
 
@@ -492,7 +496,7 @@ func (r redemption) run(netCtx, storeCtx context.Context) (peer.JoinRecord, erro
 	}
 	raw, err := r.cfg.Dial(netCtx, r.destination)
 	if err != nil {
-		return r.pending.Abandon(storeCtx, err)
+		return r.pending.Abandon(storeCtx, dialError{err})
 	}
 	conn, err := firstcontact.Client(netCtx, raw, r.ep.Identity, r.ep.Clock)
 	if err != nil {

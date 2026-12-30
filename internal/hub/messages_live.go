@@ -347,7 +347,7 @@ func (h *Hub) afterLink(ctx context.Context, l *liveLink, err error) {
 		h.SyncMessages(contact)
 		return
 	}
-	h.log.Info("message link ended", SyncFields(err)...)
+	h.logSession("message link ended", contact, err)
 	if !h.recordDial(contact, syncOutcome{token: l.token, failure: classifySync(err), active: true}) {
 		h.SyncMessages(contact) // halted or fenced by a pairing change: redial at once, where the contact is now
 		return
