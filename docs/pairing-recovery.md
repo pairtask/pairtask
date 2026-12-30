@@ -110,9 +110,12 @@ a peer leaves pauses untouched and creates no direct pairing.
 
 A direct pairing survives space changes. While either side still holds it,
 repair or explicitly end it before a space can reconnect the machines.
-A space connection needs one active shared grant. HTTP 403 suspends that
-space across restart until a verified refresh. Temporary outages preserve
-the verified map until expiry.
+A space connection needs one active shared grant. If the directory itself
+refuses this workspace, the space is suspended across restart until a
+verified refresh. Temporary outages preserve the verified map until expiry.
+So does an HTTP 403 from a proxy or firewall in between.
+A queued join, invite or change also waits then, and is sent again.
+A join stops waiting when its invite expires.
 
 </details>
 

@@ -73,7 +73,7 @@ func TestSpaceRefusalLifecycleRetiresOnlyLastSpaceGrant(t *testing.T) {
 	_, active = reopened.SpaceAuthority(second.Space)
 	messageSyncEqual(t, active, true)
 
-	dir.fail[second.Space] = &space.Refusal{Status: 403}
+	dir.fail[second.Space] = &space.Refusal{Status: 403, Code: "forbidden"}
 	if h.RefreshSpace(ctx, second.Space) == nil {
 		t.Fatal("expected refusal")
 	}
@@ -126,7 +126,7 @@ func TestSpaceRefusalLifecycleListenersCanRefreshSameSpace(t *testing.T) {
 	pin := space.Pin{Space: m.Space, Owner: pairbook.KeyID(m.Owner), Base: hubDirectory, JoinedAt: time.Now()}
 	messageWorkerOK(t, h.store.PinSpace(ctx, pin))
 	messageWorkerOK(t, h.RefreshSpace(ctx, pin.Space))
-	dir.fail[pin.Space] = &space.Refusal{Status: 403}
+	dir.fail[pin.Space] = &space.Refusal{Status: 403, Code: "forbidden"}
 	called := false
 	h.OnSpaceChange(func(id string) {
 		called = true

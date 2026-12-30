@@ -68,7 +68,7 @@ func (f remadeFixture) shared(t *testing.T) []string {
 func (f remadeFixture) remake(t *testing.T, between ...func(*testing.T)) {
 	t.Helper()
 	ctx := context.Background()
-	f.dir.fail[f.m.Space] = &space.Refusal{Status: 403}
+	f.dir.fail[f.m.Space] = &space.Refusal{Status: 403, Code: "forbidden"}
 	if f.h.RefreshSpace(ctx, f.m.Space) == nil {
 		t.Fatal("expected a refusal")
 	}

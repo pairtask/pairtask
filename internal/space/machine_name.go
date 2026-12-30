@@ -33,7 +33,7 @@ func (c *Client) NameMachine(ctx context.Context, pin Pin, workspace, name strin
 	switch {
 	case errors.Is(err, ErrNoStatus):
 		return ErrNoMachineNames
-	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
+	case errors.As(err, &refused) && refused.Denied():
 		return ErrNotYourMachine
 	}
 	return err

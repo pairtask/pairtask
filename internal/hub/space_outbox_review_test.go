@@ -122,7 +122,7 @@ func TestMapInviteReturnsDirectoryRefusal(t *testing.T) {
 	messageWorkerOK(t, f.h.KeepSpaceMap(ctx, f.m.Space, f.m))
 	invite, err := f.me.Invite(spaceowner.Current{Map: f.m, Mark: f.m.Mark()}, [32]byte{1}, time.Now(), time.Hour)
 	messageWorkerOK(t, err)
-	denied := &space.Refusal{Status: 403}
+	denied := &space.Refusal{Status: 403, Code: "forbidden"}
 	f.d.reply = denied
 	err = runMapOp(t, f.h, protocol.SpaceRequest{Op: protocol.SpaceOpMapInvite, Space: f.m.Space}, invite)
 	if !errors.Is(err, denied) {
@@ -141,5 +141,47 @@ func TestMapJoinHonorsExistingDirectoryPin(t *testing.T) {
 	}
 	if f.d.submitted != 0 {
 		t.Fatal("join left broker despite conflicting pin")
+	}
+}
+
+func TestOnlyTheDirectorysOwnAnswerSettlesARequest(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		keep bool
+	}{
+		{errors.New("connection reset"), true},
+		{&space.Refusal{Status: 403}, true},
+		{&space.Refusal{Status: 407}, true},
+		{&space.Refusal{Status: 429, Code: "too_many"}, true},
+		{&space.Refusal{Status: 502}, true},
+		{&space.Refusal{Status: 403, Code: "forbidden"}, false},
+		{&space.Refusal{Status: 401, Code: "unauthorized"}, false},
+		{&space.Refusal{Status: 404}, false}, // an older directory without the call
+		{&space.Refusal{Status: 409, Code: "conflict"}, false},
+	} {
+		if got := sendRetryable(tc.err); got != tc.keep {
+			t.Errorf("%v: kept %v, want %v", tc.err, got, tc.keep)
+		}
+	}
+}
+
+// A publication a proxy refused is sent again as it was, and then settles.
+func TestMapOutboxOutlivesAProxysRefusal(t *testing.T) {
+	f := newRetryFixture(t)
+	ctx := context.Background()
+	f.d.reply = &space.Refusal{Status: 403}
+	req := protocol.SpaceRequest{Op: protocol.SpaceOpMapPublish, Space: f.pin.Space, Directory: f.pin.Base}
+	if err := runMapOp(t, f.h, req, mapPut{Put: space.MapPut{Map: f.m}}); !errors.Is(err, f.d.reply) {
+		t.Fatalf("publish answered %v, want the proxy's refusal", err)
+	}
+	f.d.reply = nil
+	f.h.refreshPass(ctx)
+	if len(f.d.puts) != 2 || f.d.puts[1].Map.Mark() != f.m.Mark() {
+		t.Fatalf("sent %d map writes, want the same one twice", len(f.d.puts))
+	}
+	items, err := f.h.store.SpaceSends(ctx)
+	messageWorkerOK(t, err)
+	if len(items) != 0 {
+		t.Fatal("the taken publication is still queued")
 	}
 }

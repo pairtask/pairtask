@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto"
 	"errors"
-	"net/http"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/space"
@@ -13,9 +12,10 @@ import (
 
 // Refreshing a space's map (Pairbook v1): fetch the current map from the
 // space's directory, then keep it as any map is kept (verified against the
-// pin and the durable mark, then active). An explicit 403 from that
-// directory suspends its map; other outages keep it until expiry. A
-// verified successful refresh clears the suspension.
+// pin and the durable mark, then active). The directory's own refusal
+// suspends its map; anything else that fails, a proxy's 403 included, is an
+// outage and keeps it until expiry. A verified successful refresh clears
+// the suspension.
 
 var errSpacesOff = errors.New("hub: spaces aren't configured")
 
@@ -77,7 +77,7 @@ func (h *Hub) refreshRequest(ctx context.Context, pin space.Pin) (mapRefresh, er
 
 func (h *Hub) refreshFailed(ctx context.Context, r mapRefresh, err error) ([]func(string), error) {
 	var refusal *space.Refusal
-	if errors.As(err, &refusal) && refusal.Status == http.StatusForbidden {
+	if errors.As(err, &refusal) && refusal.Denied() {
 		notify, suspended := h.suspendSpaceMap(ctx, r.pin, r.mark)
 		return notify, errors.Join(err, suspended)
 	}

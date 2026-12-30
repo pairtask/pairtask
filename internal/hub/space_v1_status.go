@@ -128,7 +128,8 @@ func (h *Hub) peersAmong(v pairbook.VerifiedMap, l localContacts) (managed, refu
 	return managed, refused
 }
 
-// refusedByDirectory: the last refresh was a 403.
+// refusedByDirectory: the directory itself refused a refresh, and none has
+// succeeded since.
 func (h *Hub) refusedByDirectory(id string) bool {
 	return h.authority.refusedByDirectory(spaceKey(id))
 }

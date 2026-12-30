@@ -39,7 +39,7 @@ func (c flowClient) Map(_ context.Context, p space.Pin) (pairbook.SignedSpaceMap
 		return pairbook.SignedSpaceMap{}, err
 	}
 	if _, ok := v.BoundTo(pairbook.KeyID(c.key)); !ok {
-		return pairbook.SignedSpaceMap{}, &space.Refusal{Status: 403}
+		return pairbook.SignedSpaceMap{}, &space.Refusal{Status: 403, Code: "forbidden"}
 	}
 	return c.d.current, nil
 }

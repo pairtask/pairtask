@@ -335,9 +335,41 @@ type Refusal struct {
 	Code   string
 }
 
+const (
+	codeUnauthorized      = "unauthorized"
+	codeForbidden         = "forbidden"
+	codePersonalSpacesOff = "personal_spaces_off"
+)
+
+// Denied: the directory itself refused this workspace.
+func (r *Refusal) Denied() bool {
+	return r.Status == http.StatusForbidden && r.Code == codeForbidden
+}
+
+// ownCodes are the statuses a proxy, firewall or captive portal in between
+// also answers with, and the codes the directory gives with each; it never
+// sends one without a code.
+var ownCodes = map[int][]string{
+	http.StatusUnauthorized:               {codeUnauthorized},
+	http.StatusForbidden:                  {codeForbidden, codePersonalSpacesOff},
+	http.StatusProxyAuthRequired:          nil,
+	http.StatusUnavailableForLegalReasons: nil,
+}
+
+// Foreign: something in between answered, not the directory, so the answer
+// says nothing about the request or this workspace's membership. It tells
+// an accident apart, it doesn't prove who answered.
+func (r *Refusal) Foreign() bool {
+	own, shared := ownCodes[r.Status]
+	return shared && !slices.Contains(own, r.Code)
+}
+
 func (r *Refusal) Error() string {
-	if r.Status == http.StatusForbidden && r.Code == "personal_spaces_off" {
+	if r.Status == http.StatusForbidden && r.Code == codePersonalSpacesOff {
 		return "Only admins can create spaces on this Pairbook. Ask an admin to create one and invite you."
+	}
+	if r.Foreign() {
+		return fmt.Sprintf("space: HTTP %d that isn't the directory's own refusal; a proxy or firewall may be in the way", r.Status)
 	}
 	if r.Code != "" {
 		return fmt.Sprintf("space: directory answered %d %s", r.Status, r.Code)
@@ -348,14 +380,31 @@ func (r *Refusal) Error() string {
 // refusal reads a non-2xx answer; a body that isn't exactly one JSON
 // object with an error string leaves the code empty.
 func refusal(status int, data []byte) *Refusal {
-	var body struct {
-		Error string `json:"error"`
+	return &Refusal{Status: status, Code: refusalCode(data)}
+}
+
+// refusalCode is CODE when data is exactly {"error":CODE}, or "". It reads
+// tokens because decoding into a struct also takes other keys, repeated
+// ones and "Error".
+func refusalCode(data []byte) string {
+	const open, key, code, end = 0, 1, 2, 3
+	dec := json.NewDecoder(bytes.NewReader(data))
+	var body [end + 1]json.Token
+	for i := range body {
+		t, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		body[i] = t
 	}
-	r := &Refusal{Status: status}
-	if json.Unmarshal(data, &body) == nil {
-		r.Code = body.Error
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return ""
 	}
-	return r
+	text, _ := body[code].(string)
+	if body != [...]json.Token{open: json.Delim('{'), key: "error", code: text, end: json.Delim('}')} {
+		return "" // cut off after another key, or not that object at all
+	}
+	return text
 }
 
 // answer checks a response: a 2xx status, a bounded body, and JSON that
