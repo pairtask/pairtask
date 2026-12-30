@@ -203,11 +203,23 @@ func unreachable(c protocol.PairingContactView, in stateInputs) linkState {
 	if c.StateSince != nil {
 		since = " since " + in.clock.moment(c.StateSince)
 	}
-	what := "Not reachable"
-	if c.Summary != nil && c.Summary.Sync.LastFailure == "protocol" {
-		what = "Answers, but syncing fails"
+	what := unreachableWhat(c)
+	if _, refused := relayRefused(c); refused {
+		since = "" // since when it fails, not since when the relay is full
 	}
 	return linkState{Dot: "behind", Text: what + last, Status: what + since + last, Unreachable: true, Told: true}
+}
+
+// unreachableWhat is what is known of a link that doesn't work: a relay
+// without room and a sync that breaks off say nothing against the machine.
+func unreachableWhat(c protocol.PairingContactView) string {
+	if words, ok := relayRefused(c); ok {
+		return words.short
+	}
+	if c.Summary != nil && c.Summary.Sync.LastFailure == "protocol" {
+		return "Answers, but syncing fails"
+	}
+	return "Not reachable"
 }
 
 func unpairedBy(c protocol.PairingContactView, in stateInputs) string {

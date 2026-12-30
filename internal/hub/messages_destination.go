@@ -25,6 +25,7 @@ type syncOutcome struct {
 	contact string
 	token   dialToken
 	failure string // "" when it got through
+	relay   string // the relay's refusal, when that is what failed
 	active  bool   // anything still waiting, or recent traffic
 }
 
@@ -65,6 +66,7 @@ func (h *Hub) tryRecord(o syncOutcome) (epoch uint64, done, recorded bool) {
 		return w.epoch, false, false
 	}
 	h.recordOn(s, o.failure, o.active)
+	s.RelayRefusal = o.relay
 	return 0, true, true
 }
 
@@ -129,6 +131,7 @@ func (s *MessageSync) adopt(c peer.Contact) (current, moved bool) {
 	if moved {
 		s.gen++
 		s.Failures, s.LastFailure, s.NextAt, s.FailingSince = 0, "", time.Time{}, time.Time{}
+		s.RelayRefusal = ""
 	}
 	return true, moved
 }
@@ -145,6 +148,7 @@ func (h *Hub) retireSync(contact string, ended int64) {
 	s.gen++
 	s.endedGen = max(s.endedGen, ended)
 	s.Dials, s.Failures, s.LastFailure, s.NextAt, s.FailingSince = false, 0, "", time.Time{}, time.Time{}
+	s.RelayRefusal = ""
 }
 
 // syncOf is contact's sync state, made on first use; the caller holds w.mu.

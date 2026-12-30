@@ -42,11 +42,21 @@ func standing(c protocol.PairingContactView) standingView {
 	case !c.Confirmed:
 		return standingView{"●", queueStyle, "pending: not confirmed on both sides yet"}
 	case sync.LastFailure != "" || sync.Failures > 0:
-		return standingView{"●", errStyle, failedWords(sync) + movedHint(c)}
+		return failingView(c)
 	case sync.LastSuccess != nil:
 		return standingView{"○", doneStyle, "idle · last synced " + when(*sync.LastSuccess)}
 	}
 	return standingView{"○", mutedStyle, "not yet observed"}
+}
+
+// failingView is a contact whose last attempt failed. A relay without room
+// isn't the contact's fault: it waits, and a new address wouldn't help.
+func failingView(c protocol.PairingContactView) standingView {
+	words := failedWords(c.Summary.Sync)
+	if c.Summary.Sync.RelayRefusal != "" {
+		return standingView{"●", queueStyle, words}
+	}
+	return standingView{"●", errStyle, words + movedHint(c)}
 }
 
 // movedHint points the side that dials a failing workspace at /pair
@@ -66,7 +76,7 @@ func failedWords(s protocol.ContactSyncView) string {
 		words += " " + when(*s.LastAttempt)
 	}
 	if s.LastFailure != "" {
-		words += ": " + safe(s.LastFailure)
+		words += ": " + safe(s.FailureWords())
 	}
 	if s.Failures > 1 {
 		words += fmt.Sprintf(" (%d in a row)", s.Failures)

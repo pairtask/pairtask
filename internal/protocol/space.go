@@ -272,6 +272,7 @@ type SpaceRelayHealth struct {
 	LastOpen     *time.Time `json:"last_open,omitempty"`     // when the slot was last found open
 	FailingSince *time.Time `json:"failing_since,omitempty"` // the current run of failures; absent while open
 	Cause        string     `json:"cause,omitempty"`         // RelayCause*: the latest failure's class
+	Refusal      string     `json:"refusal,omitempty"`       // the relay's reason, when it had no room (#793); Cause is then "unreachable"
 }
 
 // Why a relay slot didn't open.

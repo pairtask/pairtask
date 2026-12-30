@@ -175,7 +175,7 @@ func writeContactSync(w io.Writer, s protocol.ContactSyncView) {
 		fmt.Fprintln(w, "This side waits to be dialed; messages leave at the contact's next sync.")
 	}
 	if s.LastFailure != "" {
-		fmt.Fprintf(w, "Last sync failed: %s (%d in a row)\n", s.LastFailure, s.Failures)
+		fmt.Fprintf(w, "Last sync failed: %s (%d in a row)\n", s.FailureWords(), s.Failures)
 	}
 	if s.LastSuccess != nil {
 		fmt.Fprintf(w, "Last sync: %s\n", s.LastSuccess.UTC().Format(time.RFC3339))

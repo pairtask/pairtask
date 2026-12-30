@@ -166,7 +166,7 @@ func syncCutWhat(s protocol.ContactSyncView) string {
 	}
 	what += retryTime(s)
 	if s.LastFailure != "" {
-		what += ": " + safe(s.LastFailure)
+		what += ": " + safe(s.FailureWords())
 	}
 	if s.Failures > 1 {
 		what += fmt.Sprintf(" (%d in a row)", s.Failures)

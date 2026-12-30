@@ -59,9 +59,12 @@ type MessageSync struct {
 	LastAttempt time.Time
 	LastSuccess time.Time
 	LastFailure string
-	Failures    int
-	NextAt      time.Time
-	Live        bool // a live link is open: messages leave at once, either way
+	// RelayRefusal is why the relay didn't take the last connection, "" when
+	// that isn't what failed (#793).
+	RelayRefusal string
+	Failures     int
+	NextAt       time.Time
+	Live         bool // a live link is open: messages leave at once, either way
 	// FailingSince is when the current run of failures began (#585).
 	FailingSince time.Time
 
@@ -247,7 +250,7 @@ var syncClasses = []struct {
 	{SyncStore, func(err error) bool { return errors.As(err, new(messaging.StoreError)) }},
 	{SyncOtherPairing, func(err error) bool { return errors.Is(err, messaging.ErrOtherPairing) }},
 	{SyncTimeout, timedOut}, // a dial that timed out is a timeout, not merely unreachable
-	{SyncUnreachable, func(err error) bool { return errors.As(err, new(errUnreachable)) }},
+	{SyncUnreachable, func(err error) bool { return relayRefusal(err) != "" || errors.As(err, new(errUnreachable)) }}, // on a dial, or on a link the relay ends
 	{SyncUnsupported, func(err error) bool {
 		return firstcontact.NoCommonProtocol(err) || errors.Is(err, messaging.ErrUnsupported)
 	}},

@@ -135,7 +135,7 @@ func (m *Model) checkWords(check connectionCheck, t *contactThread) string {
 func (c connectionCheck) problem(now protocol.ContactSyncView) string {
 	switch {
 	case now.Failures > c.before.Failures && now.LastFailure != "":
-		return " didn't answer: " + safe(now.LastFailure)
+		return checkFailed(now)
 	case !now.Dials:
 		return " can't be checked from here now: it opens the connection, and hasn't yet"
 	}
@@ -188,4 +188,13 @@ func (m *Model) checkTarget(fields pairWords) (viewKey, string) {
 		return contactKey(key.contact), ""
 	}
 	return viewKey{}, "open the workspace's ⇄ tab, then /pair " + fields[0] + ", or /pair " + fields[0] + " NAME"
+}
+
+// checkFailed is how a check that failed ended: a relay without room says
+// nothing about whether the contact answers.
+func checkFailed(s protocol.ContactSyncView) string {
+	if words := protocol.RelayWords(s.RelayRefusal); words != "" {
+		return " couldn't be checked: " + words
+	}
+	return " didn't answer: " + safe(s.LastFailure)
 }

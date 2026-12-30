@@ -33,7 +33,7 @@ func (r *relayHealth) failed(space string, err error, at time.Time) {
 	if h.FailingSince == nil {
 		h.FailingSince = &at
 	}
-	h.Cause = relayCause(err)
+	h.Cause, h.Refusal = relayCause(err), relayRefusal(err)
 	r.spaces[space] = h
 }
 

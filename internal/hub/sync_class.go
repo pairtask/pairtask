@@ -19,11 +19,14 @@ func SyncClass(err error) string {
 }
 
 // SyncFields say why a session ended, for its log line: its class, the
-// broken rule when it broke one, and for a round that failed the phase it
-// stopped in and the agreed version. Fixed tokens and a number, never the
+// broken rule when it broke one, the reason of a relay without room, and for
+// a round that failed the phase it stopped in and the agreed version. Fixed tokens and a number, never the
 // error's text.
 func SyncFields(err error) []any {
 	fields := []any{"class", SyncClass(err), "detail", SyncDetail(err)}
+	if refusal := relayRefusal(err); refusal != "" {
+		fields = append(fields, "relay", refusal) // one of the fixed words, never the relay's text
+	}
 	var at *messaging.PhaseError
 	if errors.As(err, &at) {
 		fields = append(fields, "phase", at.Phase, "version", at.Version)
