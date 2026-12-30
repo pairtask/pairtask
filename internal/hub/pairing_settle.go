@@ -189,7 +189,8 @@ func (s *settleState) record(item settleItem, cause string, now time.Time) bool 
 	} else {
 		s.errors[item.id] = cause
 		a.failures++
-		a.next = now.Add(min(SettleBackoffBase<<min(a.failures-1, 16), SettleBackoffMax))
+		backoff := min(SettleBackoffBase<<min(a.failures-1, 16), SettleBackoffMax)
+		a.next = now.Add(max(backoff, answerPause(a.answers))) // an inviter that comes and goes isn't asked more often
 	}
 	s.attempts[item.id] = a
 	return shown
