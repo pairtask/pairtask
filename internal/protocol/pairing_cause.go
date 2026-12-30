@@ -8,6 +8,9 @@ const (
 	CauseConnectionRefused = "connection_refused"
 	CauseNoRoute           = "no_route"
 	CauseConnectFailed     = "connect_failed"
+	// CauseConnector: a sandbox's own connector didn't answer, so no
+	// address was tried.
+	CauseConnector = "connector_unavailable"
 	// CauseTimeout is older and also ends an exchange that went quiet.
 	CauseTimeout = "timeout"
 )
@@ -18,6 +21,7 @@ var redeemAdvice = map[string]string{
 	CauseConnectionRefused: "nothing is listening at that address and port; check both, and turn on pairing on the other machine",
 	CauseNoRoute:           "this machine can't reach that network; check the address and your network or VPN",
 	CauseConnectFailed:     "no connection to that address; check the address and port, and that the other machine is on",
+	CauseConnector:         "this sandbox's connector doesn't answer, so the address wasn't tried; run pairtask pairing status on the host",
 	CauseTimeout:           "no answer in time; check the address and port, and that the other machine is on",
 }
 

@@ -30,6 +30,9 @@ func TestPairingCauseFixedRefusalAndWrappedTimeout(t *testing.T) {
 		{dialError{&net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ENETUNREACH)}}, "no_route"},
 		{dialError{&net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.EHOSTUNREACH)}}, "connect_failed"},
 		{dialError{egress.ErrDialFailed}, "connect_failed"},
+		{dialError{egress.ErrUnavailable}, "connector_unavailable"},
+		{dialError{errors.Join(egress.ErrProtocol, syscall.ECONNRESET)}, "connector_unavailable"},
+		{dialError{errors.Join(egress.ErrUnavailable, context.DeadlineExceeded)}, "timeout"},
 		{dialError{errors.New("private provider detail")}, "connect_failed"},
 		{syscall.ECONNREFUSED, "other"}, // not from a redemption's own call
 	} {

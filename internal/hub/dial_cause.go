@@ -26,6 +26,7 @@ var dialCauses = []struct {
 	{protocol.CauseTimeout, func(err error) bool { var n net.Error; return errors.As(err, &n) && n.Timeout() }},
 	{protocol.CauseAddressNotFound, func(err error) bool { var d *net.DNSError; return errors.As(err, &d) && d.IsNotFound }},
 	{protocol.CauseAddressRefused, isAny(egress.ErrRefused)},
+	{protocol.CauseConnector, isAny(egress.ErrUnavailable, egress.ErrProtocol)},
 	{protocol.CauseConnectionRefused, isAny(syscall.ECONNREFUSED)},
 	{protocol.CauseNoRoute, isAny(syscall.ENETUNREACH, syscall.ENETDOWN)}, // not EHOSTUNREACH: that is a machine that is off
 }

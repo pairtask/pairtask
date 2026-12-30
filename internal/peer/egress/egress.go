@@ -51,6 +51,10 @@ var (
 	ErrRefused = errors.New("egress: destination refused")
 	// ErrDialFailed: the forwarder could not connect to the destination.
 	ErrDialFailed = errors.New("egress: dial failed")
+	// ErrUnavailable: the forwarder itself can't be reached, so nothing was
+	// asked of it. The socket's own error isn't wrapped: a refused socket
+	// must not read as a destination that refused.
+	ErrUnavailable = errors.New("egress: forwarder unavailable")
 	// ErrProtocol: a malformed request or reply.
 	ErrProtocol = errors.New("egress: protocol error")
 )
@@ -243,7 +247,7 @@ func Dial(ctx context.Context, socketPath, destination string) (net.Conn, error)
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", socketPath)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(ErrUnavailable, ctx.Err())
 	}
 	// Cancelling ctx closes a connection still waiting for its status.
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
