@@ -1,12 +1,13 @@
 """One failed answer doesn't end a download (#808); anything lasting does."""
 
 import contextlib
+from http.client import HTTPResponse
 import io
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -45,6 +46,46 @@ class DownloadRetryTests(unittest.TestCase):
                 fetch(URL, self.target)
             finally:
                 self.pauses = [call.args[0] for call in slept.call_args_list]
+
+    @staticmethod
+    def response(data):
+        # Exercise the actual fixed-length and chunked readers without a socket.
+        source = Mock()
+        source.makefile.return_value = io.BytesIO(b"HTTP/1.1 200 OK\r\n" + data)
+        response = HTTPResponse(source)
+        response.begin()
+        return response
+
+    def test_interrupted_response_restarts_from_the_beginning(self):
+        for body in (b"Content-Length: 9\r\n\r\npart",
+                     b"Transfer-Encoding: chunked\r\n\r\n4\r\npart\r\n5\r\nab"):
+            for fetch in (sandbox_artifacts.fetch, sandbox_base_image.fetch):
+                with self.subTest(body=body, fetch=fetch.__module__):
+                    self.target.unlink(missing_ok=True)
+                    self.fetch([self.response(body), self.response(b"Content-Length: 5\r\n\r\nwhole")], fetch)
+                    self.assertEqual(self.pauses, [2])
+                    self.assertEqual(self.target.read_bytes(), b"whole")
+                    self.target.unlink()
+
+    def test_incomplete_after_last_retry_leaves_no_partial_file(self):
+        for body in (b"Content-Length: 9\r\n\r\npart",
+                     b"Transfer-Encoding: chunked\r\n\r\n4\r\npart\r\n5\r\nab"):
+            with self.subTest(body=body):
+                self.target.unlink(missing_ok=True)
+                with self.assertRaises(ConnectionError):
+                    self.fetch([self.response(body) for _ in range(4)])
+                self.assertEqual(self.pauses, [2, 10, 30])
+                self.assertFalse(self.target.exists())
+
+    def test_unknown_length_or_complete_response_needs_no_retry(self):
+        for body, expected in ((b"\r\nwhole", b"whole"),
+                               (b"Content-Length: 0\r\n\r\n", b""),
+                               (b"Transfer-Encoding: chunked\r\n\r\n5\r\nwhole\r\n0\r\n\r\n", b"whole")):
+            with self.subTest(body=body):
+                self.fetch([self.response(body)])
+                self.assertEqual(self.pauses, [])
+                self.assertEqual(self.target.read_bytes(), expected)
+                self.target.unlink()
 
     def test_a_passing_failure_is_tried_again(self):
         for problem in (answer(502), answer(503), ConnectionResetError("reset"),
