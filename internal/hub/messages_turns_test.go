@@ -311,7 +311,8 @@ func TestAnOutdatedLookupChangesNothingForTheNewerNotice(t *testing.T) {
 	l := newLookups(t)
 	old := l.h.beginLookup(store.NoticeDue{Contact: "peer", Gen: 1})
 	newer := l.h.beginLookup(store.NoticeDue{Contact: "peer", Gen: 2})
-	messageSyncEqual(t, newer != nil, true) // it doesn't wait for the old one
+	messageSyncEqual(t, newer != nil, true)                                                     // it doesn't wait for the old one
+	messageSyncEqual(t, l.h.beginLookup(store.NoticeDue{Contact: "peer", Gen: 1}) == nil, true) // nor gives way to it
 	messageSyncEqual(t, l.h.endLookup("peer", old, errNoAnswer), false)
 	messageSyncEqual(t, len(l.waits), 0)
 	messageSyncEqual(t, l.h.endLookup("peer", newer, errNoAnswer), true)

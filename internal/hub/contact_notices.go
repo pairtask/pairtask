@@ -164,18 +164,20 @@ type routeLookup struct {
 }
 
 // beginLookup takes the lookup of n's route, nil when it is taken: a pass
-// that something else asked for leaves it alone. A newer notice starts afresh.
+// that something else asked for leaves it alone. A newer notice starts afresh;
+// an older one, read before the change that made the newer, is outdated. A
+// contact's generation only rises, also when it pairs again.
 func (h *Hub) beginLookup(n store.NoticeDue) *routeLookup {
 	w := &h.msgs
 	w.init()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	l := w.lookups[n.Contact]
-	if l == nil || l.gen != n.Gen {
+	if l == nil || l.gen < n.Gen {
 		l = &routeLookup{gen: n.Gen}
 		w.lookups[n.Contact] = l
 	}
-	if l.taken {
+	if l.taken || l.gen > n.Gen {
 		return nil
 	}
 	l.taken = true
