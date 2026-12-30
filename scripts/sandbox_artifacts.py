@@ -9,7 +9,7 @@ import shutil
 import urllib.error
 import zipfile
 
-from sandbox_https import urlopen
+from sandbox_https import download
 from sandbox_versions import fingerprint
 
 
@@ -62,8 +62,7 @@ def release_assets(directory, manifest):
 
 
 def fetch(url, destination):
-    with urlopen(url, timeout=120) as response, destination.open("xb") as output:
-        shutil.copyfileobj(response, output, length=1024 * 1024)
+    download(url, destination)
 
 
 def from_zip(archive, name, destination):
