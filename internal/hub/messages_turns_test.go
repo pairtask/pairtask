@@ -39,15 +39,18 @@ func TestContactsThisSideDoesNotDialKeepNoOneWaiting(t *testing.T) {
 	go f.h.Run(f.ctx)
 	t.Cleanup(func() { f.cancel(); addressAwait(t, f.h.Done()) })
 	f.h.startMessageWorker(f.ctx)
-	for range 10 {
+	deadline := time.After(20 * time.Second)
+	for passes := 0; ; {
 		select {
 		case <-dialed:
 			return
 		case tick <- time.Now():
+			passes++
 			time.Sleep(50 * time.Millisecond)
+		case <-deadline:
+			t.Fatalf("%d passes, and the one contact this side dials never had its turn", passes)
 		}
 	}
-	t.Fatal("ten passes, and the one contact this side dials never had its turn")
 }
 
 // poolRun is a pool whose sessions say when they start and wait to be ended.

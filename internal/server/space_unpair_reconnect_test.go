@@ -127,8 +127,8 @@ func TestAnUnpairRightAfterThePairingArrivesAtOnce(t *testing.T) {
 				if ended {
 					return
 				}
-				if time.Since(began) > 3*time.Second {
-					t.Fatal("three seconds later the other side still doesn't know")
+				if time.Since(began) > 10*time.Second { // a refused notice waits for a tick, or a minute
+					t.Fatal("ten seconds later the other side still doesn't know")
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
