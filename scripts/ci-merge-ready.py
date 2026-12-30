@@ -27,17 +27,32 @@ def needed(want):
     return {job for job, wanted in jobs.items() if wanted}
 
 
+def wanted(classify):
+    """The classifier's flags, or None when any is missing or unknown."""
+    outputs = classify.get("outputs", {})
+    if classify.get("result") != "success":
+        return None
+    if any(outputs.get(flag) not in TOKENS for flag in FLAGS):
+        return None
+    return {flag: outputs[flag] == "true" for flag in FLAGS}
+
+
+def unproven(want):
+    """What keeps the images from being proven, whatever the jobs say."""
+    if not want["images"]:
+        return ""
+    if not want["proofs"]:
+        return "the heavy proofs haven't run for this commit: add the label ci:ready once it is ready to be merged"
+    return "" if want["go"] else "the images were proven without the Go tests of the same commit"
+
+
 def problems(needs):
     """Why the commit may not be merged yet, in plain words; none if it may."""
-    classify = needs.get("classify", {})
-    outputs = classify.get("outputs", {})
-    if classify.get("result") != "success" or any(outputs.get(flag) not in TOKENS for flag in FLAGS):
+    want = wanted(needs.get("classify", {}))
+    if want is None:
         return ["the change couldn't be classified"]
-    want = {flag: outputs[flag] == "true" for flag in FLAGS}
-    if want["images"] and not want["proofs"]:
-        return ["the heavy proofs haven't run for this commit: add the label ci:ready once it is ready to be merged"]
-    if want["images"] and not want["go"]:
-        return ["the images were proven without the Go tests of the same commit"]
+    if unproven(want):
+        return [unproven(want)]
     required = needed(want)
     return [line for line in (verdict(job, job in required, needs) for job in JOBS) if line]
 

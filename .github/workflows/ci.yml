@@ -402,9 +402,8 @@ jobs:
     # A failed classify job stops this job, so no image proof turns green.
     # A successful classify with a missing or unexpected output builds: only
     # an explicit images=false skips the steps.
-    # The build doesn't repeat the Go tests (--host-tested): on a pull request
-    # it runs beside them, and merge-ready asks for both. A push builds only
-    # after base-mirror, which waits for them.
+    # The build doesn't repeat the Go tests (--host-tested), it runs beside
+    # them: merge-ready, bundle-publish and release ask for both.
     needs: [base-mirror, classify, release-number]
     if: >-
       !cancelled() && needs.classify.result == 'success' &&
@@ -597,7 +596,10 @@ jobs:
   base-mirror:
     # Every published workspace must have its base images retained, whatever upstream prunes.
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/workspace-v') || startsWith(github.ref, 'refs/tags/v'))
-    needs: [checks, go-arm64]
+    # It copies the pinned upstream images, whatever this commit's tests say.
+    # Waiting for them would hold the image jobs back everywhere, as GitHub
+    # settles even a skipped job only after everything it needs.
+    needs: [classify]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -620,7 +622,7 @@ jobs:
     if: >-
       github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/workspace-v') || startsWith(github.ref, 'refs/tags/v')) &&
       needs.classify.outputs.images == 'true'
-    needs: [classify, images]
+    needs: [classify, checks, go-arm64, images]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:

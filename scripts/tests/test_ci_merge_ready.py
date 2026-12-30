@@ -123,12 +123,17 @@ class HostTestedTest(unittest.TestCase):
         versions = set(re.findall(r"go-version: '([^']+)'", WORKFLOW))
         self.assertEqual(versions, {lock["artifacts"]["go"]["version"]})
 
-    def test_a_push_builds_only_after_the_go_jobs(self):
-        mirror = WORKFLOW[WORKFLOW.index("\n  base-mirror:"):WORKFLOW.index("\n  bundle-publish:")]
-        self.assertIn("needs: [checks, go-arm64]", mirror)
-        images = WORKFLOW[WORKFLOW.index("\n  images:"):WORKFLOW.index("\n  go-arm64-tests:")]
-        self.assertIn("needs: [base-mirror, classify, release-number]", images)
-        self.assertIn("github.event_name != 'push' && needs.base-mirror.result == 'skipped'", images)
+    def test_nothing_is_published_before_the_go_jobs_passed(self):
+        for job, until in (("bundle-publish", "release"), ("release", "merge-ready")):
+            section = WORKFLOW[WORKFLOW.index("\n  {}:".format(job)):WORKFLOW.index("\n  {}:".format(until))]
+            needs = re.search(r"    needs: \[(.*)\]", section).group(1).split(", ")
+            self.assertTrue({"checks", "go-arm64", "images"} <= set(needs), job)
+
+    def test_the_images_wait_for_no_test_job(self):
+        for job, until, waits in (("base-mirror", "bundle-publish", ["classify"]),
+                                  ("images", "go-arm64-tests", ["base-mirror", "classify", "release-number"])):
+            section = WORKFLOW[WORKFLOW.index("\n  {}:".format(job)):WORKFLOW.index("\n  {}:".format(until))]
+            self.assertEqual(re.search(r"    needs: \[(.*)\]", section).group(1).split(", "), waits)
 
     def test_another_commit_or_go_keeps_the_tests_in_the_image(self):
         self.assertIn('if [[ -z "$COLLAB_REF$GO_VERSION" && "$GO_JOBS" == true ]]; then args+=(--host-tested); fi', WORKFLOW)
