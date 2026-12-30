@@ -127,8 +127,42 @@ func (h *Hub) noticeContact(ctx context.Context, contact string) (peer.Contact, 
 	if c.Destination != "" {
 		return c, []string{c.Destination}, true
 	}
-	routes := h.spaceRoutes(ctx, contact)
+	routes, err := h.spaceRoutes(ctx, contact)
+	if len(routes) == 0 && err != nil {
+		h.lookAgainSoon(contact)
+		return c, nil, false
+	}
+	h.msgs.lookedUp(contact)
 	return c, routes, len(routes) > 0
+}
+
+// lookupWaits are the pauses before a failed lookup of a contact's route is
+// repeated (#804). After the last one its notice is left to the ticks.
+var lookupWaits = []time.Duration{time.Second, 3 * time.Second, 9 * time.Second}
+
+// lookAgainSoon asks for a notice pass after the next pause, if one is left
+// since the last lookup that got an answer.
+func (h *Hub) lookAgainSoon(contact string) {
+	if failed := h.msgs.lookupFailed(contact); failed <= len(lookupWaits) {
+		h.authority.after(lookupWaits[failed-1], h.noticesDue)
+	}
+}
+
+// lookupFailed counts a failed lookup of contact's route, and is how many
+// have failed in a row.
+func (w *messageWiring) lookupFailed(contact string) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.lookups[contact]++
+	return w.lookups[contact]
+}
+
+// lookedUp: a lookup of contact's route got an answer, be it that there is
+// none.
+func (w *messageWiring) lookedUp(contact string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.lookups, contact)
 }
 
 // controlDial runs one dialled control session with c at the first of

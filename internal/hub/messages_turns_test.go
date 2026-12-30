@@ -265,3 +265,23 @@ func TestADroppedCallsPlaceLapsesWithItsMinute(t *testing.T) {
 	messageSyncEqual(t, h.takeControl(contact), true) // the next minute begins with a call of its own
 	messageSyncEqual(t, h.takeHanded(contact), false)
 }
+
+func TestAFailedRouteLookupIsRepeatedAFewTimes(t *testing.T) {
+	h := newAddressFixture(t).h
+	var waits []time.Duration
+	h.SetSpaceTiming(SpaceTiming{Now: time.Now, After: func(d time.Duration, _ func()) func() bool {
+		waits = append(waits, d)
+		return func() bool { return true }
+	}})
+	fail := func(times int) []time.Duration {
+		waits = nil
+		for range times {
+			h.lookAgainSoon("peer")
+		}
+		return waits
+	}
+	messageSyncEqual(t, fmt.Sprint(fail(5)), fmt.Sprint(lookupWaits))
+	messageSyncEqual(t, len(fail(1)), 0) // left to the ticks
+	h.msgs.lookedUp("peer")
+	messageSyncEqual(t, fmt.Sprint(fail(1)), fmt.Sprint(lookupWaits[:1]))
+}

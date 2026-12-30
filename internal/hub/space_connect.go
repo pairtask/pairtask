@@ -378,40 +378,41 @@ func (h *Hub) grantedKey(spaceID, self, peerLeaf string) (ed25519.PublicKey, boo
 
 // spaceRoutes are where the spaces this side shares with peer say peer is
 // now, each space's in its own order: published addresses, else the relays
-// it listens on. None when no space grants the two or knows a route.
-func (h *Hub) spaceRoutes(ctx context.Context, peerKey string) []string {
+// it listens on. None when no space grants the two or knows a route; err
+// when a space couldn't say, so asking again soon may help.
+func (h *Hub) spaceRoutes(ctx context.Context, peerKey string) (routes []string, err error) {
 	ep, err := h.PairingEndpoint()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	pins, err := h.store.SpacePins(ctx)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	self := ep.Identity.Fingerprint()
-	var routes []string
 	for _, pin := range pins {
-		routes = append(routes, h.routesIn(ctx, pin, self, peerKey)...)
+		in, failed := h.routesIn(ctx, pin, self, peerKey)
+		routes, err = append(routes, in...), errors.Join(err, failed)
 	}
-	return routes
+	return routes, err
 }
 
 // routesIn are peer's destinations in pin's space, when that space grants
-// self and peer.
-func (h *Hub) routesIn(ctx context.Context, pin space.Pin, self, peerKey string) []string {
+// self and peer. A space that knows none is no error.
+func (h *Hub) routesIn(ctx context.Context, pin space.Pin, self, peerKey string) ([]string, error) {
 	key, ok := h.grantedKey(pin.Space, self, peerKey)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	dir, err := h.mapDirectory(pin.Base)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	dests, err := spaceDestinations(ctx, dir, pin, key)
-	if err != nil {
-		return nil
+	if errors.Is(err, errUndialable) {
+		return nil, nil
 	}
-	return dests
+	return dests, err
 }
 
 // addressOf is node's address record in space, from its Pairbook.
