@@ -24,6 +24,7 @@ import (
 const fixtureRelayID = "00001111222233334444555566667777"
 
 type relayOfferFixture struct {
+	declined chan struct{}
 	accepted chan *websocket.Conn
 	done     chan struct{}
 }
@@ -34,6 +35,7 @@ type spaceRelayFixture struct {
 	slots      map[string]*websocket.Conn
 	offers     map[string]*relayOfferFixture
 	initiators []string
+	declined   int
 }
 
 func newSpaceRelayFixture(t *testing.T) *spaceRelayFixture {
@@ -132,7 +134,26 @@ func (f *spaceRelayFixture) listen(ctx context.Context, conn *websocket.Conn, ke
 	if wsjson.Write(ctx, conn, map[string]string{"kind": "ready"}) != nil {
 		return
 	}
-	<-conn.CloseRead(ctx).Done()
+	for {
+		var c struct{ Kind, Splice string }
+		if wsjson.Read(ctx, conn, &c) != nil {
+			return
+		}
+		if c.Kind == "cancel" {
+			f.decline(c.Splice)
+		}
+	}
+}
+
+// decline ends the dial of an offer its target turned down, as the relay does.
+func (f *spaceRelayFixture) decline(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if p := f.offers[id]; p != nil {
+		f.declined++
+		close(p.declined)
+		delete(f.offers, id)
+	}
 }
 
 func (f *spaceRelayFixture) accept(ctx context.Context, conn *websocket.Conn, id string) {
@@ -155,7 +176,7 @@ func (f *spaceRelayFixture) splice(ctx context.Context, dial *websocket.Conn, fr
 	var nonce [16]byte
 	rand.Read(nonce[:])
 	id := hex.EncodeToString(nonce[:])
-	offer := &relayOfferFixture{accepted: make(chan *websocket.Conn), done: make(chan struct{})}
+	offer := &relayOfferFixture{accepted: make(chan *websocket.Conn), declined: make(chan struct{}), done: make(chan struct{})}
 	f.mu.Lock()
 	slot := f.slots[to]
 	f.offers[id] = offer
@@ -184,6 +205,8 @@ func (f *spaceRelayFixture) splice(ctx context.Context, dial *websocket.Conn, fr
 		dial.CloseNow()
 		accept.CloseNow()
 		<-done
+	case <-offer.declined:
+		dial.Close(4409, "declined")
 	case <-time.After(5 * time.Second):
 	case <-ctx.Done():
 	}

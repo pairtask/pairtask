@@ -28,6 +28,9 @@ const (
 	dialBackoffMin = 5 * time.Second
 	dialBackoffMax = 10 * time.Minute
 	dialBudget     = 30 * time.Second
+	// notOursWait is how long a target the other side dials is left alone:
+	// under reconcileEvery, so each tick asks again.
+	notOursWait = reconcileEvery / 2
 )
 
 // spaceReconciler runs the passes. A pass only retires and starts dials:
@@ -42,6 +45,7 @@ type spaceReconciler struct {
 	retry   map[string]dialWait // per target: when to dial again
 	dialing map[string]bool     // targets with a dial running
 	start   int                 // where the next pass starts in the targets, so all get a turn
+	full    bool                // a target found every dial slot taken since the last one ended
 }
 
 type dialWait struct {
@@ -289,15 +293,18 @@ func (r *spaceReconciler) maybeDial(ctx context.Context, h *Hub, d spaceDialer) 
 	go func() {
 		defer r.wg.Done()
 		dialCtx, cancel := context.WithTimeout(ctx, dialBudget)
-		var err error
+		err := errNotOurs
 		if h.dials(dialCtx, d.id, d.target, d.peer) { // the directory lookups run here, bounded, after the local checks
 			err = d.connect(dialCtx)
 		}
 		cancel()
-		if err != nil {
+		if err != nil && !errors.Is(err, errNotOurs) {
 			h.log.Info("space connect failed", "target", d.target, "err", err)
 		}
 		r.release(h, d.target, err)
+		if err == nil {
+			h.SyncMessages(d.target) // the new pair connects now, not at the message worker's next tick
+		}
 	}()
 }
 
@@ -305,29 +312,45 @@ func (r *spaceReconciler) maybeDial(ctx context.Context, h *Hub, d spaceDialer) 
 func (r *spaceReconciler) claim(h *Hub, target string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.dialing[target] || len(r.dialing) >= maxDials {
+	if w, waiting := r.retry[target]; waiting && h.authority.now().Before(w.next) {
 		return false
 	}
-	if w, waiting := r.retry[target]; waiting && h.authority.now().Before(w.next) {
+	if r.dialing[target] {
+		return false
+	}
+	if len(r.dialing) >= maxDials {
+		r.full = true
 		return false
 	}
 	r.dialing[target] = true
 	return true
 }
 
+// errNotOurs: the other side of the pair is the one that dials.
+var errNotOurs = errors.New("hub: the other workspace dials")
+
 // release ends target's dial: a failure doubles its wait, within bounds,
 // and asks for a pass when the wait ends, so the retry doesn't sit until
-// the next tick or change (#507).
+// the next tick or change (#507). One that found no free slot is dialed
+// now, not at the next tick (#797).
 func (r *spaceReconciler) release(h *Hub, target string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.dialing, target)
+	if r.full {
+		r.full = false
+		r.poke()
+	}
 	w := r.retry[target]
 	if w.stop != nil {
 		w.stop()
 	}
-	if err == nil {
+	switch {
+	case err == nil:
 		delete(r.retry, target)
+		return
+	case errors.Is(err, errNotOurs):
+		r.retry[target] = dialWait{next: h.authority.now().Add(notOursWait)}
 		return
 	}
 	w.wait = min(max(2*w.wait, dialBackoffMin), dialBackoffMax)

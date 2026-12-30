@@ -26,7 +26,7 @@ const (
 	relayPassEvery  = 30 * time.Second
 	relayReachValid = 30 * time.Minute // a RelayReach record's validity; renewed at half
 	replacedBackoff = 10 * time.Minute // after another registration took this slot
-	maxRelayAccepts = 8                // accepts in flight on one slot
+	maxRelayAccepts = 8                // connections one slot opens at once
 )
 
 var errNoRelays = errors.New("this Pairbook serves no relays")
@@ -306,20 +306,20 @@ func (s relaySlots) reachPublished(spaceID string, slot *relaySlot, err error) {
 	slot.reachAt = time.Now()
 }
 
-// accept takes the slot's offers, a bounded number at a time; one over
-// the bound is declined, and the dialer tries again later.
+// accept takes the slot's offers and opens a bounded number at a time; one
+// over the bound is declined, and the dialer tries again later. An open
+// connection counts no more (#797): serve has its own bounds for each step,
+// and a message link may stay for an hour.
 func (s relaySlots) accept(ctx context.Context, l *space.RelayListener) {
-	inFlight := make(chan struct{}, maxRelayAccepts)
+	opening := make(chan struct{}, maxRelayAccepts)
 	for offer := range l.Offers() {
-		select {
-		case inFlight <- struct{}{}:
-		default:
+		if !take(opening) {
 			_ = l.Decline(ctx, offer)
 			continue
 		}
 		go func() {
-			defer func() { <-inFlight }()
 			conn, err := l.Accept(ctx, offer)
+			<-opening
 			if err != nil {
 				return
 			}
