@@ -19,9 +19,9 @@ go mod download
 go mod verify
 # Each go test gets 1800s here, and tests keep their own deadlines, so a
 # hang still fails within the budget; the images job allows 60 minutes for
-# all of it. On slow ARM runners internal/server and internal/store can
-# each reach 1800s. Run their tests in smaller groups, each exactly once,
-# with at most four concurrent go test processes (go-test-groups.py).
+# all of it. On slow runners internal/server, internal/store and
+# internal/hub can each reach 1800s. Run their tests in smaller groups,
+# each exactly once, with at most four concurrent go test processes (go-test-groups.py).
 python3 infra/image/go-test-groups.py
 # Internal programs live off PATH in /usr/local/lib/pairtask; the CLI is `pairtask` (and `pk`).
 install -d -m 0755 /usr/local/lib/pairtask

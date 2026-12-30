@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Run the image's Go suite with internal/server and internal/store split.
+"""Run the image's Go suite with its three longest packages split.
 
-Both packages can reach 1800 s on slow ARM runners. Smaller groups share
+internal/server, internal/store and internal/hub can each reach 1800 s on
+slow runners (#800). Smaller groups share
 the four process slots previously used by three server groups and the rest.
 
 - Every top-level test `go test -list` names runs in exactly one group; the
   run stops before testing if the groups' union isn't that list or a name
   repeats. Benchmarks don't run here, as before.
 - The server uses server-test-weights.json, with the median for a new test.
-  Store tests are distributed by count. Weights only affect the balance.
+  Store and hub tests are distributed by count. Weights only affect the balance.
 - Each `go test` keeps -timeout=1800s, as before, and tests keep their own
   deadlines. Every process is waited for; the step fails if any failed.
 """
@@ -24,10 +25,12 @@ from pathlib import Path
 
 SERVER = "github.com/pairtask/pairtask/internal/server"
 STORE = "github.com/pairtask/pairtask/internal/store"
+HUB = "github.com/pairtask/pairtask/internal/hub"
 TIMEOUT = "-timeout=1800s"
 PROCESSES = 4
 SERVER_GROUPS = int(os.environ.get("PAIRTASK_SERVER_TEST_GROUPS", "6"))
 STORE_GROUPS = 3
+HUB_GROUPS = 3
 WEIGHTS = Path(__file__).with_name("server-test-weights.json")
 RUNNABLE = ("Test", "Fuzz", "Example")  # what go test runs without -bench
 
@@ -80,15 +83,16 @@ def split_package(package: str, count: int, weights: dict[str, float]) -> dict[s
 
 
 def plan(packages: list[str]) -> dict[str, list[str]]:
-    """Validate both splits before starting any suite."""
-    for package in (SERVER, STORE):
+    """Validate every split before starting any suite."""
+    weights = json.loads(WEIGHTS.read_text()) if WEIGHTS.exists() else {}
+    split = {SERVER: (SERVER_GROUPS, weights), STORE: (STORE_GROUPS, {}), HUB: (HUB_GROUPS, {})}
+    for package in split:
         if package not in packages:
             sys.exit(f"go-test-groups: {package} not found")
-    rest = [p for p in packages if p not in (SERVER, STORE)]
+    rest = [p for p in packages if p not in split]
     commands = {"other packages": ["go", "test", TIMEOUT, *rest]} if rest else {}
-    weights = json.loads(WEIGHTS.read_text()) if WEIGHTS.exists() else {}
-    commands.update(split_package(SERVER, SERVER_GROUPS, weights))
-    commands.update(split_package(STORE, STORE_GROUPS, {}))
+    for package, (groups, by) in split.items():
+        commands.update(split_package(package, groups, by))
     return commands
 
 

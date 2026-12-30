@@ -1,5 +1,5 @@
-"""The image build's grouped Go suite: each server and store test in exactly
-one group, bounded parallelism, and a failing group fails the step
+"""The image build's grouped Go suite: each server, store and hub test in
+exactly one group, bounded parallelism, and a failing group fails the step
 only after every process was reaped."""
 
 import importlib.util
@@ -21,16 +21,18 @@ SPEC.loader.exec_module(groups)
 class ImagePlanTest(unittest.TestCase):
     server = "github.com/pairtask/pairtask/internal/server"
     store = "github.com/pairtask/pairtask/internal/store"
+    hub = "github.com/pairtask/pairtask/internal/hub"
     other = "github.com/pairtask/pairtask/internal/peer"
 
     @mock.patch.object(groups, "SERVER_GROUPS", 3)
-    def test_only_the_two_large_packages_are_split_and_all_tests_run_once(self):
+    def test_only_the_three_large_packages_are_split_and_all_tests_run_once(self):
         names = {
             self.server: ["TestSame", "TestA", "TestA2", "FuzzSeed", "ExampleUse", "TestÉquipe"],
             self.store: ["TestSame", "TestB", "TestB2", "TestLong", "TestNew", "TestZ"],
+            self.hub: ["TestSame", "TestC", "TestC2", "TestRound", "TestWait"],
         }
         with mock.patch.object(groups, "listed", side_effect=names.__getitem__):
-            tasks = groups.plan([self.server, self.other, self.store])
+            tasks = groups.plan([self.server, self.other, self.hub, self.store])
         self.assertEqual(tasks["other packages"], ["go", "test", "-timeout=1800s", self.other])
         for pkg, wanted in names.items():
             commands = [cmd for cmd in tasks.values() if cmd[-1] == pkg]
@@ -43,21 +45,23 @@ class ImagePlanTest(unittest.TestCase):
             self.assertCountEqual(actual, wanted)
 
     @mock.patch.object(groups, "SERVER_GROUPS", 1)
-    def test_server_override_does_not_disable_store_groups_or_run_the_root(self):
+    def test_server_override_does_not_disable_other_groups_or_run_the_root(self):
         names = ["TestOne", "TestTwo", "TestThree"]
         with mock.patch.object(groups, "listed", return_value=names):
-            tasks = groups.plan([self.server, self.store])
+            tasks = groups.plan([self.server, self.store, self.hub])
         self.assertNotIn("other packages", tasks)
         self.assertEqual(sum(cmd[-1] == self.server for cmd in tasks.values()), 1)
         self.assertEqual(sum(cmd[-1] == self.store for cmd in tasks.values()), 3)
+        self.assertEqual(sum(cmd[-1] == self.hub for cmd in tasks.values()), 3)
 
     def test_missing_package_and_invalid_split_stop_before_launch(self):
-        with self.assertRaises(SystemExit):
-            groups.plan([self.server, self.other])
+        for present in ([self.server, self.hub], [self.server, self.store]):
+            with self.assertRaises(SystemExit):
+                groups.plan([*present, self.other])
         listing = mock.patch.object(groups, "listed", return_value=["TestA", "TestB"])
         missing = mock.patch.object(groups, "balanced", return_value=[["TestA"]])
         with listing, missing, self.assertRaises(SystemExit):
-            groups.plan([self.server, self.store, self.other])
+            groups.plan([self.server, self.store, self.hub, self.other])
 
 
 class BalanceTest(unittest.TestCase):
