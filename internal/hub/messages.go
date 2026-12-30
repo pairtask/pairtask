@@ -213,23 +213,6 @@ func (h *Hub) claimContact(contact string) (end func(moved bool), ok bool) {
 	}, true
 }
 
-// claimForNotice is claimContact for a notice. One that finds the contact
-// busy is owed, and tried again when the session that runs has ended.
-func (h *Hub) claimForNotice(contact string) (end func(moved bool), ok bool) {
-	w := &h.msgs
-	w.init()
-	w.mu.Lock()
-	w.owedNotice[contact] = true // before looking, so no end falls in between
-	w.mu.Unlock()
-	end, ok = h.claimContact(contact)
-	if ok {
-		w.mu.Lock()
-		delete(w.owedNotice, contact)
-		w.mu.Unlock()
-	}
-	return end, ok
-}
-
 // SyncMessages asks for a session with contact soon: after a message is
 // queued, on the operator's request, or at start. Safe from any goroutine;
 // it never blocks.

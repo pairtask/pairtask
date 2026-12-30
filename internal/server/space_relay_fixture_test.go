@@ -192,22 +192,28 @@ func (f *spaceRelayFixture) splice(ctx context.Context, dial *websocket.Conn, fr
 	}
 	select {
 	case accept := <-offer.accepted:
-		ready := map[string]string{"kind": "ready"}
-		if wsjson.Write(ctx, dial, ready) != nil || wsjson.Write(ctx, accept, ready) != nil {
-			return
-		}
-		a := websocket.NetConn(ctx, dial, websocket.MessageBinary)
-		b := websocket.NetConn(ctx, accept, websocket.MessageBinary)
-		done := make(chan struct{}, 1)
-		go func() { io.Copy(a, b); done <- struct{}{} }()
-		go func() { io.Copy(b, a); done <- struct{}{} }()
-		<-done
-		dial.CloseNow()
-		accept.CloseNow()
-		<-done
+		joinLegs(ctx, dial, accept)
 	case <-offer.declined:
 		dial.Close(4409, "declined")
 	case <-time.After(5 * time.Second):
 	case <-ctx.Done():
 	}
+}
+
+// joinLegs tells both legs they are connected and copies between them until
+// one ends.
+func joinLegs(ctx context.Context, dial, accept *websocket.Conn) {
+	ready := map[string]string{"kind": "ready"}
+	if wsjson.Write(ctx, dial, ready) != nil || wsjson.Write(ctx, accept, ready) != nil {
+		return
+	}
+	a := websocket.NetConn(ctx, dial, websocket.MessageBinary)
+	b := websocket.NetConn(ctx, accept, websocket.MessageBinary)
+	done := make(chan struct{}, 1)
+	go func() { io.Copy(a, b); done <- struct{}{} }()
+	go func() { io.Copy(b, a); done <- struct{}{} }()
+	<-done
+	dial.CloseNow()
+	accept.CloseNow()
+	<-done
 }

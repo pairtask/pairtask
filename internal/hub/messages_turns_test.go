@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pairtask/pairtask/internal/store"
 )
 
 // One contact this side dials comes after several it doesn't dial, in the
@@ -207,13 +209,13 @@ func TestANoticeGoesOutWhenTheRunningSessionEnds(t *testing.T) {
 	}
 	end, _ := h.claimContact("peer")
 	due() // whatever start-up asked for
-	if _, free := h.claimForNotice("peer"); free {
+	if _, free := h.claimForNotice(store.NoticeDue{Contact: "peer"}); free {
 		t.Fatal("a busy contact took a notice")
 	}
 	messageSyncEqual(t, due(), false)
 	end(false)
 	messageSyncEqual(t, due(), true)
-	end, free := h.claimForNotice("peer")
+	end, free := h.claimForNotice(store.NoticeDue{Contact: "peer"})
 	messageSyncEqual(t, free, true)
 	end(false)
 	messageSyncEqual(t, due(), false) // it had its turn

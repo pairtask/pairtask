@@ -68,12 +68,29 @@ func (h *Hub) deliverNotice(ctx context.Context, n store.NoticeDue) {
 	if !ok {
 		return // it stays pending: the peer learns when it next connects
 	}
-	end, free := h.claimForNotice(n.Contact)
+	end, free := h.claimForNotice(n)
 	if !free {
 		return
 	}
 	defer end(false)
 	h.controlDial(ctx, c, routes, n.Gen)
+}
+
+// claimForNotice claims n's contact. One that is busy is owed the notice,
+// which is tried again when the session that runs has ended (#799).
+func (h *Hub) claimForNotice(n store.NoticeDue) (end func(moved bool), ok bool) {
+	w := &h.msgs
+	w.init()
+	w.mu.Lock()
+	w.owedNotice[n.Contact] = true // before looking, so no end falls in between
+	w.mu.Unlock()
+	end, ok = h.claimContact(n.Contact)
+	if ok {
+		w.mu.Lock()
+		delete(w.owedNotice, n.Contact)
+		w.mu.Unlock()
+	}
+	return end, ok
 }
 
 // noticeContact is the contact when this side can dial it, and where: its
