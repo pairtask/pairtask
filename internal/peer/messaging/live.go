@@ -454,7 +454,33 @@ type linkFrames struct {
 
 func (f linkFrames) Send(p []byte) error {
 	f.l.sent.Add(int64(len(p) + 4))
-	return f.l.Open(f.ctx).Send(p)
+	if err := f.l.Open(f.ctx).Send(p); err != nil {
+		return f.readersError(err)
+	}
+	return nil
+}
+
+// endGrace is how long a failed write waits for the reader's error.
+const endGrace = 250 * time.Millisecond
+
+// readersError adds the reader's error to a failed write's. A connection
+// that ends fails both, in either order, and only the reader learns why: the
+// close frame carries the reason (#793).
+func (f linkFrames) readersError(err error) error {
+	late := time.NewTimer(endGrace)
+	defer late.Stop()
+	for {
+		select {
+		case r := <-f.l.in:
+			if r.err != nil {
+				return errors.Join(r.err, err)
+			}
+		case <-late.C:
+			return err
+		case <-f.ctx.Done():
+			return err
+		}
+	}
 }
 
 func (f linkFrames) Recv() ([]byte, error) {
