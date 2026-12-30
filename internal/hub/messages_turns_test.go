@@ -192,3 +192,29 @@ func TestARequestPostedByThenGoesBeforeADueSession(t *testing.T) {
 	r.endOne(t)
 	messageSyncEqual(t, r.take(t, 1)[0], "y")
 }
+
+// A notice that finds its contact busy is asked for again once the session
+// ends (#799), and only then.
+func TestANoticeGoesOutWhenTheRunningSessionEnds(t *testing.T) {
+	h := newTestHub(t)
+	due := func() bool {
+		select {
+		case <-h.msgs.notices:
+			return true
+		default:
+			return false
+		}
+	}
+	end, _ := h.claimContact("peer")
+	due() // whatever start-up asked for
+	if _, free := h.claimForNotice("peer"); free {
+		t.Fatal("a busy contact took a notice")
+	}
+	messageSyncEqual(t, due(), false)
+	end(false)
+	messageSyncEqual(t, due(), true)
+	end, free := h.claimForNotice("peer")
+	messageSyncEqual(t, free, true)
+	end(false)
+	messageSyncEqual(t, due(), false) // it had its turn
+}

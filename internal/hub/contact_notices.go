@@ -68,7 +68,7 @@ func (h *Hub) deliverNotice(ctx context.Context, n store.NoticeDue) {
 	if !ok {
 		return // it stays pending: the peer learns when it next connects
 	}
-	end, free := h.claimContact(n.Contact)
+	end, free := h.claimForNotice(n.Contact)
 	if !free {
 		return
 	}
