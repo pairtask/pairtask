@@ -26,34 +26,34 @@
       }
     },
     "codex": {
-      "version": "0.170.0",
+      "version": "0.180.0",
       "kind": "archive",
       "url": "https://github.com/openai/codex/releases/download/rust-v{version}/codex-package-{arch}.tar.gz",
       "entry": "bin/codex",
       "architectures": {
         "aarch64": {
           "arch": "aarch64-unknown-linux-musl",
-          "sha256": "3f7e1ae38c4fe27322e082b855e8eec936d08fa538d62b71c07e2a53f34e8847"
+          "sha256": "bb96fb69894e0047233cb116a231cb14048c48245dd3a78cc4133925e5c580d8"
         },
         "x86_64": {
           "arch": "x86_64-unknown-linux-musl",
-          "sha256": "a77ff87be7ba809d715728270a78f5ce3527dc07529416d1ef8929b90b8475eb"
+          "sha256": "2cb8bcc392ab7d5a18e767bbd7350fbd88d499ada25d6ba7baaf33dc10b70cb2"
         }
       }
     },
     "claude": {
-      "version": "2.1.327",
+      "version": "2.1.358",
       "kind": "binary",
       "url": "https://downloads.claude.ai/claude-code-releases/{version}/{arch}/claude",
       "entry": "claude",
       "architectures": {
         "aarch64": {
           "arch": "linux-arm64",
-          "sha256": "acf0ef2f9da8d5ab08f193f007e19a06cbfb608b96a2f1f758d63a92a386cff8"
+          "sha256": "8e28298e689f84b8fbe66f09ecf9acade601a50383a2bf4631bb33dd1c21c401"
         },
         "x86_64": {
           "arch": "linux-x64",
-          "sha256": "343c744baa14bfd38286a7cb90871051f04379956da6c5b803a9e66019a76ac9"
+          "sha256": "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5"
         }
       }
     },

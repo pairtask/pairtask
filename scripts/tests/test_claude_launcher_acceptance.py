@@ -11,10 +11,10 @@ ALIASES = ROOT / "infra/image/pairtask-agent-aliases.sh"
 SESSION = ["--strict-mcp-config", "--mcp-config", "/etc/pairtask/claude-mcp.json",
            "--settings", "/etc/pairtask/claude-settings.json",
            "--dangerously-load-development-channels", "server:pairtask"]
-# Captured from Claude Code 2.1.327 --help; image proof must confirm its binary.
-SUBCOMMANDS = ("agents", "attach", "auth", "auto-mode", "doctor", "gateway", "import", "install",
-               "logs", "mcp", "plugin", "plugins", "purge", "respawn", "rm", "setup-token",
-               "stop", "kill", "ultrareview", "update", "upgrade")
+# Captured from Claude Code 2.1.358 --help. The image proof checks the binary.
+SUBCOMMANDS = ("accept-program", "agents", "attach", "auth", "auto-mode", "doctor", "gateway",
+               "import", "install", "logs", "mcp", "plugin", "plugins", "purge", "respawn", "rm",
+               "setup-token", "stop", "kill", "ultrareview", "update", "upgrade")
 
 
 def shell(command, uid=1001, interactive=True):
