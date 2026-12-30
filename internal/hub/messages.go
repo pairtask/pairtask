@@ -78,6 +78,7 @@ type MessageSync struct {
 type messageWiring struct {
 	mu      sync.Mutex
 	busy    map[string]bool
+	asked   map[string]bool // contacts a round was asked for since their last one began (#790)
 	syncs   map[string]*MessageSync
 	traffic map[string]time.Time
 	wake    chan string
@@ -103,7 +104,7 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 	}
 	if w.busy == nil {
 		w.busy, w.syncs, w.traffic = map[string]bool{}, map[string]*MessageSync{}, map[string]time.Time{}
-		w.wake, w.pending = make(chan string, 64), map[string]bool{}
+		w.wake, w.pending, w.asked = make(chan string, 64), map[string]bool{}, map[string]bool{}
 		w.lastControl, w.notices = map[string]time.Time{}, make(chan struct{}, 1)
 	}
 }
@@ -185,6 +186,7 @@ func (h *Hub) beginMessages(contact string) (end func(moved bool), ok bool) {
 		return nil, false
 	}
 	w.busy[contact] = true
+	delete(w.asked, contact) // this round reads whatever was asked for so far
 	return func(moved bool) {
 		w.mu.Lock()
 		delete(w.busy, contact)
@@ -202,11 +204,27 @@ func (h *Hub) beginMessages(contact string) (end func(moved bool), ok bool) {
 	}, true
 }
 
+// ask notes that contact needs another round than those begun so far.
+func (w *messageWiring) ask(contact string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.asked[contact] = true
+}
+
+// askedSince: a round was asked for since the last one with contact began.
+func (w *messageWiring) askedSince(contact string) bool {
+	w.init()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.asked[contact]
+}
+
 // SyncMessages asks for a session with contact soon: after a message is
 // queued, on the operator's request, or at start. Safe from any goroutine;
 // it never blocks.
 func (h *Hub) SyncMessages(contact string) {
 	h.msgs.init()
+	h.msgs.ask(contact) // before looking for a link: one that opens meanwhile finds it
 	if h.wakeLive(contact) {
 		return
 	}

@@ -53,6 +53,14 @@ type liveLink struct {
 	token    dialToken // a dialled link's: what its end records under
 }
 
+// poke hands the link a wake token, unless one is waiting already.
+func (l *liveLink) poke() {
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
+}
+
 func (l *liveLink) halt() { l.stopOnce.Do(func() { close(l.stop) }) }
 
 // halted: the link was told to stop (a pause, an unpair).
@@ -84,10 +92,22 @@ func (w *liveWiring) ready() {
 	}
 }
 
-// claimLive claims a link for contact. The dialing side never opens a
+// claimLive claims a link for contact. What was asked for since its first
+// round began, when there was no link to wake or only the one it replaces,
+// wakes it at once (#790): the look comes after the link can be found, so
+// SyncMessages meets one or the other.
+func (h *Hub) claimLive(contact string, serving bool) (*liveLink, bool) {
+	l, ok := h.registerLive(contact, serving)
+	if ok && h.msgs.askedSince(contact) {
+		l.poke()
+	}
+	return l, ok
+}
+
+// registerLive takes the link's slot. The dialing side never opens a
 // second; the dialed side replaces one still open, since only a dialer that
 // lost its link reconnects. Either side needs a free slot.
-func (h *Hub) claimLive(contact string, serving bool) (*liveLink, bool) {
+func (h *Hub) registerLive(contact string, serving bool) (*liveLink, bool) {
 	w := &h.live
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -143,10 +163,7 @@ func (h *Hub) wakeLive(contact string) bool {
 	if l == nil {
 		return false
 	}
-	select {
-	case l.wake <- struct{}{}:
-	default: // a token is waiting already
-	}
+	l.poke()
 	return true
 }
 
