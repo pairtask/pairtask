@@ -7,9 +7,12 @@ platform trust store when it has any authority, otherwise certifi's bundle,
 otherwise an error that names the fix.
 """
 
+import shutil
 import ssl
+import sys
+import time
 import urllib.request
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 NO_TRUST = "this Python trusts no certificate authority, so HTTPS downloads cannot be verified"
 FIX = ("on macOS with a python.org build, run \"/Applications/Python 3.X/Install Certificates.command\"; "
@@ -45,3 +48,38 @@ def urlopen(url, timeout, **kwargs):
             raise ValueError(f"certificate verification failed for {url}: {error.reason.verify_message}. "
                              f"If this Python trusts no certificate authority, {FIX}") from error
         raise
+
+
+DOWNLOAD_PAUSES = (2, 10, 30)  # seconds before each new attempt
+
+
+def passing(error):
+    """Whether asking again soon may help: the server is briefly unable to
+    answer, or the connection broke off."""
+    if isinstance(error, HTTPError):
+        return error.code in (500, 502, 503, 504)
+    return isinstance(getattr(error, "reason", error), ConnectionError)
+
+
+def download(url, destination, pauses=DOWNLOAD_PAUSES):
+    """Download url to a new file. A passing failure is tried again after each
+    of pauses (#808); any other is raised at once."""
+    for pause in pauses:
+        try:
+            return download_once(url, destination)
+        except OSError as error:
+            if not passing(error):
+                raise
+            print(f"The download of {url} failed ({error}). Trying again in {pause} s.", file=sys.stderr)
+        time.sleep(pause)
+    return download_once(url, destination)
+
+
+def download_once(url, destination):
+    """One attempt. An existing file is never touched, a partial one removed."""
+    with urlopen(url, timeout=120) as response, destination.open("xb") as output:
+        try:
+            shutil.copyfileobj(response, output, length=1024 * 1024)
+        except OSError:
+            destination.unlink()
+            raise
