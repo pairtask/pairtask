@@ -25,11 +25,12 @@ You choose who connects, what you share and who can do what.
 Start in a terminal on your Mac or Linux machine (the **host**). You’ll open
 a shell inside the sandbox (the **workspace**). Have one agent account ready.
 
-**1. Install on the host.** On macOS, use `brew install colima incus python git`.
-On Linux, set up [Incus, Python 3.9+, Git and OpenSSH](docs/sandbox.md#1-install-the-host-tools).
+**1. Install on the host.** Run the [installer](install.sh) as your regular
+user. On an existing install, it upgrades the sandbox and ends running sessions.
 
-Run the [installer](install.sh) as your regular user. On an existing install,
-it upgrades the sandbox and ends running sessions.
+- **macOS** needs [Homebrew](https://brew.sh). The installer offers to add
+  what’s missing: Colima, Incus, Python and Git.
+- **Linux:** set up [Incus, Python 3.9+, Git and OpenSSH](docs/sandbox.md#1-install-the-host-tools) first.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/pairtask/pairtask/main/install.sh | sh

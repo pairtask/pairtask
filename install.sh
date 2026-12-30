@@ -74,7 +74,7 @@ elif [ -n "$missing" ]; then
       printf 'Run it now? [y/N] '; read -r answer </dev/tty || answer=n
       case "$answer" in y|Y|yes|YES) ;; *) die 1 "install them, then run this installer again" ;; esac
     fi
-    brew install colima incus python git
+    brew install colima incus python git </dev/null # not the rest of this script
   else
     die 1 "missing:$missing. Install Incus (https://linuxcontainers.org/incus/docs/main/installing/), Python 3.9+, Git and OpenSSH, then run this installer again"
   fi

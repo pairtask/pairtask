@@ -11,8 +11,10 @@ home and installed tools have [separate volumes](sandbox-storage.md).
 
 ## 1. Install the host tools
 
-**macOS** needs Homebrew and Colima 0.10.3 or later. Pairtask uses a
-dedicated `pairtask` VM, separate from your Docker profiles.
+**macOS** needs [Homebrew](https://brew.sh). The installer in step 2 asks
+before it adds missing tools, so you can go straight there. Colima must be
+0.10.3 or later. Pairtask uses a dedicated `pairtask` VM, separate from your
+Docker profiles. To add the tools yourself:
 
 ```sh
 brew install colima incus python git
