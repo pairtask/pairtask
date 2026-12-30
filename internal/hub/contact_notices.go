@@ -90,7 +90,7 @@ func (h *Hub) controlDial(ctx context.Context, c peer.Contact, routes []string, 
 	}
 	run, err := h.dialControl(ctx, c, routes)
 	if err != nil {
-		h.log.Info("control session failed", SyncFields(err)...)
+		h.logSession("control session failed", c.IdentityKey, err)
 	}
 	h.controlEnded(ctx, run, scheduled)
 }

@@ -13,9 +13,13 @@ import (
 
 func messageWorkerContact(t *testing.T, h *Hub, n int) string {
 	t.Helper()
+	return messageWorkerContactWithKey(t, h, n, fmt.Sprintf("sha256:%064x", n))
+}
+
+func messageWorkerContactWithKey(t *testing.T, h *Hub, n int, key string) string {
+	t.Helper()
 	ctx := context.Background()
 	at := time.Now()
-	key := fmt.Sprintf("sha256:%064x", n)
 	op := fmt.Sprint("join-", n)
 	_, err := h.store.BeginJoin(ctx, peer.JoinStart{OperationID: op, Joiner: h.identity.Fingerprint(), Name: "Local", Destination: fmt.Sprintf("peer-%d:443", n), At: at})
 	messageWorkerOK(t, err)

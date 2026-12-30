@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 // SyncClass is err's sync class (Sync*), for a log line: a fixed token,
@@ -28,6 +29,12 @@ func SyncFields(err error) []any {
 		fields = append(fields, "phase", at.Phase, "version", at.Version)
 	}
 	return fields
+}
+
+// logSession logs why a session this side opened ended, and with whom: the
+// contact's short key, as the answering side's lines name it.
+func (h *Hub) logSession(line, contact string, err error) {
+	h.log.Info(line, append(SyncFields(err), "contact", protocol.ShortKey(contact))...)
 }
 
 // protocolDetails are the fixed phrases a protocol error is raised with
