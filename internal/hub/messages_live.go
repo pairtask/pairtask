@@ -13,10 +13,12 @@ import (
 
 // Live links (#222): after its first round a session between two workspaces
 // that both speak messaging.LiveVersion stays open, so a message leaves the
-// moment it is queued on either side. Each side keeps at most liveLinks open
-// each way, under the relays' 16 connections, so pairing and first rounds
-// keep room. A link is the contact's only one: the dialer opens no second,
-// and the dialed side lets a reconnection replace a link it still holds.
+// moment it is queued on either side. Each side keeps at most liveLinks open,
+// dialed and served together: a relay gives a workspace 16 connections, its
+// slot included, and with all of them held by links no pairing, notice or
+// short round gets through (#797). A link is the contact's only one: the
+// dialer opens no second, and the dialed side lets a reconnection replace a
+// link it still holds.
 
 const (
 	liveLinks = 12
@@ -129,15 +131,15 @@ func (h *Hub) registerLive(contact string, serving bool) (*liveLink, bool) {
 	if old != nil && !serving {
 		return nil, false
 	}
-	count := &w.dialing
-	if serving {
-		count = &w.serving
-	}
 	// A replacement reuses the capacity of the link it halts.
-	if old == nil && *count >= liveLinks {
+	if old == nil && w.dialing+w.serving >= liveLinks {
 		return nil, false
 	}
-	*count++
+	if serving {
+		w.serving++
+	} else {
+		w.dialing++
+	}
 	if old != nil {
 		old.halt()
 	}
