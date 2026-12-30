@@ -215,8 +215,12 @@ func (p *PairingServer) messageSession(ctx context.Context, attempt attemptCtx, 
 
 // awaitTurn tries until it gets its turn, for at most d. Sessions are short,
 // and one turned away is tried again only a minute later (#797, #799). Only
-// so many wait at once, and only contacts get this far.
-func (p *PairingServer) awaitTurn(ctx context.Context, d time.Duration, try func() bool) bool {
+// so many wait at once, and only contacts get this far. A caller that is
+// gone takes no turn, not even a free one.
+func (p *PairingServer) awaitTurn(ctx context.Context, d time.Duration, turn func() bool) bool {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	try := func() bool { return ctx.Err() == nil && turn() }
 	if try() {
 		return true
 	}
@@ -224,8 +228,6 @@ func (p *PairingServer) awaitTurn(ctx context.Context, d time.Duration, try func
 		return false
 	}
 	defer release(p.waiting)
-	ctx, cancel := context.WithTimeout(ctx, d)
-	defer cancel()
 	again := time.NewTicker(turnEvery)
 	defer again.Stop()
 	for {

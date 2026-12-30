@@ -26,6 +26,10 @@ func TestAMessageSessionWaitsForItsSlot(t *testing.T) {
 	cancel()
 	operatorEqual(t, "a slot after the caller is gone", p.awaitMessageSlot(ended), false)
 	operatorEqual(t, "waiting after that", len(p.waiting), 0)
+	release(p.messages)
+	operatorEqual(t, "a free slot after the caller is gone", p.awaitMessageSlot(ended), false)
+	operatorEqual(t, "slots taken after that", len(p.messages), maxMessageConns-1)
+	p.messages <- struct{}{}
 
 	for range maxMessageWaits {
 		p.waiting <- struct{}{}
