@@ -79,14 +79,14 @@ type MessageSync struct {
 
 // messageWiring is the hub's message sessions; safe from any goroutine.
 type messageWiring struct {
-	mu      sync.Mutex
-	busy    map[string]bool
-	syncs   map[string]*MessageSync
-	traffic map[string]time.Time
-	wake    chan string
-	pending map[string]bool // contacts whose change the Run goroutine hasn't announced yet
-	epoch   uint64          // moves on with each pairing change: dials from before read their contact again
-	changed chan struct{}   // the hub's background announcement signal, shared with pairing
+	mu       sync.Mutex
+	busy     map[string]bool
+	syncs    map[string]*MessageSync
+	traffic  map[string]time.Time
+	requests syncRequests    // contacts to sync soon
+	pending  map[string]bool // contacts whose change the Run goroutine hasn't announced yet
+	epoch    uint64          // moves on with each pairing change: dials from before read their contact again
+	changed  chan struct{}   // the hub's background announcement signal, shared with pairing
 	// lastControl is when each contact's last control session was admitted,
 	// either role (#276); notices asks the worker for a notice pass.
 	lastControl map[string]time.Time
@@ -106,7 +106,7 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 	}
 	if w.busy == nil {
 		w.busy, w.syncs, w.traffic = map[string]bool{}, map[string]*MessageSync{}, map[string]time.Time{}
-		w.wake, w.pending = make(chan string, 64), map[string]bool{}
+		w.requests.wake, w.pending = make(chan struct{}, 1), map[string]bool{}
 		w.lastControl, w.notices = map[string]time.Time{}, make(chan struct{}, 1)
 	}
 }
@@ -214,10 +214,7 @@ func (h *Hub) SyncMessages(contact string) {
 	if h.wakeLive(contact) {
 		return
 	}
-	select {
-	case h.msgs.wake <- contact:
-	default: // a full queue syncs on its next tick anyway
-	}
+	h.msgs.requests.post(contact)
 }
 
 // MessageSyncStatus is the sync state of one contact.

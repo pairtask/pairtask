@@ -103,20 +103,22 @@ func TestMessageWorkerAcceptanceBoundedParallelDialsAndDeferredWake(t *testing.T
 	h.msgs.init()
 	keys := fiveMessageContacts(t, h)
 	ctx, cancel := context.WithCancel(context.Background())
-	pool := syncPool{slots: make(chan struct{}, 4)}
+	pool := newSyncPool()
 	defer func() { cancel(); pool.wg.Wait() }()
 	for i := 0; i < 4; i++ {
-		h.spawnSync(ctx, &pool, keys[i])
+		pool.ask(h.syncJob(ctx, keys[i]))
+		pool.fill()
 		awaitMessageWorkerDial(t, d.started)
 	}
 	messageSyncEqual(t, d.active.Load(), int32(4))
-	h.spawnSync(ctx, &pool, keys[4])
+	pool.ask(h.syncJob(ctx, keys[4]))
+	pool.fill()
 	messageSyncEqual(t, len(pool.slots), 4)
 	messageSyncEqual(t, d.active.Load(), int32(4))
 	d.requireNoDial(t)
 	d.release <- struct{}{}
-	awaitMessageSlot(t, &pool)
-	h.spawnSync(ctx, &pool, keys[4])
+	awaitMessageSlot(t, pool)
+	pool.fill() // as the loop does when a session ends
 	messageSyncEqual(t, awaitMessageWorkerDial(t, d.started), "peer-5:443")
 }
 

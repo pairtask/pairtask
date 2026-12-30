@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer"
@@ -32,70 +31,66 @@ func (h *Hub) startMessageWorker(ctx context.Context) {
 	}
 }
 
-// messageSyncs bounds the sessions the worker runs at once, so an
-// unreachable contact delays no other and the loop never waits on one.
+// messageSyncs bounds the sessions the worker runs at once; the loop never
+// waits on one, and a contact that finds no slot waits in line (syncPool).
 const messageSyncs = 4
 
 func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 	var collected time.Time
 	watch := recoveryWatch{lastTick: h.contactNow()}
-	pool := syncPool{slots: make(chan struct{}, messageSyncs)}
+	pool := newSyncPool()
+	pool.posted = func() []syncJob { return h.askedJobs(ctx) }
 	defer pool.wg.Wait()
-	h.syncDue(ctx, &pool, true)
-	h.noticePass(ctx, &pool) // notices left from before a restart
+	h.syncDue(ctx, pool, true)
+	h.noticePass(ctx, pool) // notices left from before a restart
 	for {
+		pool.fill() // the one place that starts sessions, after everything is in line
 		select {
 		case <-ctx.Done():
 			return
-		case contact := <-h.msgs.wake:
-			h.spawnSync(ctx, &pool, contact)
+		case <-pool.freed:
+		case <-h.msgs.requests.wake:
 		case <-h.msgs.notices:
-			h.noticePass(ctx, &pool)
+			h.noticePass(ctx, pool)
 		case <-tick:
 			watch.tick(h)
-			h.syncDue(ctx, &pool, false)
-			h.noticePass(ctx, &pool)
+			h.syncDue(ctx, pool, false)
+			h.noticePass(ctx, pool)
 			h.roomCopiesDue() // a full outbox may have room now (#622)
 			collected = h.collectMessages(ctx, collected)
 		}
 	}
 }
 
-// syncPool is the worker's running sessions.
-type syncPool struct {
-	slots chan struct{}
-	wg    sync.WaitGroup
+// syncJob is a session with contact.
+func (h *Hub) syncJob(ctx context.Context, contact string) syncJob {
+	return syncJob{key: "sync " + contact, run: func() { h.syncContact(ctx, contact) }}
 }
 
-// spawn runs one session in a free slot, or reports none free.
-func (pool *syncPool) spawn(run func()) bool {
-	if !take(pool.slots) {
-		return false
+// askedJobs are the sessions asked for since the last call.
+func (h *Hub) askedJobs(ctx context.Context) []syncJob {
+	var jobs []syncJob
+	for _, contact := range h.msgs.requests.take() {
+		jobs = append(jobs, h.syncJob(ctx, contact))
 	}
-	pool.wg.Add(1)
-	go func() {
-		defer pool.wg.Done()
-		defer func() { <-pool.slots }()
-		run()
-	}()
-	return true
+	return jobs
 }
 
-// spawnSync starts a session with contact when a slot is free; otherwise
-// the contact is due at once, and the next tick starts it.
-func (h *Hub) spawnSync(ctx context.Context, pool *syncPool, contact string) {
-	if !pool.spawn(func() { h.syncContact(ctx, contact) }) {
-		h.markDue(contact)
+// dueSyncJob is a session with a contact whose time has come, if it still
+// has when its turn comes: another session may have settled it meanwhile.
+func (h *Hub) dueSyncJob(ctx context.Context, contact string) syncJob {
+	j := h.syncJob(ctx, contact)
+	run := j.run
+	j.run = func() {
+		if h.syncIsDue(contact, h.pair.cfg.Clock()) {
+			run()
+		}
 	}
+	return j
 }
 
-func take(slots chan struct{}) bool {
-	select {
-	case slots <- struct{}{}:
-		return true
-	default:
-		return false
-	}
+func (h *Hub) syncIsDue(contact string, now time.Time) bool {
+	return !now.Before(h.MessageSyncStatus(contact).NextAt)
 }
 
 // markDue makes a contact due on the next tick.
@@ -118,8 +113,8 @@ func (h *Hub) syncDue(ctx context.Context, pool *syncPool, all bool) {
 	}
 	now := h.pair.cfg.Clock()
 	for _, c := range contacts {
-		if all || !now.Before(h.MessageSyncStatus(c.IdentityKey).NextAt) {
-			h.spawnSync(ctx, pool, c.IdentityKey)
+		if all || h.syncIsDue(c.IdentityKey, now) {
+			pool.add(h.dueSyncJob(ctx, c.IdentityKey))
 		}
 	}
 }

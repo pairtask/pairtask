@@ -1,0 +1,194 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// One contact this side dials comes after several it doesn't dial, in the
+// order the store lists them. Each tick finds all of them due.
+func TestContactsThisSideDoesNotDialKeepNoOneWaiting(t *testing.T) {
+	f := newAddressFixture(t)
+	var keys []string
+	for i := range 3 * messageSyncs {
+		keys = append(keys, messageWorkerContact(t, f.h, i+1))
+	}
+	slices.Sort(keys)
+	last := keys[len(keys)-1]
+	db, err := sql.Open("sqlite", strings.TrimSuffix(f.h.store.PeerDir(), ".peer"))
+	messageWorkerOK(t, err)
+	defer db.Close()
+	_, err = db.Exec(`UPDATE peer_contacts SET destination='' WHERE identity_key<>?`, last)
+	messageWorkerOK(t, err)
+	tick, dialed := make(chan time.Time), make(chan string, 1)
+	f.h.SetPairing(PairingConfig{Clock: time.Now, MessageTick: tick, Dial: func(_ context.Context, d string) (net.Conn, error) {
+		select {
+		case dialed <- d:
+		default:
+		}
+		return nil, context.DeadlineExceeded
+	}})
+	go f.h.Run(f.ctx)
+	t.Cleanup(func() { f.cancel(); addressAwait(t, f.h.Done()) })
+	f.h.startMessageWorker(f.ctx)
+	for range 10 {
+		select {
+		case <-dialed:
+			return
+		case tick <- time.Now():
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	t.Fatal("ten passes, and the one contact this side dials never had its turn")
+}
+
+// poolRun is a pool whose sessions say when they start and wait to be ended.
+type poolRun struct {
+	pool    *syncPool
+	started chan string
+	end     chan struct{}
+}
+
+func newPoolRun() *poolRun {
+	return &poolRun{pool: newSyncPool(), started: make(chan string, 64), end: make(chan struct{})}
+}
+
+func (r *poolRun) job(key string) syncJob {
+	return syncJob{key: key, run: func() { r.started <- key; <-r.end }}
+}
+
+// take is the keys of the next n sessions to start, sorted.
+func (r *poolRun) take(t *testing.T, n int) []string {
+	t.Helper()
+	var keys []string
+	for range n {
+		keys = append(keys, addressAwait(t, r.started))
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// endOne ends a session and fills its slot, as the worker's loop does.
+func (r *poolRun) endOne(t *testing.T) {
+	t.Helper()
+	r.end <- struct{}{}
+	addressAwait(t, r.pool.freed)
+	r.pool.fill()
+}
+
+func TestSessionsWaitInLineAndAskedOnesGoFirst(t *testing.T) {
+	r := newPoolRun()
+	defer func() { close(r.end); r.pool.wg.Wait() }()
+	for _, key := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+		r.pool.add(r.job(key))
+	}
+	r.pool.fill()
+	messageSyncEqual(t, strings.Join(r.take(t, messageSyncs), ""), "abcd")
+	r.pool.add(r.job("e")) // it waits already
+	r.pool.ask(r.job("g")) // somebody has something for g now
+	r.pool.ask(r.job("g"))
+	r.pool.add(r.job("g"))
+	r.pool.fill()
+	messageSyncEqual(t, len(r.started), 0)
+	for _, want := range []string{"g", "e", "f"} {
+		r.endOne(t)
+		messageSyncEqual(t, r.take(t, 1)[0], want)
+	}
+	messageSyncEqual(t, len(r.pool.asked)+len(r.pool.due), 0)
+	messageSyncEqual(t, len(r.pool.slots), messageSyncs)
+}
+
+// stillDials are dials that hold their slot until released, each told by
+// its destination, and then fail.
+type stillDials struct{ started, end chan string }
+
+func (d stillDials) dial(_ context.Context, destination string) (net.Conn, error) {
+	d.started <- destination
+	<-d.end
+	return nil, context.DeadlineExceeded
+}
+
+// workerWith is a running worker over n contacts this side dials, with the
+// first sessions holding every slot; the rest wait in line.
+func workerWith(t *testing.T, n int) (*addressFixture, stillDials, chan time.Time) {
+	t.Helper()
+	f := newAddressFixture(t)
+	for i := range n {
+		messageWorkerContact(t, f.h, i+1)
+	}
+	d, tick := stillDials{make(chan string, 64), make(chan string)}, make(chan time.Time)
+	f.h.SetPairing(PairingConfig{Clock: time.Now, MessageTick: tick, Dial: d.dial})
+	go f.h.Run(f.ctx)
+	t.Cleanup(func() { f.cancel(); close(d.end); addressAwait(t, f.h.Done()) })
+	f.h.startMessageWorker(f.ctx)
+	return f, d, tick
+}
+
+// takes is the destinations of the next n dials.
+func (d stillDials) takes(t *testing.T, n int) []string {
+	t.Helper()
+	var out []string
+	for range n {
+		out = append(out, addressAwait(t, d.started))
+	}
+	return out
+}
+
+func TestAContactIsNotDialedAgainForAPassItsSessionSettled(t *testing.T) {
+	const contacts = messageSyncs + 2
+	_, d, tick := workerWith(t, contacts)
+	seen := d.takes(t, messageSyncs)
+	for range 3 {
+		tick <- time.Now() // the running contacts are due by the schedule still
+	}
+	for range contacts - messageSyncs {
+		d.end <- ""
+		seen = append(seen, d.takes(t, 1)...)
+	}
+	for range messageSyncs {
+		d.end <- "" // each fails, so its next time is a minute away
+	}
+	select {
+	case again := <-d.started:
+		t.Fatalf("%s was dialed again, after %v", again, seen)
+	case <-time.After(200 * time.Millisecond):
+	}
+	slices.Sort(seen)
+	messageSyncEqual(t, len(slices.Compact(seen)), contacts)
+}
+
+func TestNoRequestForASessionIsLost(t *testing.T) {
+	const contacts = messageSyncs + 80
+	f, d, _ := workerWith(t, contacts)
+	d.takes(t, messageSyncs)
+	last := fmt.Sprintf("sha256:%064x", contacts)
+	for range 100 {
+		f.h.SyncMessages(fmt.Sprintf("sha256:%064x", contacts-1))
+	}
+	f.h.SyncMessages(last)
+	d.end <- ""
+	d.takes(t, 1)
+	d.end <- ""
+	messageSyncEqual(t, d.takes(t, 1)[0], fmt.Sprintf("peer-%d:443", contacts))
+}
+
+func TestARequestPostedByThenGoesBeforeADueSession(t *testing.T) {
+	r := newPoolRun()
+	defer func() { close(r.end); r.pool.wg.Wait() }()
+	posted := []syncJob{r.job("z")}
+	r.pool.posted = func() []syncJob { p := posted; posted = nil; return p }
+	for _, key := range []string{"a", "b", "c", "d"} {
+		r.pool.add(r.job(key))
+	}
+	r.pool.fill()
+	messageSyncEqual(t, strings.Join(r.take(t, messageSyncs), ""), "abcz")
+	posted = []syncJob{r.job("y")}
+	r.endOne(t)
+	messageSyncEqual(t, r.take(t, 1)[0], "y")
+}
