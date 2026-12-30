@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/hub"
 	"github.com/pairtask/pairtask/internal/peer"
@@ -21,12 +22,19 @@ import (
 // Inbound admission: unauthenticated handshakes have their own bound, and
 // only then does a connection take a pairing slot or a message slot by its
 // negotiated protocol, so neither kind can starve the other. Anything over a
-// bound is closed at once. The invitation itself admits one attempt at a
+// bound is closed at once, only a contact's session waits a little for its
+// turn. The invitation itself admits one attempt at a
 // time, and a contact one message session (#210).
 const (
 	maxHandshakes   = 8
 	maxPairingConns = 4
 	maxMessageConns = 4
+	maxMessageWaits = 32 // sessions of contacts waiting for their turn
+	messageSlotWait = 10 * time.Second
+	// controlWait is how long a control session waits for the contact's
+	// message session to end: an unpair cuts that off just before it calls.
+	controlWait = 3 * time.Second
+	turnEvery   = 10 * time.Millisecond
 )
 
 // PairingServer accepts first-contact pairing connections (#178) on a Unix
@@ -35,14 +43,14 @@ const (
 // existing path is never removed: an operator deletes a stale one.
 type PairingServer struct {
 	*Server
-	handshakes, slots, messages chan struct{}
+	handshakes, slots, messages, waiting chan struct{}
 }
 
 // NewPairing creates a pairing server bound to socketPath (not yet
 // listening).
 func NewPairing(socketPath string, h *hub.Hub, log *slog.Logger) *PairingServer {
 	p := &PairingServer{Server: &Server{socketPath: socketPath, hub: h, log: log}, handshakes: make(chan struct{}, maxHandshakes),
-		slots: make(chan struct{}, maxPairingConns), messages: make(chan struct{}, maxMessageConns)}
+		slots: make(chan struct{}, maxPairingConns), messages: make(chan struct{}, maxMessageConns), waiting: make(chan struct{}, maxMessageWaits)}
 	p.prepare, p.secure, p.handle = privateDir, ownerOnly, p.serve
 	return p
 }
@@ -192,7 +200,7 @@ type attemptCtx struct{ net, store context.Context }
 // connection then stays open as a live link (#222), which holds no message
 // slot and lives with the server, not the first round's budget.
 func (p *PairingServer) messageSession(ctx context.Context, attempt attemptCtx, conn *firstcontact.Conn, ep hub.PairingEndpoint) {
-	if !take(p.messages) {
+	if !p.awaitMessageSlot(attempt.net) {
 		p.log.Warn("message session refused: too many")
 		return
 	}
@@ -203,6 +211,39 @@ func (p *PairingServer) messageSession(ctx context.Context, attempt attemptCtx, 
 	}
 	err := claim.Run(ctx, func(ctx context.Context) messaging.Frames { return conn.MessageFrames(ctx) }, first)
 	p.log.With(hub.SyncFields(err)...).Info("message link ended", "cause", hub.PairingCause(err), "contact", protocol.ShortKey(conn.Connection().PeerLeaf))
+}
+
+// awaitTurn tries until it gets its turn, for at most d. Sessions are short,
+// and one turned away is tried again only a minute later (#797, #799). Only
+// so many wait at once, and only contacts get this far. A caller that is
+// gone takes no turn, not even a free one.
+func (p *PairingServer) awaitTurn(ctx context.Context, d time.Duration, turn func() bool) bool {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	try := func() bool { return ctx.Err() == nil && turn() }
+	if try() {
+		return true
+	}
+	if !take(p.waiting) {
+		return false
+	}
+	defer release(p.waiting)
+	again := time.NewTicker(turnEvery)
+	defer again.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-again.C:
+			if try() {
+				return true
+			}
+		}
+	}
+}
+
+func (p *PairingServer) awaitMessageSlot(ctx context.Context) bool {
+	return p.awaitTurn(ctx, messageSlotWait, func() bool { return take(p.messages) })
 }
 
 // firstRound answers the first round, and returns the live link's claim
@@ -252,18 +293,18 @@ func (p *PairingServer) firstRound(netCtx, storeCtx context.Context, conn *first
 // under a message slot, within MessageBudget: one session per contact at a
 // time, message or control, and the contact's bound on control sessions.
 func (p *PairingServer) controlSession(attempt attemptCtx, conn *firstcontact.Conn, ep hub.PairingEndpoint) {
-	if !take(p.messages) {
-		p.log.Warn("control session refused: too many")
-		return
-	}
-	defer release(p.messages)
 	contact := conn.Connection().PeerLeaf
-	end, free := ep.BeginControl(contact)
-	if !free {
+	var end func(bool)
+	if !p.awaitTurn(attempt.net, controlWait, func() (free bool) { end, free = ep.BeginControl(contact); return free }) {
 		p.log.Info("control session refused: a session is running for this contact")
 		return
 	}
 	defer end(false)
+	if !p.awaitMessageSlot(attempt.net) {
+		p.log.Warn("control session refused: too many")
+		return
+	}
+	defer release(p.messages)
 	admitted, err := ep.AdmitControl(attempt.store, contact)
 	if err != nil {
 		p.log.Info("control session refused", "cause", hub.PairingCause(err))

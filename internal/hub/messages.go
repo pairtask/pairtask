@@ -90,10 +90,16 @@ type messageWiring struct {
 	// lastControl is when each contact's last control session was admitted,
 	// either role (#276); notices asks the worker for a notice pass.
 	lastControl map[string]time.Time
-	notices     chan struct{}
-	holds       string   // the holds last announced, as holdsMark writes them (#511)
-	claimed     []string // room messages guests claimed, not announced yet
-	rooms       bool     // a round changed this side's rooms; the Run goroutine announces it (#663)
+	// owedNotice are the contacts a notice found busy: it goes out when their
+	// session ends.
+	owedNotice map[string]bool
+	calls      map[string]*controlCall // the control sessions this side is dialing
+	handed     map[string]bool         // contacts whose next inbound one takes a dropped call's place
+	unreached  map[string]int64        // the notice last logged as without a route, by contact
+	notices    chan struct{}
+	holds      string   // the holds last announced, as holdsMark writes them (#511)
+	claimed    []string // room messages guests claimed, not announced yet
+	rooms      bool     // a round changed this side's rooms; the Run goroutine announces it (#663)
 }
 
 // init readies the wiring with the hub's announcement signal; New calls it.
@@ -107,7 +113,8 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 	if w.busy == nil {
 		w.busy, w.syncs, w.traffic = map[string]bool{}, map[string]*MessageSync{}, map[string]time.Time{}
 		w.requests.wake, w.pending = make(chan struct{}, 1), map[string]bool{}
-		w.lastControl, w.notices = map[string]time.Time{}, make(chan struct{}, 1)
+		w.lastControl, w.notices, w.owedNotice = map[string]time.Time{}, make(chan struct{}, 1), map[string]bool{}
+		w.calls, w.handed, w.unreached = map[string]*controlCall{}, map[string]bool{}, map[string]int64{}
 	}
 }
 
@@ -191,6 +198,8 @@ func (h *Hub) claimContact(contact string) (end func(moved bool), ok bool) {
 	return func(moved bool) {
 		w.mu.Lock()
 		delete(w.busy, contact)
+		owed := w.owedNotice[contact]
+		delete(w.owedNotice, contact)
 		if moved {
 			w.traffic[contact] = h.pair.cfg.Clock()
 		}
@@ -200,6 +209,9 @@ func (h *Hub) claimContact(contact string) (end func(moved bool), ok bool) {
 			h.importsDue()    // it may have staged messages for agents
 			h.roomCopiesDue() // and freed outbox room for staged room copies (#622)
 			h.consentDue()    // or held one for the operator (#293)
+		}
+		if owed {
+			h.noticesDue()
 		}
 		h.checkHolds() // a refusal moves nothing, yet may start a hold (#511)
 	}, true

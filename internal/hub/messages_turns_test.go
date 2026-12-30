@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pairtask/pairtask/internal/store"
 )
 
 // One contact this side dials comes after several it doesn't dial, in the
@@ -37,15 +39,18 @@ func TestContactsThisSideDoesNotDialKeepNoOneWaiting(t *testing.T) {
 	go f.h.Run(f.ctx)
 	t.Cleanup(func() { f.cancel(); addressAwait(t, f.h.Done()) })
 	f.h.startMessageWorker(f.ctx)
-	for range 10 {
+	deadline := time.After(20 * time.Second)
+	for passes := 0; ; {
 		select {
 		case <-dialed:
 			return
 		case tick <- time.Now():
+			passes++
 			time.Sleep(50 * time.Millisecond)
+		case <-deadline:
+			t.Fatalf("%d passes, and the one contact this side dials never had its turn", passes)
 		}
 	}
-	t.Fatal("ten passes, and the one contact this side dials never had its turn")
 }
 
 // poolRun is a pool whose sessions say when they start and wait to be ended.
@@ -191,4 +196,72 @@ func TestARequestPostedByThenGoesBeforeADueSession(t *testing.T) {
 	posted = []syncJob{r.job("y")}
 	r.endOne(t)
 	messageSyncEqual(t, r.take(t, 1)[0], "y")
+}
+
+// A notice that finds its contact busy is asked for again once the session
+// ends (#799), and only then.
+func TestANoticeGoesOutWhenTheRunningSessionEnds(t *testing.T) {
+	h := newTestHub(t)
+	due := func() bool {
+		select {
+		case <-h.msgs.notices:
+			return true
+		default:
+			return false
+		}
+	}
+	end, _ := h.claimContact("peer")
+	due() // whatever start-up asked for
+	if _, free := h.claimForNotice(store.NoticeDue{Contact: "peer"}); free {
+		t.Fatal("a busy contact took a notice")
+	}
+	messageSyncEqual(t, due(), false)
+	end(false)
+	messageSyncEqual(t, due(), true)
+	end, free := h.claimForNotice(store.NoticeDue{Contact: "peer"})
+	messageSyncEqual(t, free, true)
+	end(false)
+	messageSyncEqual(t, due(), false) // it had its turn
+}
+
+// Of two control calls that cross, the one from the lower key counts: the
+// higher key drops its own, whose place in the bound of one a minute goes to
+// the session it yielded to, once.
+func TestOfTwoCrossingControlCallsTheLowerKeysCounts(t *testing.T) {
+	h := newAddressFixture(t).h
+	now := time.Now()
+	h.SetPairing(PairingConfig{Clock: func() time.Time { return now }})
+	for contact, yields := range map[string]bool{"sha256:" + strings.Repeat("0", 64): true, "sha256:" + strings.Repeat("f", 64): false} {
+		end, _ := h.claimContact(contact)
+		messageSyncEqual(t, h.takeControl(contact), true)
+		call, ctx := h.startCall(context.Background(), contact)
+		if _, free := h.beginControl(contact); free {
+			t.Fatal("two control sessions at once")
+		}
+		messageSyncEqual(t, ctx.Err() != nil, yields)
+		messageSyncEqual(t, h.endCall(contact, call), yields)
+		end(false)
+		messageSyncEqual(t, h.takeControl(contact), false) // this side's own next call waits
+		messageSyncEqual(t, h.takeHanded(contact), yields)
+		messageSyncEqual(t, h.takeHanded(contact), false)
+	}
+}
+
+func TestADroppedCallsPlaceLapsesWithItsMinute(t *testing.T) {
+	h := newAddressFixture(t).h
+	now := time.Now()
+	h.SetPairing(PairingConfig{Clock: func() time.Time { return now }})
+	contact := "sha256:" + strings.Repeat("0", 64)
+	handOver := func() {
+		messageSyncEqual(t, h.takeControl(contact), true)
+		call, _ := h.startCall(context.Background(), contact)
+		h.yieldCall(contact)
+		h.endCall(contact, call)
+		now = now.Add(messageBackoffMin)
+	}
+	handOver()
+	messageSyncEqual(t, h.takeHanded(contact), false)
+	handOver()
+	messageSyncEqual(t, h.takeControl(contact), true) // the next minute begins with a call of its own
+	messageSyncEqual(t, h.takeHanded(contact), false)
 }

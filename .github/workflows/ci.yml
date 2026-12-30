@@ -2,8 +2,9 @@ name: CI
 
 on:
   pull_request:
-    # labeled: adding ci:full-images re-runs the pull request with the image proofs.
-    types: [opened, synchronize, reopened, labeled]
+    # labeled: ci:ready runs the heavy proofs (images, macOS) for the commit
+    # that is to be merged, ci:full-images forces them for any diff (#805).
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
     tags: ['workspace-v*', 'v[1-9]*']
@@ -61,7 +62,11 @@ jobs:
   mac-sharing:
     # Native Desktop socket tests, plus the script suite and provisioning on macOS.
     needs: [classify]
-    if: needs.classify.outputs.scripts != 'false' || needs.classify.outputs.go != 'false'
+    # A heavy proof: on a pull request it waits for ci:ready, like the images,
+    # unless the diff needs no images at all.
+    if: >-
+      (needs.classify.outputs.scripts != 'false' || needs.classify.outputs.go != 'false') &&
+      (needs.classify.outputs.proofs != 'false' || needs.classify.outputs.images == 'false')
     # Intel while GitHub has no hosted Apple-silicon Macs (2026-12-22); back to macos-15 once it has.
     runs-on: macos-15-intel
     timeout-minutes: 20 # Intel Macs run the script suite slower
@@ -127,13 +132,19 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-      - name: Run the Go race suite outside internal/store and internal/server
+      - name: Run the Go race suite outside the packages of race-heavy
         if: needs.classify.outputs.go != 'false'
         run: |
           go list ./... > "$RUNNER_TEMP/go-packages"
-          mapfile -t packages < <(grep -vxE 'github\.com/pairtask/pairtask/internal/(store|server)' "$RUNNER_TEMP/go-packages")
+          mapfile -t packages < <(grep -vxE 'github\.com/pairtask/pairtask/internal/(store|server|hub)' "$RUNNER_TEMP/go-packages")
           test "${#packages[@]}" -gt 0
           go test -race -timeout=2700s "${packages[@]}"
+      - name: Run the tests the race detector leaves out
+        # They need more memory than it leaves; see their _race and _norace files.
+        if: needs.classify.outputs.go != 'false'
+        env:
+          CGO_ENABLED: '0'
+        run: go test -count=1 -run '^(TestOversizedHostFrameNamesTheAppServer|TestOversizedOperatorFrameNamesTheOperatorClient|TestReadFramesNamesAFrameOverTheLimit)$' ./internal/codexlaunch ./internal/host
       - if: needs.classify.outputs.scripts != 'false'
         run: python3 -m unittest discover -s scripts/tests -v
       - name: Test the Pi extension
@@ -155,19 +166,23 @@ jobs:
           tofu -chdir=infra/incus test
 
   race-heavy:
-    # internal/store took 41m16s and internal/server 35m41s in the same
-    # job for #534. Give each package its own runner and timeout (#456).
-    # internal/server alone reached 60 minutes, so its tests run in two
-    # halves by name: the second is everything the first leaves out.
+    # The three longest packages, each split into groups of its own runners
+    # (#456, #805). Every job works out the same split and checks that it
+    # covers each test exactly once (scripts/go-race-group.py).
     needs: [classify]
     if: needs.classify.outputs.go != 'false'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - package: internal/store
-          - {package: internal/server, half: first}
-          - {package: internal/server, half: second}
+          - {package: internal/store, group: 1, of: 3}
+          - {package: internal/store, group: 2, of: 3}
+          - {package: internal/store, group: 3, of: 3}
+          - {package: internal/server, group: 1, of: 3}
+          - {package: internal/server, group: 2, of: 3}
+          - {package: internal/server, group: 3, of: 3}
+          - {package: internal/hub, group: 1, of: 2}
+          - {package: internal/hub, group: 2, of: 2}
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     steps:
@@ -177,18 +192,12 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.10'
-      - name: Run the package with the race detector
+      - name: Run the package's group with the race detector
         env:
           TEST_PACKAGE: ${{ matrix.package }}
-          TEST_HALF: ${{ matrix.half }}
-          FIRST_HALF: '^Test[A-O]'
-        run: |
-          case "$TEST_HALF" in
-            first) names=(-run "$FIRST_HALF") ;;
-            second) names=(-skip "$FIRST_HALF") ;;
-            *) names=() ;;
-          esac
-          go test -race -timeout=3600s "${names[@]}" "./$TEST_PACKAGE"
+          TEST_GROUP: ${{ matrix.group }}
+          TEST_GROUPS: ${{ matrix.of }}
+        run: python3 scripts/go-race-group.py "$TEST_PACKAGE" "$TEST_GROUP" "$TEST_GROUPS"
 
   checks:
     # Keep the existing gate for images and releases. An unexpectedly
@@ -326,6 +335,9 @@ jobs:
       pi: ${{ steps.decide.outputs.pi }}
       infra: ${{ steps.decide.outputs.infra }}
       tools: ${{ steps.decide.outputs.tools }}
+      # proofs: whether the heavy proofs run now. Pushes to main, tags and
+      # dispatches always run them; a pull request once it is labelled.
+      proofs: ${{ steps.proofs.outputs.now }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -341,10 +353,22 @@ jobs:
           REF: ${{ github.ref }}
           # A fixed true/false from the expression; no label text reaches the shell.
           FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full-images') }}
+          READY: ${{ contains(github.event.pull_request.labels.*.name, 'ci:ready') }}
         run: |
+          decide() { python3 scripts/ci-classify.py --event "$EVENT" --ref "$REF" --base "$BASE" --head "$HEAD" "$@"; }
           force=()
           if [[ "$FORCE_FULL" == true ]]; then force=(--force-full); fi
-          python3 scripts/ci-classify.py --event "$EVENT" --ref "$REF" --base "$BASE" --head "$HEAD" "${force[@]}" | tee -a "$GITHUB_OUTPUT"
+          decision="$(decide "${force[@]}")"
+          # The images aren't tested inside their build, so proving them takes
+          # the Go jobs of the same commit, whatever the diff touches (#805).
+          if [[ "$READY" == true && "$decision" == *images=true* && "$decision" == *$'\n'go=false* ]]; then
+            decision="$(decide --force-full)"
+          fi
+          tee -a "$GITHUB_OUTPUT" <<<"$decision"
+      - id: proofs
+        env:
+          NOW: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:ready') || contains(github.event.pull_request.labels.*.name, 'ci:full-images') }}
+        run: echo "now=$NOW" | tee -a "$GITHUB_OUTPUT"
 
   tools-lane:
     # A client-only change to the tool lock (see scripts/tools_lane.py): the
@@ -378,10 +402,12 @@ jobs:
     # A failed classify job stops this job, so no image proof turns green.
     # A successful classify with a missing or unexpected output builds: only
     # an explicit images=false skips the steps.
-    needs: [checks, base-mirror, classify, release-number]
+    # The build doesn't repeat the Go tests (--host-tested), it runs beside
+    # them: merge-ready, bundle-publish and release ask for both.
+    needs: [base-mirror, classify, release-number]
     if: >-
-      !cancelled() && needs.checks.result == 'success' && needs.classify.result == 'success' &&
-      (needs.base-mirror.result == 'success' || needs.base-mirror.result == 'skipped') &&
+      !cancelled() && needs.classify.result == 'success' &&
+      (needs.base-mirror.result == 'success' || (github.event_name != 'push' && needs.base-mirror.result == 'skipped')) &&
       (needs.release-number.result == 'success' || needs.release-number.result == 'skipped')
     strategy:
       fail-fast: false
@@ -402,27 +428,30 @@ jobs:
         env:
           REASON: ${{ needs.classify.outputs.reason }}
         run: echo "Skipped by policy ($REASON) - this pull request changes only docs or the chat TUI; main and release tags still build the images."
+      - name: Leave the image proofs until the pull request is ready
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs == 'false'
+        run: echo "Not run - add the label ci:ready once this commit is ready to be merged; merge-ready stays red until they passed."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         with:
           tofu_version: '1.12.6'
           tofu_wrapper: false
       - name: Initialize disposable Incus host
         id: incus
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash scripts/ci-incus.sh
       - name: Cache the verified base image pair without publishing it
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: sudo --preserve-env=GH_TOKEN python3 scripts/base-image-mirror.py cache --repo "$GITHUB_REPOSITORY" --architecture "$(uname -m)"
       - name: Build selected app and tools inside Incus
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           APP_REF: ${{ inputs.collab_ref || github.sha }}
@@ -432,11 +461,15 @@ jobs:
           CODEX_VERSION: ${{ inputs.codex_version }}
           CLAUDE_VERSION: ${{ inputs.claude_version }}
           GO_VERSION: ${{ inputs.go_version }}
+          COLLAB_REF: ${{ inputs.collab_ref }}
+          GO_JOBS: ${{ needs.classify.outputs.go }}
         run: |
           args=(--remote local --repo "$GITHUB_REPOSITORY" --collab-ref "$APP_REF" --output dist/workspace)
           if [[ -n "$CODEX_VERSION" ]]; then args+=(--codex-version "$CODEX_VERSION"); fi
           if [[ -n "$CLAUDE_VERSION" ]]; then args+=(--claude-version "$CLAUDE_VERSION"); fi
           if [[ -n "$GO_VERSION" ]]; then args+=(--go-version "$GO_VERSION"); fi
+          # Another commit or another Go isn't what this run's Go jobs test.
+          if [[ -z "$COLLAB_REF$GO_VERSION" && "$GO_JOBS" == true ]]; then args+=(--host-tested); fi
           # A run that publishes names its release in every program.
           RELEASE="$(bash scripts/release-tag.sh)"
           if [[ -n "$RELEASE" ]]; then args+=(--release "$RELEASE"); fi
@@ -448,57 +481,57 @@ jobs:
           if sudo incus project list local: --format csv -c n | grep '^collab-build-'; then exit 1; fi
           if sudo incus image list local: --format csv -c f | grep .; then exit 1; fi
       - name: Enforce the image size budget
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         run: |
           size=$(stat -c %s dist/workspace/release/pairtask-workspace-linux-*.tar.gz)
           echo "image: $((size / 1048576)) MiB (budget 400 MiB)"
           test "$size" -lt $((400 * 1024 * 1024))
       - name: Build the optional tool bundles inside Incus
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: sudo --preserve-env=GH_TOKEN python3 scripts/sandbox-bundles.py --remote local --repo "$GITHUB_REPOSITORY" --output dist/workspace/release --reuse
       - name: Install the exported artifact and smoke-test offline SSH
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         run: |
           sudo env PAIRTASK_ALLOW_ROOT=1 python3 scripts/sandbox-download.py --remote local --from-dir dist/workspace/release --output dist/installed
           set -o pipefail
           sudo env "PATH=$PATH" "PAIRTASK_OPERATOR_PREPARED=$PAIRTASK_OPERATOR_PREPARED" PAIRTASK_ALLOW_ROOT=1 python3 scripts/sandbox-smoke.py --remote local --image-dir dist/installed --mount-check --secured-check --network-check --tools-update-check | tee -a operator-prepared.log
       - name: Prove offline controller and dev boundaries
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         run: sudo env "PATH=$PATH" python3 scripts/sandbox-boundary.py --remote local --image-dir dist/installed
       - name: Probe the peer gate topology (#178, disposable)
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         run: sudo env "PATH=$PATH" "GOCACHE=$RUNNER_TEMP/go-build" python3 scripts/sandbox-peer-probe.py --remote local --image-dir dist/installed
       - name: Prove the installed pairing route (#178, disposable)
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         run: sudo env "PATH=$PATH" "GOCACHE=$RUNNER_TEMP/go-build" python3 scripts/sandbox-pairing-route.py --remote local --image-dir dist/installed
       - name: Prove containerized provisioning and host-state recovery
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           sudo --preserve-env=PATH,GH_TOKEN,PAIRTASK_OPERATOR_PREPARED env PAIRTASK_ALLOW_ROOT=1 python3 scripts/sandbox-operator-smoke.py --remote local --repo "$GITHUB_REPOSITORY" | tee -a operator-prepared.log
       - name: Prove cached operators get fresh identities and reject a symlinked config
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         run: |
           set -o pipefail
           sudo --preserve-env=PATH,PAIRTASK_OPERATOR_PREPARED env PAIRTASK_ALLOW_ROOT=1 python3 scripts/operator-prepared-proof.py --remote local | tee -a operator-prepared.log
       - name: Prove the prepared operator image was built and reused, with no fallback
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         run: |
           grep -E '^prepared: (built|reused|fallback)' operator-prepared.log | sort | uniq -c
           grep -q '^prepared: built ' operator-prepared.log
           grep -q '^prepared: reused ' operator-prepared.log
           if grep -q '^prepared: fallback' operator-prepared.log; then exit 1; fi
       - name: Prove the previous release and its host checkout work across the layout change
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: sudo --preserve-env=PATH,GH_TOKEN env PAIRTASK_ALLOW_ROOT=1 python3 scripts/sandbox-compat.py --remote local --image-dir dist/installed --repo "$GITHUB_REPOSITORY"
       - name: Upload tested release assets
-        if: needs.classify.outputs.images != 'false'
+        if: needs.classify.outputs.images != 'false' && needs.classify.outputs.proofs != 'false'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: workspace-linux-${{ matrix.arch }}
@@ -528,6 +561,7 @@ jobs:
     timeout-minutes: ${{ matrix.minutes }}
     env:
       GOTOOLCHAIN: local # the pinned toolchain, never a download
+      CGO_ENABLED: '0' # as in the image build, which leaves these tests to this job
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -562,7 +596,10 @@ jobs:
   base-mirror:
     # Every published workspace must have its base images retained, whatever upstream prunes.
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/workspace-v') || startsWith(github.ref, 'refs/tags/v'))
-    needs: checks
+    # It copies the pinned upstream images, whatever this commit's tests say.
+    # Waiting for them would hold the image jobs back everywhere, as GitHub
+    # settles even a skipped job only after everything it needs.
+    needs: [classify]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -585,7 +622,7 @@ jobs:
     if: >-
       github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/workspace-v') || startsWith(github.ref, 'refs/tags/v')) &&
       needs.classify.outputs.images == 'true'
-    needs: [classify, images]
+    needs: [classify, checks, go-arm64, images]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -648,3 +685,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_N: ${{ needs.release-number.outputs.n }}
         run: src/scripts/publish-release.sh
+
+  merge-ready:
+    # The one check a merge asks for (#805): green only if every job this diff
+    # needs passed for this commit, the heavy proofs included.
+    if: always() && github.event_name == 'pull_request'
+    needs: [classify, routine-checks, checks, race-heavy, go-arm64, pake-vectors, desktop-extensions, tools-lane, mac-sharing, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require every check this pull request needs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/ci-merge-ready.py
