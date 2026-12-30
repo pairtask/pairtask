@@ -366,7 +366,7 @@ func (m *Model) syncLine(fingerprint string) string {
 		line += " · last sync " + s.LastSuccess.Local().Format(time.Kitchen)
 	}
 	if s.LastFailure != "" {
-		line += fmt.Sprintf(" · last attempt failed: %s (%d in a row)", safe(s.LastFailure), s.Failures)
+		line += fmt.Sprintf(" · last attempt failed: %s (%d in a row)", safe(s.FailureWords()), s.Failures)
 	}
 	return line
 }

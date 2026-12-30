@@ -15,6 +15,8 @@ func WaitingReason(c PairingContactView) string {
 		return "its state isn't known here"
 	case s.Held != nil:
 		return fmt.Sprintf("its inbox is full: %d of these wait until it reads", s.Held.Queued)
+	case s.Sync.FailingSince != nil && s.Sync.RelayRefusal != "":
+		return RelayWords(s.Sync.RelayRefusal) + ", since " + utcClock(*s.Sync.FailingSince)
 	case s.Sync.FailingSince != nil && s.Sync.LastFailure != "":
 		return "unreachable since " + utcClock(*s.Sync.FailingSince) + ": " + s.Sync.LastFailure
 	case !s.Sync.Dials:

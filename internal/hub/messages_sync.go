@@ -157,7 +157,7 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	h.ConsentConflicts(contact, result.ConsentConflicts)
 	if err != nil {
 		h.logSession("message sync failed", contact, err)
-		if h.recordDial(contact, syncOutcome{token: token, failure: classifySync(err)}) {
+		if h.recordDial(contact, failedWith(token, err)) {
 			h.retryLive(ctx, contact)
 		}
 		return
@@ -330,7 +330,7 @@ func (h *Hub) recordSync(contact, failure string, active bool) {
 // recordOn records an outcome into s; the caller holds h.msgs.mu.
 func (h *Hub) recordOn(s *MessageSync, failure string, active bool) {
 	now := h.pair.cfg.Clock()
-	s.LastFailure = failure
+	s.LastFailure, s.RelayRefusal = failure, ""
 	switch {
 	case failure != "":
 		if s.Failures == 0 {

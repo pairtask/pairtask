@@ -66,7 +66,7 @@ func failedWords(s protocol.ContactSyncView) string {
 		words += " " + when(*s.LastAttempt)
 	}
 	if s.LastFailure != "" {
-		words += ": " + safe(s.LastFailure)
+		words += ": " + safe(s.FailureWords())
 	}
 	if s.Failures > 1 {
 		words += fmt.Sprintf(" (%d in a row)", s.Failures)

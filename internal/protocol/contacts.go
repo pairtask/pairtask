@@ -459,8 +459,11 @@ type ContactSyncView struct {
 	LastSuccess *time.Time `json:"last_success,omitempty"`
 	NextAt      *time.Time `json:"next_at,omitempty"`
 	LastFailure string     `json:"last_failure,omitempty"`
-	Failures    int        `json:"failures,omitempty"`
-	Requested   bool       `json:"requested,omitempty"`
+	// RelayRefusal is the relay's reason when it didn't take the connection
+	// (#793): LastFailure is then still "unreachable", for older apps.
+	RelayRefusal string `json:"relay_refusal,omitempty"`
+	Failures     int    `json:"failures,omitempty"`
+	Requested    bool   `json:"requested,omitempty"`
 	// FailingSince is when the current run of failures began (#585).
 	FailingSince *time.Time `json:"failing_since,omitempty"`
 }
