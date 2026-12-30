@@ -59,7 +59,7 @@ func TestSettleOperatorAcceptanceTwoBrokersConfirmDecisionsAndRestart(t *testing
 	}
 }
 
-func TestSettleOperatorAcceptanceAutomaticBackoffLimitAndManualOverride(t *testing.T) {
+func TestSettleOperatorAcceptanceAutomaticBackoffWindowAndManualOverride(t *testing.T) {
 	tick := make(chan time.Time)
 	var clock atomic.Int64
 	start := time.Now()
@@ -95,7 +95,8 @@ func TestSettleOperatorAcceptanceAutomaticBackoffLimitAndManualOverride(t *testi
 	sendTick()
 	time.Sleep(30 * time.Millisecond)
 	operatorEqual(t, "backoff blocks same-time tick", calls.Load(), int32(1))
-	for attempt := 2; attempt <= hub.SettleMaxAttempts; attempt++ {
+	const night = 14 // failed passes, an hour apart: a machine that is off
+	for attempt := 2; attempt <= night; attempt++ {
 		clock.Store(start.Add(time.Duration(attempt) * hub.SettleBackoffMax).UnixNano())
 		sendTick()
 		cause := "other"
@@ -107,17 +108,17 @@ func TestSettleOperatorAcceptanceAutomaticBackoffLimitAndManualOverride(t *testi
 		awaitSettleFailure(t, f, "retry", cause)
 		operatorEqual(t, "one dial per automatic pass", calls.Load(), int32(attempt))
 	}
-	clock.Store(start.Add(time.Duration(hub.SettleMaxAttempts+1) * hub.SettleBackoffMax).UnixNano())
+	clock.Store(start.Add(night*hub.SettleBackoffMax + hub.SettleBackoffMax/2).UnixNano())
 	sendTick()
 	time.Sleep(30 * time.Millisecond)
-	operatorEqual(t, "automatic work bounded", calls.Load(), int32(hub.SettleMaxAttempts))
+	operatorEqual(t, "at most one failed pass an hour", calls.Load(), int32(night))
 	clock.Store(start.Add(hub.SettleWindow + time.Hour).UnixNano())
 	sendTick()
 	time.Sleep(30 * time.Millisecond)
-	operatorEqual(t, "old joins no longer retried automatically", calls.Load(), int32(hub.SettleMaxAttempts))
+	operatorEqual(t, "old joins no longer retried automatically", calls.Load(), int32(night))
 	settleSchedule(t, f, "retry")
 	awaitSettleFailure(t, f, "retry", "other")
-	operatorEqual(t, "manual override dials once", calls.Load(), int32(hub.SettleMaxAttempts+1))
+	operatorEqual(t, "manual override dials once", calls.Load(), int32(night+1))
 	frame := pairingCommand(f.operatorFixture, "status", "retry")
 	if strings.Contains(sessionJSON(frame)+f.logs.String(), "remote secret diagnostic") {
 		t.Fatal("raw network diagnostic escaped")
@@ -200,35 +201,38 @@ func TestSettleOperatorAcceptancePinnedMismatchPreservesStateAndRetryClearsError
 	})
 }
 
-func TestSettleOperatorAcceptancePendingRepliesStillConsumeAutomaticBudget(t *testing.T) {
-	alice := newRedeemOperator(t, settleConfig(), "")
-	tick := make(chan time.Time)
-	var calls atomic.Int32
+// A pass queued within the window that starts after it doesn't dial; an
+// operator's still does.
+func TestSettleOperatorAcceptanceQueuedPassesEndWithTheWindow(t *testing.T) {
+	tick, release := make(chan time.Time), make(chan struct{})
+	var clock atomic.Int64
+	start := time.Now()
+	clock.Store(start.UnixNano())
+	dialed := make(chan struct{}, 4)
 	cfg := settleConfig()
-	cfg.SettleTick = tick
-	cfg.Dial = func(ctx context.Context, destination string) (net.Conn, error) {
-		calls.Add(1)
-		return (&net.Dialer{}).DialContext(ctx, "tcp", destination)
+	cfg.SettleTick, cfg.Clock = tick, func() time.Time { return time.Unix(0, clock.Load()) }
+	cfg.Dial = func(context.Context, string) (net.Conn, error) {
+		dialed <- struct{}{}
+		<-release
+		return nil, errors.New("off")
 	}
-	bob := newRedeemOperator(t, cfg, "")
-	redeemReply(t, redeemCommand(bob, "pending", relayToPairing(t, alice), pairingOpen(alice.operatorFixture).Code))
-	awaitRedeemState(t, bob, "pending", peer.JoinAwaitingAcceptance)
-	for attempt := 1; attempt <= hub.SettleMaxAttempts; attempt++ {
-		select {
-		case tick <- time.Now():
-		case <-time.After(3 * time.Second):
-			t.Fatal("worker blocked")
-		}
-		awaitSettle(t, func() bool { return calls.Load() == int32(attempt+1) })
+	f := newRedeemOperator(t, cfg, "")
+	for i, id := range []string{"slow", "waits"} {
+		seedSettleJoin(t, f, settleSeed{id: id, peer: settleIdentity(i + 1), destination: "host:443", at: start})
 	}
+	tick <- cfg.Clock()
+	<-dialed
+	clock.Store(start.Add(hub.SettleWindow + time.Hour).UnixNano())
+	close(release)
 	select {
-	case tick <- time.Now():
+	case tick <- cfg.Clock(): // taken once the queue is empty
 	case <-time.After(3 * time.Second):
 		t.Fatal("worker blocked")
 	}
-	time.Sleep(30 * time.Millisecond)
-	operatorEqual(t, "pending replies do not reset attempt budget", calls.Load(), int32(hub.SettleMaxAttempts+1))
-	operatorEqual(t, "pending creates no contact", settleSnapshot(t, pairingCommand(bob.operatorFixture, "status", "")).ContactsTotal, 0)
+	operatorEqual(t, "the queued pass expired", len(dialed), 0)
+	operatorEqual(t, "it can be queued by hand", settleSchedule(t, f, "waits").Queued, 1)
+	awaitSettleFailure(t, f, "waits", "other")
+	operatorEqual(t, "an operator's pass dials", len(dialed), 1)
 }
 
 func TestSettleOperatorAcceptanceAuditAndAgentBoundaryBeforeNetwork(t *testing.T) {

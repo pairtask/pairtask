@@ -18,7 +18,7 @@ out of the agent shell.
 | `open`, `cancel [INVITATION_ID]` | Show a single-use six-digit code on stdout, or revoke it. The broker keeps it in memory only. |
 | `redeem DESTINATION` | Reads the code from the terminal or stdin, never an argument. Stores a stable redemption ID before dialing. Default `--wait 45s`. |
 | `accept KEY`, `reject KEY` | Resolve a unique pending key prefix to the full key and decide once. |
-| `settle [OPERATION_ID]` | Queue pending confirmations now and reset their automatic retry budget. With an ID, follow it and exit 0 only on confirmation. |
+| `settle [OPERATION_ID]` | Queue pending confirmations now and start their automatic checks afresh. With an ID, follow it and exit 0 only on confirmation. |
 
 `awaiting_acceptance` needs the inviter's decision. `confirming` means both
 sides haven't yet recorded confirmation. For `outcome_unknown`, check status
@@ -28,8 +28,9 @@ An interruption before verification can leave it `unverified`.
 The joining broker reconnects to the same destination over pinned TLS
 (ALPN `pairtask-contact/1`), retrieves the decision and acknowledges it.
 The inviter records delivery. Rejected requests stay rejected. Automatic
-settlement checks every five minutes for up to seven days, at most 12 passes
-per operation, backing off from one minute to an hour.
+settlement checks every five minutes at first, then less often, at least
+about once an hour, for seven days. After a failure it backs off from one
+minute to an hour. So an acceptance the next day still arrives by itself.
 
 ## Broker settings
 
