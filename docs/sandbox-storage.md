@@ -28,7 +28,9 @@ not in `workspace-data`.
 On the **host**, run `pairtask size show` (or `--json`). At 90% usage
 a warning names the volume. A nearly full agent home can block session
 startup. Build caches for Go, npm, pip and uv share `/workspace/.cache`.
-Check the listed old home caches before removing anything.
+Inside, `pairtask start` and a new agent shell warn when the home,
+`/workspace` or the sandbox's own disk with `/tmp` runs low, and say what
+is safe to clear. Check the listed caches before removing anything.
 
 1. Check available host and VM capacity. On Mac, [grow the VM](#mac-vm-size)
    first if necessary.

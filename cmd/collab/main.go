@@ -58,7 +58,7 @@ func runSessionCommand(args []string, stdout, stderr io.Writer) (int, bool) {
 	switch args[0] {
 	case "start":
 		return runStart(args[1:], startRuntime{Stdout: stdout, Stderr: stderr, Layout: defaultStartLayout(), Exec: syscall.Exec,
-			Status: status.Fetch, Chdir: os.Chdir, Capacity: homeCapacity}), true
+			Status: status.Fetch, Chdir: os.Chdir, Capacity: homeCapacity, Disks: statDisk}), true
 	case "join":
 		return runJoin(args[1:], startRuntime{Stdout: stdout, Stderr: stderr, Layout: defaultStartLayout(), Exec: syscall.Exec}), true
 	case "home-check":

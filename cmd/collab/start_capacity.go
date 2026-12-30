@@ -21,9 +21,10 @@ const (
 	// capacityRefuse is the free space below which start refuses: too
 	// little for a session to write its first files.
 	capacityRefuse = 64 << 20
-	// capacityWarn is the free space below which start warns and goes on.
+	// capacityWarn is the free space below which any disk is low; a larger
+	// one is low sooner (lowSpace). start then warns and goes on.
 	capacityWarn = 256 << 20
-	// cacheSizing bounds how long start measures the caches it names.
+	// cacheSizing bounds how long a report measures the caches it names.
 	cacheSizing = 2 * time.Second
 )
 
@@ -69,45 +70,72 @@ var disposableCaches = []cacheDir{
 var cacheVolume = "/workspace/.cache"
 
 // checkCapacity refuses to start when home has too little space left and
-// warns when it runs low; a check that can't run doesn't stop the start.
+// warns when it or another disk runs low; a check that can't run doesn't
+// stop the start.
 func checkCapacity(rt startRuntime) int {
-	if reportCapacity(rt.Capacity, rt.Stderr, "pairtask start") {
+	r := newSpaceReport(rt.Stderr, "pairtask start")
+	r.disks(rt.Disks, homeDir())
+	if r.home(rt.Capacity) {
 		return 1
 	}
 	return 0
 }
 
+// spaceReport writes one command's warnings about space: where, as whom,
+// and until when it may measure caches, all of its disks together.
+type spaceReport struct {
+	w     io.Writer
+	who   string
+	until time.Time
+}
+
+func newSpaceReport(w io.Writer, who string) spaceReport {
+	return spaceReport{w, who, time.Now().Add(cacheSizing)}
+}
+
+// homeDir is the agent's home, or "" when it isn't known.
+func homeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return home
+}
+
 // runHomeCheck is `pairtask home-check`, run as an agent's shell starts:
 // the same report as start's, which never fails the shell.
 func runHomeCheck(stderr io.Writer) int {
-	reportCapacity(homeCapacity, stderr, "pairtask")
+	r := newSpaceReport(stderr, "pairtask")
+	r.disks(statDisk, homeDir())
+	r.home(homeCapacity)
 	return 0
 }
 
-// reportCapacity writes what's wrong when home is low on space, and
+// home writes what's wrong when the agent's home is low on space, and
 // reports whether it's too low to start a session.
-func reportCapacity(capacity capacityFunc, w io.Writer, who string) bool {
+func (r spaceReport) home(capacity capacityFunc) bool {
 	if capacity == nil {
 		return false
 	}
 	space, err := capacity()
-	if err != nil || space.Free >= capacityWarn {
+	if err != nil || !lowSpace(space.Free, space.Total) {
 		return false
 	}
 	full := space.Free < capacityRefuse
-	lead := who + ": warning: the agent home is nearly full"
+	lead := r.who + ": warning: the agent home is nearly full"
 	if full {
-		lead = who + ": the agent home is full, so an agent session can't start"
+		lead = r.who + ": the agent home is full, so an agent session can't start"
 	}
-	fmt.Fprintf(w, "%s: %s free of %s in %s.\n", lead, size(space.Free), size(space.Total), space.Path)
-	writeRecovery(w, space.Path)
+	fmt.Fprintf(r.w, "%s: %s free of %s in %s.\n", lead, size(space.Free), size(space.Total), space.Path)
+	r.adviseHome(space.Path)
 	return full
 }
 
-// writeRecovery names the caches that hold space and how to clear each,
-// then how to grow the volume. Nothing is deleted here.
-func writeRecovery(w io.Writer, home string) {
-	ctx, cancel := context.WithTimeout(context.Background(), cacheSizing)
+// adviseHome names the caches that hold space and how to clear each, then
+// how to grow the volume. Nothing is deleted here.
+func (r spaceReport) adviseHome(home string) {
+	w := r.w
+	ctx, cancel := context.WithDeadline(context.Background(), r.until)
 	defer cancel()
 	moved := cacheMoved()
 	if moved {
@@ -116,8 +144,8 @@ func writeRecovery(w io.Writer, home string) {
 		fmt.Fprintln(w, "  Build caches are safe to clear; they refill as needed:")
 	}
 	for _, c := range disposableCaches {
-		if used := dirSize(ctx, filepath.Join(home, c.dir)); used > 0 {
-			fmt.Fprintf(w, "    ~/%s  %s  →  %s\n", c.dir, size(used), c.clearCommand(moved))
+		if used := cacheUse(ctx, filepath.Join(home, c.dir)); used != "" {
+			fmt.Fprintf(w, "    ~/%s  %s  →  %s\n", c.dir, used, c.clearCommand(moved))
 		}
 	}
 	fmt.Fprintln(w, "  Keep ~/.codex, ~/.claude, ~/.pi and ~/.local/state: they hold the agents' settings and sessions.")
