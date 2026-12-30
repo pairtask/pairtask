@@ -39,19 +39,17 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 	var collected time.Time
 	watch := recoveryWatch{lastTick: h.contactNow()}
 	pool := newSyncPool()
+	pool.posted = func() []syncJob { return h.askedJobs(ctx) }
 	defer pool.wg.Wait()
 	h.syncDue(ctx, pool, true)
 	h.noticePass(ctx, pool) // notices left from before a restart
 	for {
+		pool.fill() // the one place that starts sessions, after everything is in line
 		select {
 		case <-ctx.Done():
 			return
 		case <-pool.freed:
-			pool.fill()
-		case <-h.msgs.wake:
-			for _, contact := range h.msgs.takeAsked() {
-				pool.ask(h.syncJob(ctx, contact))
-			}
+		case <-h.msgs.requests.wake:
 		case <-h.msgs.notices:
 			h.noticePass(ctx, pool)
 		case <-tick:
@@ -67,6 +65,15 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 // syncJob is a session with contact.
 func (h *Hub) syncJob(ctx context.Context, contact string) syncJob {
 	return syncJob{key: "sync " + contact, run: func() { h.syncContact(ctx, contact) }}
+}
+
+// askedJobs are the sessions asked for since the last call.
+func (h *Hub) askedJobs(ctx context.Context) []syncJob {
+	var jobs []syncJob
+	for _, contact := range h.msgs.requests.take() {
+		jobs = append(jobs, h.syncJob(ctx, contact))
+	}
+	return jobs
 }
 
 // dueSyncJob is a session with a contact whose time has come, if it still

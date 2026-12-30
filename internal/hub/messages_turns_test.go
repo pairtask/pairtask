@@ -88,11 +88,13 @@ func TestSessionsWaitInLineAndAskedOnesGoFirst(t *testing.T) {
 	for _, key := range []string{"a", "b", "c", "d", "e", "f", "g"} {
 		r.pool.add(r.job(key))
 	}
+	r.pool.fill()
 	messageSyncEqual(t, strings.Join(r.take(t, messageSyncs), ""), "abcd")
 	r.pool.add(r.job("e")) // it waits already
 	r.pool.ask(r.job("g")) // somebody has something for g now
 	r.pool.ask(r.job("g"))
 	r.pool.add(r.job("g"))
+	r.pool.fill()
 	messageSyncEqual(t, len(r.started), 0)
 	for _, want := range []string{"g", "e", "f"} {
 		r.endOne(t)
@@ -174,4 +176,19 @@ func TestNoRequestForASessionIsLost(t *testing.T) {
 	d.takes(t, 1)
 	d.end <- ""
 	messageSyncEqual(t, d.takes(t, 1)[0], fmt.Sprintf("peer-%d:443", contacts))
+}
+
+func TestARequestPostedByThenGoesBeforeADueSession(t *testing.T) {
+	r := newPoolRun()
+	defer func() { close(r.end); r.pool.wg.Wait() }()
+	posted := []syncJob{r.job("z")}
+	r.pool.posted = func() []syncJob { p := posted; posted = nil; return p }
+	for _, key := range []string{"a", "b", "c", "d"} {
+		r.pool.add(r.job(key))
+	}
+	r.pool.fill()
+	messageSyncEqual(t, strings.Join(r.take(t, messageSyncs), ""), "abcz")
+	posted = []syncJob{r.job("y")}
+	r.endOne(t)
+	messageSyncEqual(t, r.take(t, 1)[0], "y")
 }

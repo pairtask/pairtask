@@ -107,10 +107,12 @@ func TestMessageWorkerAcceptanceBoundedParallelDialsAndDeferredWake(t *testing.T
 	defer func() { cancel(); pool.wg.Wait() }()
 	for i := 0; i < 4; i++ {
 		pool.ask(h.syncJob(ctx, keys[i]))
+		pool.fill()
 		awaitMessageWorkerDial(t, d.started)
 	}
 	messageSyncEqual(t, d.active.Load(), int32(4))
 	pool.ask(h.syncJob(ctx, keys[4]))
+	pool.fill()
 	messageSyncEqual(t, len(pool.slots), 4)
 	messageSyncEqual(t, d.active.Load(), int32(4))
 	d.requireNoDial(t)

@@ -15,6 +15,8 @@ type syncPool struct {
 	// asked are the waiting sessions somebody wants now, due those whose
 	// time has come. Asked ones go first, each line in its own order.
 	asked, due []syncJob
+	// posted are the requests made since it was last called; nil for none.
+	posted func() []syncJob
 
 	mu      sync.Mutex
 	running map[string]bool
@@ -30,22 +32,20 @@ func newSyncPool() *syncPool {
 	return &syncPool{running: map[string]bool{}, slots: make(chan struct{}, messageSyncs), freed: make(chan struct{}, 1)}
 }
 
-// ask runs j before every session that is only due.
+// ask puts j in line before every session that is only due. fill starts it.
 func (p *syncPool) ask(j syncJob) {
 	p.due = slices.DeleteFunc(p.due, j.same)
 	if !slices.ContainsFunc(p.asked, j.same) {
 		p.asked = append(p.asked, j)
 	}
-	p.fill()
 }
 
-// add runs j when its turn comes, unless it waits or runs already: the
-// session that runs records when the next one is due.
+// add puts j in line, unless it waits or runs already: the session that
+// runs records when the next one is due. fill starts it.
 func (p *syncPool) add(j syncJob) {
 	if !p.has(j) {
 		p.due = append(p.due, j)
 	}
-	p.fill()
 }
 
 func (p *syncPool) has(j syncJob) bool {
@@ -59,10 +59,27 @@ func (p *syncPool) has(j syncJob) bool {
 
 func (j syncJob) same(other syncJob) bool { return j.key == other.key }
 
-// fill starts waiting sessions while there are free slots.
+// fill starts waiting sessions while there are free slots. Each free slot
+// looks at the requests first, so none posted by then comes after a session
+// that is only due.
 func (p *syncPool) fill() {
-	for len(p.asked)+len(p.due) > 0 && take(p.slots) {
+	for take(p.slots) {
+		p.collect()
+		if len(p.asked)+len(p.due) == 0 {
+			<-p.slots
+			return
+		}
 		p.start(p.next())
+	}
+}
+
+// collect puts the posted requests in line.
+func (p *syncPool) collect() {
+	if p.posted == nil {
+		return
+	}
+	for _, j := range p.posted() {
+		p.ask(j)
 	}
 }
 
@@ -115,4 +132,34 @@ func take(slots chan struct{}) bool {
 	default:
 		return false
 	}
+}
+
+// syncRequests are the contacts somebody wants a session with, each once,
+// in the order asked for; safe from any goroutine.
+type syncRequests struct {
+	mu       sync.Mutex
+	contacts []string
+	wake     chan struct{} // tells the worker there are some
+}
+
+// post puts contact on the list and wakes the worker; it never blocks.
+func (r *syncRequests) post(contact string) {
+	r.mu.Lock()
+	if !slices.Contains(r.contacts, contact) {
+		r.contacts = append(r.contacts, contact)
+	}
+	r.mu.Unlock()
+	select {
+	case r.wake <- struct{}{}:
+	default: // it is told already, and takes the whole list
+	}
+}
+
+// take is the list, which is then empty.
+func (r *syncRequests) take() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	contacts := r.contacts
+	r.contacts = nil
+	return contacts
 }

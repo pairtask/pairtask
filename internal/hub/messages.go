@@ -79,15 +79,14 @@ type MessageSync struct {
 
 // messageWiring is the hub's message sessions; safe from any goroutine.
 type messageWiring struct {
-	mu      sync.Mutex
-	busy    map[string]bool
-	syncs   map[string]*MessageSync
-	traffic map[string]time.Time
-	asked   []string        // contacts to sync soon, each once, in the order asked for
-	wake    chan struct{}   // tells the worker there are some
-	pending map[string]bool // contacts whose change the Run goroutine hasn't announced yet
-	epoch   uint64          // moves on with each pairing change: dials from before read their contact again
-	changed chan struct{}   // the hub's background announcement signal, shared with pairing
+	mu       sync.Mutex
+	busy     map[string]bool
+	syncs    map[string]*MessageSync
+	traffic  map[string]time.Time
+	requests syncRequests    // contacts to sync soon
+	pending  map[string]bool // contacts whose change the Run goroutine hasn't announced yet
+	epoch    uint64          // moves on with each pairing change: dials from before read their contact again
+	changed  chan struct{}   // the hub's background announcement signal, shared with pairing
 	// lastControl is when each contact's last control session was admitted,
 	// either role (#276); notices asks the worker for a notice pass.
 	lastControl map[string]time.Time
@@ -107,7 +106,7 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 	}
 	if w.busy == nil {
 		w.busy, w.syncs, w.traffic = map[string]bool{}, map[string]*MessageSync{}, map[string]time.Time{}
-		w.wake, w.pending = make(chan struct{}, 1), map[string]bool{}
+		w.requests.wake, w.pending = make(chan struct{}, 1), map[string]bool{}
 		w.lastControl, w.notices = map[string]time.Time{}, make(chan struct{}, 1)
 	}
 }
@@ -215,29 +214,7 @@ func (h *Hub) SyncMessages(contact string) {
 	if h.wakeLive(contact) {
 		return
 	}
-	h.msgs.ask(contact)
-}
-
-// ask puts contact on the worker's list and wakes it.
-func (w *messageWiring) ask(contact string) {
-	w.mu.Lock()
-	if !slices.Contains(w.asked, contact) {
-		w.asked = append(w.asked, contact)
-	}
-	w.mu.Unlock()
-	select {
-	case w.wake <- struct{}{}:
-	default: // it is told already, and takes the whole list
-	}
-}
-
-// takeAsked is the list, which is then empty.
-func (w *messageWiring) takeAsked() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	asked := w.asked
-	w.asked = nil
-	return asked
+	h.msgs.requests.post(contact)
 }
 
 // MessageSyncStatus is the sync state of one contact.
