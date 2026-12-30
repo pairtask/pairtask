@@ -249,7 +249,7 @@ var syncClasses = []struct {
 	{SyncStore, func(err error) bool { return errors.As(err, new(messaging.StoreError)) }},
 	{SyncOtherPairing, func(err error) bool { return errors.Is(err, messaging.ErrOtherPairing) }},
 	{SyncTimeout, timedOut}, // a dial that timed out is a timeout, not merely unreachable
-	{SyncUnreachable, func(err error) bool { return errors.As(err, new(errUnreachable)) }},
+	{SyncUnreachable, func(err error) bool { return relayRefusal(err) != "" || errors.As(err, new(errUnreachable)) }}, // on a dial, or on a link the relay ends
 	{SyncUnsupported, func(err error) bool {
 		return firstcontact.NoCommonProtocol(err) || errors.Is(err, messaging.ErrUnsupported)
 	}},

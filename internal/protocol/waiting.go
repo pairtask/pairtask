@@ -25,11 +25,12 @@ func WaitingReason(c PairingContactView) string {
 	return "it hasn't been reached yet"
 }
 
-// failingReason is why sessions have failed since then: a relay without room
-// says nothing against the other machine.
+// failingReason is why sessions have failed since then. A relay without room
+// says nothing against the other machine, and only the last attempt is known
+// to have failed for it, so it gets no time.
 func failingReason(s ContactSyncView, since string) string {
 	if words := RelayWords(s.RelayRefusal); words != "" {
-		return words + ", since " + since
+		return words
 	}
 	return "unreachable since " + since + ": " + s.LastFailure
 }

@@ -3,6 +3,7 @@ package view
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -13,6 +14,7 @@ func refusedPeer(refusal string) protocol.PairingContactView {
 }
 
 func TestAFullRelayIsNoUnreachableMachine(t *testing.T) {
+	since := time.Now().Add(-time.Hour) // the whole outage, which began with something else
 	for refusal, want := range map[string][2]string{
 		protocol.RelayFull:            {"The relay is full", "It has no free place right now, so this Mac can't reach studio. Messages wait and go out once a place is free."},
 		protocol.RelaySpaceFull:       {"Your space is at its connection limit", "All of its places on the relay are in use. Messages wait and go out once one is free."},
@@ -22,7 +24,8 @@ func TestAFullRelayIsNoUnreachableMachine(t *testing.T) {
 		"from_the_future":             {"Can't connect through the relay right now", "Messages wait and go out by themselves."},
 	} {
 		c := refusedPeer(refusal)
-		if got := stateOf(c, stateInputs{}); got.Text != want[0] || got.Dot != "behind" {
+		c.StateSince = &since
+		if got := stateOf(c, stateInputs{clock: clock{now: time.Now(), loc: time.UTC}}); got != (linkState{Dot: "behind", Text: want[0], Status: want[0], Unreachable: true, Told: true}) {
 			t.Errorf("%s: state %+v", refusal, got)
 		}
 		card := linkCardFor(&c, "studio", Book{})

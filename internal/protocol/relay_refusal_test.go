@@ -22,7 +22,7 @@ func TestRelayWords(t *testing.T) {
 func TestWaitingForAFullRelay(t *testing.T) {
 	since := time.Date(2026, 12, 30, 9, 5, 0, 0, time.UTC)
 	c := PairingContactView{Summary: &PairingContactSummary{Sync: ContactSyncView{Dials: true, LastFailure: "unreachable", RelayRefusal: RelayFull, FailingSince: &since}}}
-	if got := WaitingReason(c); got != "the relay is full, since 09:05 UTC" {
+	if got := WaitingReason(c); got != "the relay is full" {
 		t.Errorf("waits because %q", got)
 	}
 	c.Summary.Sync.RelayRefusal = ""

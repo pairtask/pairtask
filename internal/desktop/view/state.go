@@ -204,6 +204,9 @@ func unreachable(c protocol.PairingContactView, in stateInputs) linkState {
 		since = " since " + in.clock.moment(c.StateSince)
 	}
 	what := unreachableWhat(c)
+	if _, refused := relayRefused(c); refused {
+		since = "" // since when it fails, not since when the relay is full
+	}
 	return linkState{Dot: "behind", Text: what + last, Status: what + since + last, Unreachable: true, Told: true}
 }
 

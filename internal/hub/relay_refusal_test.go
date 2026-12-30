@@ -2,6 +2,8 @@ package hub
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,5 +56,26 @@ func TestSlotHealthNamesTheRelaysRefusal(t *testing.T) {
 	r.failed("one", errNoRelays, time.Now())
 	if got := r.of("one"); got.Refusal != "" {
 		t.Errorf("kept %q for another failure", got.Refusal)
+	}
+}
+
+// A relay can also end a link that was open. It reads like a refused dial,
+// and the log names the reason in a fixed word.
+func TestARelayThatEndsALinkIsNamedTheSameWay(t *testing.T) {
+	for reason, want := range map[error]string{
+		space.RelayRefusal{Reason: space.RelayIsFull}: protocol.RelayFull,
+		space.ErrRelayFull:                            protocol.RelayNoReason,
+	} {
+		for how, err := range map[string]error{"dial": errUnreachable{reason}, "open link": fmt.Errorf("messaging: read: %w", reason)} {
+			if o := failedWith(dialToken{}, err); o.failure != SyncUnreachable || o.relay != want {
+				t.Errorf("%s: %+v", how, o)
+			}
+			if fields := fmt.Sprint(SyncFields(err)); !strings.Contains(fields, "relay "+want) {
+				t.Errorf("%s logs %s", how, fields)
+			}
+		}
+	}
+	if fields := fmt.Sprint(SyncFields(errUnreachable{errors.New("no route")})); strings.Contains(fields, "relay") {
+		t.Errorf("another failure logs %s", fields)
 	}
 }
