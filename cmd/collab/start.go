@@ -454,6 +454,7 @@ type startRuntime struct {
 	Status         statusFunc             // broker status for the resume checks; nil skips them
 	Chdir          func(dir string) error // os.Chdir in production
 	Capacity       capacityFunc           // the agent home's space (#371); nil skips the check
+	Disks          diskFunc               // the sandbox's other disks (#783); nil skips the check
 }
 
 // runStart is `pairtask start`: write the config if any, then replace this

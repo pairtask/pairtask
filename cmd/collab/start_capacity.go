@@ -21,7 +21,8 @@ const (
 	// capacityRefuse is the free space below which start refuses: too
 	// little for a session to write its first files.
 	capacityRefuse = 64 << 20
-	// capacityWarn is the free space below which start warns and goes on.
+	// capacityWarn is the free space below which any disk is low; a larger
+	// one is low sooner (lowSpace). start then warns and goes on.
 	capacityWarn = 256 << 20
 	// cacheSizing bounds how long start measures the caches it names.
 	cacheSizing = 2 * time.Second
@@ -69,17 +70,29 @@ var disposableCaches = []cacheDir{
 var cacheVolume = "/workspace/.cache"
 
 // checkCapacity refuses to start when home has too little space left and
-// warns when it runs low; a check that can't run doesn't stop the start.
+// warns when it or another disk runs low; a check that can't run doesn't
+// stop the start.
 func checkCapacity(rt startRuntime) int {
+	reportDisks(rt.Disks, homeDir(), rt.Stderr, "pairtask start")
 	if reportCapacity(rt.Capacity, rt.Stderr, "pairtask start") {
 		return 1
 	}
 	return 0
 }
 
+// homeDir is the agent's home, or "" when it isn't known.
+func homeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return home
+}
+
 // runHomeCheck is `pairtask home-check`, run as an agent's shell starts:
 // the same report as start's, which never fails the shell.
 func runHomeCheck(stderr io.Writer) int {
+	reportDisks(statDisk, homeDir(), stderr, "pairtask")
 	reportCapacity(homeCapacity, stderr, "pairtask")
 	return 0
 }
@@ -91,7 +104,7 @@ func reportCapacity(capacity capacityFunc, w io.Writer, who string) bool {
 		return false
 	}
 	space, err := capacity()
-	if err != nil || space.Free >= capacityWarn {
+	if err != nil || !lowSpace(space.Free, space.Total) {
 		return false
 	}
 	full := space.Free < capacityRefuse
@@ -117,7 +130,7 @@ func writeRecovery(w io.Writer, home string) {
 	}
 	for _, c := range disposableCaches {
 		if used := dirSize(ctx, filepath.Join(home, c.dir)); used > 0 {
-			fmt.Fprintf(w, "    ~/%s  %s  →  %s\n", c.dir, size(used), c.clearCommand(moved))
+			fmt.Fprintf(w, "    ~/%s  %s  →  %s\n", c.dir, measured(ctx, used), c.clearCommand(moved))
 		}
 	}
 	fmt.Fprintln(w, "  Keep ~/.codex, ~/.claude, ~/.pi and ~/.local/state: they hold the agents' settings and sessions.")
