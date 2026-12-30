@@ -8,6 +8,7 @@ import (
 	"github.com/pairtask/pairtask/internal/peer"
 	"github.com/pairtask/pairtask/internal/peer/firstcontact"
 	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/store"
 )
 
@@ -66,6 +67,9 @@ func (h *Hub) deliverDueNotice(ctx context.Context, contact string) {
 func (h *Hub) deliverNotice(ctx context.Context, n store.NoticeDue) {
 	c, routes, ok := h.noticeContact(ctx, n.Contact)
 	if !ok {
+		if h.firstUnreached(n) {
+			h.log.Info("contact notice waits: no way to reach the contact right now", "contact", protocol.ShortKey(n.Contact))
+		}
 		return // it stays pending: the peer learns when it next connects
 	}
 	end, free := h.claimForNotice(n)
@@ -74,6 +78,20 @@ func (h *Hub) deliverNotice(ctx context.Context, n store.NoticeDue) {
 	}
 	defer end(false)
 	h.controlDial(ctx, c, routes, n.Gen)
+}
+
+// firstUnreached: n finds no route for the first time. The log says so once,
+// not at every tick while a contact has no address.
+func (h *Hub) firstUnreached(n store.NoticeDue) bool {
+	w := &h.msgs
+	w.init()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.unreached[n.Contact] == n.Gen {
+		return false
+	}
+	w.unreached[n.Contact] = n.Gen
+	return true
 }
 
 // claimForNotice claims n's contact. One that is busy is owed the notice,
@@ -121,11 +139,66 @@ func (h *Hub) controlDial(ctx context.Context, c peer.Contact, routes []string, 
 	if !h.takeControl(c.IdentityKey) {
 		return
 	}
-	run, err := h.dialControl(ctx, c, routes)
+	call, callCtx := h.startCall(ctx, c.IdentityKey)
+	run, err := h.dialControl(callCtx, c, routes)
+	if h.endCall(c.IdentityKey, call) && run.result == (messaging.ControlResult{}) {
+		return // the contact's own session takes its place, and carries this side's notice too
+	}
 	if err != nil {
 		h.logSession("control session failed", c.IdentityKey, err)
 	}
 	h.controlEnded(ctx, run, scheduled)
+}
+
+// controlCall is a control session this side is dialing.
+type controlCall struct {
+	cancel  context.CancelFunc
+	yielded bool // dropped for the one the contact dials
+}
+
+func (h *Hub) startCall(ctx context.Context, contact string) (*controlCall, context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
+	call := &controlCall{cancel: cancel}
+	h.msgs.mu.Lock()
+	defer h.msgs.mu.Unlock()
+	h.msgs.calls[contact] = call
+	return call, ctx
+}
+
+// endCall forgets the call and says whether it yielded. One that did hands
+// its place in the contact's bound to the session it yielded to, once.
+func (h *Hub) endCall(contact string, call *controlCall) (yielded bool) {
+	call.cancel()
+	w := &h.msgs
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.calls, contact)
+	if call.yielded {
+		w.handed[contact] = true
+	}
+	return call.yielded
+}
+
+// beginControl claims contact for a control session it dialed. When this
+// side is dialing one to it too, each would find the other busy (#799,
+// #803), so the one from the lower key counts: it carries the notices of
+// both sides. The higher key drops its own call, and the contact is free
+// once that has ended.
+func (h *Hub) beginControl(contact string) (end func(moved bool), ok bool) {
+	end, ok = h.claimContact(contact)
+	if !ok && contact < h.identity.Fingerprint() {
+		h.yieldCall(contact)
+	}
+	return end, ok
+}
+
+func (h *Hub) yieldCall(contact string) {
+	h.msgs.mu.Lock()
+	defer h.msgs.mu.Unlock()
+	if call := h.msgs.calls[contact]; call != nil {
+		call.yielded = true
+		call.cancel()
+	}
 }
 
 // takeControl admits a control session with contact unless one was
@@ -141,6 +214,18 @@ func (h *Hub) takeControl(contact string) bool {
 	}
 	w.lastControl[contact] = now
 	return true
+}
+
+// takeHanded takes the place a call of this side handed over in the last
+// minute. The bound still counts from when that call began, however the
+// session that takes it ends.
+func (h *Hub) takeHanded(contact string) bool {
+	w := &h.msgs
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	handed := w.handed[contact]
+	delete(w.handed, contact)
+	return handed && h.pair.cfg.Clock().Before(w.lastControl[contact].Add(messageBackoffMin))
 }
 
 // dialControl dials c on ControlALPN and runs the dialing side. The network
@@ -222,7 +307,7 @@ func (h *Hub) admitControl(ctx context.Context, contact string) (messaging.Contr
 	if err != nil {
 		return nil, err
 	}
-	if !h.takeControl(contact) {
+	if !h.takeHanded(contact) && !h.takeControl(contact) {
 		return nil, errControlTooSoon
 	}
 	return &noticeStore{ControlStore: admitted, contact: contact}, nil

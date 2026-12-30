@@ -220,3 +220,40 @@ func TestANoticeGoesOutWhenTheRunningSessionEnds(t *testing.T) {
 	end(false)
 	messageSyncEqual(t, due(), false) // it had its turn
 }
+
+// Of two control calls that cross, the one from the lower key counts: the
+// higher key drops its own, whose place in the bound of one a minute goes to
+// the session it yielded to, once.
+func TestOfTwoCrossingControlCallsTheLowerKeysCounts(t *testing.T) {
+	h := newAddressFixture(t).h
+	now := time.Now()
+	h.SetPairing(PairingConfig{Clock: func() time.Time { return now }})
+	for contact, yields := range map[string]bool{"sha256:" + strings.Repeat("0", 64): true, "sha256:" + strings.Repeat("f", 64): false} {
+		end, _ := h.claimContact(contact)
+		messageSyncEqual(t, h.takeControl(contact), true)
+		call, ctx := h.startCall(context.Background(), contact)
+		if _, free := h.beginControl(contact); free {
+			t.Fatal("two control sessions at once")
+		}
+		messageSyncEqual(t, ctx.Err() != nil, yields)
+		messageSyncEqual(t, h.endCall(contact, call), yields)
+		end(false)
+		messageSyncEqual(t, h.takeControl(contact), false) // this side's own next call waits
+		messageSyncEqual(t, h.takeHanded(contact), yields)
+		messageSyncEqual(t, h.takeHanded(contact), false)
+	}
+}
+
+func TestADroppedCallsPlaceLapsesWithItsMinute(t *testing.T) {
+	h := newAddressFixture(t).h
+	now := time.Now()
+	h.SetPairing(PairingConfig{Clock: func() time.Time { return now }})
+	contact := "sha256:" + strings.Repeat("0", 64)
+	h.takeControl(contact)
+	call, _ := h.startCall(context.Background(), contact)
+	h.yieldCall(contact)
+	h.endCall(contact, call)
+	now = now.Add(messageBackoffMin)
+	messageSyncEqual(t, h.takeHanded(contact), false)
+	messageSyncEqual(t, h.takeControl(contact), true)
+}

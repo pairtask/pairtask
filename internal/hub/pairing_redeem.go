@@ -182,7 +182,7 @@ func (h *Hub) publishIdentity(id *peer.WorkspaceIdentity) {
 	if inviter, err := peer.NewInviter(cfg.Exchanger, h.pairing, id); err == nil {
 		h.pair.endpoint.Store(&PairingEndpoint{Identity: id, Inviter: inviter, Joiner: h.pair.joiner, Clock: cfg.Clock,
 			ContactPins: h.contactPins, Changed: h.PairingChanged, RequestMark: h.requestMark,
-			MessagePins: h.messagePins, Admit: h.admit, BeginMessages: h.beginMessages, BeginControl: h.claimContact,
+			MessagePins: h.messagePins, Admit: h.admit, BeginMessages: h.beginMessages, BeginControl: h.beginControl,
 			ControlPins: h.controlPins, AdmitControl: h.admitControl, ControlDone: h.controlDone,
 			ClaimLink: h.ClaimLink, SpacePins: spaceResponder{h, id}.pins, SpaceConnect: spaceResponder{h, id}.answer})
 	}

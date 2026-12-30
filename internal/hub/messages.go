@@ -93,6 +93,9 @@ type messageWiring struct {
 	// owedNotice are the contacts a notice found busy: it goes out when their
 	// session ends.
 	owedNotice map[string]bool
+	calls      map[string]*controlCall // the control sessions this side is dialing
+	handed     map[string]bool         // contacts whose next inbound one takes a dropped call's place
+	unreached  map[string]int64        // the notice last logged as without a route, by contact
 	notices    chan struct{}
 	holds      string   // the holds last announced, as holdsMark writes them (#511)
 	claimed    []string // room messages guests claimed, not announced yet
@@ -111,6 +114,7 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 		w.busy, w.syncs, w.traffic = map[string]bool{}, map[string]*MessageSync{}, map[string]time.Time{}
 		w.requests.wake, w.pending = make(chan struct{}, 1), map[string]bool{}
 		w.lastControl, w.notices, w.owedNotice = map[string]time.Time{}, make(chan struct{}, 1), map[string]bool{}
+		w.calls, w.handed, w.unreached = map[string]*controlCall{}, map[string]bool{}, map[string]int64{}
 	}
 }
 

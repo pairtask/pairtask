@@ -3,6 +3,7 @@
 package server
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -108,4 +109,29 @@ func TestSpaceStaysOutWhileBlockedAndReconnectsOnceAllowed(t *testing.T) {
 		contactChange(t, n, other, protocol.ContactOpAllow)
 		awaitSpaceReconnect(t, n, other, before)
 	})
+}
+
+// Right after a pairing, its first message round may run or be refused while
+// the other side ends it. The notice must not cross a question about it and
+// be refused for a minute (#799): without the fix one run in five was.
+func TestAnUnpairRightAfterThePairingArrivesAtOnce(t *testing.T) {
+	for i := range 8 {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+			p := newAutoPair(t)
+			contactChange(t, p.high, p.low, protocol.ContactOpUnpair)
+			began := time.Now()
+			for {
+				ended, err := p.low.st.EndedByPeer(t.Context(), p.high.key)
+				operatorNoError(t, err)
+				if ended {
+					return
+				}
+				if time.Since(began) > 3*time.Second {
+					t.Fatal("three seconds later the other side still doesn't know")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
+	}
 }
