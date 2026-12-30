@@ -213,6 +213,7 @@ func (h *Hub) takeControl(contact string) bool {
 		return false
 	}
 	w.lastControl[contact] = now
+	delete(w.handed, contact) // a place handed over belongs to the minute before
 	return true
 }
 

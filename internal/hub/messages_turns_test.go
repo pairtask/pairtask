@@ -249,11 +249,16 @@ func TestADroppedCallsPlaceLapsesWithItsMinute(t *testing.T) {
 	now := time.Now()
 	h.SetPairing(PairingConfig{Clock: func() time.Time { return now }})
 	contact := "sha256:" + strings.Repeat("0", 64)
-	h.takeControl(contact)
-	call, _ := h.startCall(context.Background(), contact)
-	h.yieldCall(contact)
-	h.endCall(contact, call)
-	now = now.Add(messageBackoffMin)
+	handOver := func() {
+		messageSyncEqual(t, h.takeControl(contact), true)
+		call, _ := h.startCall(context.Background(), contact)
+		h.yieldCall(contact)
+		h.endCall(contact, call)
+		now = now.Add(messageBackoffMin)
+	}
+	handOver()
 	messageSyncEqual(t, h.takeHanded(contact), false)
-	messageSyncEqual(t, h.takeControl(contact), true)
+	handOver()
+	messageSyncEqual(t, h.takeControl(contact), true) // the next minute begins with a call of its own
+	messageSyncEqual(t, h.takeHanded(contact), false)
 }
