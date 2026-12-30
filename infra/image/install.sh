@@ -22,7 +22,13 @@ go mod verify
 # all of it. On slow runners internal/server, internal/store and
 # internal/hub can each reach 1800s. Run their tests in smaller groups,
 # each exactly once, with at most four concurrent go test processes (go-test-groups.py).
-python3 infra/image/go-test-groups.py
+# A CI run that tests the same commit with the same Go in jobs of its own
+# says so, and publishes or merges only if those passed (#805).
+if [[ "${PAIRTASK_HOST_TESTED:-}" == 1 ]]; then
+    echo "Go tests: run by this CI run's own jobs, not repeated in the image"
+else
+    python3 infra/image/go-test-groups.py
+fi
 # Internal programs live off PATH in /usr/local/lib/pairtask; the CLI is `pairtask` (and `pk`).
 install -d -m 0755 /usr/local/lib/pairtask
 # A release build names its release in every program ("v1254"), the same

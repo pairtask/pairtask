@@ -53,7 +53,7 @@ def build(args, output):
             run(command + ["file", "push", str(source), f"{target}/root/source.tar"])
             run(command + ["exec", target, "-T", "--", "mkdir", "/root/build"])
             run(command + ["exec", target, "-T", "--", "tar", "-xf", "/root/source.tar", "-C", "/root/build"])
-            run(command + ["exec", target, "-T"] + release_env(app.release) + ["--", "bash", "/root/build/infra/image/install.sh"])
+            run(command + ["exec", target, "-T"] + release_env(app.release) + tested_env(args.host_tested) + ["--", "bash", "/root/build/infra/image/install.sh"])
             run(command + ["stop", target])
             run(command + ["publish", target, f"{args.remote}:", "--alias", "workspace", "--compression", "gzip",
                            "description=collab-ai workspace", f"user.collab-ai.source={sha256(source)}"])
@@ -83,6 +83,11 @@ def release_env(release):
     return ["--env", "PAIRTASK_RELEASE=" + release] if release else []
 
 
+def tested_env(host_tested):
+    """The install's environment when other jobs run the Go tests."""
+    return ["--env", "PAIRTASK_HOST_TESTED=1"] if host_tested else []
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--remote", required=True, type=identifier)
@@ -96,6 +101,7 @@ def main():
     parser.add_argument("--claude-version", type=version)
     parser.add_argument("--release", type=release_tag, help="The release the image's programs report (vN): main and tag builds only")
     parser.add_argument("--release-base", help="Commit on main before the push, for selecting this release's notes")
+    parser.add_argument("--host-tested", action="store_true", help="CI only: jobs of the same run test this commit with the locked Go, so the build doesn't repeat it")
     parser.add_argument("--repo", type=repository, default=DEFAULT_REPO, help="Repository holding the base-<fingerprint> mirror releases")
     parser.add_argument("--base-image", type=fingerprint, help="Ubuntu 24.04 container fingerprint for the server architecture")
     args = parser.parse_args()
