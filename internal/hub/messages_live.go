@@ -92,19 +92,29 @@ func (w *liveWiring) ready() {
 	}
 }
 
-// claimLive claims a link for contact. What was asked for since its first
-// round began, when there was no link to wake or only the one it replaces,
-// wakes it at once (#790): the look comes after the link can be found, so
-// SyncMessages meets one or the other.
+// beginMessages claims a contact for one round of messages, which reads
+// whatever was asked for so far. A control session only claims the contact:
+// it carries no messages, so what was asked for stays asked for.
+func (h *Hub) beginMessages(contact string) (end func(moved bool), ok bool) {
+	end, ok = h.claimContact(contact)
+	if ok {
+		h.asked.set(contact, false)
+	}
+	return end, ok
+}
+
+// claimLive claims a link for contact and wakes it with what its first round
+// missed. It looks for that once the link can be found, so SyncMessages
+// meets one or the other.
 func (h *Hub) claimLive(contact string, serving bool) (*liveLink, bool) {
 	l, ok := h.registerLive(contact, serving)
-	if ok && h.msgs.askedSince(contact) {
-		l.poke()
+	if ok {
+		h.asked.wake(l)
 	}
 	return l, ok
 }
 
-// registerLive takes the link's slot. The dialing side never opens a
+// registerLive takes a link's slot. The dialing side never opens a
 // second; the dialed side replaces one still open, since only a dialer that
 // lost its link reconnects. Either side needs a free slot.
 func (h *Hub) registerLive(contact string, serving bool) (*liveLink, bool) {
@@ -167,6 +177,21 @@ func (h *Hub) wakeLive(contact string) bool {
 	return true
 }
 
+// RoundOver asks for another round when this one was full of something.
+func (h *Hub) RoundOver(contact string, r messaging.Result) {
+	if r.Full() {
+		h.askAgain(contact)
+	}
+}
+
+// askAgain asks the contact's live link, or the next one, for another round:
+// after one that failed, or that couldn't carry everything. It asks for no
+// dial: an ended link's redial and backoff decide that.
+func (h *Hub) askAgain(contact string) {
+	h.asked.set(contact, true)
+	h.wakeLive(contact)
+}
+
 // Live reports whether a link with contact is open.
 func (h *Hub) Live(contact string) bool {
 	w := &h.live
@@ -202,9 +227,12 @@ func (h *Hub) link(open func(context.Context) messaging.Frames, l *liveLink, fir
 				end(r.Moved())
 				h.afterRoomRound(contact, r)
 				h.ConsentConflicts(contact, r.ConsentConflicts)
-				if err == nil {
-					h.recordRound(l) // LastSuccess is a completed round
+				h.RoundOver(contact, r)
+				if err != nil {
+					h.askAgain(contact)
+					return
 				}
+				h.recordRound(l) // LastSuccess is a completed round
 			}, true
 		},
 		Confirmed: func() bool { return fenceHolds(first.Store) && !h.spaceHeldNow(contact) },

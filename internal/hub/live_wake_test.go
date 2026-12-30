@@ -1,6 +1,11 @@
 package hub
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"github.com/pairtask/pairtask/internal/peer/messaging"
+)
 
 // woken takes the link's wake token, if it has one.
 func woken(l *liveLink) bool {
@@ -64,5 +69,94 @@ func TestReplacementLinkKeepsAnUnansweredWake(t *testing.T) {
 	fresh, ok := h.claimLive("peer", true)
 	if !ok || !woken(fresh) {
 		t.Error("the replacement lost the wake its predecessor took")
+	}
+}
+
+// A link that is being replaced can still begin a round and fail in it,
+// before or after its successor is registered: either way the successor gets
+// the request.
+func TestFailedRoundGivesItsRequestToTheReplacement(t *testing.T) {
+	for name, early := range map[string]bool{"fails before the replacement": true, "fails after it": false} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			old, _ := h.claimLive("peer", true)
+			h.SyncMessages("peer")
+			end, ok := h.link(nil, old, FirstRound{}).Begin()
+			if !ok {
+				t.Fatal("contact busy")
+			}
+			fail := func() { end(messaging.Result{}, context.Canceled) }
+			if early {
+				fail()
+			}
+			fresh, _ := h.claimLive("peer", true)
+			if !early {
+				if woken(fresh) {
+					t.Error("woken while the old round may still carry it")
+				}
+				fail()
+			}
+			if !woken(fresh) {
+				t.Error("the replacement never heard of what the failed round took")
+			}
+		})
+	}
+}
+
+// A control session can run between a connection's first round and its link.
+// It holds the contact like any session, but carries no messages.
+func TestControlSessionKeepsWhatWasAskedFor(t *testing.T) {
+	h := newTestHub(t)
+	end, ok := h.beginMessages("peer")
+	if !ok {
+		t.Fatal("contact busy")
+	}
+	if _, free := h.claimContact("peer"); free {
+		t.Error("a control session ran beside a round")
+	}
+	h.SyncMessages("peer")
+	end(false)
+	end, ok = h.claimContact("peer")
+	if !ok {
+		t.Fatal("contact still busy")
+	}
+	if _, free := h.beginMessages("peer"); free {
+		t.Error("a round ran beside a control session")
+	}
+	end(false)
+	if l, ok := h.claimLive("peer", true); !ok || !woken(l) {
+		t.Error("a control session took the request its link should open with")
+	}
+}
+
+// A round carries so many of a kind and no more. One that was full asks for
+// the next, for the link that is open or about to open; one that wasn't
+// doesn't, so nothing goes round for ever.
+func TestFullRoundAsksForAnother(t *testing.T) {
+	const full = messaging.SessionMessages
+	for name, c := range map[string]struct {
+		r    messaging.Result
+		want bool
+	}{
+		"nothing sent":         {messaging.Result{}, false},
+		"some receipts":        {messaging.Result{ReadsSent: full - 1}, false},
+		"only received":        {messaging.Result{Received: full, ReadsStored: full, IdentityReceived: full}, false},
+		"full of receipts":     {messaging.Result{ReadsSent: full}, true},
+		"full of answers":      {messaging.Result{ConsentOutcomesSent: full - 1, ConsentOutcomesRefused: 1}, true},
+		"full of room members": {messaging.Result{RoomMembersSent: full}, true},
+		"full of statements":   {messaging.Result{IdentitySent: full, IdentityMore: true}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			h.RoundOver("peer", c.r)
+			l, _ := h.claimLive("peer", true)
+			if got := woken(l); got != c.want {
+				t.Errorf("the link that opened next woke = %t, want %t", got, c.want)
+			}
+			h.RoundOver("peer", c.r)
+			if got := woken(l); got != c.want {
+				t.Errorf("the open link woke = %t, want %t", got, c.want)
+			}
+		})
 	}
 }

@@ -73,10 +73,12 @@ type PairingEndpoint struct {
 	// MessagePins accepts a message session only from a confirmed contact
 	// this side hasn't paused (#210, #276); Admit is the only way to its
 	// store, bound to the contact's generation; BeginMessages claims a
-	// contact for one session, inbound or outbound, or reports it busy.
+	// contact for one round of messages, inbound or outbound, or reports it
+	// busy, and BeginControl for one control session.
 	MessagePins   func(fingerprint string) bool
 	Admit         func(ctx context.Context, contact string) (messaging.Store, error)
 	BeginMessages func(contact string) (end func(moved bool), ok bool)
+	BeginControl  func(contact string) (end func(moved bool), ok bool)
 	// ControlPins accepts a control session from any contact row this side
 	// retains, paused or unpaired included (#276); AdmitControl binds its
 	// store within the contact's bound on control sessions, and
@@ -180,7 +182,7 @@ func (h *Hub) publishIdentity(id *peer.WorkspaceIdentity) {
 	if inviter, err := peer.NewInviter(cfg.Exchanger, h.pairing, id); err == nil {
 		h.pair.endpoint.Store(&PairingEndpoint{Identity: id, Inviter: inviter, Joiner: h.pair.joiner, Clock: cfg.Clock,
 			ContactPins: h.contactPins, Changed: h.PairingChanged, RequestMark: h.requestMark,
-			MessagePins: h.messagePins, Admit: h.admit, BeginMessages: h.beginMessages,
+			MessagePins: h.messagePins, Admit: h.admit, BeginMessages: h.beginMessages, BeginControl: h.claimContact,
 			ControlPins: h.controlPins, AdmitControl: h.admitControl, ControlDone: h.controlDone,
 			ClaimLink: h.ClaimLink, SpacePins: spaceResponder{h, id}.pins, SpaceConnect: spaceResponder{h, id}.answer})
 	}

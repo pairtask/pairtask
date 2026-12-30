@@ -100,6 +100,7 @@ type Hub struct {
 	addresses    addressChecks                          // /pair address probes running now
 	find         findState                              // the discovery helper's latest report (#284); memory only
 	live         liveWiring                             // their live links (#222)
+	asked        askedRounds                            // rounds asked for while a link opens (#790)
 	reviewClock  func() time.Time                       // review lifecycle times (#201); nil is time.Now
 }
 
