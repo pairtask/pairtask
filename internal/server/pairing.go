@@ -230,6 +230,7 @@ func (p *PairingServer) firstRound(netCtx, storeCtx context.Context, conn *first
 	p.hub.SessionVersionSeen(admitted)
 	p.hub.ClaimsTold(result.ClaimedMessages)
 	p.hub.ConsentConflicts(contact, result.ConsentConflicts)
+	p.hub.RoundOver(contact, result)
 	if err != nil {
 		// The class (a fixed token, never the error's text), the contact's
 		// short key and how far the round got: "other" alone named nothing.
@@ -257,7 +258,7 @@ func (p *PairingServer) controlSession(attempt attemptCtx, conn *firstcontact.Co
 	}
 	defer release(p.messages)
 	contact := conn.Connection().PeerLeaf
-	end, free := ep.BeginMessages(contact)
+	end, free := ep.BeginControl(contact)
 	if !free {
 		p.log.Info("control session refused: a session is running for this contact")
 		return

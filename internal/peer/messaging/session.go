@@ -79,6 +79,13 @@ func (r Result) Moved() bool {
 	return r.peerChanged() || r.counted() > 0
 }
 
+// Full: this side sent as much of a kind as a round carries, so more may
+// be left. Only settled items count, so rounds that follow for it end.
+func (r Result) Full() bool {
+	return SessionMessages <= max(r.Sent, r.ReadsSent, r.OutcomesSent, r.ConsentOutcomesSent+r.ConsentOutcomesRefused,
+		r.ClaimNoticesSent, r.RoomJoinsSent, r.RoomLeavesSent, r.RoomMembersSent, r.RoomClaimsSent, r.IdentitySent)
+}
+
 // peerChanged: what the peer shares or is changed, or it answered a new
 // directory (#296, #497). A reader connecting is progress on its own: the
 // operator's page refreshes for it.

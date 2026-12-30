@@ -174,9 +174,9 @@ func (h *Hub) messagePins(fingerprint string) bool {
 	return err == nil
 }
 
-// beginMessages claims a contact for one session; end releases it,
-// recording whether anything moved.
-func (h *Hub) beginMessages(contact string) (end func(moved bool), ok bool) {
+// claimContact claims a contact for one session, message or control; end
+// releases it, recording whether anything moved.
+func (h *Hub) claimContact(contact string) (end func(moved bool), ok bool) {
 	w := &h.msgs
 	w.init()
 	w.mu.Lock()
@@ -207,6 +207,7 @@ func (h *Hub) beginMessages(contact string) (end func(moved bool), ok bool) {
 // it never blocks.
 func (h *Hub) SyncMessages(contact string) {
 	h.msgs.init()
+	h.asked.set(contact, true) // before looking for a link: one that opens meanwhile finds it
 	if h.wakeLive(contact) {
 		return
 	}
