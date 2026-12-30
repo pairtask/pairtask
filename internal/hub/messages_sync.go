@@ -40,22 +40,24 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 	watch := recoveryWatch{lastTick: h.contactNow()}
 	pool := newSyncPool()
 	defer pool.wg.Wait()
-	h.syncDue(ctx, &pool, true)
-	h.noticePass(ctx, &pool) // notices left from before a restart
+	h.syncDue(ctx, pool, true)
+	h.noticePass(ctx, pool) // notices left from before a restart
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-pool.freed:
 			pool.fill()
-		case contact := <-h.msgs.wake:
-			pool.ask(h.syncJob(ctx, contact))
+		case <-h.msgs.wake:
+			for _, contact := range h.msgs.takeAsked() {
+				pool.ask(h.syncJob(ctx, contact))
+			}
 		case <-h.msgs.notices:
-			h.noticePass(ctx, &pool)
+			h.noticePass(ctx, pool)
 		case <-tick:
 			watch.tick(h)
-			h.syncDue(ctx, &pool, false)
-			h.noticePass(ctx, &pool)
+			h.syncDue(ctx, pool, false)
+			h.noticePass(ctx, pool)
 			h.roomCopiesDue() // a full outbox may have room now (#622)
 			collected = h.collectMessages(ctx, collected)
 		}
@@ -65,6 +67,23 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 // syncJob is a session with contact.
 func (h *Hub) syncJob(ctx context.Context, contact string) syncJob {
 	return syncJob{key: "sync " + contact, run: func() { h.syncContact(ctx, contact) }}
+}
+
+// dueSyncJob is a session with a contact whose time has come, if it still
+// has when its turn comes: another session may have settled it meanwhile.
+func (h *Hub) dueSyncJob(ctx context.Context, contact string) syncJob {
+	j := h.syncJob(ctx, contact)
+	run := j.run
+	j.run = func() {
+		if h.syncIsDue(contact, h.pair.cfg.Clock()) {
+			run()
+		}
+	}
+	return j
+}
+
+func (h *Hub) syncIsDue(contact string, now time.Time) bool {
+	return !now.Before(h.MessageSyncStatus(contact).NextAt)
 }
 
 // markDue makes a contact due on the next tick.
@@ -87,8 +106,8 @@ func (h *Hub) syncDue(ctx context.Context, pool *syncPool, all bool) {
 	}
 	now := h.pair.cfg.Clock()
 	for _, c := range contacts {
-		if all || !now.Before(h.MessageSyncStatus(c.IdentityKey).NextAt) {
-			pool.add(h.syncJob(ctx, c.IdentityKey))
+		if all || h.syncIsDue(c.IdentityKey, now) {
+			pool.add(h.dueSyncJob(ctx, c.IdentityKey))
 		}
 	}
 }

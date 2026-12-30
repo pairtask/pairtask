@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer"
@@ -42,7 +41,23 @@ func (h *Hub) noticePass(ctx context.Context, pool *syncPool) {
 		return
 	}
 	for _, n := range due {
-		pool.ask(syncJob{key: fmt.Sprintf("notice %s %d", n.Contact, n.Gen), run: func() { h.deliverNotice(ctx, n) }})
+		pool.ask(syncJob{key: "notice " + n.Contact, run: func() { h.deliverDueNotice(ctx, n.Contact) }})
+	}
+}
+
+// deliverDueNotice attempts the notice contact is owed when its turn comes:
+// a pause that waited in line may be a resume by now, or be settled.
+func (h *Hub) deliverDueNotice(ctx context.Context, contact string) {
+	due, err := h.store.PeerMessages().PendingNotices(ctx, h.pair.cfg.Clock())
+	if err != nil {
+		h.log.Warn("contact notices unreadable", "err", err)
+		return
+	}
+	for _, n := range due {
+		if n.Contact == contact {
+			h.deliverNotice(ctx, n)
+			return
+		}
 	}
 }
 

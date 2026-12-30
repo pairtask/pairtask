@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net"
 	"slices"
 	"strings"
@@ -49,7 +50,7 @@ func TestContactsThisSideDoesNotDialKeepNoOneWaiting(t *testing.T) {
 
 // poolRun is a pool whose sessions say when they start and wait to be ended.
 type poolRun struct {
-	pool    syncPool
+	pool    *syncPool
 	started chan string
 	end     chan struct{}
 }
@@ -99,4 +100,78 @@ func TestSessionsWaitInLineAndAskedOnesGoFirst(t *testing.T) {
 	}
 	messageSyncEqual(t, len(r.pool.asked)+len(r.pool.due), 0)
 	messageSyncEqual(t, len(r.pool.slots), messageSyncs)
+}
+
+// stillDials are dials that hold their slot until released, each told by
+// its destination, and then fail.
+type stillDials struct{ started, end chan string }
+
+func (d stillDials) dial(_ context.Context, destination string) (net.Conn, error) {
+	d.started <- destination
+	<-d.end
+	return nil, context.DeadlineExceeded
+}
+
+// workerWith is a running worker over n contacts this side dials, with the
+// first sessions holding every slot; the rest wait in line.
+func workerWith(t *testing.T, n int) (*addressFixture, stillDials, chan time.Time) {
+	t.Helper()
+	f := newAddressFixture(t)
+	for i := range n {
+		messageWorkerContact(t, f.h, i+1)
+	}
+	d, tick := stillDials{make(chan string, 64), make(chan string)}, make(chan time.Time)
+	f.h.SetPairing(PairingConfig{Clock: time.Now, MessageTick: tick, Dial: d.dial})
+	go f.h.Run(f.ctx)
+	t.Cleanup(func() { f.cancel(); close(d.end); addressAwait(t, f.h.Done()) })
+	f.h.startMessageWorker(f.ctx)
+	return f, d, tick
+}
+
+// takes is the destinations of the next n dials.
+func (d stillDials) takes(t *testing.T, n int) []string {
+	t.Helper()
+	var out []string
+	for range n {
+		out = append(out, addressAwait(t, d.started))
+	}
+	return out
+}
+
+func TestAContactIsNotDialedAgainForAPassItsSessionSettled(t *testing.T) {
+	const contacts = messageSyncs + 2
+	_, d, tick := workerWith(t, contacts)
+	seen := d.takes(t, messageSyncs)
+	for range 3 {
+		tick <- time.Now() // the running contacts are due by the schedule still
+	}
+	for range contacts - messageSyncs {
+		d.end <- ""
+		seen = append(seen, d.takes(t, 1)...)
+	}
+	for range messageSyncs {
+		d.end <- "" // each fails, so its next time is a minute away
+	}
+	select {
+	case again := <-d.started:
+		t.Fatalf("%s was dialed again, after %v", again, seen)
+	case <-time.After(200 * time.Millisecond):
+	}
+	slices.Sort(seen)
+	messageSyncEqual(t, len(slices.Compact(seen)), contacts)
+}
+
+func TestNoRequestForASessionIsLost(t *testing.T) {
+	const contacts = messageSyncs + 80
+	f, d, _ := workerWith(t, contacts)
+	d.takes(t, messageSyncs)
+	last := fmt.Sprintf("sha256:%064x", contacts)
+	for range 100 {
+		f.h.SyncMessages(fmt.Sprintf("sha256:%064x", contacts-1))
+	}
+	f.h.SyncMessages(last)
+	d.end <- ""
+	d.takes(t, 1)
+	d.end <- ""
+	messageSyncEqual(t, d.takes(t, 1)[0], fmt.Sprintf("peer-%d:443", contacts))
 }

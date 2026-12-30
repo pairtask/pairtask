@@ -83,7 +83,8 @@ type messageWiring struct {
 	busy    map[string]bool
 	syncs   map[string]*MessageSync
 	traffic map[string]time.Time
-	wake    chan string
+	asked   []string        // contacts to sync soon, each once, in the order asked for
+	wake    chan struct{}   // tells the worker there are some
 	pending map[string]bool // contacts whose change the Run goroutine hasn't announced yet
 	epoch   uint64          // moves on with each pairing change: dials from before read their contact again
 	changed chan struct{}   // the hub's background announcement signal, shared with pairing
@@ -106,7 +107,7 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 	}
 	if w.busy == nil {
 		w.busy, w.syncs, w.traffic = map[string]bool{}, map[string]*MessageSync{}, map[string]time.Time{}
-		w.wake, w.pending = make(chan string, 64), map[string]bool{}
+		w.wake, w.pending = make(chan struct{}, 1), map[string]bool{}
 		w.lastControl, w.notices = map[string]time.Time{}, make(chan struct{}, 1)
 	}
 }
@@ -214,10 +215,29 @@ func (h *Hub) SyncMessages(contact string) {
 	if h.wakeLive(contact) {
 		return
 	}
-	select {
-	case h.msgs.wake <- contact:
-	default: // a full queue syncs on its next tick anyway
+	h.msgs.ask(contact)
+}
+
+// ask puts contact on the worker's list and wakes it.
+func (w *messageWiring) ask(contact string) {
+	w.mu.Lock()
+	if !slices.Contains(w.asked, contact) {
+		w.asked = append(w.asked, contact)
 	}
+	w.mu.Unlock()
+	select {
+	case w.wake <- struct{}{}:
+	default: // it is told already, and takes the whole list
+	}
+}
+
+// takeAsked is the list, which is then empty.
+func (w *messageWiring) takeAsked() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	asked := w.asked
+	w.asked = nil
+	return asked
 }
 
 // MessageSyncStatus is the sync state of one contact.

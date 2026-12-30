@@ -115,7 +115,7 @@ func TestMessageWorkerAcceptanceBoundedParallelDialsAndDeferredWake(t *testing.T
 	messageSyncEqual(t, d.active.Load(), int32(4))
 	d.requireNoDial(t)
 	d.release <- struct{}{}
-	awaitMessageSlot(t, &pool)
+	awaitMessageSlot(t, pool)
 	pool.fill() // as the loop does when a session ends
 	messageSyncEqual(t, awaitMessageWorkerDial(t, d.started), "peer-5:443")
 }
