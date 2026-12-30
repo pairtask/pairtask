@@ -105,9 +105,9 @@ func openRelay(ctx context.Context, end RelayEnd, to, target string) (*relaySock
 	}
 	hctx, cancel := context.WithTimeout(ctx, relayHandshake)
 	defer cancel()
-	ws, _, err := websocket.Dial(hctx, strings.TrimRight(g.URL, "/")+target, end.dialOptions())
+	ws, resp, err := websocket.Dial(hctx, strings.TrimRight(g.URL, "/")+target, end.dialOptions())
 	if err != nil {
-		return nil, g, err
+		return nil, g, refusedBeforeOpening(resp, err)
 	}
 	ws.SetReadLimit(maxRelayData)
 	s := &relaySocket{ws: ws, grant: end.Grant, to: to}
@@ -221,7 +221,7 @@ func relayClosed(err error) error {
 	case 4001:
 		return ErrRelayReplaced
 	case websocket.StatusTryAgainLater:
-		return ErrRelayFull
+		return relayRefusal(closeReason(err))
 	case websocket.StatusPolicyViolation:
 		return ErrRelayRefused
 	}
