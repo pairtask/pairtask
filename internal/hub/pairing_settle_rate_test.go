@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -9,13 +10,9 @@ import (
 // is tried about once an hour (#788).
 func TestSettleRateHoldsForMixedResults(t *testing.T) {
 	const day = 24 * time.Hour
-	for name, cause := range map[string]func(pass int) string{
-		"pending":     func(int) string { return "" },
-		"failing":     func(int) string { return "timeout" },
-		"alternating": func(pass int) string { return []string{"", "timeout"}[pass%2] },
-		"mostly off":  func(pass int) string { return []string{"", "timeout", "timeout", "timeout"}[pass%4] },
-	} {
-		t.Run(name, func(t *testing.T) {
+	// One pass in every: 1 always hears "pending", 0 always fails.
+	for _, every := range []int{0, 1, 2, 4, 8, 16} {
+		t.Run(fmt.Sprintf("answered-one-in-%d", every), func(t *testing.T) {
 			var s settleState
 			s.init()
 			start, passes, late := time.Now(), 0, 0
@@ -24,7 +21,11 @@ func TestSettleRateHoldsForMixedResults(t *testing.T) {
 				if !s.due("join", now) {
 					continue
 				}
-				s.record(settleItem{id: "join", automatic: true}, cause(passes), now)
+				cause := "timeout"
+				if every > 0 && passes%every == 0 {
+					cause = ""
+				}
+				s.record(settleItem{id: "join", automatic: true}, cause, now)
 				passes++
 				if at > day {
 					late++

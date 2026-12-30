@@ -24,10 +24,10 @@ const (
 	SettleWindow      = 7 * 24 * time.Hour
 	SettleBackoffBase = time.Minute
 	SettleBackoffMax  = time.Hour
-	// SettleOften is how many automatic passes may hear that the inviter
-	// hasn't decided yet before they grow rarer, up to SettleBackoffMax
-	// apart. Nothing but SettleWindow ends them: a person may accept the next
-	// day, on a machine that was off all night (#788).
+	// SettleOften is how many automatic passes a join has before they grow
+	// rarer, up to SettleBackoffMax apart. Nothing but SettleWindow ends them:
+	// a person may accept the next day, on a machine that was off all night
+	// (#788).
 	SettleOften = 12
 	SettleQueue = 64
 )
@@ -78,11 +78,11 @@ func (h *Hub) settleSoonPass(ctx context.Context, id string) bool {
 	return true
 }
 
-// settleAttempt is one join's automatic retry state: the passes the inviter
-// answered, the failures since, and when the next pass may go. An operator's
-// settle resets it.
+// settleAttempt is one join's automatic retry state: all its passes, the
+// failures since the last answer, and when the next pass may go. An
+// operator's settle resets it.
 type settleAttempt struct {
-	answers  int
+	passes   int
 	failures int
 	next     time.Time
 }
@@ -180,17 +180,17 @@ func (s *settleState) record(item settleItem, cause string, now time.Time) bool 
 	delete(s.queued, item.id)
 	shown := s.errors[item.id] != cause
 	a := s.attempts[item.id]
+	if item.automatic {
+		a.passes++
+	}
 	if cause == "" {
 		delete(s.errors, item.id)
-		if item.automatic {
-			a.answers++
-		}
-		a.failures, a.next = 0, now.Add(answerPause(a.answers))
+		a.failures, a.next = 0, now.Add(a.pause())
 	} else {
 		s.errors[item.id] = cause
 		a.failures++
 		backoff := min(SettleBackoffBase<<min(a.failures-1, 16), SettleBackoffMax)
-		a.next = now.Add(max(backoff, answerPause(a.answers))) // an inviter that comes and goes isn't asked more often
+		a.next = now.Add(max(backoff, a.pause()))
 	}
 	s.attempts[item.id] = a
 	return shown
@@ -217,10 +217,11 @@ func (s *settleState) due(id string, now time.Time) bool {
 	return !now.Before(s.attempts[id].next)
 }
 
-// answerPause is how long to wait after the inviter's nth answer: nothing
-// at first, then one SettleInterval more each time.
-func answerPause(n int) time.Duration {
-	return min(time.Duration(max(n-SettleOften, 0))*SettleInterval, SettleBackoffMax)
+// pause is the least time until the next pass, whatever this one brought:
+// nothing at first, then one SettleInterval more after each. So an inviter
+// that comes and goes isn't asked more often than one that stays.
+func (a settleAttempt) pause() time.Duration {
+	return min(time.Duration(max(a.passes-SettleOften, 0))*SettleInterval, SettleBackoffMax)
 }
 
 // settleCandidate is a join that still needs settling and can be; one an
