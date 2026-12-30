@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer"
@@ -32,14 +31,14 @@ func (h *Hub) startMessageWorker(ctx context.Context) {
 	}
 }
 
-// messageSyncs bounds the sessions the worker runs at once, so an
-// unreachable contact delays no other and the loop never waits on one.
+// messageSyncs bounds the sessions the worker runs at once; the loop never
+// waits on one, and a contact that finds no slot waits in line (syncPool).
 const messageSyncs = 4
 
 func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 	var collected time.Time
 	watch := recoveryWatch{lastTick: h.contactNow()}
-	pool := syncPool{slots: make(chan struct{}, messageSyncs)}
+	pool := newSyncPool()
 	defer pool.wg.Wait()
 	h.syncDue(ctx, &pool, true)
 	h.noticePass(ctx, &pool) // notices left from before a restart
@@ -47,8 +46,10 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-pool.freed:
+			pool.fill()
 		case contact := <-h.msgs.wake:
-			h.spawnSync(ctx, &pool, contact)
+			pool.ask(h.syncJob(ctx, contact))
 		case <-h.msgs.notices:
 			h.noticePass(ctx, &pool)
 		case <-tick:
@@ -61,41 +62,9 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 	}
 }
 
-// syncPool is the worker's running sessions.
-type syncPool struct {
-	slots chan struct{}
-	wg    sync.WaitGroup
-}
-
-// spawn runs one session in a free slot, or reports none free.
-func (pool *syncPool) spawn(run func()) bool {
-	if !take(pool.slots) {
-		return false
-	}
-	pool.wg.Add(1)
-	go func() {
-		defer pool.wg.Done()
-		defer func() { <-pool.slots }()
-		run()
-	}()
-	return true
-}
-
-// spawnSync starts a session with contact when a slot is free; otherwise
-// the contact is due at once, and the next tick starts it.
-func (h *Hub) spawnSync(ctx context.Context, pool *syncPool, contact string) {
-	if !pool.spawn(func() { h.syncContact(ctx, contact) }) {
-		h.markDue(contact)
-	}
-}
-
-func take(slots chan struct{}) bool {
-	select {
-	case slots <- struct{}{}:
-		return true
-	default:
-		return false
-	}
+// syncJob is a session with contact.
+func (h *Hub) syncJob(ctx context.Context, contact string) syncJob {
+	return syncJob{key: "sync " + contact, run: func() { h.syncContact(ctx, contact) }}
 }
 
 // markDue makes a contact due on the next tick.
@@ -119,7 +88,7 @@ func (h *Hub) syncDue(ctx context.Context, pool *syncPool, all bool) {
 	now := h.pair.cfg.Clock()
 	for _, c := range contacts {
 		if all || !now.Before(h.MessageSyncStatus(c.IdentityKey).NextAt) {
-			h.spawnSync(ctx, pool, c.IdentityKey)
+			pool.add(h.syncJob(ctx, c.IdentityKey))
 		}
 	}
 }

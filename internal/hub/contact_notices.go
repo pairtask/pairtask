@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer"
@@ -41,7 +42,7 @@ func (h *Hub) noticePass(ctx context.Context, pool *syncPool) {
 		return
 	}
 	for _, n := range due {
-		pool.spawn(func() { h.deliverNotice(ctx, n) })
+		pool.ask(syncJob{key: fmt.Sprintf("notice %s %d", n.Contact, n.Gen), run: func() { h.deliverNotice(ctx, n) }})
 	}
 }
 
