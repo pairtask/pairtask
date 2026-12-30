@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"slices"
@@ -266,34 +267,58 @@ func TestADroppedCallsPlaceLapsesWithItsMinute(t *testing.T) {
 	messageSyncEqual(t, h.takeHanded(contact), false)
 }
 
-func TestAFailedRouteLookupIsRepeatedAFewTimes(t *testing.T) {
-	h := newAddressFixture(t).h
-	var waits []time.Duration
-	var due func()
-	h.SetSpaceTiming(SpaceTiming{Now: time.Now, After: func(d time.Duration, f func()) func() bool {
-		waits, due = append(waits, d), f
+// lookups is a hub whose pauses end when the test says so.
+type lookups struct {
+	h     *Hub
+	waits []time.Duration
+	due   func()
+}
+
+func newLookups(t *testing.T) *lookups {
+	l := &lookups{h: newAddressFixture(t).h}
+	l.h.SetSpaceTiming(SpaceTiming{Now: time.Now, After: func(d time.Duration, f func()) func() bool {
+		l.waits, l.due = append(l.waits, d), f
 		return func() bool { return true }
 	}})
+	return l
+}
+
+func (l *lookups) asked() string { return fmt.Sprint(l.h.msgs.requests.takeNotices()) }
+
+var errNoAnswer = errors.New("the space couldn't say")
+
+func TestAFailedRouteLookupIsRepeatedAFewTimes(t *testing.T) {
+	l := newLookups(t)
 	n := store.NoticeDue{Contact: "peer", Gen: 1}
 	for range lookupWaits {
-		messageSyncEqual(t, h.lookupDue(n), true)
-		h.lookAgainSoon("peer")
-		messageSyncEqual(t, h.lookupDue(n), false) // another contact's pass leaves it alone
-		messageSyncEqual(t, h.lookupDue(store.NoticeDue{Contact: "other", Gen: 1}), true)
-		due()
-		messageSyncEqual(t, fmt.Sprint(h.msgs.requests.takeNotices()), "[peer]")
+		running := l.h.beginLookup(n)
+		messageSyncEqual(t, l.h.beginLookup(n) == nil, true) // no second one beside it
+		messageSyncEqual(t, l.h.endLookup("peer", running, errNoAnswer), true)
+		messageSyncEqual(t, l.h.beginLookup(n) == nil, true) // nor during the pause
+		messageSyncEqual(t, l.h.beginLookup(store.NoticeDue{Contact: "other", Gen: 1}) == nil, len(l.waits) > 1)
+		l.due()
+		messageSyncEqual(t, l.asked(), "[peer]")
 	}
-	messageSyncEqual(t, fmt.Sprint(waits), fmt.Sprint(lookupWaits))
-	h.lookAgainSoon("peer")
-	messageSyncEqual(t, len(waits), len(lookupWaits)) // left to the ticks
-	messageSyncEqual(t, h.lookupDue(n), true)
-	h.msgs.lookedUp("peer")
-	h.lookAgainSoon("peer")
-	messageSyncEqual(t, waits[len(waits)-1], lookupWaits[0]) // an answer in between starts over
+	messageSyncEqual(t, fmt.Sprint(l.waits), fmt.Sprint(lookupWaits))
+	l.h.endLookup("peer", l.h.beginLookup(n), errNoAnswer)
+	messageSyncEqual(t, len(l.waits), len(lookupWaits)) // left to the ticks
+	l.h.endLookup("peer", l.h.beginLookup(n), nil)
+	l.h.endLookup("peer", l.h.beginLookup(n), errNoAnswer)
+	messageSyncEqual(t, l.waits[len(l.waits)-1], lookupWaits[0]) // an answer in between starts over
+}
 
-	old := due
-	n.Gen++ // the notice changed while the old one waits
-	messageSyncEqual(t, h.lookupDue(n), true)
-	old()
-	messageSyncEqual(t, len(h.msgs.requests.takeNotices()), 0)
+func TestAnOutdatedLookupChangesNothingForTheNewerNotice(t *testing.T) {
+	l := newLookups(t)
+	old := l.h.beginLookup(store.NoticeDue{Contact: "peer", Gen: 1})
+	newer := l.h.beginLookup(store.NoticeDue{Contact: "peer", Gen: 2})
+	messageSyncEqual(t, newer != nil, true) // it doesn't wait for the old one
+	messageSyncEqual(t, l.h.endLookup("peer", old, errNoAnswer), false)
+	messageSyncEqual(t, len(l.waits), 0)
+	messageSyncEqual(t, l.h.endLookup("peer", newer, errNoAnswer), true)
+	messageSyncEqual(t, fmt.Sprint(l.waits), fmt.Sprint(lookupWaits[:1]))
+	pause := l.due
+	latest := l.h.beginLookup(store.NoticeDue{Contact: "peer", Gen: 3})
+	pause() // of the notice before
+	messageSyncEqual(t, l.asked(), "[]")
+	messageSyncEqual(t, latest.taken, true)
 }

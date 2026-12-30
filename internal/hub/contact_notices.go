@@ -69,11 +69,15 @@ func (h *Hub) deliverDueNotice(ctx context.Context, contact string) {
 // deliverNotice attempts n when this side holds the peer's address and no
 // other session with the contact runs.
 func (h *Hub) deliverNotice(ctx context.Context, n store.NoticeDue) {
-	if !h.lookupDue(n) {
+	l := h.beginLookup(n)
+	if l == nil {
 		return
 	}
-	c, routes, ok := h.noticeContact(ctx, n.Contact)
-	if !ok {
+	c, routes, err := h.noticeRoute(ctx, n.Contact)
+	if !h.endLookup(n.Contact, l, err) {
+		return
+	}
+	if len(routes) == 0 {
 		if h.firstUnreached(n) {
 			h.log.Info("contact notice waits: no way to reach the contact right now", "contact", protocol.ShortKey(n.Contact))
 		}
@@ -124,23 +128,28 @@ func (h *Hub) claimForNotice(n store.NoticeDue) (end func(moved bool), ok bool) 
 // of its own, and its notice would otherwise wait for the peer to dial
 // (#531). The space's routes are for this attempt only: nothing is stored.
 func (h *Hub) noticeContact(ctx context.Context, contact string) (peer.Contact, []string, bool) {
+	c, routes, err := h.noticeRoute(ctx, contact)
+	return c, routes, err == nil && len(routes) > 0
+}
+
+// noticeRoute is noticeContact with err when a space couldn't say, so that
+// asking again soon may help. No route and no error: there is none.
+func (h *Hub) noticeRoute(ctx context.Context, contact string) (peer.Contact, []string, error) {
 	if !h.canDial() {
-		return peer.Contact{}, nil, false
+		return peer.Contact{}, nil, nil
 	}
 	c, found, err := h.store.Contact(ctx, contact)
 	if err != nil || !found {
-		return peer.Contact{}, nil, false
+		return peer.Contact{}, nil, err
 	}
 	if c.Destination != "" {
-		return c, []string{c.Destination}, true
+		return c, []string{c.Destination}, nil
 	}
 	routes, err := h.spaceRoutes(ctx, contact)
-	if len(routes) == 0 && err != nil {
-		h.lookAgainSoon(contact)
-		return c, nil, false
+	if len(routes) > 0 {
+		err = nil // one space knows a route, whatever the others said
 	}
-	h.msgs.lookedUp(contact)
-	return c, routes, len(routes) > 0
+	return c, routes, err
 }
 
 // lookupWaits are the pauses before a failed lookup of a contact's route is
@@ -149,68 +158,67 @@ var lookupWaits = []time.Duration{time.Second, 3 * time.Second, 9 * time.Second}
 
 // routeLookup is how looking up a contact's route goes for its notice gen.
 type routeLookup struct {
-	gen     int64
-	failed  int  // in a row
-	waiting bool // for the next try; no other pass looks meanwhile
+	gen    int64
+	failed int  // in a row
+	taken  bool // a lookup runs, or the next one is due soon
 }
 
-// lookupDue: n's route may be looked up now. While a try is due soon, a pass
+// beginLookup takes the lookup of n's route, nil when it is taken: a pass
 // that something else asked for leaves it alone. A newer notice starts afresh.
-func (h *Hub) lookupDue(n store.NoticeDue) bool {
+func (h *Hub) beginLookup(n store.NoticeDue) *routeLookup {
 	w := &h.msgs
 	w.init()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	l := w.lookups[n.Contact]
 	if l == nil || l.gen != n.Gen {
-		w.lookups[n.Contact] = &routeLookup{gen: n.Gen}
-		return true
+		l = &routeLookup{gen: n.Gen}
+		w.lookups[n.Contact] = l
 	}
-	return !l.waiting
+	if l.taken {
+		return nil
+	}
+	l.taken = true
+	return l
 }
 
-// lookAgainSoon tries contact's notice again after the next pause, if one is
-// left since the last lookup that got an answer. No other contact's notice
-// is touched.
-func (h *Hub) lookAgainSoon(contact string) {
-	w := &h.msgs
-	w.mu.Lock()
-	l := w.lookups[contact]
-	if l == nil {
-		l = &routeLookup{}
-		w.lookups[contact] = l
-	}
-	again := l.failed < len(lookupWaits)
-	pause := time.Duration(0)
-	if again {
-		pause = lookupWaits[l.failed]
-		l.failed, l.waiting = l.failed+1, true
-	}
-	w.mu.Unlock()
+// endLookup says how l went: err when a space couldn't say, and then it is
+// tried again after the next pause, if one is left. current is false when a
+// newer notice took l's place meanwhile, whose own lookup counts.
+func (h *Hub) endLookup(contact string, l *routeLookup, err error) (current bool) {
+	pause, again, current := h.msgs.settleLookup(contact, l, err)
 	if again {
 		h.authority.after(pause, func() { h.msgs.lookNow(contact, l) })
 	}
+	return current
+}
+
+func (w *messageWiring) settleLookup(contact string, l *routeLookup, err error) (pause time.Duration, again, current bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.lookups[contact] != l {
+		return 0, false, false
+	}
+	if err == nil {
+		l.failed = 0
+	}
+	if err == nil || l.failed == len(lookupWaits) {
+		l.taken = false
+		return 0, false, true
+	}
+	l.failed++ // and l stays taken until the pause is over
+	return lookupWaits[l.failed-1], true, true
 }
 
 // lookNow ends l's pause and asks for contact's notice, unless a newer one
-// took its place.
+// took its place. No other contact's notice is touched.
 func (w *messageWiring) lookNow(contact string, l *routeLookup) {
 	w.mu.Lock()
-	l.waiting = false
+	l.taken = false
 	current := w.lookups[contact] == l
 	w.mu.Unlock()
 	if current {
 		w.requests.postNotice(contact)
-	}
-}
-
-// lookedUp: a lookup of contact's route got an answer, be it that there is
-// none.
-func (w *messageWiring) lookedUp(contact string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if l := w.lookups[contact]; l != nil {
-		l.failed = 0
 	}
 }
 
