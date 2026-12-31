@@ -80,3 +80,18 @@ func TestARelayThatEndsALinkIsNamedTheSameWay(t *testing.T) {
 		t.Errorf("another failure logs %s", fields)
 	}
 }
+
+// An expired offer doesn't tell us whether the machine is still there
+// (#820). Keep the usual status, actions and retry schedule.
+func TestAnUnansweredRelayOfferIsNamedOnlyInTheLog(t *testing.T) {
+	err := errUnreachable{fmt.Errorf("remote text: %w", space.ErrRelayNoAccept)}
+	if o := failedWith(dialToken{}, err); o.failure != SyncUnreachable || o.relay != "" {
+		t.Errorf("wrong status for an expired offer: %+v", o)
+	}
+	if got := fmt.Sprint(SyncFields(err)); got != "[class unreachable detail  relay accept_timeout]" {
+		t.Errorf("log fields %q", got)
+	}
+	if got := fmt.Sprint(SyncFields(errUnreachable{space.ErrRelayOffline})); strings.Contains(got, "relay") {
+		t.Errorf("offline machine logs %q", got)
+	}
+}

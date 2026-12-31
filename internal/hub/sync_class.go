@@ -6,6 +6,7 @@ import (
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/internal/space"
 )
 
 // SyncClass is err's sync class (Sync*), for a log line: a fixed token,
@@ -18,14 +19,15 @@ func SyncClass(err error) string {
 	return classifySync(err)
 }
 
-// SyncFields say why a session ended, for its log line: its class, the
-// broken rule when it broke one, the reason of a relay without room, and for
-// a round that failed the phase it stopped in and the agreed version. Fixed tokens and a number, never the
-// error's text.
+// SyncFields names the failure class, the broken rule, a relay refusal
+// or expired offer, and the phase and version of a failed round. All
+// fields are fixed words or a number. The error text stays out of the log.
 func SyncFields(err error) []any {
 	fields := []any{"class", SyncClass(err), "detail", SyncDetail(err)}
 	if refusal := relayRefusal(err); refusal != "" {
 		fields = append(fields, "relay", refusal) // one of the fixed words, never the relay's text
+	} else if errors.Is(err, space.ErrRelayNoAccept) {
+		fields = append(fields, "relay", "accept_timeout")
 	}
 	var at *messaging.PhaseError
 	if errors.As(err, &at) {
