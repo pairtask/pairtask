@@ -595,7 +595,10 @@ jobs:
 
   base-mirror:
     # Every published workspace must have its base images retained, whatever upstream prunes.
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/workspace-v') || startsWith(github.ref, 'refs/tags/v'))
+    # A push that builds no images, such as one to the docs, has nothing to retain.
+    if: >-
+      github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/workspace-v') || startsWith(github.ref, 'refs/tags/v')) &&
+      needs.classify.outputs.images != 'false'
     # It copies the pinned upstream images, whatever this commit's tests say.
     # Waiting for them would hold the image jobs back everywhere, as GitHub
     # settles even a skipped job only after everything it needs.

@@ -1,0 +1,63 @@
+package hub
+
+import (
+	"fmt"
+	"testing"
+)
+
+// fillLinks opens as many links as a side may hold, dialed and served in turn.
+func fillLinks(t *testing.T, h *Hub) []*liveLink {
+	t.Helper()
+	links := make([]*liveLink, liveLinks)
+	for i := range links {
+		l, ok := h.claimLive(fmt.Sprintf("peer-%d", i), i%2 == 1)
+		if !ok {
+			t.Fatalf("link %d of %d was refused", i+1, liveLinks)
+		}
+		links[i] = l
+	}
+	return links
+}
+
+// hasRoom: one more link, dialed or served, can open now. It is closed again.
+func hasRoom(h *Hub, serving bool) bool {
+	l, ok := h.claimLive("one-more", serving)
+	if ok {
+		h.releaseLive("one-more", l)
+	}
+	return ok
+}
+
+// A relay counts a workspace's connections whichever side dialed them, so
+// the links' limit does too (#797): a full side opens and accepts no more
+// until one of either kind ends.
+func TestDialedAndServedLinksShareOneLimit(t *testing.T) {
+	for _, serving := range []bool{false, true} {
+		t.Run(fmt.Sprintf("serving %v", serving), func(t *testing.T) {
+			h := newTestHub(t)
+			links := fillLinks(t, h)
+			messageSyncEqual(t, hasRoom(h, serving), false)
+			for i, l := range links[:2] { // one dialed, one served
+				h.releaseLive(l.contact, l)
+				messageSyncEqual(t, hasRoom(h, serving), true)
+				links[i], _ = h.claimLive(l.contact, l.serving)
+				messageSyncEqual(t, hasRoom(h, serving), false)
+			}
+		})
+	}
+}
+
+// A peer that reconnects gets its place back even when all are taken.
+func TestAFullSideStillLetsAPeerReconnect(t *testing.T) {
+	h := newTestHub(t)
+	links := fillLinks(t, h)
+	old := links[1]
+	fresh, ok := h.claimLive(old.contact, true)
+	if !ok || !old.halted() {
+		t.Fatalf("the reconnection was taken: %v, the old link was told to stop: %v", ok, old.halted())
+	}
+	h.releaseLive(old.contact, old)
+	messageSyncEqual(t, hasRoom(h, true), false)
+	h.releaseLive(fresh.contact, fresh)
+	messageSyncEqual(t, hasRoom(h, true), true)
+}

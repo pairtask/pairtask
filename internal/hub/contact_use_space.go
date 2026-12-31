@@ -235,7 +235,8 @@ func (h *Hub) spaceDestination(ctx context.Context, key string, u useSpace) (str
 	if err != nil || !ok {
 		return "", &routingError{protocol.ErrNotGranted, "that space isn't joined here"}
 	}
-	dest := spaceLink(h.routesIn(ctx, pin, u.self.Fingerprint(), key))
+	routes, _ := h.routesIn(ctx, pin, u.self.Fingerprint(), key) // a space that can't say knows none right now
+	dest := spaceLink(routes)
 	if dest == "" {
 		return "", &routingError{protocol.ErrNotGranted, "the space knows no route to that machine yet"}
 	}

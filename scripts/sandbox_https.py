@@ -7,6 +7,7 @@ platform trust store when it has any authority, otherwise certifi's bundle,
 otherwise an error that names the fix.
 """
 
+from http.client import IncompleteRead
 import shutil
 import ssl
 import sys
@@ -79,7 +80,20 @@ def download_once(url, destination):
     """One attempt. An existing file is never touched, a partial one removed."""
     with urlopen(url, timeout=120) as response, destination.open("xb") as output:
         try:
-            shutil.copyfileobj(response, output, length=1024 * 1024)
+            copy_response(response, output)
         except OSError:
             destination.unlink()
             raise
+
+
+def copy_response(response, output):
+    """Both chunked bodies and fixed-size reads can end prematurely (#811)."""
+    try:
+        shutil.copyfileobj(response, output, length=1024 * 1024)
+    except IncompleteRead as error:
+        raise ConnectionError("download ended mid-chunk") from error
+    # HTTPResponse.read(size) can return EOF with part of Content-Length
+    # still outstanding. Unknown-length responses have no such check.
+    remaining = getattr(response, "length", None)
+    if isinstance(remaining, int) and remaining > 0:
+        raise ConnectionError(f"download ended with {remaining} bytes missing")
