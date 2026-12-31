@@ -160,3 +160,21 @@ func hubOK(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+// MessageSyncStatus asks for live links while it holds the message state,
+// so registering a link must not wait for that state: both would hang.
+func TestALinkOpensWhileTheMessageStateIsHeld(t *testing.T) {
+	s := newSqueezedHub(t)
+	s.h.msgs.mu.Lock()
+	defer s.h.msgs.mu.Unlock()
+	registered := make(chan struct{})
+	go func() {
+		s.h.registerLive(linkWish{"new", false})
+		close(registered)
+	}()
+	select {
+	case <-registered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the link waits for the message state")
+	}
+}

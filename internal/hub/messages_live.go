@@ -152,7 +152,7 @@ func (h *Hub) register(want linkWish) *liveLink {
 		return nil
 	}
 	// A replacement reuses the capacity of the link it halts.
-	if old == nil && h.door(want.contact).linksFull() {
+	if old == nil && (door{h, want.contact}).linksFull() {
 		return nil
 	}
 	w.open++

@@ -87,7 +87,8 @@ func (d door) retireQuiet() *liveLink {
 }
 
 // linksFull: no further link opens, or none through the contact's relay. The
-// caller holds w.mu.
+// caller holds live.mu, and makes the door itself: h.door takes msgs.mu, and
+// whoever holds that may be asking for live links.
 func (d door) linksFull() bool {
 	return d.h.live.open >= liveLinks || d.squeezed()
 }
