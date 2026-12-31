@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -80,6 +81,27 @@ func TestOwnPersonKeyIsReadAndNeverMade(t *testing.T) {
 	}
 	if got, want := ownKeyOf(t, dir), signing.KeyID(keys.PersonPublic()); got != want {
 		t.Fatalf("own key %q, want %q", got, want)
+	}
+}
+
+// Keys that were lost are not "none yet": none will be made in their place.
+func TestLostPersonKeysAreAnErrorNotNoKey(t *testing.T) {
+	dir := t.TempDir()
+	folder := filepath.Join(dir, desktop.PersonDir)
+	if _, err := desktop.EnsurePersonKeys(folder); err != nil {
+		t.Fatal(err)
+	}
+	private, err := filepath.Glob(filepath.Join(folder, "*.key"))
+	if err != nil || len(private) != 2 {
+		t.Fatalf("key files %v, %v", private, err)
+	}
+	for _, path := range private {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := readOwnKey(dir); !errors.Is(err, desktop.ErrPersonKeysLost) {
+		t.Fatalf("lost keys: %v", err)
 	}
 }
 

@@ -49,14 +49,24 @@ type ownKey struct {
 }
 
 func readOwnKey(dir string) (ownKey, error) {
-	keys, err := personkey.Load(filepath.Join(dir, desktop.PersonDir))
+	folder := filepath.Join(dir, desktop.PersonDir)
+	keys, err := personkey.Load(folder)
 	if errors.Is(err, personkey.ErrNoKeys) {
-		return ownKey{}, nil
+		return ownKey{}, lostKeys(folder)
 	}
 	if err != nil {
 		return ownKey{}, err
 	}
 	return ownKey{KeyID: signing.KeyID(keys.PersonPublic())}, nil
+}
+
+// lostKeys: a folder with an anchor but no keys had them once, so no key
+// will be made there.
+func lostKeys(folder string) error {
+	if personkey.HasAnchor(folder) {
+		return desktop.ErrPersonKeysLost
+	}
+	return nil
 }
 
 func keyMessage(r personKeysRequest) (protocol.Message, error) {
