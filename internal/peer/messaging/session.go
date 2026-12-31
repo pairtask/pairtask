@@ -84,7 +84,7 @@ func (r Result) Moved() bool {
 // it keeps nobody connected at another's expense (#797).
 func (r Result) Talked() bool {
 	said := r.Sent + r.Received + r.ReadsSent + r.ReadsStored + r.OutcomesSent + r.OutcomesStored
-	claims := r.ClaimNoticesSent + r.ClaimNoticesStored
+	claims := r.ClaimNoticesSent + r.ClaimNoticesStored + r.RoomClaimsSent + r.RoomClaimsKept
 	return said+claims+r.ChunksReceived+r.ChunksSent > 0
 }
 

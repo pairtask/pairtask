@@ -95,11 +95,11 @@ type messageWiring struct {
 	owedNotice map[string]bool
 	// owedRound are the contacts that get a round, or a knock, when the
 	// session that claims them ends; knocks is how knocking at them goes, and
-	// lastEmpty when a control session with them last carried nothing (#797).
+	// empties the control sessions with them that carried nothing (#797).
 	owedRound map[string]bool
 	knocks    map[string]knockTry
 	knocking  map[string]*knockCall
-	lastEmpty map[string]time.Time
+	empties   map[string]emptyCalls
 	calls     map[string]*controlCall // the control sessions this side is dialing
 	handed    map[string]bool         // contacts whose next inbound one takes a dropped call's place
 	unreached map[string]int64        // the notice last logged as without a route, by contact
@@ -123,7 +123,7 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 		w.requests.wake, w.pending = make(chan struct{}, 1), map[string]bool{}
 		w.lastControl, w.notices, w.owedNotice = map[string]time.Time{}, make(chan struct{}, 1), map[string]bool{}
 		w.calls, w.handed = map[string]*controlCall{}, map[string]bool{}
-		w.owedRound, w.knocks, w.lastEmpty = map[string]bool{}, map[string]knockTry{}, map[string]time.Time{}
+		w.owedRound, w.knocks, w.empties = map[string]bool{}, map[string]knockTry{}, map[string]emptyCalls{}
 		w.knocking = map[string]*knockCall{}
 		w.unreached, w.lookups = map[string]int64{}, map[string]*routeLookup{}
 	}

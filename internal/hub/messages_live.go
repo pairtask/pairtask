@@ -104,17 +104,35 @@ func (w *liveWiring) ready() {
 func (h *Hub) beginMessages(contact string) (end func(moved bool), ok bool) {
 	end, ok = h.claimContact(contact)
 	if ok {
-		h.asked.set(contact, false)
-		h.msgs.forgetKnocks(contact)
+		h.roundTaken(contact)
 	}
 	return end, ok
+}
+
+// beginRound is beginMessages for a round this side dials: a busy contact
+// gets it when the session that runs has ended (#797).
+func (h *Hub) beginRound(contact string) (end func(moved bool), ok bool) {
+	end, ok = h.claimOrOwe(contact)
+	if ok {
+		h.roundTaken(contact)
+	}
+	return end, ok
+}
+
+// roundTaken: a round with contact begins, for whoever asked or knocked.
+func (h *Hub) roundTaken(contact string) {
+	h.asked.set(contact, false)
+	h.msgs.forgetKnocks(contact)
 }
 
 // claimLive claims a link for contact and wakes it with what its first round
 // missed. It looks for that once the link can be found, so SyncMessages
 // meets one or the other.
 func (h *Hub) claimLive(contact string, serving bool) (*liveLink, bool) {
-	l, ok := h.registerLive(contact, serving)
+	return h.awake(h.registerLive(contact, serving))
+}
+
+func (h *Hub) awake(l *liveLink, ok bool) (*liveLink, bool) {
 	if ok {
 		h.asked.wake(l)
 	}
@@ -125,9 +143,14 @@ func (h *Hub) claimLive(contact string, serving bool) (*liveLink, bool) {
 // second; the dialed side replaces one still open, since only a dialer that
 // lost its link reconnects. Either side needs a free slot.
 func (h *Hub) registerLive(contact string, serving bool) (*liveLink, bool) {
+	h.live.mu.Lock()
+	defer h.live.mu.Unlock()
+	return h.register(contact, serving)
+}
+
+// register is registerLive under liveWiring.mu.
+func (h *Hub) register(contact string, serving bool) (*liveLink, bool) {
 	w := &h.live
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.ready()
 	if h.paused.Load() {
 		return nil, false // paused (#492); checked under the lock dropAllLive takes
@@ -225,7 +248,7 @@ func (h *Hub) link(open func(context.Context) messaging.Frames, l *liveLink, fir
 		Open:    open,
 		Wake:    l.wake,
 		Begin: func() (func(messaging.Result, error), bool) {
-			end, ok := h.beginMessages(contact)
+			end, ok := h.answerMessages(contact)
 			if !ok {
 				return nil, false
 			}

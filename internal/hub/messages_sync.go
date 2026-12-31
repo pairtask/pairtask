@@ -143,9 +143,9 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 		h.knock(ctx, contact)
 		return
 	}
-	end, free := h.beginMessages(contact)
+	end, free := h.beginRound(contact)
 	if !free {
-		return // a session with this contact is running already; it isn't a failure
+		return // a session with this contact is running already; the round follows it
 	}
 	result, live, err := h.dialSession(ctx, c)
 	if refusedAtTLS(err) {

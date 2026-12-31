@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/hub"
+	"github.com/pairtask/pairtask/internal/protocol"
 )
 
 // knockSide is a workspace whose worker never ticks, with its key.
@@ -65,7 +66,7 @@ func newKnockPair(t *testing.T) (dialer, other instantSide) {
 // doesn't wait for the dialer's next poll. No tick fires here.
 func TestAKnockBringsTheMessageOfTheSideThatNeverDials(t *testing.T) {
 	_, other := newKnockPair(t)
-	for n := range 2 { // the second right after the first: nothing backs off
+	for n := range 4 { // one right after the other: nothing backs off
 		id := fmt.Sprintf("knock-%d", n)
 		other.send(t, id, "no poll needed")
 		awaitMessageDelivery(t, other.f.st.PeerMessages(), other.key, id)
@@ -90,4 +91,57 @@ func TestNobodyKnocksWithNothingToSay(t *testing.T) {
 	}
 	operatorEqual(t, "one knock", strings.Count(dialer.f.logs.String(), `msg="control session ended"`), 1)
 	operatorEqual(t, "one round", strings.Count(other.f.logs.String(), `msg="message session answered"`), 1)
+}
+
+// Whichever side sends while another session holds the contact, its round
+// follows that session.
+func TestAMessageSentWhileTheContactIsBusyFollowsAtOnce(t *testing.T) {
+	dialer, other := newKnockPair(t)
+	for _, side := range []instantSide{dialer, other} {
+		ep, err := side.f.h.PairingEndpoint()
+		operatorNoError(t, err)
+		end := holdContact(t, ep, side.key)
+		side.send(t, "while-busy", "sent while a session runs")
+		time.Sleep(100 * time.Millisecond) // the worker finds the contact busy
+		end(false)
+		awaitMessageDelivery(t, side.f.st.PeerMessages(), side.key, "while-busy")
+	}
+}
+
+// holdContact claims the contact once whatever runs with it has ended.
+func holdContact(t *testing.T, ep hub.PairingEndpoint, contact string) (end func(moved bool)) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if end, free := ep.BeginMessages(contact); free {
+			return end
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the contact is never free")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// An unpair after several knocks in a row isn't held up by them.
+func TestAnUnpairAfterKnocksArrivesAtOnce(t *testing.T) {
+	dialer, other := newKnockPair(t)
+	for n := range 3 {
+		id := fmt.Sprintf("before-unpair-%d", n)
+		other.send(t, id, "text")
+		awaitMessageDelivery(t, other.f.st.PeerMessages(), other.key, id)
+	}
+	contactChange(t, autoNode{redeemOperatorFixture: other.f, key: dialer.key}, autoNode{key: other.key}, protocol.ContactOpUnpair)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		ended, err := dialer.f.st.EndedByPeer(t.Context(), dialer.key)
+		operatorNoError(t, err)
+		if ended {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the other side doesn't know of the unpair")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }

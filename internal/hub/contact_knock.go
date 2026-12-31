@@ -22,9 +22,8 @@ type knockTry struct {
 
 // knockCall is a knock under way.
 type knockCall struct {
-	cancel  context.CancelFunc
-	over    chan struct{} // closed once it has released the contact
-	yielded bool          // dropped for the round it asks for
+	cancel context.CancelFunc
+	over   chan struct{} // closed once it has released the contact
 }
 
 // knock asks the side that dials contact for a round, when something waits
@@ -34,12 +33,18 @@ func (h *Hub) knock(ctx context.Context, contact string) {
 		return
 	}
 	call, ctx := h.startKnock(ctx, contact)
+	if call == nil {
+		return // one is under way: the round it brings takes everything along
+	}
 	defer h.endKnock(contact, call)
 	end, free := h.claimOrOwe(contact)
 	if !free {
 		return // the session that runs may take it along; else its end asks again
 	}
 	defer end(false)
+	if h.Live(contact) {
+		return // a link opened meanwhile, and carries it
+	}
 	h.countKnock(contact)
 	c, routes, err := h.noticeRoute(ctx, contact)
 	if err != nil || len(routes) == 0 {
@@ -49,13 +54,17 @@ func (h *Hub) knock(ctx context.Context, contact string) {
 }
 
 // startKnock notes the knock before it claims the contact, so a round that
-// finds the contact claimed by it also finds the knock.
+// finds the contact claimed by it also finds the knock. It is nil while
+// another one is under way.
 func (h *Hub) startKnock(ctx context.Context, contact string) (*knockCall, context.Context) {
-	ctx, cancel := context.WithCancel(ctx)
-	call := &knockCall{cancel: cancel, over: make(chan struct{})}
 	w := &h.msgs
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.knocking[contact] != nil {
+		return nil, ctx
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	call := &knockCall{cancel: cancel, over: make(chan struct{})}
 	w.knocking[contact] = call
 	return call, ctx
 }
@@ -63,14 +72,8 @@ func (h *Hub) startKnock(ctx context.Context, contact string) (*knockCall, conte
 func (h *Hub) endKnock(contact string, call *knockCall) {
 	w := &h.msgs
 	w.mu.Lock()
-	if w.knocking[contact] == call {
-		delete(w.knocking, contact)
-	}
-	yielded := call.yielded
+	delete(w.knocking, contact)
 	w.mu.Unlock()
-	if yielded {
-		h.returnControl(contact)
-	}
 	call.cancel()
 	close(call.over)
 }
@@ -78,8 +81,9 @@ func (h *Hub) endKnock(contact string, call *knockCall) {
 // knockYields is how long a round waits for a knock to release the contact.
 const knockYields = 3 * time.Second
 
-// answerMessages claims contact for a round it dialed. A knock at it still
-// under way gives way: this is the round it asks for.
+// answerMessages claims contact for a round it dialed, or one on a live
+// link. A knock at it still under way gives way: this is the round it asks
+// for. Were the round refused, each side would wait for the other's claim.
 func (h *Hub) answerMessages(contact string) (end func(moved bool), ok bool) {
 	end, ok = h.beginMessages(contact)
 	if ok || !h.knockOver(contact) {
@@ -95,7 +99,6 @@ func (h *Hub) knockOver(contact string) bool {
 	w.mu.Lock()
 	call := w.knocking[contact]
 	if call != nil {
-		call.yielded = true
 		call.cancel()
 	}
 	w.mu.Unlock()
@@ -135,7 +138,8 @@ func (h *Hub) knockDue(contact string) bool {
 	w.init()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return !h.pair.cfg.Clock().Before(w.knocks[contact].next)
+	now := h.pair.cfg.Clock()
+	return !now.Before(w.knocks[contact].next) && w.empties[contact].at(now).n < knocksPerMinute
 }
 
 // countKnock schedules the next knock should this one bring no round: after
@@ -182,18 +186,40 @@ func (w *messageWiring) oweRound(contact string, owed bool) {
 	delete(w.owedRound, contact)
 }
 
+// knocksPerMinute bounds the knocks at one contact. The side knocked at
+// takes a few more, so the two never disagree on the last one.
+const (
+	knocksPerMinute  = 10
+	emptiesPerMinute = knocksPerMinute + 2
+)
+
+// emptyCalls counts a contact's control sessions that carried nothing, in
+// the minute that began with the first.
+type emptyCalls struct {
+	since time.Time
+	n     int
+}
+
+// at is the count as of now: a minute that is over counts no more.
+func (e emptyCalls) at(now time.Time) emptyCalls {
+	if now.Sub(e.since) >= messageBackoffMin {
+		return emptyCalls{since: now}
+	}
+	return e
+}
+
 // returnControl gives back the place that a control session which carried
-// nothing took in the contact's bound, so a notice right after a knock isn't
-// held up. It does so once a minute: a second empty one counts, and nobody
-// knocks without end.
+// nothing took in the contact's bound, so a notice after a knock isn't held
+// up. That has its own bound: past it, empty sessions keep the place, and
+// nobody knocks without end.
 func (h *Hub) returnControl(contact string) {
 	w := &h.msgs
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	now := h.pair.cfg.Clock()
-	if now.Before(w.lastEmpty[contact].Add(messageBackoffMin)) {
-		return
+	e := w.empties[contact].at(h.pair.cfg.Clock())
+	e.n++
+	w.empties[contact] = e
+	if e.n <= emptiesPerMinute {
+		delete(w.lastControl, contact)
 	}
-	w.lastEmpty[contact] = now
-	delete(w.lastControl, contact)
 }

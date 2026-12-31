@@ -72,14 +72,7 @@ func TestAnOfferClosesNothingUntilItIsAccepted(t *testing.T) {
 func TestARoundDropsTheKnockItAnswers(t *testing.T) {
 	h := newAddressFixture(t).h
 	const contact = "sha256:contact"
-	call, ctx := h.startKnockForTest(contact)
-	end, free := h.claimOrOwe(contact)
-	messageSyncEqual(t, free, true)
-	go func() {
-		<-ctx.Done()
-		end(false)
-		h.endKnock(contact, call)
-	}()
+	h.knockUntilDropped(t, contact)
 	finish, ok := h.answerMessages(contact)
 	messageSyncEqual(t, ok, true)
 	if _, ok := h.answerMessages(contact); ok {
@@ -88,24 +81,87 @@ func TestARoundDropsTheKnockItAnswers(t *testing.T) {
 	finish(false)
 }
 
+// knockUntilDropped holds contact as a knock does whose session gets no
+// answer.
+func (h *Hub) knockUntilDropped(t *testing.T, contact string) {
+	call, ctx := h.startKnockForTest(contact)
+	end, free := h.claimOrOwe(contact)
+	messageSyncEqual(t, free, true)
+	go func() {
+		<-ctx.Done()
+		end(false)
+		h.endKnock(contact, call)
+	}()
+}
+
+// A knock that began as a link opened doesn't hold up the link's rounds.
+func TestALinksRoundDropsAKnockToo(t *testing.T) {
+	h := newAddressFixture(t).h
+	const contact = "sha256:contact"
+	h.knockUntilDropped(t, contact)
+	l, ok := h.claimLive(contact, true)
+	messageSyncEqual(t, ok, true)
+	_, ok = h.link(nil, l, FirstRound{}).Begin()
+	messageSyncEqual(t, ok, true)
+}
+
 func (h *Hub) startKnockForTest(contact string) (*knockCall, context.Context) {
 	h.msgs.init()
 	return h.startKnock(context.Background(), contact)
 }
 
-// Empty control sessions give their place back once a minute, so a notice
-// right after a knock isn't held up and nobody knocks without end.
-func TestAKnockLeavesTheNoticesPlaceOnceAMinute(t *testing.T) {
+// While a replaced link still closes, more than all places are taken: closing
+// a quiet one would gain nothing.
+func TestNoLinkGivesWayWhileAReplacedOneStillCloses(t *testing.T) {
+	h, links, _ := fullPool(t)
+	if _, ok := h.claimLive("contact-1", true); !ok {
+		t.Fatal("reconnect refused")
+	}
+	messageSyncEqual(t, h.offerLink("new", talked).stands(), false)
+	_, served := h.claimRoom("new", true)
+	messageSyncEqual(t, served, false)
+	h.releaseLive("contact-1", links[1])
+	messageSyncEqual(t, h.live.open, liveLinks)
+	messageSyncEqual(t, len(h.live.links), liveLinks)
+	_, served = h.claimRoom("new", true) // now there is a place to gain
+	messageSyncEqual(t, served, true)
+}
+
+// A second knock leaves the first where a round finds it.
+func TestOnlyOneKnockAtAContactAtATime(t *testing.T) {
+	h := newAddressFixture(t).h
+	const contact = "sha256:contact"
+	first, ctx := h.startKnockForTest(contact)
+	second, _ := h.startKnock(ctx, contact)
+	messageSyncEqual(t, second == nil, true)
+	messageSyncEqual(t, h.msgs.knocking[contact], first)
+	h.endKnock(contact, first)
+	next, _ := h.startKnock(context.Background(), contact)
+	messageSyncEqual(t, next != nil, true)
+	h.endKnock(contact, next)
+}
+
+// Empty control sessions give their place back, so a notice after a knock
+// isn't held up. Past their own bound they keep it: nobody knocks without
+// end, and this side stops well before the other side minds.
+func TestKnocksLeaveTheNoticesPlaceUpToABound(t *testing.T) {
 	h := newAddressFixture(t).h
 	now := time.Now()
 	h.SetPairing(PairingConfig{Clock: func() time.Time { return now }})
 	const contact = "sha256:contact"
 	for range 2 {
-		messageSyncEqual(t, h.takeControl(contact), true)
-		h.returnControl(contact)
-		messageSyncEqual(t, h.takeControl(contact), true)
-		h.returnControl(contact)
+		for n := range emptiesPerMinute {
+			messageSyncEqual(t, h.knockDue(contact), n < knocksPerMinute)
+			messageSyncEqual(t, h.takeControl(contact), true)
+			h.returnControl(contact)
+		}
+		messageSyncEqual(t, h.takeControl(contact), true) // a notice still has its place
 		messageSyncEqual(t, h.takeControl(contact), false)
 		now = now.Add(messageBackoffMin)
 	}
+	for range emptiesPerMinute + 1 {
+		messageSyncEqual(t, h.takeControl(contact), true)
+		h.returnControl(contact)
+	}
+	messageSyncEqual(t, h.takeControl(contact), false)
 }

@@ -239,8 +239,9 @@ func (h *Hub) controlDial(ctx context.Context, c peer.Contact, routes []string, 
 	}
 	if err != nil {
 		h.logSession("control session failed", c.IdentityKey, err)
-	} else if run.empty() {
-		h.returnControl(c.IdentityKey)
+	}
+	if run.empty() && (err == nil || ctx.Err() != nil) {
+		h.returnControl(c.IdentityKey) // nothing to say, or dropped for a round
 	}
 	h.controlEnded(ctx, run, scheduled)
 }

@@ -44,23 +44,30 @@ func (h *Hub) madeRoom(l *liveLink) bool {
 // claimRoom is claimLive for a contact this side talks with: with all
 // places taken, a quiet link gives way.
 func (h *Hub) claimRoom(contact string, serving bool) (*liveLink, bool) {
+	return h.awake(h.registerRoom(contact, serving))
+}
+
+// registerRoom closes the quiet link and takes its place in one step.
+func (h *Hub) registerRoom(contact string, serving bool) (*liveLink, bool) {
 	w := &h.live
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	if l := h.mayGiveWay(contact); l != nil {
 		l.gaveWay = true
 		w.open--
 		delete(w.links, l.contact)
 		l.halt()
 	}
-	w.mu.Unlock()
-	return h.claimLive(contact, serving)
+	return h.register(contact, serving)
 }
 
 // mayGiveWay is the link that would make room for contact's, nil if none
-// has to or none is quiet enough. The caller holds liveWiring.mu.
+// has to or none is quiet enough. While a replaced link still closes, more
+// than all places are taken, and closing one frees none. The caller holds
+// liveWiring.mu.
 func (h *Hub) mayGiveWay(contact string) *liveLink {
 	w := &h.live
-	if w.open < liveLinks || w.links[contact] != nil || h.paused.Load() {
+	if w.open != liveLinks || w.links[contact] != nil || h.paused.Load() {
 		return nil
 	}
 	return w.quietest(h.contactNow().Add(-linkQuiet))
