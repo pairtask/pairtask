@@ -167,7 +167,7 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	h.RoundOver(contact, result)
 	if err != nil {
 		h.logSession("message sync failed", contact, err)
-		h.syncFailed(ctx, c, failedWith(token, err), h.wantsAnother(ctx, contact, requested) && h.triesSoon(ctx, contact, err))
+		h.syncFailed(ctx, c, failedWith(token, err), h.wantsAnother(ctx, contact, requested) && h.door(contact).triesSoon(ctx, err))
 		return
 	}
 	if !h.recordDial(contact, syncOutcome{token: token, active: h.messagesWaiting(ctx, contact)}) {

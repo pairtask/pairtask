@@ -58,6 +58,9 @@ type relayPlaces struct {
 	lastRelay map[string]string
 }
 
+// relayLeg is a connection with contact at relay, "" for a listen slot.
+type relayLeg struct{ relay, contact string }
+
 // relayUse is what one relay holds of this workspace.
 type relayUse struct {
 	open  int
@@ -93,28 +96,28 @@ func (p *relayPlaces) at(relay string) *relayUse {
 // take counts one more connection until free is called; more than once does
 // no harm. It never refuses: what already runs isn't held up here. A call
 // to contact, "" for none, gets the place granted for it.
-func (p *relayPlaces) take(relay, contact string) (free func()) {
+func (p *relayPlaces) take(l relayLeg) (free func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	u := p.at(relay)
+	u := p.at(l.relay)
 	u.tried(time.Now())
-	if granted := u.granted[contact]; granted != nil {
-		delete(u.granted, contact)
+	if granted := u.granted[l.contact]; granted != nil {
+		delete(u.granted, l.contact)
 		return granted
 	}
-	return p.occupy(relay, contact)
+	return p.occupy(l)
 }
 
 // grant is room for a session with contact, and keeps its place until it
 // calls or ends.
-func (p *relayPlaces) grant(relay, contact string, message bool, now time.Time) bool {
+func (p *relayPlaces) grant(l relayLeg, message bool, now time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.room(relay, message, now) {
+	if !p.room(l.relay, message, now) {
 		return false
 	}
-	if u := p.at(relay); u.granted[contact] == nil {
-		u.granted[contact] = p.occupy(relay, contact)
+	if u := p.at(l.relay); u.granted[l.contact] == nil {
+		u.granted[l.contact] = p.occupy(l)
 	}
 	return true
 }
@@ -139,9 +142,9 @@ func (p *relayPlaces) ended(contact string) {
 // costs no attempt, while the relay's refusal does. A call nobody asked for
 // leaves enough attempts for the messages in line: it mostly brings a
 // receipt, and its caller tries again soon. The caller holds p.mu.
-func (p *relayPlaces) admits(relay, contact string, now time.Time) bool {
-	u := p.at(relay)
-	if u.holds[contact] != nil {
+func (p *relayPlaces) admits(l relayLeg, now time.Time) bool {
+	u := p.at(l.relay)
+	if u.holds[l.contact] != nil {
 		return u.tries.at(now).n < relayAttemptsMax
 	}
 	kept := attemptsPerMessage * int(p.unsent.Load())
@@ -155,26 +158,26 @@ func (u *relayUse) tried(now time.Time) {
 }
 
 // occupy takes a place, with or without an attempt; the caller holds p.mu.
-func (p *relayPlaces) occupy(relay, contact string) (free func()) {
-	u := p.at(relay)
+func (p *relayPlaces) occupy(l relayLeg) (free func()) {
+	u := p.at(l.relay)
 	u.open++
-	u.with[contact]++
+	u.with[l.contact]++
 	if p.lastRelay == nil {
 		p.lastRelay = map[string]string{}
 	}
-	p.lastRelay[contact] = relay
+	p.lastRelay[l.contact] = l.relay
 	if u.open == relayPlaceLimit {
 		u.moved = time.Now()
 	}
-	return sync.OnceFunc(func() { p.leave(relay, contact) })
+	return sync.OnceFunc(func() { p.leave(l) })
 }
 
-func (p *relayPlaces) leave(relay, contact string) {
+func (p *relayPlaces) leave(l relayLeg) {
 	p.mu.Lock()
-	u := p.at(relay)
+	u := p.at(l.relay)
 	u.open--
-	if u.with[contact]--; u.with[contact] <= 0 {
-		delete(u.with, contact)
+	if u.with[l.contact]--; u.with[l.contact] <= 0 {
+		delete(u.with, l.contact)
 	}
 	u.moved = time.Now()
 	p.mu.Unlock()
@@ -253,41 +256,41 @@ func (p *relayPlaces) scarce(now time.Time) bool {
 // hold keeps a place for contact's call. Whoever knocks takes it before,
 // and says with settle how the knock went: a call may follow for a moment,
 // or none will.
-func (p *relayPlaces) hold(relay, contact string) (settle func(knocked bool)) {
+func (p *relayPlaces) hold(l relayLeg) (settle func(knocked bool)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	u := p.at(relay)
-	if u.holds[contact] != nil {
+	u := p.at(l.relay)
+	if u.holds[l.contact] != nil {
 		return func(bool) {} // the one there is does for both
 	}
-	held := &placeHold{free: p.occupy(relay, contact)}
-	u.holds[contact] = held
+	held := &placeHold{free: p.occupy(l)}
+	u.holds[l.contact] = held
 	return func(knocked bool) {
 		if !knocked {
-			p.endHold(relay, contact, held)
+			p.endHold(l, held)
 			return
 		}
-		p.expire(relay, contact, held)
+		p.expire(l, held)
 	}
 }
 
 // expire ends held in a moment, unless the call has come by then.
-func (p *relayPlaces) expire(relay, contact string, held *placeHold) {
+func (p *relayPlaces) expire(l relayLeg, held *placeHold) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.at(relay).holds[contact] == held {
-		held.timer = time.AfterFunc(callbackHold, func() { p.endHold(relay, contact, held) })
+	if p.at(l.relay).holds[l.contact] == held {
+		held.timer = time.AfterFunc(callbackHold, func() { p.endHold(l, held) })
 	}
 }
 
-func (p *relayPlaces) endHold(relay, contact string, held *placeHold) {
+func (p *relayPlaces) endHold(l relayLeg, held *placeHold) {
 	p.mu.Lock()
-	holds := p.at(relay).holds
-	if holds[contact] != held {
+	holds := p.at(l.relay).holds
+	if holds[l.contact] != held {
 		p.mu.Unlock()
 		return // the call took it over
 	}
-	delete(holds, contact)
+	delete(holds, l.contact)
 	p.mu.Unlock()
 	held.free()
 }
@@ -295,19 +298,19 @@ func (p *relayPlaces) endHold(relay, contact string, held *placeHold) {
 // accept is take for a call from contact, which gets the place held for it;
 // not ok when there is none for it. Looking and taking are one step: many
 // calls come in at once, and all would see the last place.
-func (p *relayPlaces) accept(relay, contact string, now time.Time) (free func(), ok bool) {
+func (p *relayPlaces) accept(l relayLeg, now time.Time) (free func(), ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.admits(relay, contact, now) {
+	if !p.admits(l, now) {
 		return nil, false
 	}
-	u := p.at(relay)
+	u := p.at(l.relay)
 	u.tried(now)
-	held := u.holds[contact]
+	held := u.holds[l.contact]
 	if held == nil {
-		return p.occupy(relay, contact), true
+		return p.occupy(l), true
 	}
-	delete(u.holds, contact)
+	delete(u.holds, l.contact)
 	if held.timer != nil {
 		held.timer.Stop()
 	}
@@ -388,7 +391,7 @@ func (c callPass) may(j syncJob) bool {
 	if !ok {
 		return true
 	}
-	return c.mayThrough(relay, j.contact, c.h.outbox(j.contact, 0).messagesWaiting(c.ctx), now)
+	return c.mayThrough(relayLeg{relay, j.contact}, c.h.outbox(j.contact, 0).messagesWaiting(c.ctx), now)
 }
 
 // free: no relay is short of places, and none turned anybody away.
@@ -396,12 +399,12 @@ func (c callPass) free(now time.Time) bool {
 	return !c.h.places.scarce(now) && len(c.full) == 0
 }
 
-func (c callPass) mayThrough(relay, contact string, message bool, now time.Time) bool {
-	if c.full[turnedAway{relay, true}] || c.full[turnedAway{relay, message}] {
+func (c callPass) mayThrough(l relayLeg, message bool, now time.Time) bool {
+	if c.full[turnedAway{l.relay, true}] || c.full[turnedAway{l.relay, message}] {
 		return false
 	}
-	if !c.h.places.grant(relay, contact, message, now) {
-		c.full[turnedAway{relay, message}] = true
+	if !c.h.places.grant(l, message, now) {
+		c.full[turnedAway{l.relay, message}] = true
 		return false
 	}
 	return true
@@ -439,5 +442,5 @@ func (h *Hub) holdCallback(contact string, routes []string) (settle func(knocked
 	if !ok {
 		return func(bool) {}
 	}
-	return h.places.hold(route.relay, contact)
+	return h.places.hold(relayLeg{route.relay, contact})
 }

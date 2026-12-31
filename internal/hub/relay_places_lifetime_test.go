@@ -17,13 +17,13 @@ func TestLateCallbackAfterAnotherRelayAnswered(t *testing.T) {
 		p := &relayPlaces{}
 		var wakes atomic.Int32
 		p.freed = func() { wakes.Add(1) }
-		p.hold(testRelay, "b")(true)
-		other := mustAccept(t, p, "second", "b")
+		p.hold(relayLeg{testRelay, "b"})(true)
+		other := mustAccept(t, p, relayLeg{"second", "b"})
 		wantOpen(t, p, 1, "after the callback used a different relay")
 		time.Sleep(callbackHold)
 		synctest.Wait()
 		wantOpen(t, p, 0, "after expiry")
-		late := mustAccept(t, p, testRelay, "b")
+		late := mustAccept(t, p, relayLeg{testRelay, "b"})
 		wantOpen(t, p, 1, "after a late callback")
 		other()
 		wantOpen(t, p, 1, "after the other relay closed")
@@ -40,17 +40,17 @@ func TestLateCallbackAfterAnotherRelayAnswered(t *testing.T) {
 func TestLateKnockResultLeavesNewHoldAlone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := &relayPlaces{}
-		old := p.hold(testRelay, "b")
+		old := p.hold(relayLeg{testRelay, "b"})
 		refused := errors.New("accept refused")
-		if conn, err := placed(nil, refused, mustAccept(t, p, testRelay, "b")); conn != nil || err != refused {
+		if conn, err := placed(nil, refused, mustAccept(t, p, relayLeg{testRelay, "b"})); conn != nil || err != refused {
 			t.Fatal("accept error changed")
 		}
 		wantOpen(t, p, 0, "after the failed accept")
-		next := p.hold(testRelay, "b")
+		next := p.hold(relayLeg{testRelay, "b"})
 		old(false)
 		wantOpen(t, p, 1, "after the old knock failed")
 		next(true)
-		call := mustAccept(t, p, testRelay, "b")
+		call := mustAccept(t, p, relayLeg{testRelay, "b"})
 		time.Sleep(2 * callbackHold)
 		synctest.Wait()
 		wantOpen(t, p, 1, "while the callback is still open")
@@ -65,7 +65,7 @@ func TestRacingClosesFreeOnePlace(t *testing.T) {
 	p.freed = func() { wakes.Add(1) }
 	a, b := net.Pipe()
 	defer b.Close()
-	conn, err := placed(a, nil, p.take(testRelay, ""))
+	conn, err := placed(a, nil, p.take(relayLeg{testRelay, ""}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestAttemptWindowWakesWaitingWorkerOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := &relayPlaces{}
 		for range relayAttemptsMax {
-			p.take(testRelay, "")()
+			p.take(relayLeg{testRelay, ""})()
 		}
 		var wakes atomic.Int32
 		p.freed = func() { wakes.Add(1) }

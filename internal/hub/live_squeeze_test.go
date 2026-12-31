@@ -27,11 +27,11 @@ func newSqueezedHub(t *testing.T) *squeezedHub {
 	s := &squeezedHub{h: f.h, links: map[string]*liveLink{}, now: time.Now(), want: f.key}
 	s.h.SetPairing(PairingConfig{Clock: func() time.Time { return s.now }})
 	for _, contact := range []string{"a", "b", "c"} {
-		s.h.places.take(testRelay, contact)
+		s.h.places.take(relayLeg{testRelay, contact})
 		s.links[contact], _ = s.h.claimLive(contact, false)
 		s.now = s.now.Add(time.Second)
 	}
-	s.h.places.take(testRelay, s.want)()
+	s.h.places.take(relayLeg{testRelay, s.want})()
 	_, err := s.h.store.PeerMessages().Queue(context.Background(), messaging.Outgoing{Contact: s.want, ID: "waits", Text: "hello", Now: s.now})
 	hubOK(t, err)
 	s.now = s.now.Add(squeezeQuiet)
@@ -39,7 +39,7 @@ func newSqueezedHub(t *testing.T) *squeezedHub {
 }
 
 func (s *squeezedHub) makePlace(err error) bool {
-	return s.h.makePlace(context.Background(), s.want, err)
+	return s.h.door(s.want).makePlace(context.Background(), err)
 }
 
 func (s *squeezedHub) wantLive(t *testing.T, want string) {
@@ -141,7 +141,7 @@ func TestOneLinkClosesInAMinute(t *testing.T) {
 func TestNoLinkClosesWhenTheUsualLimitIsNear(t *testing.T) {
 	s := newSqueezedHub(t)
 	for range squeezeBelow {
-		s.h.places.take(testRelay, "")
+		s.h.places.take(relayLeg{testRelay, ""})
 	}
 	messageSyncEqual(t, s.makePlace(errNoPlace), false)
 	s.wantLive(t, "abc")
@@ -149,7 +149,7 @@ func TestNoLinkClosesWhenTheUsualLimitIsNear(t *testing.T) {
 
 func TestALinkAtAnotherRelayStays(t *testing.T) {
 	s := newSqueezedHub(t)
-	s.h.places.take("another", s.want)()
+	s.h.places.take(relayLeg{"another", s.want})()
 	messageSyncEqual(t, s.makePlace(errNoPlace), false)
 	s.wantLive(t, "abc")
 }

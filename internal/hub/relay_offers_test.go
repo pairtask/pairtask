@@ -18,19 +18,19 @@ func TestTwoOffersCannotShareOneHoldOrAttempt(t *testing.T) {
 			s := relaySlots{h: &Hub{}}
 			p := &s.h.places
 			for range c.open {
-				p.take(testRelay, "")
+				p.take(relayLeg{testRelay, ""})
 			}
 			for i := c.open; i < c.used; i++ {
-				p.take(testRelay, "")()
+				p.take(relayLeg{testRelay, ""})()
 			}
 			p.unsent.Store(int32(c.unsent))
 			if c.callback {
-				defer p.hold(testRelay, "a")(false)
+				defer p.hold(relayLeg{testRelay, "a"})(false)
 			}
 			opening := make(chan struct{}, maxRelayAccepts)
-			free, ok := s.admit(testRelay, "a", opening)
+			free, ok := s.admit(relayLeg{testRelay, "a"}, opening)
 			messageSyncEqual(t, ok, true)
-			_, ok = s.admit(testRelay, "a", opening)
+			_, ok = s.admit(relayLeg{testRelay, "a"}, opening)
 			messageSyncEqual(t, ok, false)
 			messageSyncEqual(t, len(opening), 1)
 			wantOpen(t, p, c.open+1, "after both offers")

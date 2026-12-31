@@ -18,7 +18,7 @@ const testRelay = "00001111222233334444555566667777"
 func filled(n int) *relayPlaces {
 	p := &relayPlaces{}
 	for range n {
-		p.take(testRelay, "")
+		p.take(relayLeg{testRelay, ""})
 	}
 	return p
 }
@@ -47,7 +47,7 @@ func TestACallWaitsUntilAPlaceIsFree(t *testing.T) {
 	p := filled(relayPlaceLimit - 1)
 	woken := 0
 	p.freed = func() { woken++ }
-	free := p.take(testRelay, "")
+	free := p.take(relayLeg{testRelay, ""})
 	if p.goes(testRelay, true, time.Now()) {
 		t.Fatal("a call goes with every place taken")
 	}
@@ -82,12 +82,12 @@ func TestAnotherRelayHasItsOwnPlaces(t *testing.T) {
 
 func TestTheCallAKnockAsksForGetsItsPlace(t *testing.T) {
 	p := &relayPlaces{}
-	settle := p.hold(testRelay, "b")
+	settle := p.hold(relayLeg{testRelay, "b"})
 	settle(true)
 	wantOpen(t, p, 1, "after the knock")
-	stranger := mustAccept(t, p, testRelay, "c")
+	stranger := mustAccept(t, p, relayLeg{testRelay, "c"})
 	wantOpen(t, p, 2, "with a call from another contact")
-	call := mustAccept(t, p, testRelay, "b")
+	call := mustAccept(t, p, relayLeg{testRelay, "b"})
 	wantOpen(t, p, 2, "with the call it asked for")
 	stranger()
 	call()
@@ -96,7 +96,7 @@ func TestTheCallAKnockAsksForGetsItsPlace(t *testing.T) {
 
 func TestAKnockInVainKeepsNoPlace(t *testing.T) {
 	p := &relayPlaces{}
-	p.hold(testRelay, "b")(false)
+	p.hold(relayLeg{testRelay, "b"})(false)
 	wantOpen(t, p, 0, "after a knock that failed")
 }
 
@@ -104,7 +104,7 @@ func TestACallThatNeverComesLosesItsPlace(t *testing.T) {
 	p := &relayPlaces{}
 	woken := make(chan struct{}, 1)
 	p.freed = func() { woken <- struct{}{} }
-	p.hold(testRelay, "b")(true)
+	p.hold(relayLeg{testRelay, "b"})(true)
 	select {
 	case <-woken:
 	case <-time.After(5 * callbackHold):
@@ -116,8 +116,8 @@ func TestACallThatNeverComesLosesItsPlace(t *testing.T) {
 // The call may come before the knock has quite ended.
 func TestACallDuringTheKnockTakesTheHoldOnce(t *testing.T) {
 	p := &relayPlaces{}
-	settle := p.hold(testRelay, "b")
-	call := mustAccept(t, p, testRelay, "b")
+	settle := p.hold(relayLeg{testRelay, "b"})
+	call := mustAccept(t, p, relayLeg{testRelay, "b"})
 	settle(true)
 	wantOpen(t, p, 1, "during the call")
 	call()
@@ -151,7 +151,7 @@ func TestTheLastAttemptsOfAMinuteAreForMessages(t *testing.T) {
 	p := &relayPlaces{}
 	call := func(n int) {
 		for range n {
-			p.take(testRelay, "")()
+			p.take(relayLeg{testRelay, ""})()
 		}
 	}
 	now := time.Now()
@@ -190,11 +190,11 @@ func TestDirectMessagesGoBeforeRoomPosts(t *testing.T) {
 func TestAHeldPlaceIsNoAttempt(t *testing.T) {
 	p := &relayPlaces{}
 	tries := func() int { return p.at(testRelay).tries.n }
-	p.hold(testRelay, "b")(true)
+	p.hold(relayLeg{testRelay, "b"})(true)
 	messageSyncEqual(t, tries(), 0)
-	mustAccept(t, p, testRelay, "b")()
+	mustAccept(t, p, relayLeg{testRelay, "b"})()
 	messageSyncEqual(t, tries(), 1)
-	mustAccept(t, p, testRelay, "c")()
+	mustAccept(t, p, relayLeg{testRelay, "c"})()
 	messageSyncEqual(t, tries(), 2)
 }
 
@@ -256,10 +256,10 @@ func TestTheWorkerSaysHowManyStayInLine(t *testing.T) {
 
 func TestAPlaceIsGrantedToOneSession(t *testing.T) {
 	p, now := filled(relayPlaceLimit-1), time.Now()
-	if !p.grant(testRelay, "b", true, now) || p.grant(testRelay, "c", true, now) {
+	if !p.grant(relayLeg{testRelay, "b"}, true, now) || p.grant(relayLeg{testRelay, "c"}, true, now) {
 		t.Fatal("one free place, and not exactly one session may start")
 	}
-	free := p.take(testRelay, "b")
+	free := p.take(relayLeg{testRelay, "b"})
 	wantOpen(t, p, relayPlaceLimit, "during the call")
 	p.ended("b")
 	wantOpen(t, p, relayPlaceLimit, "while its link stays")
@@ -269,7 +269,7 @@ func TestAPlaceIsGrantedToOneSession(t *testing.T) {
 
 func TestASessionThatNeverCallsGivesItsPlaceBack(t *testing.T) {
 	p := filled(relayPlaceLimit - 1)
-	p.grant(testRelay, "b", true, time.Now())
+	p.grant(relayLeg{testRelay, "b"}, true, time.Now())
 	p.ended("b")
 	wantOpen(t, p, relayPlaceLimit-1, "after the session")
 	messageSyncEqual(t, p.at(testRelay).tries.n, relayPlaceLimit-1)
@@ -277,19 +277,19 @@ func TestASessionThatNeverCallsGivesItsPlaceBack(t *testing.T) {
 
 func TestACallThatFindsNoPlaceIsDeclined(t *testing.T) {
 	p, now := filled(relayPlaceLimit-1), time.Now()
-	messageSyncEqual(t, p.admits(testRelay, "b", now), true)
-	p.hold(testRelay, "b")(true)
-	messageSyncEqual(t, p.admits(testRelay, "b", now), true) // its place is held
-	messageSyncEqual(t, p.admits(testRelay, "c", now), false)
+	messageSyncEqual(t, p.admits(relayLeg{testRelay, "b"}, now), true)
+	p.hold(relayLeg{testRelay, "b"})(true)
+	messageSyncEqual(t, p.admits(relayLeg{testRelay, "b"}, now), true) // its place is held
+	messageSyncEqual(t, p.admits(relayLeg{testRelay, "c"}, now), false)
 }
 
 func TestACallAfterTheLastAttemptIsDeclined(t *testing.T) {
 	p, now := &relayPlaces{}, time.Now()
 	for range relayAttemptsMax {
-		p.take(testRelay, "")()
+		p.take(relayLeg{testRelay, ""})()
 	}
-	messageSyncEqual(t, p.admits(testRelay, "b", now), false)
-	messageSyncEqual(t, p.admits(testRelay, "b", now.Add(time.Minute+time.Second)), true)
+	messageSyncEqual(t, p.admits(relayLeg{testRelay, "b"}, now), false)
+	messageSyncEqual(t, p.admits(relayLeg{testRelay, "b"}, now.Add(time.Minute+time.Second)), true)
 }
 
 // A place may become free while the worker walks along the line. It goes
@@ -298,15 +298,15 @@ func TestAPlaceFreedDuringTheWalkGoesToTheFront(t *testing.T) {
 	f, now := newAddressFixture(t), time.Now()
 	p := &f.h.places
 	for range relayPlaceLimit - 1 {
-		p.take(testRelay, "")
+		p.take(relayLeg{testRelay, ""})
 	}
-	free := p.take(testRelay, "")
+	free := p.take(relayLeg{testRelay, ""})
 	pass := f.h.newCallPass(f.ctx)
-	messageSyncEqual(t, pass.mayThrough(testRelay, "front", true, now), false)
+	messageSyncEqual(t, pass.mayThrough(relayLeg{testRelay, "front"}, true, now), false)
 	free()
-	messageSyncEqual(t, pass.mayThrough(testRelay, "behind", true, now), false)
-	messageSyncEqual(t, pass.mayThrough("another", "behind", true, now), true)
-	messageSyncEqual(t, f.h.newCallPass(f.ctx).mayThrough(testRelay, "front", true, now), true)
+	messageSyncEqual(t, pass.mayThrough(relayLeg{testRelay, "behind"}, true, now), false)
+	messageSyncEqual(t, pass.mayThrough(relayLeg{"another", "behind"}, true, now), true)
+	messageSyncEqual(t, f.h.newCallPass(f.ctx).mayThrough(relayLeg{testRelay, "front"}, true, now), true)
 }
 
 // Turning away a call without a message for want of attempts says nothing
@@ -314,11 +314,11 @@ func TestAPlaceFreedDuringTheWalkGoesToTheFront(t *testing.T) {
 func TestACallWithAMessagePassesOneWithout(t *testing.T) {
 	f, now := newAddressFixture(t), time.Now()
 	for range relayAttemptsScarce {
-		f.h.places.take(testRelay, "")()
+		f.h.places.take(relayLeg{testRelay, ""})()
 	}
 	pass := f.h.newCallPass(f.ctx)
-	messageSyncEqual(t, pass.mayThrough(testRelay, "poll", false, now), false)
-	messageSyncEqual(t, pass.mayThrough(testRelay, "message", true, now), true)
+	messageSyncEqual(t, pass.mayThrough(relayLeg{testRelay, "poll"}, false, now), false)
+	messageSyncEqual(t, pass.mayThrough(relayLeg{testRelay, "message"}, true, now), true)
 }
 
 // Receipts called in by machines that have the post must not use up the
@@ -326,17 +326,17 @@ func TestACallWithAMessagePassesOneWithout(t *testing.T) {
 func TestCallsNobodyAskedForLeaveAttemptsForMessages(t *testing.T) {
 	p, now := &relayPlaces{}, time.Now()
 	for range relayAttemptsMax - 5 {
-		p.take(testRelay, "")()
+		p.take(relayLeg{testRelay, ""})()
 	}
-	messageSyncEqual(t, p.admits(testRelay, "receipt", now), true)
+	messageSyncEqual(t, p.admits(relayLeg{testRelay, "receipt"}, now), true)
 	p.unsent.Store(2)
-	messageSyncEqual(t, p.admits(testRelay, "receipt", now), true)
-	settle := p.hold(testRelay, "asked")
-	messageSyncEqual(t, p.admits(testRelay, "receipt", now), false)
-	messageSyncEqual(t, p.admits(testRelay, "asked", now), true)
+	messageSyncEqual(t, p.admits(relayLeg{testRelay, "receipt"}, now), true)
+	settle := p.hold(relayLeg{testRelay, "asked"})
+	messageSyncEqual(t, p.admits(relayLeg{testRelay, "receipt"}, now), false)
+	messageSyncEqual(t, p.admits(relayLeg{testRelay, "asked"}, now), true)
 	settle(false)
 	p.unsent.Store(0)
-	messageSyncEqual(t, p.admits(testRelay, "receipt", now), true)
+	messageSyncEqual(t, p.admits(relayLeg{testRelay, "receipt"}, now), true)
 }
 
 func TestTheWorkerSaysHowManyWaitForAMessage(t *testing.T) {
@@ -356,11 +356,11 @@ func TestTheWorkerSaysHowManyWaitForAMessage(t *testing.T) {
 	}
 }
 
-func mustAccept(t *testing.T, p *relayPlaces, relay, contact string) (free func()) {
+func mustAccept(t *testing.T, p *relayPlaces, l relayLeg) (free func()) {
 	t.Helper()
-	free, ok := p.accept(relay, contact, time.Now())
+	free, ok := p.accept(l, time.Now())
 	if !ok {
-		t.Fatalf("no place for the call of %s", contact)
+		t.Fatalf("no place for the call of %s", l.contact)
 	}
 	return free
 }
@@ -368,13 +368,13 @@ func mustAccept(t *testing.T, p *relayPlaces, relay, contact string) (free func(
 func TestCallsAtOnceDoNotShareTheLastPlace(t *testing.T) {
 	p, now := &relayPlaces{}, time.Now()
 	for range relayPlaceLimit - 1 {
-		p.take(testRelay, "")
+		p.take(relayLeg{testRelay, ""})
 	}
 	var accepted atomic.Int32
 	var calls sync.WaitGroup
 	for range 50 {
 		calls.Go(func() {
-			if _, ok := p.accept(testRelay, "receipt", now); ok {
+			if _, ok := p.accept(relayLeg{testRelay, "receipt"}, now); ok {
 				accepted.Add(1)
 			}
 		})
@@ -388,13 +388,13 @@ func TestCallsAtOnceDoNotShareTheLastPlace(t *testing.T) {
 func TestAGrantedKnockKeepsTheAttemptOfItsCall(t *testing.T) {
 	p, now := &relayPlaces{}, time.Now()
 	for range relayAttemptsMax - attemptsPerMessage {
-		p.take(testRelay, "")()
+		p.take(relayLeg{testRelay, ""})()
 	}
-	messageSyncEqual(t, p.grant(testRelay, "message", true, now), true)
-	messageSyncEqual(t, p.admits(testRelay, "receipt", now), false)
-	p.hold(testRelay, "message")
+	messageSyncEqual(t, p.grant(relayLeg{testRelay, "message"}, true, now), true)
+	messageSyncEqual(t, p.admits(relayLeg{testRelay, "receipt"}, now), false)
+	p.hold(relayLeg{testRelay, "message"})
 	messageSyncEqual(t, p.at(testRelay).spoken(now), relayAttemptsMax)
-	p.take(testRelay, "message")
+	p.take(relayLeg{testRelay, "message"})
 	messageSyncEqual(t, p.at(testRelay).spoken(now), relayAttemptsMax)
-	mustAccept(t, p, testRelay, "message")
+	mustAccept(t, p, relayLeg{testRelay, "message"})
 }

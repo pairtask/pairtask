@@ -82,7 +82,7 @@ func (h *Hub) dialRelay(ctx context.Context, r relayRoute) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	free := h.places.take(r.relay, r.target)
+	free := h.places.take(relayLeg{r.relay, r.target})
 	ctx, cancel := h.places.patience(ctx, r.target, time.Now())
 	defer cancel()
 	conn, err := space.DialRelay(ctx, rd.RelayEnd(pin, r.relay), r.target)
@@ -267,7 +267,7 @@ func (s relaySlots) open(ctx context.Context, spaceID string, prev *relaySlot) (
 	if err != nil {
 		return nil, err
 	}
-	free := s.h.places.take(relay, "")
+	free := s.h.places.take(relayLeg{relay: relay})
 	l, err := space.ListenRelay(ctx, rd.RelayEnd(pin, relay))
 	if err != nil {
 		free()
@@ -356,7 +356,7 @@ func (s relaySlots) accept(ctx context.Context, slot *relaySlot) {
 	l := slot.l
 	opening := make(chan struct{}, maxRelayAccepts)
 	for offer := range l.Offers() {
-		free, ok := s.admit(slot.relay, offer.From, opening)
+		free, ok := s.admit(relayLeg{slot.relay, offer.From}, opening)
 		if !ok {
 			_ = l.Decline(ctx, offer)
 			continue
@@ -367,7 +367,7 @@ func (s relaySlots) accept(ctx context.Context, slot *relaySlot) {
 			<-opening
 			if err != nil {
 				declineIfFull(ctx, l, offer, err)
-				s.h.makePlace(ctx, offer.From, err)
+				s.h.door(offer.From).makePlace(ctx, err)
 				return
 			}
 			s.serve(ctx, conn)
@@ -375,12 +375,12 @@ func (s relaySlots) accept(ctx context.Context, slot *relaySlot) {
 	}
 }
 
-// admit takes a place at relay for contact's call, and one in opening.
-func (s relaySlots) admit(relay, contact string, opening chan struct{}) (free func(), ok bool) {
+// admit takes a place for a call that comes in, and one in opening.
+func (s relaySlots) admit(l relayLeg, opening chan struct{}) (free func(), ok bool) {
 	if !take(opening) {
 		return nil, false
 	}
-	if free, ok = s.h.places.accept(relay, contact, time.Now()); !ok {
+	if free, ok = s.h.places.accept(l, time.Now()); !ok {
 		<-opening
 	}
 	return free, ok

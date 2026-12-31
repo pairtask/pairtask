@@ -12,9 +12,9 @@ func TestRelayFreedMidScanKeepsDirectMessageFirst(t *testing.T) {
 	h := new(Hub)
 	p := &h.places
 	for range relayPlaceLimit - 1 {
-		p.take(testRelay, "")
+		p.take(relayLeg{testRelay, ""})
 	}
-	free := p.take(testRelay, "busy")
+	free := p.take(relayLeg{testRelay, "busy"})
 	pool := newSyncPool()
 	ranks := map[string]int{"room": rankRoom, "urgent": rankRoom}
 	pool.rank = func(j syncJob) int { return ranks[j.contact] }
@@ -23,7 +23,7 @@ func TestRelayFreedMidScanKeepsDirectMessageFirst(t *testing.T) {
 	pool.pass = func() func(syncJob) bool {
 		pass := h.newCallPass(t.Context())
 		return func(j syncJob) bool {
-			return freed(j, pass.mayThrough(relays[j.contact], j.contact, true, time.Now()))
+			return freed(j, pass.mayThrough(relayLeg{relays[j.contact], j.contact}, true, time.Now()))
 		}
 	}
 	for _, key := range []string{"room", "urgent", "other"} {

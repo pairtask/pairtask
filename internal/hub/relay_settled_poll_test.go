@@ -18,7 +18,7 @@ func TestSettledPollReturnsItsRelayPlace(t *testing.T) {
 	h.msgs.syncs[contact] = &MessageSync{NextAt: h.pair.cfg.Clock().Add(time.Hour)}
 	pool := newSyncPool()
 	may := func(j syncJob) bool {
-		if !h.places.grant(testRelay, j.contact, false, time.Now()) {
+		if !h.places.grant(relayLeg{testRelay, j.contact}, false, time.Now()) {
 			t.Fatal("poll refused")
 		}
 		wantOpen(t, &h.places, 1, "before dispatch")

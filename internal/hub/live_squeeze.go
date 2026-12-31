@@ -37,75 +37,75 @@ func (s squeeze) holds(now time.Time) bool {
 	return !s.since.IsZero() && now.Sub(s.since) < squeezeTime
 }
 
-// makePlace closes a quiet link when err, from a connection with contact,
-// shows that the relay takes fewer than usual, and a message waits for
-// contact. It reports whether one closes; contact is then called again.
-func (h *Hub) makePlace(ctx context.Context, contact string, err error) bool {
-	if relayRefusal(err) != protocol.RelayWorkspaceFull || !h.outbox(contact, 0).messagesWaiting(ctx) {
+// makePlace closes a quiet link when err, from a connection with the
+// contact, shows that the relay takes fewer than usual, and a message waits
+// for it. It reports whether one closes; the contact is then called again.
+func (d door) makePlace(ctx context.Context, err error) bool {
+	if relayRefusal(err) != protocol.RelayWorkspaceFull || !d.h.outbox(d.contact, 0).messagesWaiting(ctx) {
 		return false
 	}
-	l := h.retireQuiet(contact)
+	l := d.retireQuiet()
 	if l == nil {
 		return false
 	}
-	h.log.Info("a quiet link closes: the relay takes fewer connections than usual", "contact", protocol.ShortKey(l.contact))
-	h.authority.after(squeezeRetry, func() {
+	d.h.log.Info("a quiet link closes: the relay takes fewer connections than usual", "contact", protocol.ShortKey(l.contact))
+	d.h.authority.after(squeezeRetry, func() {
 		if ctx.Err() != nil {
 			return
 		}
-		h.door(contact).knockAnew()
-		h.SyncMessages(contact)
+		d.knockAnew()
+		d.h.SyncMessages(d.contact)
 	})
 	return true
 }
 
-// triesSoon: another call to contact follows err within seconds. One whose
+// triesSoon: another call to the contact follows err within seconds. One whose
 // refusal closes a quiet link here needs no such retry: makePlace calls
 // again.
-func (h *Hub) triesSoon(ctx context.Context, contact string, err error) bool {
-	return triesSoon(err) && !h.makePlace(ctx, contact, err)
+func (d door) triesSoon(ctx context.Context, err error) bool {
+	return triesSoon(err) && !d.makePlace(ctx, err)
 }
 
 // retireQuiet closes the link that has been quiet the longest of those
-// through the relay contact is called at, nil when none has for
+// through the relay the contact is called at, nil when none has for
 // squeezeQuiet, or the relay gives no reason to.
-func (h *Hub) retireQuiet(contact string) *liveLink {
-	w, now := &h.live, h.contactNow()
+func (d door) retireQuiet() *liveLink {
+	w, places, now := &d.h.live, &d.h.places, d.h.contactNow()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	relay, ok := h.places.squeezable(contact, now)
+	relay, ok := places.squeezable(d.contact, now)
 	if !ok {
 		return nil
 	}
-	l := w.quietest(now.Add(-squeezeQuiet), func(c string) bool { return h.places.through(relay, c) })
+	l := w.quietest(now.Add(-squeezeQuiet), func(c string) bool { return places.through(relayLeg{relay, c}) })
 	if l == nil {
 		return nil
 	}
 	w.retire(l)
-	h.places.squeeze(relay, squeeze{h.places.linksThrough(relay, w.links), now})
+	places.squeeze(relay, squeeze{places.linksThrough(relay, w.links), now})
 	return l
 }
 
-// linksFull: no further link opens, or none through contact's relay. The
+// linksFull: no further link opens, or none through the contact's relay. The
 // caller holds w.mu.
-func (h *Hub) linksFull(contact string) bool {
-	return h.live.open >= liveLinks || h.squeezed(contact)
+func (d door) linksFull() bool {
+	return d.h.live.open >= liveLinks || d.squeezed()
 }
 
-// squeezed: contact's relay was found to take few connections, and holds
+// squeezed: the contact's relay was found to take few connections, and holds
 // as many links as were left then. The caller holds w.mu.
-func (h *Hub) squeezed(contact string) bool {
-	p := &h.places
+func (d door) squeezed() bool {
+	p := &d.h.places
 	p.mu.Lock()
-	relay := p.lastRelay[contact]
+	relay := p.lastRelay[d.contact]
 	u := p.relays[relay]
-	if u == nil || !u.squeezed.holds(h.contactNow()) {
+	if u == nil || !u.squeezed.holds(d.h.contactNow()) {
 		p.mu.Unlock()
 		return false
 	}
 	most := u.squeezed.links
 	p.mu.Unlock()
-	return p.linksThrough(relay, h.live.links) >= most
+	return p.linksThrough(relay, d.h.live.links) >= most
 }
 
 // squeezable is the relay contact was last called at, when its refusal is
@@ -127,17 +127,17 @@ func (p *relayPlaces) squeeze(relay string, s squeeze) {
 	p.at(relay).squeezed = s
 }
 
-// through: a connection with contact is open at relay.
-func (p *relayPlaces) through(relay, contact string) bool {
+// through: such a connection is open.
+func (p *relayPlaces) through(l relayLeg) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.at(relay).with[contact] > 0
+	return p.at(l.relay).with[l.contact] > 0
 }
 
 func (p *relayPlaces) linksThrough(relay string, links map[string]*liveLink) int {
 	n := 0
 	for contact := range links {
-		if p.through(relay, contact) {
+		if p.through(relayLeg{relay, contact}) {
 			n++
 		}
 	}
