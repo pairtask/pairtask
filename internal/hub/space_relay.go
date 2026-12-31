@@ -80,7 +80,9 @@ func (h *Hub) dialRelay(ctx context.Context, r relayRoute) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return space.DialRelay(ctx, rd.RelayEnd(pin, r.relay), r.target)
+	free := h.places.take(r.relay)
+	conn, err := space.DialRelay(ctx, rd.RelayEnd(pin, r.relay), r.target)
+	return placed(conn, err, free)
 }
 
 // relayDirectory is space's pin and its Pairbook, when that serves relays.
@@ -256,13 +258,19 @@ func (s relaySlots) open(ctx context.Context, spaceID string, prev *relaySlot) (
 	if err != nil {
 		return nil, err
 	}
+	free := s.h.places.take(relay)
 	l, err := space.ListenRelay(ctx, rd.RelayEnd(pin, relay))
 	if err != nil {
+		free()
 		return nil, err
 	}
+	go func() {
+		<-l.Done()
+		free()
+	}()
 	slot := &relaySlot{relay: relay, l: l}
 	s.h.log.Info("relay slot open", "space", spaceID, "relay", slot.relay)
-	go s.accept(ctx, l)
+	go s.accept(ctx, slot)
 	s.renewReach(ctx, spaceID, slot)
 	return slot, nil
 }
@@ -310,7 +318,8 @@ func (s relaySlots) reachPublished(spaceID string, slot *relaySlot, err error) {
 // over the bound is declined, and the dialer tries again soon. An open
 // connection counts no more (#797): serve has its own bounds for each step,
 // and a message link may stay for an hour.
-func (s relaySlots) accept(ctx context.Context, l *space.RelayListener) {
+func (s relaySlots) accept(ctx context.Context, slot *relaySlot) {
+	l := slot.l
 	opening := make(chan struct{}, maxRelayAccepts)
 	for offer := range l.Offers() {
 		if !take(opening) {
@@ -318,7 +327,9 @@ func (s relaySlots) accept(ctx context.Context, l *space.RelayListener) {
 			continue
 		}
 		go func() {
+			free := s.h.places.accept(slot.relay, offer.From)
 			conn, err := l.Accept(ctx, offer)
+			conn, err = placed(conn, err, free)
 			<-opening
 			if err != nil {
 				declineIfFull(ctx, l, offer, err)

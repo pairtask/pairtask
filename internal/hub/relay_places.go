@@ -1,0 +1,257 @@
+package hub
+
+import (
+	"context"
+	"net"
+	"sync"
+	"time"
+)
+
+// A relay holds relayPlaceLimit connections of one workspace, in all its
+// spaces together. A post to many contacts used to start every call at
+// once, and most were refused (#821). Now a call over a relay stays in line
+// while this side has all its places there taken.
+const (
+	relayPlaceLimit = 16
+	// callbackHold is how long the place of a knock stays free for the call
+	// it asks for.
+	callbackHold = time.Second
+	// placeProbe lets one call through although no place is known to be
+	// free, when none has become free for so long.
+	placeProbe = 30 * time.Second
+	// A relay takes 60 attempts of a workspace in a minute, refused ones
+	// too. From relayAttemptsScarce on only calls with a message go, and
+	// from relayAttemptsSpent on none: the rest is for calls that come in.
+	relayAttemptsScarce = 40
+	relayAttemptsSpent  = 54
+)
+
+// relayPlaces counts this workspace's connections at each relay, by its ID:
+// listen slots, calls and accepted calls, from the attempt to the close.
+// Safe from any goroutine.
+type relayPlaces struct {
+	freed func() // a place became free; called without the lock
+
+	mu     sync.Mutex
+	relays map[string]*relayUse
+}
+
+// relayUse is what one relay holds of this workspace.
+type relayUse struct {
+	open  int
+	tries minuteCount           // attempts in the relay's current minute, roughly
+	again *time.Timer           // wakes the line when that minute is over
+	moved time.Time             // when the last place was taken, one became free, or a probe went
+	holds map[string]*placeHold // by the contact expected to call back
+}
+
+type placeHold struct {
+	free  func()
+	timer *time.Timer
+}
+
+// at is the relay's use; the caller holds p.mu.
+func (p *relayPlaces) at(relay string) *relayUse {
+	u := p.relays[relay]
+	if u == nil {
+		u = &relayUse{holds: map[string]*placeHold{}}
+		if p.relays == nil {
+			p.relays = map[string]*relayUse{}
+		}
+		p.relays[relay] = u
+	}
+	return u
+}
+
+// take counts one more connection until free is called; more than once does
+// no harm. It never refuses: what already runs isn't held up here.
+func (p *relayPlaces) take(relay string) (free func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.taken(relay)
+}
+
+// taken is take for a caller that holds p.mu.
+func (p *relayPlaces) taken(relay string) (free func()) {
+	u := p.at(relay)
+	u.open++
+	u.tries = u.tries.at(time.Now())
+	u.tries.n++
+	if u.open == relayPlaceLimit {
+		u.moved = time.Now()
+	}
+	return sync.OnceFunc(func() { p.leave(relay) })
+}
+
+func (p *relayPlaces) leave(relay string) {
+	p.mu.Lock()
+	u := p.at(relay)
+	u.open--
+	u.moved = time.Now()
+	p.mu.Unlock()
+	if p.freed != nil {
+		p.freed()
+	}
+}
+
+// room: a call through relay may start now; message says that it carries
+// one. With every place taken it may only as a probe: the count could be
+// wrong, and nothing may wait forever.
+func (p *relayPlaces) room(relay string, message bool, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.at(relay)
+	if !u.triesLeft(message, now) {
+		p.wakeNextMinute(u, now)
+		return false
+	}
+	if u.open < relayPlaceLimit {
+		return true
+	}
+	if now.Sub(u.moved) < placeProbe {
+		return false
+	}
+	u.moved = now
+	return true
+}
+
+func (u *relayUse) triesLeft(message bool, now time.Time) bool {
+	limit := relayAttemptsScarce
+	if message {
+		limit = relayAttemptsSpent
+	}
+	return u.tries.at(now).n < limit
+}
+
+// wakeNextMinute has the line looked at again once the attempts count anew;
+// the caller holds p.mu.
+func (p *relayPlaces) wakeNextMinute(u *relayUse, now time.Time) {
+	if u.again != nil || p.freed == nil {
+		return
+	}
+	u.again = time.AfterFunc(u.tries.since.Add(messageBackoffMin).Sub(now), func() {
+		p.mu.Lock()
+		u.again = nil
+		p.mu.Unlock()
+		p.freed()
+	})
+}
+
+// scarce: at some relay the places or the attempts run out, so it matters
+// who calls first.
+func (p *relayPlaces) scarce(now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, u := range p.relays {
+		if u.open >= relayPlaceLimit-messageSyncs || !u.triesLeft(false, now) {
+			return true
+		}
+	}
+	return false
+}
+
+// hold keeps a place for contact's call. Whoever knocks takes it before,
+// and says with settle how the knock went: a call may follow for a moment,
+// or none will.
+func (p *relayPlaces) hold(relay, contact string) (settle func(knocked bool)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.at(relay)
+	if u.holds[contact] != nil {
+		return func(bool) {} // the one there is does for both
+	}
+	held := &placeHold{free: p.taken(relay)}
+	u.holds[contact] = held
+	return func(knocked bool) {
+		if !knocked {
+			p.endHold(relay, contact, held)
+			return
+		}
+		p.expire(relay, contact, held)
+	}
+}
+
+// expire ends held in a moment, unless the call has come by then.
+func (p *relayPlaces) expire(relay, contact string, held *placeHold) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.at(relay).holds[contact] == held {
+		held.timer = time.AfterFunc(callbackHold, func() { p.endHold(relay, contact, held) })
+	}
+}
+
+func (p *relayPlaces) endHold(relay, contact string, held *placeHold) {
+	p.mu.Lock()
+	holds := p.at(relay).holds
+	if holds[contact] != held {
+		p.mu.Unlock()
+		return // the call took it over
+	}
+	delete(holds, contact)
+	p.mu.Unlock()
+	held.free()
+}
+
+// accept is take for a call from contact, which gets the place held for it.
+func (p *relayPlaces) accept(relay, contact string) (free func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	holds := p.at(relay).holds
+	held := holds[contact]
+	if held == nil {
+		return p.taken(relay)
+	}
+	delete(holds, contact)
+	if held.timer != nil {
+		held.timer.Stop()
+	}
+	return held.free
+}
+
+// placedConn gives its place back when it closes.
+type placedConn struct {
+	net.Conn
+	free func()
+}
+
+func (c placedConn) Close() error {
+	defer c.free()
+	return c.Conn.Close()
+}
+
+// placed is conn holding a place, or gives the place back with the error.
+func placed(conn net.Conn, err error, free func()) (net.Conn, error) {
+	if err != nil {
+		free()
+		return nil, err
+	}
+	return placedConn{conn, free}, nil
+}
+
+// mayCall: a session with contact may start now. It stays in line while it
+// would go through a relay that has no place for this workspace.
+func (h *Hub) mayCall(ctx context.Context, contact string) bool {
+	if !h.places.scarce(time.Now()) || h.Live(contact) {
+		return true
+	}
+	_, routes, err := h.noticeRoute(ctx, contact)
+	if err != nil || len(routes) == 0 {
+		return true // its session finds out why
+	}
+	route, ok := parseRelayDestination(routes[0])
+	return !ok || h.places.room(route.relay, h.outbox(contact, 0).messagesWaiting(ctx), time.Now())
+}
+
+// callsFirst: contact waits for a message, and there is no place for all.
+func (h *Hub) callsFirst(ctx context.Context, contact string) bool {
+	return h.places.scarce(time.Now()) && h.outbox(contact, 0).messagesWaiting(ctx)
+}
+
+// holdCallback keeps a place for the call a knock at contact asks for.
+func (h *Hub) holdCallback(contact string, routes []string) (settle func(knocked bool)) {
+	route, ok := parseRelayDestination(routes[0])
+	if !ok {
+		return func(bool) {}
+	}
+	return h.places.hold(route.relay, contact)
+}

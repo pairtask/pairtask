@@ -17,6 +17,12 @@ type syncPool struct {
 	asked, due []syncJob
 	// posted are the requests made since it was last called; nil for none.
 	posted func() []syncJob
+	// may tells whether a session may start now, else it stays in line; nil
+	// for any.
+	may func(syncJob) bool
+	// first tells which of those that may start go before the others; nil for
+	// none.
+	first func(syncJob) bool
 
 	mu      sync.Mutex
 	running map[string]bool
@@ -24,8 +30,9 @@ type syncPool struct {
 
 // syncJob is one session to run; key names it, so it waits only once.
 type syncJob struct {
-	key string
-	run func()
+	key     string
+	contact string // whom it is with
+	run     func()
 }
 
 func newSyncPool() *syncPool {
@@ -65,11 +72,12 @@ func (j syncJob) same(other syncJob) bool { return j.key == other.key }
 func (p *syncPool) fill() {
 	for take(p.slots) {
 		p.collect()
-		if len(p.asked)+len(p.due) == 0 {
+		j, ok := p.next()
+		if !ok {
 			<-p.slots
 			return
 		}
-		p.start(p.next())
+		p.start(j)
 	}
 }
 
@@ -83,16 +91,29 @@ func (p *syncPool) collect() {
 	}
 }
 
-// next takes the session whose turn it is; one must be waiting.
-func (p *syncPool) next() syncJob {
-	line := &p.asked
-	if len(p.asked) == 0 {
-		line = &p.due
+// next takes the session whose turn it is, if one may start.
+func (p *syncPool) next() (syncJob, bool) {
+	if p.first != nil {
+		if j, ok := p.pick(func(j syncJob) bool { return p.first(j) && p.mayStart(j) }); ok {
+			return j, true
+		}
 	}
-	j := (*line)[0]
-	*line = slices.Delete(*line, 0, 1)
-	return j
+	return p.pick(p.mayStart)
 }
+
+// pick takes the first waiting session that fits, asked ones before the rest.
+func (p *syncPool) pick(fits func(syncJob) bool) (syncJob, bool) {
+	for _, line := range []*[]syncJob{&p.asked, &p.due} {
+		if i := slices.IndexFunc(*line, fits); i >= 0 {
+			j := (*line)[i]
+			*line = slices.Delete(*line, i, i+1)
+			return j, true
+		}
+	}
+	return syncJob{}, false
+}
+
+func (p *syncPool) mayStart(j syncJob) bool { return p.may == nil || p.may(j) }
 
 func (p *syncPool) start(j syncJob) {
 	p.mu.Lock()
@@ -156,6 +177,11 @@ func (r *syncRequests) add(list *[]string, contact string) {
 		*list = append(*list, contact)
 	}
 	r.mu.Unlock()
+	r.poke()
+}
+
+// poke has the worker look at its line again; it never blocks.
+func (r *syncRequests) poke() {
 	select {
 	case r.wake <- struct{}{}:
 	default: // it is told already, and takes the whole list

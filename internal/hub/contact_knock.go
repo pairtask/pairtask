@@ -112,7 +112,10 @@ func (d door) dialKnock(ctx context.Context) (c peer.Contact, refusal string) {
 	if err != nil || len(routes) == 0 {
 		return c, ""
 	}
-	return c, relayRefusal(d.h.controlDial(ctx, c, routes, 0))
+	settle := d.h.holdCallback(d.contact, routes)
+	err = d.h.controlDial(ctx, c, routes, 0)
+	settle(err == nil)
+	return c, relayRefusal(err)
 }
 
 // mayKnock: this side may reach the contact, isn't the one that dials it,

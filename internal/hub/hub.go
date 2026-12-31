@@ -58,6 +58,7 @@ type Hub struct {
 	paused     atomic.Bool   // the app's Off switch: reach no paired workspace (#492)
 	relayKick  chan struct{} // asks ServeRelays for a pass now
 	relays     relayHealth   // each space's listen slot, as ServeRelays last found it (desktop#138)
+	places     relayPlaces   // this workspace's connections at each relay (#821)
 	// inviteSettler ends due invites in the background (#494).
 	inviteSettler sync.WaitGroup
 	consent       hubConsent       // held requests and session authority (#293)
@@ -121,6 +122,8 @@ func New(st *store.Store, startSeq uint64, log *slog.Logger) *Hub {
 		authority:  newSpaceAuthority(),
 		relayKick:  make(chan struct{}, 1),
 	}
+	h.msgs.init()
+	h.places.freed = h.msgs.requests.poke
 	h.pair.cfg = defaultPairingConfig()
 	// The invitation manager does no I/O; it fails only on a missing store,
 	// which leaves pairing unavailable rather than the hub.

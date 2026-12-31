@@ -40,6 +40,8 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 	watch := recoveryWatch{lastTick: h.contactNow()}
 	pool := newSyncPool()
 	pool.posted = func() []syncJob { return h.askedJobs(ctx) }
+	pool.first = func(j syncJob) bool { return h.callsFirst(ctx, j.contact) }
+	pool.may = func(j syncJob) bool { return h.mayCall(ctx, j.contact) }
 	defer pool.wg.Wait()
 	h.syncDue(ctx, pool, true)
 	h.noticePass(ctx, pool) // notices left from before a restart
@@ -64,7 +66,7 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 
 // syncJob is a session with contact.
 func (h *Hub) syncJob(ctx context.Context, contact string) syncJob {
-	return syncJob{key: "sync " + contact, run: func() { h.syncContact(ctx, contact) }}
+	return syncJob{key: "sync " + contact, contact: contact, run: func() { h.syncContact(ctx, contact) }}
 }
 
 // askedJobs are the sessions asked for since the last call.
