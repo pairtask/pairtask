@@ -9,8 +9,9 @@ import (
 
 // relayWords say that a relay had no room for the connection (#793): the
 // short line of the machine's status, and the detail of its card, where %s
-// is the machine. The card's title is the short line unless it has its own. Nothing is broken and nobody has to act, so no card of
-// these offers a button.
+// is the machine. The card's title is the short line unless it has its own.
+// Nothing is broken and nobody has to act, so no card of these offers a
+// button.
 type relayWords struct{ short, detail, title string }
 
 // cardTitle is the title of the card about machine.
