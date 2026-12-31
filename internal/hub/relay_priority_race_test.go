@@ -18,20 +18,12 @@ func TestRelayFreedMidScanKeepsDirectMessageFirst(t *testing.T) {
 	pool := newSyncPool()
 	ranks := map[string]int{"room": rankRoom, "urgent": rankRoom}
 	pool.rank = func(j syncJob) int { return ranks[j.contact] }
-	released := false
+	freed := freeAfter(t, "urgent", free)
+	relays := map[string]string{"room": testRelay, "urgent": testRelay, "other": "second"}
 	pool.pass = func() func(syncJob) bool {
 		pass := h.newCallPass(t.Context())
 		return func(j syncJob) bool {
-			relay := testRelay
-			if j.contact == "other" {
-				relay = "second"
-			}
-			ok := pass.mayThrough(relay, j.contact, true, time.Now())
-			if !ok && j.contact == "urgent" && !released {
-				released = true
-				free()
-			}
-			return ok
+			return freed(j, pass.mayThrough(relays[j.contact], j.contact, true, time.Now()))
 		}
 	}
 	for _, key := range []string{"room", "urgent", "other"} {
@@ -46,7 +38,21 @@ func TestRelayFreedMidScanKeepsDirectMessageFirst(t *testing.T) {
 		}
 		p.ended(job.contact)
 	}
-	if !released {
-		t.Error("did not exercise a mid-scan close")
+}
+
+// freeAfter calls free once, right after contact was turned away, and
+// fails the test when that never happened.
+func freeAfter(t *testing.T, contact string, free func()) func(j syncJob, ok bool) bool {
+	released := false
+	t.Cleanup(func() { messageSyncEqual(t, released, true) })
+	return func(j syncJob, ok bool) bool {
+		if released || ok {
+			return ok
+		}
+		if j.contact == contact {
+			released = true
+			free()
+		}
+		return ok
 	}
 }

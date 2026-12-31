@@ -369,7 +369,7 @@ func (h *Hub) newCallPass(ctx context.Context) callPass {
 // front.
 func (c callPass) may(j syncJob) bool {
 	now := time.Now()
-	if !c.h.places.scarce(now) && len(c.full) == 0 || c.h.Live(j.contact) {
+	if c.free(now) || c.h.Live(j.contact) {
 		return true
 	}
 	relay, ok := c.h.relayTo(c.ctx, j.contact)
@@ -377,6 +377,11 @@ func (c callPass) may(j syncJob) bool {
 		return true
 	}
 	return c.mayThrough(relay, j.contact, c.h.outbox(j.contact, 0).messagesWaiting(c.ctx), now)
+}
+
+// free: no relay is short of places, and none turned anybody away.
+func (c callPass) free(now time.Time) bool {
+	return !c.h.places.scarce(now) && len(c.full) == 0
 }
 
 func (c callPass) mayThrough(relay, contact string, message bool, now time.Time) bool {

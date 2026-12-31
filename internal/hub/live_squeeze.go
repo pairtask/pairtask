@@ -59,6 +59,13 @@ func (h *Hub) makePlace(ctx context.Context, contact string, err error) bool {
 	return true
 }
 
+// triesSoon: another call to contact follows err within seconds. One whose
+// refusal closes a quiet link here needs no such retry: makePlace calls
+// again.
+func (h *Hub) triesSoon(ctx context.Context, contact string, err error) bool {
+	return triesSoon(err) && !h.makePlace(ctx, contact, err)
+}
+
 // retireQuiet closes the link that has been quiet the longest of those
 // through the relay contact is called at, nil when none has for
 // squeezeQuiet, or the relay gives no reason to.
@@ -77,6 +84,12 @@ func (h *Hub) retireQuiet(contact string) *liveLink {
 	w.retire(l)
 	h.places.squeeze(relay, squeeze{h.places.linksThrough(relay, w.links), now})
 	return l
+}
+
+// linksFull: no further link opens, or none through contact's relay. The
+// caller holds w.mu.
+func (h *Hub) linksFull(contact string) bool {
+	return h.live.open >= liveLinks || h.squeezed(contact)
 }
 
 // squeezed: contact's relay was found to take few connections, and holds

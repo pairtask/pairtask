@@ -167,9 +167,7 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	h.RoundOver(contact, result)
 	if err != nil {
 		h.logSession("message sync failed", contact, err)
-		// A poll finds messages waiting too, from a try that failed before.
-		wanted := requested || h.outbox(contact, 0).messagesWaiting(ctx)
-		h.syncFailed(ctx, c, failedWith(token, err), wanted && triesSoon(err) && !h.makePlace(ctx, contact, err))
+		h.syncFailed(ctx, c, failedWith(token, err), h.wantsAnother(ctx, contact, requested) && h.triesSoon(ctx, contact, err))
 		return
 	}
 	if !h.recordDial(contact, syncOutcome{token: token, active: h.messagesWaiting(ctx, contact)}) {
@@ -180,6 +178,12 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 		live.link.token = token
 		h.goLive(ctx, live)
 	}
+}
+
+// wantsAnother: a failed session with contact was asked for, or was a poll
+// that found messages waiting from a try that failed before.
+func (h *Hub) wantsAnother(ctx context.Context, contact string, requested bool) bool {
+	return requested || h.outbox(contact, 0).messagesWaiting(ctx)
 }
 
 // syncFailed records a failed session with c. A link that dropped is
