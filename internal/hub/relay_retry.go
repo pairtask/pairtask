@@ -42,11 +42,11 @@ type capacityWake struct {
 type contactPairing struct {
 	generation         int64
 	destination        string
-	established, moved int64
+	established, moved time.Time // in UTC, so equal times are ==
 }
 
 func pairingOf(c peer.Contact) contactPairing {
-	return contactPairing{c.Generation, c.Destination, c.EstablishedAt.UnixNano(), c.DestinationAt.UnixNano()}
+	return contactPairing{c.Generation, c.Destination, c.EstablishedAt.UTC(), c.DestinationAt.UTC()}
 }
 
 // retryCapacity tries c once more soon, within the allowance.
