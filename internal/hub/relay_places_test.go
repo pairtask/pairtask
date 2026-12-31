@@ -166,3 +166,14 @@ func TestSessionsWithAMessageGoFirst(t *testing.T) {
 	r.pool.fill()
 	messageSyncEqual(t, strings.Join(r.take(t, messageSyncs), ""), "abce")
 }
+
+func TestAHeldPlaceIsNoAttempt(t *testing.T) {
+	p := &relayPlaces{}
+	tries := func() int { return p.at(testRelay).tries.n }
+	p.hold(testRelay, "b")(true)
+	messageSyncEqual(t, tries(), 0)
+	p.accept(testRelay, "b")()
+	messageSyncEqual(t, tries(), 1)
+	p.accept(testRelay, "c")()
+	messageSyncEqual(t, tries(), 2)
+}

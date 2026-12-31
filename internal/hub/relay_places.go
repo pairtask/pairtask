@@ -68,15 +68,20 @@ func (p *relayPlaces) at(relay string) *relayUse {
 func (p *relayPlaces) take(relay string) (free func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.taken(relay)
+	p.at(relay).tried(time.Now())
+	return p.occupy(relay)
 }
 
-// taken is take for a caller that holds p.mu.
-func (p *relayPlaces) taken(relay string) (free func()) {
+// tried counts an attempt. A place that is only held is none.
+func (u *relayUse) tried(now time.Time) {
+	u.tries = u.tries.at(now)
+	u.tries.n++
+}
+
+// occupy takes a place, with or without an attempt; the caller holds p.mu.
+func (p *relayPlaces) occupy(relay string) (free func()) {
 	u := p.at(relay)
 	u.open++
-	u.tries = u.tries.at(time.Now())
-	u.tries.n++
 	if u.open == relayPlaceLimit {
 		u.moved = time.Now()
 	}
@@ -160,7 +165,7 @@ func (p *relayPlaces) hold(relay, contact string) (settle func(knocked bool)) {
 	if u.holds[contact] != nil {
 		return func(bool) {} // the one there is does for both
 	}
-	held := &placeHold{free: p.taken(relay)}
+	held := &placeHold{free: p.occupy(relay)}
 	u.holds[contact] = held
 	return func(knocked bool) {
 		if !knocked {
@@ -196,12 +201,13 @@ func (p *relayPlaces) endHold(relay, contact string, held *placeHold) {
 func (p *relayPlaces) accept(relay, contact string) (free func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	holds := p.at(relay).holds
-	held := holds[contact]
+	u := p.at(relay)
+	u.tried(time.Now())
+	held := u.holds[contact]
 	if held == nil {
-		return p.taken(relay)
+		return p.occupy(relay)
 	}
-	delete(holds, contact)
+	delete(u.holds, contact)
 	if held.timer != nil {
 		held.timer.Stop()
 	}
