@@ -193,7 +193,9 @@ func (h *Hub) syncFailed(ctx context.Context, c peer.Contact, failure syncOutcom
 		return
 	}
 	if soon {
-		h.door(c.IdentityKey).retryCapacity(ctx, c, false)
+		d := h.door(c.IdentityKey)
+		d.pollEarlier(ctx, failure)
+		d.retryCapacity(ctx, c, false)
 	}
 }
 

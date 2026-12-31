@@ -128,3 +128,37 @@ func (d door) stillPaired(ctx context.Context, was contactPairing) bool {
 	c, found := d.h.storedContact(ctx, d.contact)
 	return found && c.PausedAt.IsZero() && pairingOf(c) == was
 }
+
+// pollEarlier moves the next ordinary poll into the next minute when
+// something waits for the contact and the quick retries are spent (#824).
+// After a post to a large room the machine that sent it has used up its
+// attempts of the minute, and has room for the receipts in the next one. No
+// new timer: the poll looks at pauses, pairing and links as always.
+func (d door) pollEarlier(ctx context.Context, failure syncOutcome) {
+	if failure.relay != protocol.RelayMachineBusy || !d.h.outbox(d.contact, 0).waiting(ctx) {
+		return
+	}
+	d.do(func(state *doorState) {
+		now, s := d.h.contactNow(), d.h.msgs.syncs[d.contact]
+		if s == nil || s.gen != failure.token.gen {
+			return
+		}
+		if state.capacity.window.at(now).n == capacityPerContact {
+			s.pollEarlier(now)
+		}
+	})
+}
+
+// pollEarlier is for the failure right after the two retries only, and
+// leaves the count of failures: another one backs off as usual. The polls
+// of many machines are spread over one tick. The caller holds
+// messageWiring.mu.
+func (s *MessageSync) pollEarlier(now time.Time) {
+	if s.Failures != capacityPerContact+1 || now.Sub(s.FailingSince) >= messageBackoffMin {
+		return
+	}
+	early := now.Add(messageBackoffMin + time.Duration(rand.Int64N(int64(MessageActiveInterval))))
+	if early.Before(s.NextAt) {
+		s.NextAt = early
+	}
+}
