@@ -49,6 +49,8 @@ type relayPlaces struct {
 	mu      sync.Mutex
 	relays  map[string]*relayUse
 	gaveWay map[string]time.Time // when a contact's call last had the short wait
+	// lastRelay is where a connection with a contact was last tried.
+	lastRelay map[string]string
 }
 
 // relayUse is what one relay holds of this workspace.
@@ -61,6 +63,7 @@ type relayUse struct {
 	// granted are the places of sessions that may start and haven't called
 	// yet, by contact.
 	granted map[string]func()
+	with    map[string]int // how many of the places are for each contact
 }
 
 type placeHold struct {
@@ -72,7 +75,7 @@ type placeHold struct {
 func (p *relayPlaces) at(relay string) *relayUse {
 	u := p.relays[relay]
 	if u == nil {
-		u = &relayUse{holds: map[string]*placeHold{}, granted: map[string]func(){}}
+		u = &relayUse{holds: map[string]*placeHold{}, granted: map[string]func(){}, with: map[string]int{}}
 		if p.relays == nil {
 			p.relays = map[string]*relayUse{}
 		}
@@ -93,7 +96,7 @@ func (p *relayPlaces) take(relay, contact string) (free func()) {
 		delete(u.granted, contact)
 		return granted
 	}
-	return p.occupy(relay)
+	return p.occupy(relay, contact)
 }
 
 // grant is room for a session with contact, and keeps its place until it
@@ -105,7 +108,7 @@ func (p *relayPlaces) grant(relay, contact string, message bool, now time.Time) 
 		return false
 	}
 	if u := p.at(relay); u.granted[contact] == nil {
-		u.granted[contact] = p.occupy(relay)
+		u.granted[contact] = p.occupy(relay, contact)
 	}
 	return true
 }
@@ -145,19 +148,27 @@ func (u *relayUse) tried(now time.Time) {
 }
 
 // occupy takes a place, with or without an attempt; the caller holds p.mu.
-func (p *relayPlaces) occupy(relay string) (free func()) {
+func (p *relayPlaces) occupy(relay, contact string) (free func()) {
 	u := p.at(relay)
 	u.open++
+	u.with[contact]++
+	if p.lastRelay == nil {
+		p.lastRelay = map[string]string{}
+	}
+	p.lastRelay[contact] = relay
 	if u.open == relayPlaceLimit {
 		u.moved = time.Now()
 	}
-	return sync.OnceFunc(func() { p.leave(relay) })
+	return sync.OnceFunc(func() { p.leave(relay, contact) })
 }
 
-func (p *relayPlaces) leave(relay string) {
+func (p *relayPlaces) leave(relay, contact string) {
 	p.mu.Lock()
 	u := p.at(relay)
 	u.open--
+	if u.with[contact]--; u.with[contact] <= 0 {
+		delete(u.with, contact)
+	}
 	u.moved = time.Now()
 	p.mu.Unlock()
 	if p.freed != nil {
@@ -229,7 +240,7 @@ func (p *relayPlaces) hold(relay, contact string) (settle func(knocked bool)) {
 	if u.holds[contact] != nil {
 		return func(bool) {} // the one there is does for both
 	}
-	held := &placeHold{free: p.occupy(relay)}
+	held := &placeHold{free: p.occupy(relay, contact)}
 	u.holds[contact] = held
 	return func(knocked bool) {
 		if !knocked {
@@ -269,7 +280,7 @@ func (p *relayPlaces) accept(relay, contact string) (free func()) {
 	u.tried(time.Now())
 	held := u.holds[contact]
 	if held == nil {
-		return p.occupy(relay)
+		return p.occupy(relay, contact)
 	}
 	delete(u.holds, contact)
 	if held.timer != nil {

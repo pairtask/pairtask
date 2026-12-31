@@ -20,6 +20,9 @@ type syncPool struct {
 	// may tells whether a session may start now, else it stays in line; nil
 	// for any.
 	may func(syncJob) bool
+	// finish gives back a place granted by may, even if a poll is no
+	// longer due when its turn comes. Called from the session goroutine.
+	finish func(contact string)
 	// rank tells which of those that may start go before the others, up to
 	// rankDirect; nil for no difference.
 	rank func(syncJob) int
@@ -158,6 +161,9 @@ func (p *syncPool) start(j syncJob) {
 		defer p.release()
 		if first {
 			defer p.ended(j)
+		}
+		if p.finish != nil {
+			defer p.finish(j.contact)
 		}
 		j.run()
 	}()

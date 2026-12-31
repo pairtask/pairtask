@@ -53,12 +53,18 @@ func (h *Hub) registerRoom(want linkWish) *liveLink {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if l := h.mayGiveWay(want.contact); l != nil {
-		l.gaveWay = true
-		w.open--
-		delete(w.links, l.contact)
-		l.halt()
+		w.retire(l)
 	}
 	return h.register(want)
+}
+
+// retire closes l for another contact, and frees its place at once. The
+// caller holds w.mu.
+func (w *liveWiring) retire(l *liveLink) {
+	l.gaveWay = true
+	w.open--
+	delete(w.links, l.contact)
+	l.halt()
 }
 
 // mayGiveWay is the link that would make room for contact's, nil if none
@@ -70,20 +76,26 @@ func (h *Hub) mayGiveWay(contact string) *liveLink {
 	if h.paused.Load() {
 		return nil
 	}
-	if w.open != liveLinks || w.links[contact] != nil {
+	if w.open != w.most(h.contactNow()) || w.links[contact] != nil {
 		return nil
 	}
-	return w.quietest(h.contactNow().Add(-linkQuiet))
+	return w.quietest(h.contactNow().Add(-linkQuiet), anyContact)
 }
 
 // idle: no round runs on l, and no offer counts on its place.
 func (l *liveLink) idle() bool { return !l.inRound && !l.held }
 
-// quietest is the link that last talked the longest ago, and before since.
-func (w *liveWiring) quietest(since time.Time) *liveLink {
+func anyContact(string) bool { return true }
+
+// quietest is the link, with a contact that among takes, that last talked
+// the longest ago, and before since.
+func (w *liveWiring) quietest(since time.Time, among func(contact string) bool) *liveLink {
 	var found *liveLink
 	for _, l := range w.links {
-		if l.idle() && l.talked.Before(since) {
+		if !among(l.contact) || !l.idle() {
+			continue
+		}
+		if l.talked.Before(since) {
 			found, since = l, l.talked
 		}
 	}

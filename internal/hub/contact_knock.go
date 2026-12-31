@@ -100,7 +100,7 @@ func (d door) knock(ctx context.Context) {
 		return // since it was asked, another knock or a link may have taken it along
 	}
 	d.countKnock()
-	if c, err := d.dialKnock(dialCtx); dialCtx.Err() == nil && triesSoon(err) {
+	if c, err := d.dialKnock(dialCtx); dialCtx.Err() == nil && triesSoon(err) && !d.h.makePlace(ctx, d.contact, err) {
 		d.retryCapacity(ctx, c, true)
 	}
 }

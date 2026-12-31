@@ -341,6 +341,7 @@ func (s relaySlots) accept(ctx context.Context, slot *relaySlot) {
 			<-opening
 			if err != nil {
 				declineIfFull(ctx, l, offer, err)
+				s.h.makePlace(ctx, offer.From, err)
 				return
 			}
 			s.serve(ctx, conn)

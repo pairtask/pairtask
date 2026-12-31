@@ -1,0 +1,129 @@
+package hub
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/space"
+)
+
+var errNoPlace = errUnreachable{space.RelayRefusal{Reason: space.RelayWorkspaceFull}}
+
+// squeezed is a hub with links to "a", "b" and "c", all through one relay
+// and opened in that order, that has a message waiting for the contact want.
+type squeezedHub struct {
+	h     *Hub
+	links map[string]*liveLink
+	now   time.Time
+	want  string
+}
+
+func newSqueezedHub(t *testing.T) *squeezedHub {
+	t.Helper()
+	f := newAddressFixture(t)
+	f.joined(t)
+	s := &squeezedHub{h: f.h, links: map[string]*liveLink{}, now: time.Now(), want: f.key}
+	s.h.SetPairing(PairingConfig{Clock: func() time.Time { return s.now }})
+	for _, contact := range []string{"a", "b", "c"} {
+		s.h.places.take(testRelay, contact)
+		s.links[contact], _ = s.h.claimLive(contact, false)
+		s.now = s.now.Add(time.Second)
+	}
+	s.h.places.take(testRelay, s.want)()
+	_, err := s.h.store.PeerMessages().Queue(context.Background(), messaging.Outgoing{Contact: s.want, ID: "waits", Text: "hello", Now: s.now})
+	hubOK(t, err)
+	s.now = s.now.Add(squeezeQuiet)
+	return s
+}
+
+func (s *squeezedHub) makePlace(err error) bool {
+	return s.h.makePlace(context.Background(), s.want, err)
+}
+
+func (s *squeezedHub) wantLive(t *testing.T, want string) {
+	t.Helper()
+	got := ""
+	for _, contact := range []string{"a", "b", "c"} {
+		if s.h.Live(contact) {
+			got += contact
+		}
+	}
+	messageSyncEqual(t, got, want)
+}
+
+func TestAQuietLinkClosesAtARelayWithFewPlaces(t *testing.T) {
+	s := newSqueezedHub(t)
+	messageSyncEqual(t, s.makePlace(errNoPlace), true)
+	s.wantLive(t, "bc")
+	messageSyncEqual(t, s.h.madeRoom(s.links["a"]), true)
+
+	if _, ok := s.h.claimLive("a", false); ok {
+		t.Error("the link came back and took the place again")
+	}
+	s.now = s.now.Add(squeezeTime)
+	if _, ok := s.h.claimLive("a", false); !ok {
+		t.Error("the bound never ends")
+	}
+}
+
+func TestOnlyAFullWorkspaceClosesALink(t *testing.T) {
+	s := newSqueezedHub(t)
+	for _, err := range []error{
+		errUnreachable{space.ErrRelayDeclined},
+		errUnreachable{space.ErrRelayOffline},
+		errUnreachable{space.ErrRelayNoAccept},
+		errUnreachable{space.RelayRefusal{Reason: space.RelayTooManyAttempts}},
+		errUnreachable{space.RelayRefusal{Reason: space.RelaySpaceFull}},
+		errUnreachable{errGaveWay},
+	} {
+		if s.makePlace(err) {
+			t.Errorf("a link closed after %v", err)
+		}
+	}
+	s.wantLive(t, "abc")
+}
+
+func TestNoLinkClosesWithoutAMessage(t *testing.T) {
+	s := newSqueezedHub(t)
+	hubOK(t, s.h.store.PeerMessages().Delivered(context.Background(), s.want, "waits", s.now))
+	messageSyncEqual(t, s.makePlace(errNoPlace), false)
+	s.wantLive(t, "abc")
+}
+
+func TestLinksInUseStay(t *testing.T) {
+	s := newSqueezedHub(t)
+	s.h.roundBegins(s.links["a"])
+	s.h.roundBegins(s.links["b"])
+	s.h.roundEnds(s.links["b"], true)
+	messageSyncEqual(t, s.makePlace(errNoPlace), true)
+	s.wantLive(t, "ab")
+	messageSyncEqual(t, s.makePlace(errNoPlace), false)
+	s.wantLive(t, "ab")
+}
+
+// With many connections known the relay may just not have noticed the last
+// closes yet.
+func TestNoLinkClosesWhenTheUsualLimitIsNear(t *testing.T) {
+	s := newSqueezedHub(t)
+	for range squeezeBelow {
+		s.h.places.take(testRelay, "")
+	}
+	messageSyncEqual(t, s.makePlace(errNoPlace), false)
+	s.wantLive(t, "abc")
+}
+
+func TestALinkAtAnotherRelayStays(t *testing.T) {
+	s := newSqueezedHub(t)
+	s.h.places.take("another", s.want)()
+	messageSyncEqual(t, s.makePlace(errNoPlace), false)
+	s.wantLive(t, "abc")
+}
+
+func hubOK(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
