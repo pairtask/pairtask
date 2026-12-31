@@ -95,8 +95,8 @@ func (d door) knock(ctx context.Context) {
 		return // the session that runs may take it along; else its end asks again
 	}
 	defer end(false)
-	if d.h.Live(d.contact) {
-		return // a link opened meanwhile, and carries it
+	if !d.mayKnock(ctx) {
+		return // since it was asked, another knock or a link may have taken it along
 	}
 	d.countKnock()
 	c, routes, err := d.h.noticeRoute(ctx, d.contact)
