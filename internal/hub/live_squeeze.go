@@ -52,9 +52,11 @@ func (h *Hub) makePlace(ctx context.Context, contact string, err error) bool {
 	}
 	h.log.Info("a quiet link closes: the relay takes fewer connections than usual", "contact", protocol.ShortKey(l.contact))
 	h.authority.after(squeezeRetry, func() {
-		if ctx.Err() == nil {
-			h.SyncMessages(contact)
+		if ctx.Err() != nil {
+			return
 		}
+		h.door(contact).knockAnew()
+		h.SyncMessages(contact)
 	})
 	return true
 }

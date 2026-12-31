@@ -68,6 +68,24 @@ func TestAQuietLinkClosesAtARelayWithFewPlaces(t *testing.T) {
 	}
 }
 
+// The knock that found no place had scheduled the next one a minute later.
+func TestTheKnockThatFoundNoPlaceGoesAgain(t *testing.T) {
+	s := newSqueezedHub(t)
+	var later func()
+	s.h.SetSpaceTiming(SpaceTiming{Now: func() time.Time { return s.now }, After: func(_ time.Duration, fire func()) func() bool {
+		later = fire
+		return func() bool { return true }
+	}})
+	d := s.h.door(s.want)
+	d.countKnock()
+	messageSyncEqual(t, d.knockDue(), false)
+	messageSyncEqual(t, s.makePlace(errNoPlace), true)
+	messageSyncEqual(t, d.knockDue(), false) // the closed link isn't gone yet
+	later()
+	messageSyncEqual(t, d.knockDue(), true)
+	messageSyncEqual(t, s.h.asked.has(s.want), true)
+}
+
 func TestOnlyAFullWorkspaceClosesALink(t *testing.T) {
 	s := newSqueezedHub(t)
 	for _, err := range []error{

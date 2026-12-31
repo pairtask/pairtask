@@ -195,6 +195,10 @@ func (d door) countKnock() {
 	})
 }
 
+// knockAnew lets the next knock go without its wait: the last one had no
+// place, and now there is one. The stop on ten empty sessions stays.
+func (d door) knockAnew() { d.do(func(s *doorState) { s.next = time.Time{} }) }
+
 // roundTaken: a round begins, for whoever asked or knocked. The next knock
 // needs no wait.
 func (d door) roundTaken() {
