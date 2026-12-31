@@ -6,12 +6,15 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"path/filepath"
 
 	"github.com/google/uuid"
 
 	"github.com/pairtask/pairtask/internal/chatcmd"
 	"github.com/pairtask/pairtask/internal/desktop"
+	"github.com/pairtask/pairtask/internal/personkey"
 	"github.com/pairtask/pairtask/internal/protocol"
+	"github.com/pairtask/pairtask/internal/signing"
 )
 
 // Operator socket only. A process running as the same OS user can
@@ -34,21 +37,51 @@ var keyOps = map[string]string{
 	"clear_self":           protocol.ContactOpClearSelf,
 }
 
-func readKeyRequest(in io.Reader) (protocol.Message, error) {
-	r, err := readDesktopRequest[personKeysRequest](in)
-	if err != nil {
-		return protocol.Message{}, err
+// ownKeyOp asks for this Mac's own person key, which its folder answers,
+// not the node; it names nothing else.
+const ownKeyOp = "own"
+
+// ownKey is this Mac's own person key, in full, for its person to compare
+// on another machine; empty until the first message written as oneself
+// made it. Asking never makes one.
+type ownKey struct {
+	KeyID string `json:"key_id"`
+}
+
+func readOwnKey(dir string) (ownKey, error) {
+	keys, err := personkey.Load(filepath.Join(dir, desktop.PersonDir))
+	if errors.Is(err, personkey.ErrNoKeys) {
+		return ownKey{}, nil
 	}
+	if err != nil {
+		return ownKey{}, err
+	}
+	return ownKey{KeyID: signing.KeyID(keys.PersonPublic())}, nil
+}
+
+func keyMessage(r personKeysRequest) (protocol.Message, error) {
 	m := protocol.Message{Type: protocol.TypeOperatorContact, ProtocolVersion: protocol.SealVersion, MessageID: uuid.NewString(), ContactKey: r.Contact, ContactOp: keyOps[r.Op], ContactText: r.KeyID, ContactEpoch: r.Pairing}
 	return m, protocol.ValidatePersonKey(m)
 }
 
-func (f groupsFlags) personKeys(in io.Reader) (*protocol.PersonKeys, error) {
-	m, err := readKeyRequest(in)
+// personKeys answers one request: this Mac's own key, or a machine's keys.
+func (f groupsFlags) personKeys(in io.Reader) (any, error) {
+	r, err := readDesktopRequest[personKeysRequest](in)
 	if err != nil {
 		return nil, err
 	}
 	dir, err := dataDir(f.dir)
+	if err != nil {
+		return nil, err
+	}
+	if r == (personKeysRequest{Op: ownKeyOp}) {
+		return readOwnKey(dir)
+	}
+	return f.machineKeys(dir, r)
+}
+
+func (f groupsFlags) machineKeys(dir string, r personKeysRequest) (*protocol.PersonKeys, error) {
+	m, err := keyMessage(r)
 	if err != nil {
 		return nil, err
 	}
@@ -98,8 +131,7 @@ func runPersonKeys(args []string, in io.Reader, out, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	view, err := f.personKeys(in)
-	var result any = view
+	result, err := f.personKeys(in)
 	if err != nil {
 		result = map[string]string{"error": err.Error()}
 	}

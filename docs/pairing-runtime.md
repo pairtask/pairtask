@@ -144,6 +144,9 @@ Agent MCP tools lack these controls.
 {"op":"list","contact":"<full workspace fingerprint>"}
 ```
 
+`{"op":"own"}` returns this machine's own `key_id` to compare elsewhere,
+or an empty one while it has none. It never makes a key.
+
 For other operations include the returned `pairing` and full `key_id`.
 Use `accept`, `remove`, `mark_self`, `clear_self`, `allow_tasks` or
 `deny_tasks`. `allow_pairbook_tasks` accepts and enables only an unaccepted
