@@ -17,13 +17,14 @@ func TestSettledPollReturnsItsRelayPlace(t *testing.T) {
 	job := h.dueSyncJob(t.Context(), contact)
 	h.msgs.syncs[contact] = &MessageSync{NextAt: h.pair.cfg.Clock().Add(time.Hour)}
 	pool := newSyncPool()
-	pool.may = func(j syncJob) bool {
+	may := func(j syncJob) bool {
 		if !h.places.grant(testRelay, j.contact, false, time.Now()) {
 			t.Fatal("poll refused")
 		}
 		wantOpen(t, &h.places, 1, "before dispatch")
 		return true
 	}
+	pool.pass = func() func(syncJob) bool { return may }
 	pool.finish = h.places.ended
 	pool.add(job)
 	pool.fill()

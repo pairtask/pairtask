@@ -62,8 +62,9 @@ type relayUse struct {
 	holds map[string]*placeHold // by the contact expected to call back
 	// granted are the places of sessions that may start and haven't called
 	// yet, by contact.
-	granted map[string]func()
-	with    map[string]int // how many of the places are for each contact
+	granted  map[string]func()
+	with     map[string]int // how many of the places are for each contact
+	squeezed squeeze
 }
 
 type placeHold struct {
@@ -332,18 +333,59 @@ func placed(conn net.Conn, err error, free func()) (net.Conn, error) {
 	return placedConn{conn, free}, nil
 }
 
-// mayCall: a session with contact may start now. It stays in line while it
-// would go through a relay that has no place for this workspace.
-func (h *Hub) mayCall(ctx context.Context, contact string) bool {
-	if !h.places.scarce(time.Now()) || h.Live(contact) {
+// callPass is one walk along the line of those to call.
+type callPass struct {
+	h    *Hub
+	ctx  context.Context
+	full map[turnedAway]bool
+}
+
+// turnedAway is a relay that had no place for a call, with a message or
+// without one. The last attempts of a minute are for messages only.
+type turnedAway struct {
+	relay   string
+	message bool
+}
+
+func (h *Hub) newCallPass(ctx context.Context) callPass {
+	return callPass{h, ctx, map[turnedAway]bool{}}
+}
+
+// may: a session may start now. It stays in line while it would go through
+// a relay that has no place for this workspace. A place that becomes free
+// during the walk goes to nobody further back: the next walk begins at the
+// front.
+func (c callPass) may(j syncJob) bool {
+	now := time.Now()
+	if !c.h.places.scarce(now) && len(c.full) == 0 || c.h.Live(j.contact) {
 		return true
 	}
+	relay, ok := c.h.relayTo(c.ctx, j.contact)
+	if !ok {
+		return true
+	}
+	return c.mayThrough(relay, j.contact, c.h.outbox(j.contact, 0).messagesWaiting(c.ctx), now)
+}
+
+func (c callPass) mayThrough(relay, contact string, message bool, now time.Time) bool {
+	if c.full[turnedAway{relay, true}] || c.full[turnedAway{relay, message}] {
+		return false
+	}
+	if !c.h.places.grant(relay, contact, message, now) {
+		c.full[turnedAway{relay, message}] = true
+		return false
+	}
+	return true
+}
+
+// relayTo is the relay a session with contact would go through, if any.
+func (h *Hub) relayTo(ctx context.Context, contact string) (relay string, ok bool) {
 	_, routes, err := h.noticeRoute(ctx, contact)
 	if err != nil || len(routes) == 0 {
-		return true // its session finds out why
+		return "", false // its session finds out why
 	}
 	route, ok := parseRelayDestination(routes[0])
-	return !ok || h.places.grant(route.relay, contact, h.outbox(contact, 0).messagesWaiting(ctx), time.Now())
+	return route.relay, ok
 }
 
 // callRank says who calls first when there is no place for all: contacts

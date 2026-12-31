@@ -76,7 +76,7 @@ func (h *Hub) mayGiveWay(contact string) *liveLink {
 	if h.paused.Load() {
 		return nil
 	}
-	if w.open != w.most(h.contactNow()) || w.links[contact] != nil {
+	if w.open != liveLinks || w.links[contact] != nil {
 		return nil
 	}
 	return w.quietest(h.contactNow().Add(-linkQuiet), anyContact)

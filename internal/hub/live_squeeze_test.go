@@ -62,6 +62,9 @@ func TestAQuietLinkClosesAtARelayWithFewPlaces(t *testing.T) {
 	if _, ok := s.h.claimLive("a", false); ok {
 		t.Error("the link came back and took the place again")
 	}
+	if _, ok := s.h.claimLive("direct", false); !ok {
+		t.Error("the bound is on links that don't use the relay")
+	}
 	s.now = s.now.Add(squeezeTime)
 	if _, ok := s.h.claimLive("a", false); !ok {
 		t.Error("the bound never ends")
@@ -117,8 +120,20 @@ func TestLinksInUseStay(t *testing.T) {
 	s.h.roundEnds(s.links["b"], true)
 	messageSyncEqual(t, s.makePlace(errNoPlace), true)
 	s.wantLive(t, "ab")
+	s.now = s.now.Add(squeezeEvery)
+	s.h.roundEnds(s.links["b"], true)
 	messageSyncEqual(t, s.makePlace(errNoPlace), false)
 	s.wantLive(t, "ab")
+}
+
+func TestOneLinkClosesInAMinute(t *testing.T) {
+	s := newSqueezedHub(t)
+	messageSyncEqual(t, s.makePlace(errNoPlace), true)
+	messageSyncEqual(t, s.makePlace(errNoPlace), false)
+	s.wantLive(t, "bc")
+	s.now = s.now.Add(squeezeEvery)
+	messageSyncEqual(t, s.makePlace(errNoPlace), true)
+	s.wantLive(t, "c")
 }
 
 // With many connections known the relay may just not have noticed the last

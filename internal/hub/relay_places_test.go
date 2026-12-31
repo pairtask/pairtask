@@ -126,7 +126,7 @@ func TestASessionThatMayNotStartLetsOthersGoFirst(t *testing.T) {
 	r := newPoolRun()
 	defer func() { close(r.end); r.pool.wg.Wait() }()
 	blocked := true
-	r.pool.may = func(j syncJob) bool { return j.key != "a" || !blocked }
+	r.pool.pass = func() func(syncJob) bool { return func(j syncJob) bool { return j.key != "a" || !blocked } }
 	r.pool.ask(r.job("a"))
 	r.pool.add(r.job("b"))
 	r.pool.fill()
@@ -284,4 +284,33 @@ func TestACallAfterTheLastAttemptIsDeclined(t *testing.T) {
 	}
 	messageSyncEqual(t, p.admits(testRelay, "b", now), false)
 	messageSyncEqual(t, p.admits(testRelay, "b", now.Add(time.Minute+time.Second)), true)
+}
+
+// A place may become free while the worker walks along the line. It goes
+// to nobody behind one that was just turned away.
+func TestAPlaceFreedDuringTheWalkGoesToTheFront(t *testing.T) {
+	f, now := newAddressFixture(t), time.Now()
+	p := &f.h.places
+	for range relayPlaceLimit - 1 {
+		p.take(testRelay, "")
+	}
+	free := p.take(testRelay, "")
+	pass := f.h.newCallPass(f.ctx)
+	messageSyncEqual(t, pass.mayThrough(testRelay, "front", true, now), false)
+	free()
+	messageSyncEqual(t, pass.mayThrough(testRelay, "behind", true, now), false)
+	messageSyncEqual(t, pass.mayThrough("another", "behind", true, now), true)
+	messageSyncEqual(t, f.h.newCallPass(f.ctx).mayThrough(testRelay, "front", true, now), true)
+}
+
+// Turning away a call without a message for want of attempts says nothing
+// about those with one.
+func TestACallWithAMessagePassesOneWithout(t *testing.T) {
+	f, now := newAddressFixture(t), time.Now()
+	for range relayAttemptsScarce {
+		f.h.places.take(testRelay, "")()
+	}
+	pass := f.h.newCallPass(f.ctx)
+	messageSyncEqual(t, pass.mayThrough(testRelay, "poll", false, now), false)
+	messageSyncEqual(t, pass.mayThrough(testRelay, "message", true, now), true)
 }

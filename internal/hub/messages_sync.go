@@ -42,7 +42,7 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 	pool.posted = func() []syncJob { return h.askedJobs(ctx) }
 	pool.left = func(asked int) { h.places.line.Store(int32(asked)) }
 	pool.rank = func(j syncJob) int { return h.callRank(ctx, j.contact) }
-	pool.may = func(j syncJob) bool { return h.mayCall(ctx, j.contact) }
+	pool.pass = func() func(syncJob) bool { return h.newCallPass(ctx).may }
 	pool.finish = h.places.ended
 	defer pool.wg.Wait()
 	h.syncDue(ctx, pool, true)

@@ -17,10 +17,10 @@ type syncPool struct {
 	asked, due []syncJob
 	// posted are the requests made since it was last called; nil for none.
 	posted func() []syncJob
-	// may tells whether a session may start now, else it stays in line; nil
-	// for any.
-	may func(syncJob) bool
-	// finish gives back a place granted by may, even if a poll is no
+	// pass begins a walk along the line, and tells of each session whether
+	// it may start now, else it stays in line; nil for any.
+	pass func() (may func(syncJob) bool)
+	// finish gives back a place granted by pass, even if a poll is no
 	// longer due when its turn comes. Called from the session goroutine.
 	finish func(contact string)
 	// rank tells which of those that may start go before the others, up to
@@ -109,46 +109,34 @@ func (p *syncPool) collect() {
 
 // next takes the session whose turn it is, if one may start.
 func (p *syncPool) next() (syncJob, bool) {
-	for _, rank := range p.ranks() {
-		if j, ok := p.pick(func(j syncJob) bool { return p.rank(j) == rank && p.mayStart(j) }); ok {
-			return j, true
-		}
+	may := func(syncJob) bool { return true }
+	if p.pass != nil {
+		may = p.pass()
 	}
-	return p.pick(p.mayStart)
-}
-
-// ranks are those above the rest that wait in line, the highest first.
-func (p *syncPool) ranks() []int {
-	if p.rank == nil {
-		return nil
-	}
-	var found []int
-	for _, line := range [][]syncJob{p.asked, p.due} {
-		for _, j := range line {
-			if rank := p.rank(j); rank > rankNone {
-				found = append(found, rank)
-			}
-		}
-	}
-	slices.Sort(found)
-	found = slices.Compact(found)
-	slices.Reverse(found)
-	return found
-}
-
-// pick takes the first waiting session that fits, asked ones before the rest.
-func (p *syncPool) pick(fits func(syncJob) bool) (syncJob, bool) {
-	for _, line := range []*[]syncJob{&p.asked, &p.due} {
-		if i := slices.IndexFunc(*line, fits); i >= 0 {
-			j := (*line)[i]
-			*line = slices.Delete(*line, i, i+1)
+	for _, j := range p.inOrder() {
+		if may(j) {
+			p.asked = slices.DeleteFunc(p.asked, j.same)
+			p.due = slices.DeleteFunc(p.due, j.same)
 			return j, true
 		}
 	}
 	return syncJob{}, false
 }
 
-func (p *syncPool) mayStart(j syncJob) bool { return p.may == nil || p.may(j) }
+// inOrder is everything in line, asked sessions before the rest, and those
+// of a higher rank before both.
+func (p *syncPool) inOrder() []syncJob {
+	line := slices.Concat(p.asked, p.due)
+	if p.rank == nil {
+		return line
+	}
+	ranks := map[string]int{}
+	for _, j := range line {
+		ranks[j.key] = p.rank(j)
+	}
+	slices.SortStableFunc(line, func(a, b syncJob) int { return ranks[b.key] - ranks[a.key] })
+	return line
+}
 
 func (p *syncPool) start(j syncJob) {
 	p.mu.Lock()

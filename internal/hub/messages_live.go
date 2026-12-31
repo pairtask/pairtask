@@ -87,7 +87,6 @@ type liveWiring struct {
 	open     int // dialed and served together
 	failures map[string]int
 	pending  map[string]scheduled // contacts with a quick redial scheduled: at most one each
-	squeezed squeeze              // fewer links than liveLinks for a while (live_squeeze.go)
 	gen      uint64               // numbers each scheduled redial, so a stale one is told apart
 	// after schedules a quick redial; nil is time.AfterFunc. Tests replace it.
 	after func(time.Duration, func()) stopper
@@ -153,7 +152,7 @@ func (h *Hub) register(want linkWish) *liveLink {
 		return nil
 	}
 	// A replacement reuses the capacity of the link it halts.
-	if old == nil && w.open >= w.most(h.contactNow()) {
+	if old == nil && (w.open >= liveLinks || h.squeezed(want.contact)) {
 		return nil
 	}
 	w.open++
