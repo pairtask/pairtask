@@ -26,7 +26,9 @@ const (
 	relayPassEvery  = 30 * time.Second
 	relayReachValid = 30 * time.Minute // a RelayReach record's validity; renewed at half
 	replacedBackoff = 10 * time.Minute // after another registration took this slot
-	maxRelayAccepts = 8                // connections one slot opens at once
+	slotSteady      = 5 * time.Second  // a slot open that long is worth opening again at once
+	slotAgainAfter  = time.Second
+	maxRelayAccepts = 8 // connections one slot opens at once
 )
 
 var errNoRelays = errors.New("this Pairbook serves no relays")
@@ -166,7 +168,7 @@ func (h *Hub) ServeRelays(ctx context.Context, serve func(context.Context, net.C
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-		case <-h.relayKick: // resumed (#492)
+		case <-h.relayKick: // resumed (#492), or a slot was lost
 		}
 	}
 }
@@ -271,15 +273,39 @@ func (s relaySlots) open(ctx context.Context, spaceID string, prev *relaySlot) (
 		free()
 		return nil, err
 	}
+	opened := time.Now()
 	go func() {
 		<-l.Done()
 		free()
+		s.h.slotLost(ctx, time.Since(opened))
 	}()
 	slot := &relaySlot{relay: relay, l: l}
 	s.h.log.Info("relay slot open", "space", spaceID, "relay", slot.relay)
 	go s.accept(ctx, slot)
 	s.renewReach(ctx, spaceID, slot)
 	return slot, nil
+}
+
+// slotLost asks for a new slot soon after one closed: until then nobody can
+// call this workspace. One that didn't stay open waits for the next pass,
+// so a relay that keeps closing slots isn't asked again and again.
+func (h *Hub) slotLost(ctx context.Context, lived time.Duration) {
+	if lived < slotSteady {
+		return
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(slotAgainAfter):
+		h.kickRelays()
+	}
+}
+
+// kickRelays asks ServeRelays for a pass now.
+func (h *Hub) kickRelays() {
+	select {
+	case h.relayKick <- struct{}{}:
+	default: // a pass is asked for already
+	}
 }
 
 // firstRelay is the Pairbook's first relay: why its list couldn't be read,
