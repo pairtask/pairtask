@@ -19,15 +19,13 @@ func fillLinks(t *testing.T, h *Hub) []*liveLink {
 	return links
 }
 
-func wantLink(t *testing.T, h *Hub, contact string, serving, want bool) {
-	t.Helper()
-	l, ok := h.claimLive(contact, serving)
-	if ok != want {
-		t.Fatalf("a link with %s, serving %v: open %v, want %v", contact, serving, ok, want)
-	}
+// hasRoom: one more link, dialed or served, can open now. It is closed again.
+func hasRoom(h *Hub, serving bool) bool {
+	l, ok := h.claimLive("one-more", serving)
 	if ok {
-		h.releaseLive(contact, l)
+		h.releaseLive("one-more", l)
 	}
+	return ok
 }
 
 // A relay counts a workspace's connections whichever side dialed them, so
@@ -38,12 +36,12 @@ func TestDialedAndServedLinksShareOneLimit(t *testing.T) {
 		t.Run(fmt.Sprintf("serving %v", serving), func(t *testing.T) {
 			h := newTestHub(t)
 			links := fillLinks(t, h)
-			wantLink(t, h, "one-more", serving, false)
+			messageSyncEqual(t, hasRoom(h, serving), false)
 			for i, l := range links[:2] { // one dialed, one served
 				h.releaseLive(l.contact, l)
-				wantLink(t, h, "one-more", serving, true)
+				messageSyncEqual(t, hasRoom(h, serving), true)
 				links[i], _ = h.claimLive(l.contact, l.serving)
-				wantLink(t, h, "one-more", serving, false)
+				messageSyncEqual(t, hasRoom(h, serving), false)
 			}
 		})
 	}
@@ -59,7 +57,7 @@ func TestAFullSideStillLetsAPeerReconnect(t *testing.T) {
 		t.Fatalf("the reconnection was taken: %v, the old link was told to stop: %v", ok, old.halted())
 	}
 	h.releaseLive(old.contact, old)
-	wantLink(t, h, "one-more", true, false)
+	messageSyncEqual(t, hasRoom(h, true), false)
 	h.releaseLive(fresh.contact, fresh)
-	wantLink(t, h, "one-more", true, true)
+	messageSyncEqual(t, hasRoom(h, true), true)
 }

@@ -79,8 +79,7 @@ func (l *liveLink) halted() bool {
 type liveWiring struct {
 	mu       sync.Mutex
 	links    map[string]*liveLink
-	dialing  int
-	serving  int
+	open     int // dialed and served together
 	failures map[string]int
 	pending  map[string]scheduled // contacts with a quick redial scheduled: at most one each
 	gen      uint64               // numbers each scheduled redial, so a stale one is told apart
@@ -132,14 +131,10 @@ func (h *Hub) registerLive(contact string, serving bool) (*liveLink, bool) {
 		return nil, false
 	}
 	// A replacement reuses the capacity of the link it halts.
-	if old == nil && w.dialing+w.serving >= liveLinks {
+	if old == nil && w.open >= liveLinks {
 		return nil, false
 	}
-	if serving {
-		w.serving++
-	} else {
-		w.dialing++
-	}
+	w.open++
 	if old != nil {
 		old.halt()
 	}
@@ -154,11 +149,7 @@ func (h *Hub) registerLive(contact string, serving bool) (*liveLink, bool) {
 func (h *Hub) releaseLive(contact string, l *liveLink) {
 	w := &h.live
 	w.mu.Lock()
-	if l.serving {
-		w.serving--
-	} else {
-		w.dialing--
-	}
+	w.open--
 	if w.links[contact] == l {
 		delete(w.links, contact)
 	}
