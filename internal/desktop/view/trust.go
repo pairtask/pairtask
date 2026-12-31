@@ -130,7 +130,7 @@ var standings = []struct {
 }
 
 func standing(k personKey, c clock) string {
-	if k.Accepted && k.TasksPaused && k.PausedSince != nil {
+	if k.Accepted && k.PausedSince != nil {
 		return "Accepted key · Tasks paused since " + c.moment(k.PausedSince) + ": " + pausedList(k) + " expired and hasn't been renewed."
 	}
 	for _, s := range standings {

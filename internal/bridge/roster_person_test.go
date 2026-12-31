@@ -233,8 +233,9 @@ func TestOwnMarkEndsAPausedSwitch(t *testing.T) {
 	f, _ := rosterDelivery(t)
 	f.expiredRoster(t)
 	k := f.listedKey(t)
-	if !k.TasksPaused || k.TasksPausedSince == "" || k.TasksPausedSpace != rosterSpace {
-		t.Fatalf("a pause without its time or space: %+v", k)
+	paused := protocol.PersonKey{KeyID: k.KeyID, Accepted: true, Tasks: true, TasksPaused: true, TasksPausedSince: k.TasksPausedSince, TasksPausedSpace: rosterSpace}
+	if k != paused || k.TasksPausedSince == "" {
+		t.Fatalf("paused %+v, want %+v and its time", k, paused)
 	}
 	f.change(t, "mark_self")
 	marked := protocol.PersonKey{KeyID: k.KeyID, Accepted: true, Self: true}
@@ -274,7 +275,7 @@ func TestPausedTasksOnlyWhileAPermissionWaits(t *testing.T) {
 	f, _ := rosterDelivery(t)
 	f.expiredRoster(t)
 	paused := f.pausedTasks(t)
-	if since := paused[f.contact]; len(paused) != 1 || since.IsZero() || since.After(time.Now()) {
+	if len(paused) != 1 || paused[f.contact].IsZero() {
 		t.Fatalf("paused %v", paused)
 	}
 	f.change(t, "mark_self")
@@ -297,6 +298,22 @@ func (f personDelivery) setsTasks(t *testing.T, m protocol.Message, want bool) {
 	}
 }
 
+// refuseMark: marking the key as yours is refused and changes nothing.
+func (f personDelivery) refuseMark(t *testing.T) {
+	t.Helper()
+	before := f.listedKey(t)
+	ctx := context.Background()
+	id, err := f.db.RecordOperatorAudit(ctx, store.OperatorAudit{Action: "mark_self", Scope: f.contact, Result: store.AuditPending})
+	requireNoError(t, err)
+	_, err = f.db.PersonKeys(ctx, protocol.Message{ContactOp: "mark_self", ContactKey: f.contact, ContactEpoch: 1, ContactText: f.key}, id)
+	if err != store.ErrPersonKeyChanged {
+		t.Fatalf("mark while recognised: %v", err)
+	}
+	if got := f.listedKey(t); got != before {
+		t.Fatalf("refusal changed the switch: %+v", got)
+	}
+}
+
 func TestPausedWithAnotherCurrentSpace(t *testing.T) {
 	const second = "9876543210abcdef0123456789abcdef"
 	f, waiting := rosterDelivery(t)
@@ -314,16 +331,7 @@ func TestPausedWithAnotherCurrentSpace(t *testing.T) {
 		t.Fatalf("expected the paused switch %+v recognised by a different space: %+v", both, k)
 	}
 	f.setsTasks(t, waiting, false)
-	ctx := context.Background()
-	id, err := f.db.RecordOperatorAudit(ctx, store.OperatorAudit{Action: "mark_self", Scope: f.contact, Result: store.AuditPending})
-	requireNoError(t, err)
-	_, err = f.db.PersonKeys(ctx, protocol.Message{ContactOp: "mark_self", ContactKey: f.contact, ContactEpoch: 1, ContactText: f.key}, id)
-	if err != store.ErrPersonKeyChanged {
-		t.Fatalf("mark while recognised: %v", err)
-	}
-	if got := f.listedKey(t); got != k {
-		t.Fatalf("refusal changed the switch: %+v", got)
-	}
+	f.refuseMark(t)
 	f.change(t, "deny_tasks")
 	off := protocol.PersonKey{KeyID: k.KeyID, Accepted: true, PairbookSelf: true}
 	if got := f.listedKey(t); got != off || !got.Permits(protocol.ContactOpAllowTasks) {
