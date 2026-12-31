@@ -20,9 +20,9 @@ type syncPool struct {
 	// may tells whether a session may start now, else it stays in line; nil
 	// for any.
 	may func(syncJob) bool
-	// first tells which of those that may start go before the others; nil for
-	// none.
-	first func(syncJob) bool
+	// rank tells which of those that may start go before the others, up to
+	// rankDirect; nil for no difference.
+	rank func(syncJob) int
 	// left hears how many asked sessions stay in line, before one starts; nil
 	// for nobody.
 	left func(asked int)
@@ -30,6 +30,13 @@ type syncPool struct {
 	mu      sync.Mutex
 	running map[string]bool
 }
+
+// Ranks of a session waiting in line.
+const (
+	rankNone = iota
+	rankRoom
+	rankDirect
+)
 
 // syncJob is one session to run; key names it, so it waits only once.
 type syncJob struct {
@@ -99,12 +106,31 @@ func (p *syncPool) collect() {
 
 // next takes the session whose turn it is, if one may start.
 func (p *syncPool) next() (syncJob, bool) {
-	if p.first != nil {
-		if j, ok := p.pick(func(j syncJob) bool { return p.first(j) && p.mayStart(j) }); ok {
+	for _, rank := range p.ranks() {
+		if j, ok := p.pick(func(j syncJob) bool { return p.rank(j) == rank && p.mayStart(j) }); ok {
 			return j, true
 		}
 	}
 	return p.pick(p.mayStart)
+}
+
+// ranks are those above the rest that wait in line, the highest first.
+func (p *syncPool) ranks() []int {
+	if p.rank == nil {
+		return nil
+	}
+	var found []int
+	for _, line := range [][]syncJob{p.asked, p.due} {
+		for _, j := range line {
+			if rank := p.rank(j); rank > rankNone {
+				found = append(found, rank)
+			}
+		}
+	}
+	slices.Sort(found)
+	found = slices.Compact(found)
+	slices.Reverse(found)
+	return found
 }
 
 // pick takes the first waiting session that fits, asked ones before the rest.

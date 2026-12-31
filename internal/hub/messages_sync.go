@@ -41,7 +41,7 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 	pool := newSyncPool()
 	pool.posted = func() []syncJob { return h.askedJobs(ctx) }
 	pool.left = func(asked int) { h.places.line.Store(int32(asked)) }
-	pool.first = func(j syncJob) bool { return h.callsFirst(ctx, j.contact) }
+	pool.rank = func(j syncJob) int { return h.callRank(ctx, j.contact) }
 	pool.may = func(j syncJob) bool { return h.mayCall(ctx, j.contact) }
 	defer pool.wg.Wait()
 	h.syncDue(ctx, pool, true)
@@ -164,7 +164,9 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	h.RoundOver(contact, result)
 	if err != nil {
 		h.logSession("message sync failed", contact, err)
-		h.syncFailed(ctx, c, failedWith(token, err), requested && triesSoon(err))
+		// A poll finds messages waiting too, from a try that failed before.
+		wanted := requested || h.outbox(contact, 0).messagesWaiting(ctx)
+		h.syncFailed(ctx, c, failedWith(token, err), wanted && triesSoon(err))
 		return
 	}
 	if !h.recordDial(contact, syncOutcome{token: token, active: h.messagesWaiting(ctx, contact)}) {

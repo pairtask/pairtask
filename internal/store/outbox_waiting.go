@@ -23,6 +23,16 @@ WHERE contact = ?1 AND direction = 'out' AND state = ?2
 	return h, err == nil, err
 }
 
+// WaitingKinds counts contact's queued messages, and those of them that
+// belong to no room.
+func (p *PeerMessages) WaitingKinds(ctx context.Context, contact string) (all, direct int, err error) {
+	err = p.db.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) - COUNT(r.message_id) FROM peer_messages m
+LEFT JOIN peer_message_rooms r ON r.contact = m.contact AND r.direction = m.direction AND r.message_id = m.message_id
+  AND r.pairing_epoch = COALESCE(NULLIF(m.pairing_epoch, 0), 1)
+WHERE m.contact = ?1 AND m.direction = 'out' AND m.state = ?2 AND m.pairing_epoch = `+currentEpochOf1, contact, messaging.StateQueued).Scan(&all, &direct)
+	return all, direct, err
+}
+
 // WaitingNow is, by contact, this side's messages in the current pairing
 // not delivered yet, whatever keeps them: how many, and since the oldest
 // was sent (#437).

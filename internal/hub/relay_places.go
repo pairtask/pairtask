@@ -335,9 +335,20 @@ func (h *Hub) mayCall(ctx context.Context, contact string) bool {
 	return !ok || h.places.grant(route.relay, contact, h.outbox(contact, 0).messagesWaiting(ctx), time.Now())
 }
 
-// callsFirst: contact waits for a message, and there is no place for all.
-func (h *Hub) callsFirst(ctx context.Context, contact string) bool {
-	return h.places.scarce(time.Now()) && h.outbox(contact, 0).messagesWaiting(ctx)
+// callRank says who calls first when there is no place for all: contacts
+// that wait for a direct message, then those with one of a room.
+func (h *Hub) callRank(ctx context.Context, contact string) int {
+	if !h.places.scarce(time.Now()) {
+		return rankNone
+	}
+	all, direct, err := h.store.PeerMessages().WaitingKinds(ctx, contact)
+	switch {
+	case err != nil || all == 0:
+		return rankNone
+	case direct == 0:
+		return rankRoom
+	}
+	return rankDirect
 }
 
 // holdCallback keeps a place for the call a knock at contact asks for.

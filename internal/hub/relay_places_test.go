@@ -166,16 +166,19 @@ func TestTheLastAttemptsOfAMinuteAreForMessages(t *testing.T) {
 	}
 }
 
-func TestSessionsWithAMessageGoFirst(t *testing.T) {
+func TestDirectMessagesGoBeforeRoomPosts(t *testing.T) {
 	r := newPoolRun()
 	defer func() { close(r.end); r.pool.wg.Wait() }()
-	r.pool.first = func(j syncJob) bool { return j.key == "e" }
-	for _, key := range []string{"a", "b", "c", "d"} {
+	ranks := map[string]int{"d": rankRoom, "e": rankRoom, "f": rankRoom, "g": rankDirect}
+	r.pool.rank = func(j syncJob) int { return ranks[j.key] }
+	for _, key := range []string{"a", "b", "c", "d", "e", "f"} {
 		r.pool.ask(r.job(key))
 	}
-	r.pool.add(r.job("e"))
+	r.pool.add(r.job("g"))
 	r.pool.fill()
-	messageSyncEqual(t, strings.Join(r.take(t, messageSyncs), ""), "abce")
+	messageSyncEqual(t, strings.Join(r.take(t, messageSyncs), ""), "defg")
+	r.endOne(t)
+	messageSyncEqual(t, r.take(t, 1)[0], "a")
 }
 
 func TestAHeldPlaceIsNoAttempt(t *testing.T) {
