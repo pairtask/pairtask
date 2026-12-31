@@ -142,6 +142,20 @@ func TestMarkingAPausedKeyNamesItInFull(t *testing.T) {
 	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpMarkSelf, contact)
 }
 
+// Paused in one space while another's current list says the machine is
+// yours: the card offers only what the broker would take.
+func TestAPausedKeyOfTwoSpacesOffersTheSwitch(t *testing.T) {
+	h, _ := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true, PairbookSelf: true, Tasks: true, TasksPaused: true})
+	card := strings.Join(strings.Fields(screenOf(h)), " ")
+	if strings.Contains(card, "/pair mine") || !strings.Contains(card, "/pair tasks off") {
+		t.Fatalf("card:\n%s", screenOf(h))
+	}
+	v2Command(h, "/pair mine "+mineKey)
+	if h.m.State().InFlight != 0 {
+		t.Fatalf("mine was sent; status %q", h.m.State().Status)
+	}
+}
+
 // sendsNothing: each line, typed and entered once, sends no request.
 func sendsNothing(t *testing.T, lines ...string) {
 	t.Helper()

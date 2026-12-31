@@ -249,6 +249,16 @@ func pausedSince(k protocol.PersonKey) string {
 	return sinceLabel(&at)
 }
 
+// pausedWays are the ways out of a pause. Where another space's current
+// list says the machine is yours, a mark of your own isn't available:
+// turning tasks off and on again goes by that list.
+func pausedWays(k protocol.PersonKey) string {
+	if k.Permits(protocol.ContactOpMarkSelf) {
+		return "/pair mine KEY, after comparing it, or /pair tasks off"
+	}
+	return "another space's list is current: /pair tasks off, then /pair tasks on"
+}
+
 // pausedList names the member list that expired. Why it did isn't known
 // here: an expiry alone doesn't say that Pairbook can't be reached.
 func pausedList(k protocol.PersonKey) string {
@@ -262,7 +272,7 @@ func personKeyLine(k protocol.PersonKey) string {
 	short := protocol.ShortKey(k.KeyID)
 	switch {
 	case k.TasksPaused:
-		return "person key " + short + " accepted · tasks paused" + pausedSince(k) + ": " + pausedList(k) + " expired and hasn't been renewed (/pair mine KEY, after comparing it, or /pair tasks off)"
+		return "person key " + short + " accepted · tasks paused" + pausedSince(k) + ": " + pausedList(k) + " expired and hasn't been renewed (" + pausedWays(k) + ")"
 	case k.PairbookSelf && !k.Accepted:
 		return "the space says this machine is yours · its key " + short + " isn't trusted here yet (/pair tasks trust KEY, after comparing it)"
 	case k.Tasks:
