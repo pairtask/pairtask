@@ -105,7 +105,7 @@ func (m *Model) personKeyCommand(fields pairWords) tea.Cmd {
 }
 
 // markPausedHint comes before a mark that replaces a paused permission
-// (desktop#260): naming the key in full is the confirmation, as it is for
+// (#826): naming the key in full is the confirmation, as it is for
 // /pair tasks trust.
 const markPausedHint = "a mark of your own no longer depends on the space's member list: if you lose that machine, unpair it here. Compare the whole key, then /pair mine KEY (Tab lists it); tasks stay off until /pair tasks on"
 

@@ -100,7 +100,7 @@ type contactCounts struct {
 	detached map[string]bool                  // the machines this operator detached by an unpair (#585)
 	madeBy   map[string]string                // the space that made each pairing, ended or not (#612)
 	remade   map[string]store.RemadePairing   // pairings made again, and what was shared before (#638)
-	paused   map[string]time.Time             // the machines whose permission for tasks waits for a current member list (desktop#260)
+	paused   map[string]time.Time             // the machines whose permission for tasks waits for a current member list (#826)
 }
 
 func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {

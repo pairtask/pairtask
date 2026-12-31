@@ -131,7 +131,7 @@ func TestAPausedGrantSaysSoAndTurnsOff(t *testing.T) {
 }
 
 // A mark during a pause says first what it means, and takes the key in
-// full as the confirmation (desktop#260).
+// full as the confirmation (#826).
 func TestMarkingAPausedKeyNamesItInFull(t *testing.T) {
 	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true, Tasks: true, TasksPaused: true})
 	v2Command(h, "/pair mine")

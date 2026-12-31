@@ -149,7 +149,7 @@ func applyPersonKey(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
 }
 
 // markSelf keeps the operator's own mark. A paused permission from a
-// member list ends with it (desktop#260): it must not come back beside the
+// member list ends with it (#826): it must not come back beside the
 // mark once the list is current again.
 func markSelf(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
 	if err := forgetRosterTasks(ctx, tx, m); err != nil {

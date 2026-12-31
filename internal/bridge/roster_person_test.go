@@ -226,7 +226,7 @@ func TestRosterPersonRenewalOnlyRestoresAnUnrevokedSwitch(t *testing.T) {
 	}
 }
 
-// "This is me" during a pause (desktop#260) replaces what the member list
+// "This is me" during a pause (#826) replaces what the member list
 // allowed: tasks stay off, and a later list doesn't bring the old
 // permission back.
 func TestOwnMarkEndsAPausedSwitch(t *testing.T) {
