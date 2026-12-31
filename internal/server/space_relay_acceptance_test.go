@@ -63,9 +63,11 @@ func TestSpaceRelayPairsTwoNonHostingWorkspacesAndDeliversReply(t *testing.T) {
 	if len(relay.initiators) == 0 {
 		t.Fatal("no relay dial")
 	}
-	for _, key := range relay.initiators {
-		operatorEqual(t, "relay initiator", key, low.key)
-	}
+	// The lower key pairs and opens the message connections. The higher may
+	// knock when it has something to say (#797).
+	operatorEqual(t, "first relay initiator", relay.initiators[0], low.key)
+	operatorEqual(t, "the lower key dials for messages", low.h.MessageSyncStatus(high.key).Dials, true)
+	operatorEqual(t, "the higher key doesn't", high.h.MessageSyncStatus(low.key).Dials, false)
 }
 
 func startFixtureRelaySlots(t *testing.T, node autoNode) {

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -375,13 +376,12 @@ type spliceConn struct {
 	rmu  sync.Mutex
 	rbuf []byte
 
-	dmu                     sync.Mutex
-	readDeadline, wDeadline time.Time
+	reads, writes *relayDeadline
 }
 
 func newSpliceConn(s *relaySocket, expires int64) *spliceConn {
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &spliceConn{s: s, ctx: ctx, cancel: cancel}
+	c := &spliceConn{s: s, ctx: ctx, cancel: cancel, reads: newRelayDeadline(ctx), writes: newRelayDeadline(ctx)}
 	go s.renewLoop(ctx, expires)
 	return c
 }
@@ -401,8 +401,7 @@ func (c *spliceConn) Read(p []byte) (int, error) {
 
 // next reads one message: data is buffered, control is checked and passed.
 func (c *spliceConn) next() error {
-	ctx, cancel := c.deadlineCtx(c.deadline(true))
-	defer cancel()
+	ctx := c.reads.context()
 	typ, data, err := c.s.ws.Read(ctx)
 	if err != nil {
 		defer c.cancel() // a failed read ends the socket: stop renewing it
@@ -417,7 +416,7 @@ func (c *spliceConn) next() error {
 }
 
 func (c *spliceConn) readErr(ctx context.Context, err error) error {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if c.reads.passed(ctx) {
 		return timeoutError{}
 	}
 	switch websocket.CloseStatus(err) {
@@ -428,13 +427,12 @@ func (c *spliceConn) readErr(ctx context.Context, err error) error {
 }
 
 func (c *spliceConn) Write(p []byte) (int, error) {
-	ctx, cancel := c.deadlineCtx(c.deadline(false))
-	defer cancel()
+	ctx := c.writes.context()
 	written := 0
 	for len(p) > 0 {
 		n := min(len(p), maxRelayData)
 		if err := c.s.ws.Write(ctx, websocket.MessageBinary, p[:n]); err != nil {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			if c.writes.passed(ctx) {
 				return written, timeoutError{}
 			}
 			return written, relayClosed(err)
@@ -450,40 +448,19 @@ func (c *spliceConn) Close() error {
 	return c.s.ws.Close(websocket.StatusNormalClosure, "")
 }
 
-func (c *spliceConn) deadline(read bool) time.Time {
-	c.dmu.Lock()
-	defer c.dmu.Unlock()
-	if read {
-		return c.readDeadline
-	}
-	return c.wDeadline
-}
-
-func (c *spliceConn) deadlineCtx(t time.Time) (context.Context, context.CancelFunc) {
-	if t.IsZero() {
-		return context.WithCancel(c.ctx)
-	}
-	return context.WithDeadline(c.ctx, t)
-}
-
 func (c *spliceConn) SetDeadline(t time.Time) error {
-	c.dmu.Lock()
-	defer c.dmu.Unlock()
-	c.readDeadline, c.wDeadline = t, t
+	c.reads.set(t)
+	c.writes.set(t)
 	return nil
 }
 
 func (c *spliceConn) SetReadDeadline(t time.Time) error {
-	c.dmu.Lock()
-	defer c.dmu.Unlock()
-	c.readDeadline = t
+	c.reads.set(t)
 	return nil
 }
 
 func (c *spliceConn) SetWriteDeadline(t time.Time) error {
-	c.dmu.Lock()
-	defer c.dmu.Unlock()
-	c.wDeadline = t
+	c.writes.set(t)
 	return nil
 }
 
@@ -500,3 +477,4 @@ type timeoutError struct{}
 func (timeoutError) Error() string   { return "space: relay i/o timeout" }
 func (timeoutError) Timeout() bool   { return true }
 func (timeoutError) Temporary() bool { return true }
+func (timeoutError) Unwrap() error   { return os.ErrDeadlineExceeded }

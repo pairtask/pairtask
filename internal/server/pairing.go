@@ -286,7 +286,7 @@ func (p *PairingServer) firstRound(netCtx, storeCtx context.Context, conn *first
 	if version < messaging.LiveVersion {
 		return nil, hub.FirstRound{}
 	}
-	return p.stayOpen(s, contact, ep), hub.FirstRound{Carried: counted, Version: version, Store: admitted}
+	return p.stayOpen(s, linkClaim(ep, result), contact), hub.FirstRound{Carried: counted, Version: version, Store: admitted}
 }
 
 // controlSession answers a retained contact's control session (#276)
@@ -314,23 +314,34 @@ func (p *PairingServer) controlSession(attempt attemptCtx, conn *firstcontact.Co
 	defer cancel()
 	s := messaging.ControlSession{Frames: conn.MessageFrames(sessionCtx), Store: admitted, Contact: contact}
 	result, err := s.Serve(attempt.store)
-	ep.ControlDone(attempt.store, admitted, result)
+	ep.ControlDone(attempt.store, admitted, result, err)
 	p.log.Info("control session ended", "sent", result.Sent, "received", result.Received, "cause", hub.PairingCause(err))
 }
 
-// stayOpen answers whether the connection stays open as a live link.
-func (p *PairingServer) stayOpen(s messaging.Session, contact string, ep hub.PairingEndpoint) *hub.LiveClaim {
-	var claim *hub.LiveClaim
-	can := false
-	if ep.ClaimLink != nil {
-		claim, can = ep.ClaimLink(contact)
+// linkClaim is how a place is claimed for the connection after a first
+// round that did r: conversation may take a quiet link's.
+func linkClaim(ep hub.PairingEndpoint, r messaging.Result) func(contact string) (*hub.LiveClaim, bool) {
+	if r.Talked() && ep.ClaimRoom != nil {
+		return ep.ClaimRoom
 	}
-	on, err := s.AnswerLive(can)
+	return ep.ClaimLink
+}
+
+// stayOpen answers whether the connection stays open as a live link, for
+// which claim takes a place once the dialer wants to stay.
+func (p *PairingServer) stayOpen(s messaging.Session, claim func(contact string) (*hub.LiveClaim, bool), contact string) *hub.LiveClaim {
+	var link *hub.LiveClaim
+	on, err := s.AnswerLiveWith(func() (can bool) {
+		if claim != nil {
+			link, can = claim(contact)
+		}
+		return can
+	})
 	if err == nil && on {
-		return claim
+		return link
 	}
-	if can {
-		claim.Release()
+	if link != nil {
+		link.Release()
 	}
 	return nil
 }

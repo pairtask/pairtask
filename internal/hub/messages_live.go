@@ -53,6 +53,11 @@ type liveLink struct {
 	stopOnce sync.Once
 	serving  bool
 	token    dialToken // a dialled link's: what its end records under
+	// The rest is guarded by liveWiring.mu (live_room.go).
+	inRound bool      // a round runs
+	talked  time.Time // when the two sides last said something, at first when it opened
+	held    bool      // an offer counts on its place
+	gaveWay bool      // it made room for another contact's link
 }
 
 // poke hands the link a wake token, unless one is waiting already.
@@ -99,7 +104,7 @@ func (w *liveWiring) ready() {
 func (h *Hub) beginMessages(contact string) (end func(moved bool), ok bool) {
 	end, ok = h.claimContact(contact)
 	if ok {
-		h.asked.set(contact, false)
+		h.door(contact).roundTaken()
 	}
 	return end, ok
 }
@@ -108,39 +113,56 @@ func (h *Hub) beginMessages(contact string) (end func(moved bool), ok bool) {
 // missed. It looks for that once the link can be found, so SyncMessages
 // meets one or the other.
 func (h *Hub) claimLive(contact string, serving bool) (*liveLink, bool) {
-	l, ok := h.registerLive(contact, serving)
-	if ok {
-		h.asked.wake(l)
+	return h.awake(h.registerLive(linkWish{contact, serving}))
+}
+
+// linkWish is a link wanted for contact, serving when the contact dialed.
+type linkWish struct {
+	contact string
+	serving bool
+}
+
+// awake passes on a link just registered, nil if there was no place.
+func (h *Hub) awake(l *liveLink) (*liveLink, bool) {
+	if l == nil {
+		return nil, false
 	}
-	return l, ok
+	h.asked.wake(l)
+	return l, true
 }
 
 // registerLive takes a link's slot. The dialing side never opens a
 // second; the dialed side replaces one still open, since only a dialer that
 // lost its link reconnects. Either side needs a free slot.
-func (h *Hub) registerLive(contact string, serving bool) (*liveLink, bool) {
+func (h *Hub) registerLive(l linkWish) *liveLink {
+	h.live.mu.Lock()
+	defer h.live.mu.Unlock()
+	return h.register(l)
+}
+
+// register is registerLive under liveWiring.mu.
+func (h *Hub) register(want linkWish) *liveLink {
 	w := &h.live
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.ready()
 	if h.paused.Load() {
-		return nil, false // paused (#492); checked under the lock dropAllLive takes
+		return nil // paused (#492); checked under the lock dropAllLive takes
 	}
-	old := w.links[contact]
-	if old != nil && !serving {
-		return nil, false
+	old := w.links[want.contact]
+	if old != nil && !want.serving {
+		return nil
 	}
 	// A replacement reuses the capacity of the link it halts.
 	if old == nil && w.open >= liveLinks {
-		return nil, false
+		return nil
 	}
 	w.open++
 	if old != nil {
 		old.halt()
 	}
-	l := &liveLink{contact: contact, wake: make(chan struct{}, 1), stop: make(chan struct{}), serving: serving}
-	w.links[contact] = l
-	return l, true
+	l := &liveLink{contact: want.contact, wake: make(chan struct{}, 1), stop: make(chan struct{}), serving: want.serving,
+		talked: h.contactNow()}
+	w.links[want.contact] = l
+	return l
 }
 
 // releaseLive frees a link's slot, and its contact unless a newer link
@@ -149,12 +171,18 @@ func (h *Hub) registerLive(contact string, serving bool) (*liveLink, bool) {
 func (h *Hub) releaseLive(contact string, l *liveLink) {
 	w := &h.live
 	w.mu.Lock()
-	w.open--
+	gaveWay := l.gaveWay
+	if !gaveWay { // else its place is free already
+		w.open--
+	}
 	if w.links[contact] == l {
 		delete(w.links, contact)
 	}
 	w.mu.Unlock()
 	h.MessagesChanged(contact)
+	if gaveWay && h.asked.has(contact) {
+		h.SyncMessages(contact) // asked for as the link gave way
+	}
 }
 
 // wakeLive hands a token to contact's open link, if there is one.
@@ -212,11 +240,13 @@ func (h *Hub) link(open func(context.Context) messaging.Frames, l *liveLink, fir
 		Open:    open,
 		Wake:    l.wake,
 		Begin: func() (func(messaging.Result, error), bool) {
-			end, ok := h.beginMessages(contact)
+			end, ok := h.answerMessages(contact)
 			if !ok {
 				return nil, false
 			}
+			h.roundBegins(l)
 			return func(r messaging.Result, err error) {
+				h.roundEnds(l, r.Talked())
 				end(r.Moved())
 				h.afterRoomRound(contact, r)
 				h.ConsentConflicts(contact, r.ConsentConflicts)
@@ -292,8 +322,12 @@ func (o outbox) messagesWaiting(ctx context.Context) bool {
 	return err == nil && len(queued) > 0
 }
 
+// readsWaiting: receipts of the operator or of agents, still to send.
 func (o outbox) readsWaiting(ctx context.Context) bool {
-	reads, err := o.s.PendingReads(ctx, o.contact, 1)
+	if reads, err := o.s.PendingReads(ctx, o.contact, 1); err == nil && len(reads) > 0 {
+		return true
+	}
+	reads, err := o.s.PendingAgentReads(ctx, o.contact, 1)
 	return err == nil && len(reads) > 0
 }
 
@@ -378,8 +412,8 @@ func (h *Hub) goLive(ctx context.Context, d *dialedLink) {
 // first drop, then backing off up to a minute.
 func (h *Hub) afterLink(ctx context.Context, l *liveLink, err error) {
 	contact := l.contact
-	if ctx.Err() != nil {
-		return
+	if ctx.Err() != nil || h.madeRoom(l) {
+		return // the poll goes on with a contact whose link gave way
 	}
 	if errors.Is(err, messaging.ErrRotate) {
 		h.SyncMessages(contact)

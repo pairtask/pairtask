@@ -20,7 +20,7 @@ import (
 // Messages between paired workspaces (#210). Exactly one side dials each
 // contact: the one holding its address, or, when both do after pairing both
 // ways, the lower fingerprint. It syncs in short sessions; the other side
-// only answers, and its messages leave at the dialer's next session. A
+// only answers, and knocks when it has something to send (contact_knock.go). A
 // contact has at most one session at a time, inbound or outbound.
 
 const (
@@ -93,6 +93,7 @@ type messageWiring struct {
 	// owedNotice are the contacts a notice found busy: it goes out when their
 	// session ends.
 	owedNotice map[string]bool
+	doors      map[string]*doorState   // rounds and knocks per contact (#797)
 	calls      map[string]*controlCall // the control sessions this side is dialing
 	handed     map[string]bool         // contacts whose next inbound one takes a dropped call's place
 	unreached  map[string]int64        // the notice last logged as without a route, by contact
@@ -116,6 +117,7 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 		w.requests.wake, w.pending = make(chan struct{}, 1), map[string]bool{}
 		w.lastControl, w.notices, w.owedNotice = map[string]time.Time{}, make(chan struct{}, 1), map[string]bool{}
 		w.calls, w.handed = map[string]*controlCall{}, map[string]bool{}
+		w.doors = map[string]*doorState{}
 		w.unreached, w.lookups = map[string]int64{}, map[string]*routeLookup{}
 	}
 }
@@ -202,6 +204,7 @@ func (h *Hub) claimContact(contact string) (end func(moved bool), ok bool) {
 		delete(w.busy, contact)
 		owed := w.owedNotice[contact]
 		delete(w.owedNotice, contact)
+		round := w.roundOwed(contact)
 		if moved {
 			w.traffic[contact] = h.pair.cfg.Clock()
 		}
@@ -214,6 +217,9 @@ func (h *Hub) claimContact(contact string) (end func(moved bool), ok bool) {
 		}
 		if owed {
 			h.noticesDue()
+		}
+		if round {
+			h.SyncMessages(contact)
 		}
 		h.checkHolds() // a refusal moves nothing, yet may start a hold (#511)
 	}, true

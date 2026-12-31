@@ -19,6 +19,8 @@ import (
 func TestSpaceMapPeopleWireAnnotatesCurrentAgentReach(t *testing.T) {
 	p := newAutoPairWithStatus(t, true)
 	addReachRoster(t, p)
+	// The pair's own first round says that nothing is shared: let it end first.
+	awaitInstantExchange(t, instantSide{p.low.redeemOperatorFixture, p.high.key}, "the pair's first round never ended")
 	// Seed exactly what a completed directory round stored, scoped to
 	// the actual pair's current epoch; the roster itself grants nothing.
 	operatorNoError(t, p.low.st.PeerMessages().SetPeerDirectory(context.Background(), p.high.key, []string{"shared"}, time.Now()))
