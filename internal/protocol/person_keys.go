@@ -28,12 +28,17 @@ type PersonKeys struct {
 }
 
 type PersonKey struct {
-	PairbookSelf bool   `json:"pairbook_self,omitempty"`
-	TasksPaused  bool   `json:"tasks_paused,omitempty"`
-	Tasks        bool   `json:"tasks"`
-	KeyID        string `json:"key_id"`
-	Accepted     bool   `json:"accepted"`
-	Self         bool   `json:"self"`
+	PairbookSelf bool `json:"pairbook_self,omitempty"`
+	// TasksPaused: the permission came with a space's member list, which
+	// expired at TasksPausedSince (RFC 3339); TasksPausedSpace is that
+	// space, by name when it has one here. Both empty unless paused.
+	TasksPaused      bool   `json:"tasks_paused,omitempty"`
+	TasksPausedSince string `json:"tasks_paused_since,omitempty"`
+	TasksPausedSpace string `json:"tasks_paused_space,omitempty"`
+	Tasks            bool   `json:"tasks"`
+	KeyID            string `json:"key_id"`
+	Accepted         bool   `json:"accepted"`
+	Self             bool   `json:"self"`
 }
 
 // RemoteOperator identifies the transport sender only. The recipient
@@ -71,9 +76,11 @@ func (k PersonKey) Permits(op string) bool {
 }
 
 var keyChanges = map[string]func(PersonKey) bool{
-	ContactOpPinPerson:          func(k PersonKey) bool { return !k.Accepted },
-	ContactOpRemovePerson:       func(k PersonKey) bool { return k.Accepted },
-	ContactOpMarkSelf:           func(k PersonKey) bool { return k.Accepted && !k.recognized() && !k.TasksPaused },
+	ContactOpPinPerson:    func(k PersonKey) bool { return !k.Accepted },
+	ContactOpRemovePerson: func(k PersonKey) bool { return k.Accepted },
+	// Paused tasks don't stand in the way: the mark replaces what a member
+	// list allowed, and tasks stay off until they are allowed again.
+	ContactOpMarkSelf:           func(k PersonKey) bool { return k.Accepted && !k.recognized() },
 	ContactOpClearSelf:          func(k PersonKey) bool { return k.Self },
 	ContactOpAllowPairbookTasks: func(k PersonKey) bool { return k.PairbookSelf && !k.Accepted },
 	ContactOpAllowTasks:         func(k PersonKey) bool { return k.Accepted && k.recognized() && !k.Tasks },

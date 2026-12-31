@@ -123,11 +123,23 @@ func TestPairTasksTrustNamesTheKeyOfAMachineTheSpaceBindsToYou(t *testing.T) {
 // A paused grant says so on the card and can still be turned off.
 func TestAPausedGrantSaysSoAndTurnsOff(t *testing.T) {
 	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true, Tasks: true, TasksPaused: true})
-	if !strings.Contains(screenOf(h), "tasks paused until Pairbook confirms") {
+	if !strings.Contains(screenOf(h), "tasks paused") {
 		t.Fatalf("card:\n%s", screenOf(h))
 	}
 	v2Command(h, "/pair tasks off")
 	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpDenyTasks, contact)
+}
+
+// A mark during a pause says first what it means, and takes the key in
+// full as the confirmation (desktop#260).
+func TestMarkingAPausedKeyNamesItInFull(t *testing.T) {
+	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true, Tasks: true, TasksPaused: true})
+	v2Command(h, "/pair mine")
+	if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "no longer depends on the space's member list") {
+		t.Fatalf("mine without a key: in flight %d, status %q", h.m.State().InFlight, h.m.State().Status)
+	}
+	v2Command(h, "/pair mine "+mineKey)
+	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpMarkSelf, contact)
 }
 
 // sendsNothing: each line, typed and entered once, sends no request.

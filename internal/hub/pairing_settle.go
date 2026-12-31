@@ -618,6 +618,9 @@ func (h *Hub) contactView(c peer.Contact, confirmed bool, counts contactCounts, 
 		at := c.DestinationAt
 		view.DestinationAt = &at
 	}
+	if since, paused := counts.paused[c.IdentityKey]; paused {
+		view.TasksPausedSince = &since
+	}
 	noticeView(&view, counts.notices[c.IdentityKey])
 	remadeView(&view, counts.remade)
 	if view.UnpairedAt != nil {

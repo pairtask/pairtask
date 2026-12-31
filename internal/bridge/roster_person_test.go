@@ -220,3 +220,74 @@ func TestRosterPersonRenewalOnlyRestoresAnUnrevokedSwitch(t *testing.T) {
 		}
 	}
 }
+
+// "This is me" during a pause (desktop#260) replaces what the member list
+// allowed: tasks stay off, and a later list doesn't bring the old
+// permission back.
+func TestOwnMarkEndsAPausedSwitch(t *testing.T) {
+	f, _ := rosterDelivery(t)
+	f.expiredRoster(t)
+	k := f.listedKey(t)
+	if !k.TasksPaused || k.TasksPausedSince == "" || k.TasksPausedSpace != rosterSpace {
+		t.Fatalf("a pause without its time or space: %+v", k)
+	}
+	f.change(t, "mark_self")
+	marked := protocol.PersonKey{KeyID: k.KeyID, Accepted: true, Self: true}
+	if k = f.listedKey(t); k != marked {
+		t.Fatalf("marked %+v, want %+v", k, marked)
+	}
+	waiting := f.nextTask(t)
+	f.now = time.Now()
+	f.roster(t, 3, true)
+	f.setsTasks(t, waiting, false)
+	f.change(t, "allow_tasks")
+	f.setsTasks(t, waiting, false)
+}
+
+// Tasks allowed after the mark are the operator's own decision: messages
+// from before it gain nothing, a list without the machine doesn't end it,
+// and "not me" does.
+func TestTasksAllowedAfterTheMarkAreAnOwnDecision(t *testing.T) {
+	f, before := rosterDelivery(t)
+	f.expiredRoster(t)
+	f.change(t, "mark_self")
+	f.change(t, "allow_tasks")
+	fresh := f.nextTask(t)
+	f.roster(t, 3, false)
+	f.setsTasks(t, before, false)
+	f.setsTasks(t, fresh, true)
+	f.change(t, "clear_self")
+	f.roster(t, 4, true)
+	f.setsTasks(t, fresh, false)
+	if k := f.listedKey(t); k.Self || k.Tasks {
+		t.Fatalf("not me left a permission: %+v", k)
+	}
+}
+
+// PausedTasks says since when, only while the permission waits.
+func TestPausedTasksOnlyWhileAPermissionWaits(t *testing.T) {
+	f, _ := rosterDelivery(t)
+	f.expiredRoster(t)
+	paused := f.pausedTasks(t)
+	if since := paused[f.contact]; len(paused) != 1 || since.IsZero() || since.After(time.Now()) {
+		t.Fatalf("paused %v", paused)
+	}
+	f.change(t, "mark_self")
+	if paused = f.pausedTasks(t); len(paused) != 0 {
+		t.Fatalf("still paused after the mark: %v", paused)
+	}
+}
+
+func (f personDelivery) pausedTasks(t *testing.T) map[string]time.Time {
+	t.Helper()
+	paused, err := f.db.PausedTasks(context.Background(), time.Now())
+	requireNoError(t, err)
+	return paused
+}
+
+func (f personDelivery) setsTasks(t *testing.T, m protocol.Message, want bool) {
+	t.Helper()
+	if got := f.verdict(t, m).OperatorDelegate; got != want {
+		t.Fatalf("%s may set tasks: %t, want %t", m.MessageID, got, want)
+	}
+}

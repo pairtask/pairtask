@@ -111,7 +111,7 @@ func (p peerCtx) pairedSections(v *PeerView, session *Session) {
 		kept = session.keptKeysFor(in)
 	}
 	keys := trustOf(in, kept)
-	v.Trust = trust(keys)
+	v.Trust = trust(keys, p.clock)
 	var counts tabCounts
 	var roomsSum SummaryRow
 	v.Rooms, counts.rooms, roomsSum = rooms(in)

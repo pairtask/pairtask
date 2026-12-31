@@ -126,8 +126,12 @@ same grant holds at delivery. Clock skew may prevent this.
   same binding resumes **new** messages. A refusal, lost binding, space
   departure or ended pairing clears the relevant grant. Rejoining
   requires a fresh decision.
-- A local self-mark is independent of directory availability. Removing
-  acceptance or that mark revokes delegation. Disabling tasks alone keeps
+- An accepted key can be marked as yours during such a pause, after
+  comparing it in full. The mark replaces the paused grant. Tasks stay off
+  until you allow them again, and earlier messages gain nothing.
+- A local self-mark is independent of directory availability. A later
+  roster without that machine doesn't end it. If you lose the machine,
+  unpair it. Removing acceptance or that mark revokes delegation. Disabling tasks alone keeps
   acceptance. Removed keys remain listed as previously seen.
 
 ### Desktop bridge

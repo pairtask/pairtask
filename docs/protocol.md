@@ -1139,7 +1139,9 @@ wrong operator.
 `allow_pairbook_tasks` accepts the selected key and enables tasks for
 that pairing locally. The receiver checks the direct operator signature
 over workspace, audience, reply, message and time. Expiry pauses tasks
-(`tasks_paused`). Permission can still be revoked. Suspension or loss
+(`tasks_paused`, with `tasks_paused_since` and `tasks_paused_space` on the
+key, and the time alone on the contact in `pair_status`). An expired
+roster doesn't say why it wasn't renewed. Permission can still be revoked. Suspension or loss
 of binding ends the grant. [Task delegation](pairing-runtime.md#task-delegation)
 
 ## Room links and discovery

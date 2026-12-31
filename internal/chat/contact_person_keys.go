@@ -2,6 +2,7 @@ package chat
 
 import (
 	"slices"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/google/uuid"
@@ -88,8 +89,8 @@ func (m *Model) personKeyCommand(fields pairWords) tea.Cmd {
 		return nil
 	}
 	keys := m.contacts.thread(key.contact).personKeys
-	if word == pairTasksTrust && len(args) == 0 {
-		m.status = "name the key in full, after comparing it with your own: /pair tasks trust KEY (Tab lists it)"
+	if hint := wholeKeyHint(keys, word); hint != "" && len(args) == 0 {
+		m.status = hint
 		return nil
 	}
 	k, problem := chosenPersonKey(keys, change, args)
@@ -101,6 +102,35 @@ func (m *Model) personKeyCommand(fields pairWords) tea.Cmd {
 		ContactEpoch: keys.Pairing, ContactText: k, MessageID: uuid.NewString()}
 	m.status = "/pair " + word + "…"
 	return m.request(kindContactPerson, msg, key.contact, change.done)
+}
+
+// markPausedHint comes before a mark that replaces a paused permission
+// (desktop#260): naming the key in full is the confirmation, as it is for
+// /pair tasks trust.
+const markPausedHint = "a mark of your own no longer depends on the space's member list: if you lose that machine, unpair it here. Compare the whole key, then /pair mine KEY (Tab lists it); tasks stay off until /pair tasks on"
+
+// wholeKeyHint asks for the key in full where typing it is the
+// confirmation; "" where the change needs none.
+func wholeKeyHint(keys *protocol.PersonKeys, word string) string {
+	switch word {
+	case pairTasksTrust:
+		return "name the key in full, after comparing it with your own: /pair tasks trust KEY (Tab lists it)"
+	case pairMine:
+		return markHint(keys)
+	}
+	return ""
+}
+
+// markHint is markPausedHint when a key the mark could take is paused.
+func markHint(keys *protocol.PersonKeys) string {
+	if keys == nil {
+		return ""
+	}
+	mine := personKeyChanges[pairMine]
+	if slices.ContainsFunc(keys.Keys, func(k protocol.PersonKey) bool { return k.TasksPaused && mine.applies(k) }) {
+		return markPausedHint
+	}
+	return ""
 }
 
 // chosenPersonKey is the key a change applies to: the one named, which
@@ -209,11 +239,30 @@ func trustHint(keys *protocol.PersonKeys, word string) string {
 	return " · the space says this machine is yours, but its key isn't trusted here yet: /pair tasks trust KEY"
 }
 
+// pausedSince is " 14h", say, for a key whose tasks are paused, "" from a
+// broker that doesn't say.
+func pausedSince(k protocol.PersonKey) string {
+	at, err := time.Parse(time.RFC3339, k.TasksPausedSince)
+	if err != nil {
+		return ""
+	}
+	return sinceLabel(&at)
+}
+
+// pausedList names the member list that expired. Why it did isn't known
+// here: an expiry alone doesn't say that Pairbook can't be reached.
+func pausedList(k protocol.PersonKey) string {
+	if k.TasksPausedSpace == "" {
+		return "its space's member list"
+	}
+	return "the member list of " + safe(k.TasksPausedSpace)
+}
+
 func personKeyLine(k protocol.PersonKey) string {
 	short := protocol.ShortKey(k.KeyID)
 	switch {
 	case k.TasksPaused:
-		return "person key " + short + " accepted · tasks paused until Pairbook confirms this machine is yours again (/pair tasks off)"
+		return "person key " + short + " accepted · tasks paused" + pausedSince(k) + ": " + pausedList(k) + " expired and hasn't been renewed (/pair mine KEY, after comparing it, or /pair tasks off)"
 	case k.PairbookSelf && !k.Accepted:
 		return "the space says this machine is yours · its key " + short + " isn't trusted here yet (/pair tasks trust KEY, after comparing it)"
 	case k.Tasks:

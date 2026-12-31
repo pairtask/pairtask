@@ -130,6 +130,30 @@ func renewRosterTasks(ctx context.Context, tx *sql.Tx, v pairbook.VerifiedMap, n
 	return err
 }
 
+// PausedTasks are the contacts whose permission for tasks waits for a
+// current member list, and since when: the first expiry that still counts
+// for the current pairing, under a key accepted here.
+func (s *Store) PausedTasks(ctx context.Context, now time.Time) (map[string]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT g.contact, MIN(g.expires) FROM roster_tasks g
+ JOIN peer_contacts c ON c.identity_key=g.contact AND c.pairing_epoch=g.pairing_epoch AND c.unpaired_at=''
+ JOIN `+contactPins+` r ON r.key_id=g.key_id AND r.workspace=g.contact AND r.person=1 AND r.approved=1
+ WHERE g.expires<=? GROUP BY g.contact`, now.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var contact string
+		var since int64
+		if err := rows.Scan(&contact, &since); err != nil {
+			return nil, err
+		}
+		out[contact] = time.UnixMilli(since).UTC()
+	}
+	return out, rows.Err()
+}
+
 func rosterOptIn(op string) bool {
 	return op == protocol.ContactOpAllowTasks || op == protocol.ContactOpAllowPairbookTasks
 }
