@@ -138,10 +138,8 @@ func (p *relayPlaces) ended(contact string) {
 // admits: a call from contact finds a place. Declining one that doesn't
 // costs no attempt, while the relay's refusal does. A call nobody asked for
 // leaves enough attempts for the messages in line: it mostly brings a
-// receipt, and its caller tries again soon.
+// receipt, and its caller tries again soon. The caller holds p.mu.
 func (p *relayPlaces) admits(relay, contact string, now time.Time) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	u := p.at(relay)
 	if u.holds[contact] != nil {
 		return u.tries.at(now).n < relayAttemptsMax
@@ -204,9 +202,18 @@ func (p *relayPlaces) room(relay string, message bool, now time.Time) bool {
 	return true
 }
 
-// spoken is how many attempts of this minute are made or promised.
+// spoken is how many attempts of this minute are made or promised. A session
+// that was granted a place may turn out to be a knock, and need the call it
+// asks for too.
 func (u *relayUse) spoken(now time.Time) int {
-	return u.tries.at(now).n + len(u.holds) + len(u.granted)
+	n := u.tries.at(now).n + len(u.holds)
+	for contact := range u.granted {
+		n += attemptsPerMessage
+		if u.holds[contact] != nil {
+			n-- // that call is counted
+		}
+	}
+	return n
 }
 
 func (u *relayUse) triesLeft(message bool, now time.Time) bool {
@@ -285,21 +292,26 @@ func (p *relayPlaces) endHold(relay, contact string, held *placeHold) {
 	held.free()
 }
 
-// accept is take for a call from contact, which gets the place held for it.
-func (p *relayPlaces) accept(relay, contact string) (free func()) {
+// accept is take for a call from contact, which gets the place held for it;
+// not ok when there is none for it. Looking and taking are one step: many
+// calls come in at once, and all would see the last place.
+func (p *relayPlaces) accept(relay, contact string, now time.Time) (free func(), ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if !p.admits(relay, contact, now) {
+		return nil, false
+	}
 	u := p.at(relay)
-	u.tried(time.Now())
+	u.tried(now)
 	held := u.holds[contact]
 	if held == nil {
-		return p.occupy(relay, contact)
+		return p.occupy(relay, contact), true
 	}
 	delete(u.holds, contact)
 	if held.timer != nil {
 		held.timer.Stop()
 	}
-	return held.free
+	return held.free, true
 }
 
 // patience bounds the wait for contact's answer when others are in line, by

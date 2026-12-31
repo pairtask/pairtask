@@ -356,12 +356,12 @@ func (s relaySlots) accept(ctx context.Context, slot *relaySlot) {
 	l := slot.l
 	opening := make(chan struct{}, maxRelayAccepts)
 	for offer := range l.Offers() {
-		if !s.h.places.admits(slot.relay, offer.From, time.Now()) || !take(opening) {
+		free, ok := s.admit(slot.relay, offer.From, opening)
+		if !ok {
 			_ = l.Decline(ctx, offer)
 			continue
 		}
 		go func() {
-			free := s.h.places.accept(slot.relay, offer.From)
 			conn, err := l.Accept(ctx, offer)
 			conn, err = placed(conn, err, free)
 			<-opening
@@ -373,6 +373,17 @@ func (s relaySlots) accept(ctx context.Context, slot *relaySlot) {
 			s.serve(ctx, conn)
 		}()
 	}
+}
+
+// admit takes a place at relay for contact's call, and one in opening.
+func (s relaySlots) admit(relay, contact string, opening chan struct{}) (free func(), ok bool) {
+	if !take(opening) {
+		return nil, false
+	}
+	if free, ok = s.h.places.accept(relay, contact, time.Now()); !ok {
+		<-opening
+	}
+	return free, ok
 }
 
 // declineIfFull tells the dialer at once when this workspace's own places on

@@ -18,12 +18,12 @@ func TestLateCallbackAfterAnotherRelayAnswered(t *testing.T) {
 		var wakes atomic.Int32
 		p.freed = func() { wakes.Add(1) }
 		p.hold(testRelay, "b")(true)
-		other := p.accept("second", "b")
+		other := mustAccept(t, p, "second", "b")
 		wantOpen(t, p, 1, "after the callback used a different relay")
 		time.Sleep(callbackHold)
 		synctest.Wait()
 		wantOpen(t, p, 0, "after expiry")
-		late := p.accept(testRelay, "b")
+		late := mustAccept(t, p, testRelay, "b")
 		wantOpen(t, p, 1, "after a late callback")
 		other()
 		wantOpen(t, p, 1, "after the other relay closed")
@@ -42,7 +42,7 @@ func TestLateKnockResultLeavesNewHoldAlone(t *testing.T) {
 		p := &relayPlaces{}
 		old := p.hold(testRelay, "b")
 		refused := errors.New("accept refused")
-		if conn, err := placed(nil, refused, p.accept(testRelay, "b")); conn != nil || err != refused {
+		if conn, err := placed(nil, refused, mustAccept(t, p, testRelay, "b")); conn != nil || err != refused {
 			t.Fatal("accept error changed")
 		}
 		wantOpen(t, p, 0, "after the failed accept")
@@ -50,7 +50,7 @@ func TestLateKnockResultLeavesNewHoldAlone(t *testing.T) {
 		old(false)
 		wantOpen(t, p, 1, "after the old knock failed")
 		next(true)
-		call := p.accept(testRelay, "b")
+		call := mustAccept(t, p, testRelay, "b")
 		time.Sleep(2 * callbackHold)
 		synctest.Wait()
 		wantOpen(t, p, 1, "while the callback is still open")

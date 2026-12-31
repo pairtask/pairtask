@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,9 +85,9 @@ func TestTheCallAKnockAsksForGetsItsPlace(t *testing.T) {
 	settle := p.hold(testRelay, "b")
 	settle(true)
 	wantOpen(t, p, 1, "after the knock")
-	stranger := p.accept(testRelay, "c")
+	stranger := mustAccept(t, p, testRelay, "c")
 	wantOpen(t, p, 2, "with a call from another contact")
-	call := p.accept(testRelay, "b")
+	call := mustAccept(t, p, testRelay, "b")
 	wantOpen(t, p, 2, "with the call it asked for")
 	stranger()
 	call()
@@ -115,7 +117,7 @@ func TestACallThatNeverComesLosesItsPlace(t *testing.T) {
 func TestACallDuringTheKnockTakesTheHoldOnce(t *testing.T) {
 	p := &relayPlaces{}
 	settle := p.hold(testRelay, "b")
-	call := p.accept(testRelay, "b")
+	call := mustAccept(t, p, testRelay, "b")
 	settle(true)
 	wantOpen(t, p, 1, "during the call")
 	call()
@@ -190,9 +192,9 @@ func TestAHeldPlaceIsNoAttempt(t *testing.T) {
 	tries := func() int { return p.at(testRelay).tries.n }
 	p.hold(testRelay, "b")(true)
 	messageSyncEqual(t, tries(), 0)
-	p.accept(testRelay, "b")()
+	mustAccept(t, p, testRelay, "b")()
 	messageSyncEqual(t, tries(), 1)
-	p.accept(testRelay, "c")()
+	mustAccept(t, p, testRelay, "c")()
 	messageSyncEqual(t, tries(), 2)
 }
 
@@ -352,4 +354,47 @@ func TestTheWorkerSaysHowManyWaitForAMessage(t *testing.T) {
 	if want := []int{2, 1, 1, 1}; !slices.Equal(left, want) {
 		t.Errorf("said %v, want %v", left, want)
 	}
+}
+
+func mustAccept(t *testing.T, p *relayPlaces, relay, contact string) (free func()) {
+	t.Helper()
+	free, ok := p.accept(relay, contact, time.Now())
+	if !ok {
+		t.Fatalf("no place for the call of %s", contact)
+	}
+	return free
+}
+
+func TestCallsAtOnceDoNotShareTheLastPlace(t *testing.T) {
+	p, now := &relayPlaces{}, time.Now()
+	for range relayPlaceLimit - 1 {
+		p.take(testRelay, "")
+	}
+	var accepted atomic.Int32
+	var calls sync.WaitGroup
+	for range 50 {
+		calls.Go(func() {
+			if _, ok := p.accept(testRelay, "receipt", now); ok {
+				accepted.Add(1)
+			}
+		})
+	}
+	calls.Wait()
+	messageSyncEqual(t, accepted.Load(), 1)
+	messageSyncEqual(t, p.at(testRelay).tries.n, relayPlaceLimit) // a call without a place cost no attempt
+}
+
+// A session that got its place but hasn't called yet may need two attempts.
+func TestAGrantedKnockKeepsTheAttemptOfItsCall(t *testing.T) {
+	p, now := &relayPlaces{}, time.Now()
+	for range relayAttemptsMax - attemptsPerMessage {
+		p.take(testRelay, "")()
+	}
+	messageSyncEqual(t, p.grant(testRelay, "message", true, now), true)
+	messageSyncEqual(t, p.admits(testRelay, "receipt", now), false)
+	p.hold(testRelay, "message")
+	messageSyncEqual(t, p.at(testRelay).spoken(now), relayAttemptsMax)
+	p.take(testRelay, "message")
+	messageSyncEqual(t, p.at(testRelay).spoken(now), relayAttemptsMax)
+	mustAccept(t, p, testRelay, "message")
 }
