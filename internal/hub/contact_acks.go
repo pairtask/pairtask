@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
 	"github.com/pairtask/pairtask/internal/protocol"
@@ -99,6 +100,7 @@ type contactCounts struct {
 	detached map[string]bool                  // the machines this operator detached by an unpair (#585)
 	madeBy   map[string]string                // the space that made each pairing, ended or not (#612)
 	remade   map[string]store.RemadePairing   // pairings made again, and what was shared before (#638)
+	paused   map[string]time.Time             // the machines whose permission for tasks waits for a current member list (#826)
 }
 
 func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
@@ -122,6 +124,7 @@ func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
 	c.routes = h.grantedRoutes(ctx)
 	c.detached = h.detachedNow(ctx)
 	c.madeBy = h.spaceMadeBy(ctx)
+	c.paused = h.pausedTasks(ctx)
 	if c.remade, err = h.store.RemadePairings(ctx); err != nil {
 		return c, err
 	}
@@ -130,6 +133,17 @@ func (h *Hub) contactCounts(ctx context.Context) (contactCounts, error) {
 	}
 	c.waiting, err = h.store.PeerMessages().WaitingNow(ctx)
 	return c, err
+}
+
+// pausedTasks is since when each machine's permission for tasks waits;
+// none when unreadable. It only informs: what may set tasks is decided at
+// each delivery.
+func (h *Hub) pausedTasks(ctx context.Context) map[string]time.Time {
+	paused, err := h.store.PausedTasks(ctx, time.Now())
+	if err != nil {
+		h.log.Warn("contacts: paused task permissions unavailable", "err", err)
+	}
+	return paused
 }
 
 // spaceMadeBy is the space that made each pairing; none when unreadable.

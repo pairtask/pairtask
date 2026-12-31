@@ -159,6 +159,10 @@ type PairingContactView struct {
 	// paused it: "pairbook_unreachable" while only lapsed maps grant a
 	// space-made link (#608). It resumes by itself.
 	PausedReason string `json:"paused_reason,omitempty"`
+	// TasksPausedSince is when the member list that let its operator set
+	// tasks here expired; nil unless that permission waits for a current
+	// one. A time to tell the person, never a permission.
+	TasksPausedSince *time.Time `json:"tasks_paused_since,omitempty"`
 	// UnpairedAt is when this side's operator unpaired it (#276): its
 	// history stays readable, nothing more travels; nil while paired.
 	// PairingEpoch is its current or last pairing; Legacy, that the

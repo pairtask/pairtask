@@ -131,8 +131,7 @@ func TestRoomGuestClaimsStayPendingWithAV24Host(t *testing.T) {
 	posted := signedRoomOperator(f.host.operatorFixture, roomOperatorMessage(guestClaimRoot, guestClaimRoom))
 	operatorEqual(t, "v24 host post accepted", posted.text("stage"), "accepted")
 	nextMessage(f.local)
-	v.guest.f.h.SyncMessages(v.guest.key)
-	v.parent = nextMessage(v.worker).MessageID
+	v.takeLegacyCopy(t)
 	got := v.claim(protocol.TypeClaimSet, protocol.TaskReply)
 	operatorEqual(t, "guest may claim on the v24 host's post", got.text("type"), protocol.TypeClaimResult)
 	waitGuestClaimView(t, func() sessionWire {
@@ -145,4 +144,27 @@ func TestRoomGuestClaimsStayPendingWithAV24Host(t *testing.T) {
 	claim, found := guestClaimFor(t, v.read(t), guestClaimAgent, protocol.TaskReply)
 	operatorEqual(t, "guest still has its local claim", found, true)
 	operatorEqual(t, "the v24 host's receipt does not confirm the claim to the guest", claim.Pending, true)
+}
+
+// The guest has no periodic message tick. Its first sync can still be
+// finishing negotiation when the host posts. Drive sync until the guest
+// receives the parent, then stop before testing the claim and its receipt.
+func (v *guestClaimVisitor) takeLegacyCopy(t *testing.T) {
+	t.Helper()
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			v.guest.f.h.SyncMessages(v.guest.key)
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	v.takeCopy(t)
 }

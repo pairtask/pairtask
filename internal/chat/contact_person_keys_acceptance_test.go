@@ -123,11 +123,37 @@ func TestPairTasksTrustNamesTheKeyOfAMachineTheSpaceBindsToYou(t *testing.T) {
 // A paused grant says so on the card and can still be turned off.
 func TestAPausedGrantSaysSoAndTurnsOff(t *testing.T) {
 	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true, Tasks: true, TasksPaused: true})
-	if !strings.Contains(screenOf(h), "tasks paused until Pairbook confirms") {
+	if !strings.Contains(screenOf(h), "tasks paused") {
 		t.Fatalf("card:\n%s", screenOf(h))
 	}
 	v2Command(h, "/pair tasks off")
 	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpDenyTasks, contact)
+}
+
+// A mark during a pause says first what it means, and takes the key in
+// full as the confirmation (#826).
+func TestMarkingAPausedKeyNamesItInFull(t *testing.T) {
+	h, contact := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true, Tasks: true, TasksPaused: true})
+	v2Command(h, "/pair mine")
+	if h.m.State().InFlight != 0 || !strings.Contains(h.m.State().Status, "no longer depends on the space's member list") {
+		t.Fatalf("mine without a key: in flight %d, status %q", h.m.State().InFlight, h.m.State().Status)
+	}
+	v2Command(h, "/pair mine "+mineKey)
+	checkKeyChange(t, h.take(protocol.TypeOperatorContact), protocol.ContactOpMarkSelf, contact)
+}
+
+// Paused in one space while another's current list says the machine is
+// yours: the card offers only what the broker would take.
+func TestAPausedKeyOfTwoSpacesOffersTheSwitch(t *testing.T) {
+	h, _ := personKeyHarness(t, protocol.PersonKey{KeyID: mineKey, Accepted: true, PairbookSelf: true, Tasks: true, TasksPaused: true})
+	card := strings.Join(strings.Fields(screenOf(h)), " ")
+	if strings.Contains(card, "/pair mine") || !strings.Contains(card, "/pair tasks off") {
+		t.Fatalf("card:\n%s", screenOf(h))
+	}
+	v2Command(h, "/pair mine "+mineKey)
+	if h.m.State().InFlight != 0 {
+		t.Fatalf("mine was sent; status %q", h.m.State().Status)
+	}
 }
 
 // sendsNothing: each line, typed and entered once, sends no request.

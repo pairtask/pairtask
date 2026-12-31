@@ -193,7 +193,10 @@ func reassignShareRestoreOwner(t *testing.T, low, high dialOrderNode) {
 	previous, _, found, err := low.dialer.h.store.SpaceMap(ctx, hubSpaceID)
 	messageWorkerOK(t, err)
 	messageSyncEqual(t, found, true)
-	now := time.Now().UTC().Truncate(time.Millisecond)
+	// As when withdrawing and restoring the grant, change the version
+	// and keep the fixture's issue time. This test needs a different owner,
+	// even if the machine's clock steps back between two reads.
+	now := time.UnixMilli(previous.IssuedAt).UTC()
 	key := hubSpaceKey("new owner of shared machine")
 	person := hubSpacePub(key)
 	anchor := identity.Anchor{Person: person, InitAt: now.Add(-time.Hour)}.Signed(key)

@@ -2,6 +2,7 @@ package view
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/pairtask/pairtask/internal/protocol"
 )
@@ -14,6 +15,10 @@ type personKey struct {
 	PairbookSelf bool   `json:"pairbook_self"`
 	Tasks        bool   `json:"tasks"`
 	TasksPaused  bool   `json:"tasks_paused"`
+	// PausedSince and PausedSpace: when the member list the permission came
+	// with expired, and whose it is; empty from an older agent.
+	PausedSince *time.Time `json:"tasks_paused_since"`
+	PausedSpace string     `json:"tasks_paused_space"`
 }
 
 type keysRead struct {
@@ -86,10 +91,10 @@ func (st trustState) readState() ReadState {
 
 // trust is the Trust tab's rows: each key and where it stands. Rows kept
 // from an earlier read offer nothing.
-func trust(st trustState) TrustSection {
+func trust(st trustState, c clock) TrustSection {
 	out := TrustSection{State: st.readState(), Rows: []TrustRow{}}
 	for _, k := range st.keys {
-		out.Rows = append(out.Rows, TrustRow{KeyID: k.KeyID, Text: standing(k)})
+		out.Rows = append(out.Rows, TrustRow{KeyID: k.KeyID, Text: standing(k, c)})
 	}
 	return out
 }
@@ -124,13 +129,24 @@ var standings = []struct {
 	{func(personKey) bool { return true }, "The key this machine's person signs with, for reference. Nothing here depends on it."},
 }
 
-func standing(k personKey) string {
+func standing(k personKey, c clock) string {
+	if k.Accepted && k.PausedSince != nil {
+		return "Accepted key · Tasks paused since " + c.moment(k.PausedSince) + ": " + pausedList(k) + " expired and hasn't been renewed."
+	}
 	for _, s := range standings {
 		if s.applies(k) {
 			return s.text
 		}
 	}
 	return ""
+}
+
+// pausedList names the member list that expired.
+func pausedList(k personKey) string {
+	if k.PausedSpace == "" {
+		return "its space's member list"
+	}
+	return "the member list of " + k.PausedSpace
 }
 
 func keysSummary(st trustState) string {
@@ -169,7 +185,10 @@ func anyPairbookSelf(keys []personKey) bool {
 // yoursSummary is an accepted key of yours: whether its messages can set
 // tasks here, or only show as you.
 func yoursSummary(k personKey) string {
-	if k.Tasks && !k.TasksPaused {
+	switch {
+	case k.TasksPaused:
+		return "Accepted key · tasks paused"
+	case k.Tasks:
 		return "Yours · its messages can set tasks here"
 	}
 	return "Yours · its messages show as you"

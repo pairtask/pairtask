@@ -70,12 +70,27 @@ const contactPins = `(SELECT key_id,person,workspace,approved FROM signing_roots
 
 const personKeyRows = `SELECT k.key_id, COALESCE(r.approved,0), COALESCE(r.approved,0) AND m.key_id IS NOT NULL,
  COALESCE(r.approved,0) AND COALESCE(NULLIF(m.tasks_since,''),g.since,'')!='',
- COALESCE(r.approved,0) AND COALESCE(g.expires<=?3,0)
+ CASE WHEN r.approved=1 AND g.expires<=?3 THEN g.expires ELSE 0 END, COALESCE(NULLIF(l.label,''),g.space,'')
  FROM peer_person_keys k
  LEFT JOIN ` + contactPins + ` r ON r.key_id=k.key_id AND r.person=1 AND r.workspace=k.contact
  LEFT JOIN local_person_marks m ON m.contact=k.contact AND m.key_id=k.key_id AND m.pairing_epoch=?2
  LEFT JOIN roster_tasks g ON g.contact=k.contact AND g.key_id=k.key_id AND g.pairing_epoch=?2
+ LEFT JOIN space_labels l ON l.space=g.space
  WHERE k.contact=?1`
+
+// scanPersonKey is one of personKeyRows.
+func scanPersonKey(scan func(...any) error) (protocol.PersonKey, error) {
+	var k protocol.PersonKey
+	var expired int64
+	var space string
+	if err := scan(&k.KeyID, &k.Accepted, &k.Self, &k.Tasks, &expired, &space); err != nil {
+		return k, err
+	}
+	if expired > 0 {
+		k.TasksPaused, k.TasksPausedSince, k.TasksPausedSpace = true, stamp(time.UnixMilli(expired)), space
+	}
+	return k, nil
+}
 
 func readKeys(ctx context.Context, tx *sql.Tx, v protocol.PersonKeys) ([]protocol.PersonKey, error) {
 	rows, err := tx.QueryContext(ctx, personKeyRows+" ORDER BY k.first_seen,k.key_id", v.Contact, v.Pairing, time.Now().UnixMilli())
@@ -85,8 +100,8 @@ func readKeys(ctx context.Context, tx *sql.Tx, v protocol.PersonKeys) ([]protoco
 	defer rows.Close()
 	keys := []protocol.PersonKey{}
 	for rows.Next() {
-		var k protocol.PersonKey
-		if err := rows.Scan(&k.KeyID, &k.Accepted, &k.Self, &k.Tasks, &k.TasksPaused); err != nil {
+		k, err := scanPersonKey(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
 		k.PairbookSelf = v.PairbookSelf
@@ -96,8 +111,7 @@ func readKeys(ctx context.Context, tx *sql.Tx, v protocol.PersonKeys) ([]protoco
 }
 
 func changeKey(ctx context.Context, tx *sql.Tx, m protocol.Message, link rosterLink) error {
-	var k protocol.PersonKey
-	err := tx.QueryRowContext(ctx, personKeyRows+" AND k.key_id=?4", m.ContactKey, m.ContactEpoch, time.Now().UnixMilli(), m.ContactText).Scan(&k.KeyID, &k.Accepted, &k.Self, &k.Tasks, &k.TasksPaused)
+	k, err := scanPersonKey(tx.QueryRowContext(ctx, personKeyRows+" AND k.key_id=?4", m.ContactKey, m.ContactEpoch, time.Now().UnixMilli(), m.ContactText).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNoSuchPersonKey
 	}
@@ -119,8 +133,7 @@ func applyPersonKey(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
 	case protocol.ContactOpPinPerson:
 		return pinContactPerson(ctx, tx, personPin{m.ContactKey, m.ContactText}, time.Now())
 	case protocol.ContactOpMarkSelf:
-		_, err := tx.ExecContext(ctx, `INSERT INTO local_person_marks(contact,key_id,pairing_epoch,marked_at) VALUES (?,?,?,?)`, m.ContactKey, m.ContactText, m.ContactEpoch, stamp(time.Now()))
-		return err
+		return markSelf(ctx, tx, m)
 	case protocol.ContactOpAllowTasks:
 		return taskSetting(ctx, tx, m, msgStamp(time.Now()))
 	case protocol.ContactOpDenyTasks:
@@ -133,6 +146,17 @@ func applyPersonKey(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
 	default:
 		return ErrPersonKeyChanged
 	}
+}
+
+// markSelf keeps the operator's own mark. A paused permission from a
+// member list ends with it (#826): it must not come back beside the
+// mark once the list is current again.
+func markSelf(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
+	if err := forgetRosterTasks(ctx, tx, m); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO local_person_marks(contact,key_id,pairing_epoch,marked_at) VALUES (?,?,?,?)`, m.ContactKey, m.ContactText, m.ContactEpoch, stamp(time.Now()))
+	return err
 }
 
 func clearPersonMark(ctx context.Context, tx *sql.Tx, m protocol.Message) error {
