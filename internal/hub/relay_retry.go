@@ -154,6 +154,9 @@ func (d door) pollEarlier(ctx context.Context, failure syncOutcome) {
 // of many machines are spread over one tick. The caller holds
 // messageWiring.mu.
 func (s *MessageSync) pollEarlier(now time.Time) {
+	if s.RelayRefusal != protocol.RelayMachineBusy {
+		return // a newer session failed for another reason, and its pause counts
+	}
 	if s.Failures != capacityPerContact+1 || now.Sub(s.FailingSince) >= messageBackoffMin {
 		return
 	}
