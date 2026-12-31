@@ -6,6 +6,9 @@ const (
 	RelaySpaceFull       = "space_full"
 	RelayWorkspaceFull   = "workspace_full"
 	RelayTooManyAttempts = "too_many_attempts"
+	// RelayMachineBusy: the relay passed the connection on, and the other
+	// machine opens as many at once as it takes. It is there.
+	RelayMachineBusy = "machine_busy"
 	// RelayNoReason: it refused for want of room without saying which, as
 	// older relays do.
 	RelayNoReason = "no_reason"
@@ -16,10 +19,11 @@ var relayWords = map[string]string{
 	RelaySpaceFull:       "your space is at its connection limit",
 	RelayWorkspaceFull:   "this machine is at its connection limit",
 	RelayTooManyAttempts: "trying again soon",
+	RelayMachineBusy:     "it is busy with other connections right now",
 	RelayNoReason:        "can't connect through the relay right now",
 }
 
-// RelayWords say for people why the relay refused, or "" when it didn't. A
+// RelayWords say for people why a relay brought no connection, or "" when it didn't. A
 // reason a newer broker knows reads like none.
 func RelayWords(refusal string) string {
 	if refusal == "" {

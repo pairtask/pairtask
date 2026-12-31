@@ -10,7 +10,8 @@ func TestRelayWords(t *testing.T) {
 	for refusal, want := range map[string]string{
 		"": "", RelayFull: "the relay is full", RelaySpaceFull: "your space is at its connection limit",
 		RelayWorkspaceFull: "this machine is at its connection limit", RelayTooManyAttempts: "trying again soon",
-		RelayNoReason: "can't connect through the relay right now", "from_the_future": "can't connect through the relay right now",
+		RelayMachineBusy: "it is busy with other connections right now",
+		RelayNoReason:    "can't connect through the relay right now", "from_the_future": "can't connect through the relay right now",
 	} {
 		if got := RelayWords(refusal); got != want {
 			t.Errorf("%q reads %q, want %q", refusal, got, want)

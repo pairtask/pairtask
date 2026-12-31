@@ -17,6 +17,8 @@ var refusedByRelay = map[string]relayWords{
 		"It has as many connections open as it can. Messages to %s go out once one closes."},
 	protocol.RelayTooManyAttempts: {"Trying again soon",
 		"This Mac tried to connect too often in a short time. It goes on by itself."},
+	protocol.RelayMachineBusy: {"Busy with other connections",
+		"%s has no free place for another connection right now. Messages wait and go out by themselves."},
 	protocol.RelayNoReason: {"Can't connect through the relay right now",
 		"Messages wait and go out by themselves."},
 }

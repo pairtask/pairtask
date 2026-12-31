@@ -19,6 +19,7 @@ func TestAFullRelayIsNoUnreachableMachine(t *testing.T) {
 		protocol.RelayFull:            {"The relay is full", "It has no free place right now, so this Mac can't reach studio. Messages wait and go out once a place is free."},
 		protocol.RelaySpaceFull:       {"Your space is at its connection limit", "All of its places on the relay are in use. Messages wait and go out once one is free."},
 		protocol.RelayWorkspaceFull:   {"This Mac is at its connection limit", "It has as many connections open as it can. Messages to studio go out once one closes."},
+		protocol.RelayMachineBusy:     {"Busy with other connections", "studio has no free place for another connection right now. Messages wait and go out by themselves."},
 		protocol.RelayTooManyAttempts: {"Trying again soon", "This Mac tried to connect too often in a short time. It goes on by itself."},
 		protocol.RelayNoReason:        {"Can't connect through the relay right now", "Messages wait and go out by themselves."},
 		"from_the_future":             {"Can't connect through the relay right now", "Messages wait and go out by themselves."},
