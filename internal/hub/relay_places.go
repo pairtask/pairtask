@@ -22,12 +22,16 @@ const (
 	// placeProbe lets one call through although no place is known to be
 	// free, when none has become free for so long.
 	placeProbe = 30 * time.Second
-	// A relay takes 60 attempts of a workspace in a minute, refused ones
-	// too. From relayAttemptsScarce on only calls with a message go, and
-	// from relayAttemptsSpent on none: the rest is for calls that come in.
-	relayAttemptsScarce = 40
-	relayAttemptsSpent  = 54
-	relayAttemptsMax    = 60
+	// A relay takes 60 attempts of a workspace in a minute, refused ones too;
+	// calls get relayAttemptsMax of them. From relayAttemptsScarce on, calls without a message
+	// wait for the next minute. One with a message may need two: a knock and
+	// the call it asks for.
+	relayAttemptsMax    = 60 - relayAttemptsListen
+	relayAttemptsScarce = 30
+	attemptsPerMessage  = 2
+	// relayAttemptsListen stay free to open a lost listen slot again: without
+	// it nobody can call this side.
+	relayAttemptsListen = 2
 	// shortAccept is how long a call waits for its answer while others are
 	// in line: machines that don't answer would hold up all the rest. Within
 	// fullAcceptAfter the contact's next call waits as long as any.
@@ -43,8 +47,9 @@ var errGaveWay = errors.New("no answer yet, and others are waiting")
 // listen slots, calls and accepted calls, from the attempt to the close.
 // Safe from any goroutine.
 type relayPlaces struct {
-	freed func()       // a place became free; called without the lock
-	line  atomic.Int32 // asked sessions the worker left in line
+	freed  func()       // a place became free; called without the lock
+	line   atomic.Int32 // asked sessions the worker left in line
+	unsent atomic.Int32 // contacts in line that wait for a message, while places or attempts are scarce
 
 	mu      sync.Mutex
 	relays  map[string]*relayUse
@@ -131,15 +136,18 @@ func (p *relayPlaces) ended(contact string) {
 }
 
 // admits: a call from contact finds a place. Declining one that doesn't
-// costs no attempt, while the relay's refusal does.
+// costs no attempt, while the relay's refusal does. A call nobody asked for
+// leaves enough attempts for the messages in line: it mostly brings a
+// receipt, and its caller tries again soon.
 func (p *relayPlaces) admits(relay, contact string, now time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	u := p.at(relay)
-	if u.tries.at(now).n >= relayAttemptsMax {
-		return false
+	if u.holds[contact] != nil {
+		return u.tries.at(now).n < relayAttemptsMax
 	}
-	return u.holds[contact] != nil || u.open < relayPlaceLimit
+	kept := attemptsPerMessage * int(p.unsent.Load())
+	return u.open < relayPlaceLimit && u.spoken(now)+kept < relayAttemptsMax
 }
 
 // tried counts an attempt. A place that is only held is none.
@@ -196,12 +204,16 @@ func (p *relayPlaces) room(relay string, message bool, now time.Time) bool {
 	return true
 }
 
+// spoken is how many attempts of this minute are made or promised.
+func (u *relayUse) spoken(now time.Time) int {
+	return u.tries.at(now).n + len(u.holds) + len(u.granted)
+}
+
 func (u *relayUse) triesLeft(message bool, now time.Time) bool {
-	limit := relayAttemptsScarce
 	if message {
-		limit = relayAttemptsSpent
+		return u.spoken(now)+attemptsPerMessage <= relayAttemptsMax
 	}
-	return u.tries.at(now).n < limit
+	return u.spoken(now) < relayAttemptsScarce
 }
 
 // wakeNextMinute has the line looked at again once the attempts count anew;

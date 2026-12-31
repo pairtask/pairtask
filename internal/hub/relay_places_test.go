@@ -157,9 +157,13 @@ func TestTheLastAttemptsOfAMinuteAreForMessages(t *testing.T) {
 	if p.goes(testRelay, false, now) || !p.goes(testRelay, true, now) {
 		t.Error("a call without a message goes, or one with a message doesn't")
 	}
-	call(relayAttemptsSpent - relayAttemptsScarce)
+	call(relayAttemptsMax - relayAttemptsScarce - attemptsPerMessage)
+	if !p.goes(testRelay, true, now) {
+		t.Error("the last two attempts are a knock and its call")
+	}
+	call(1)
 	if p.goes(testRelay, true, now) {
-		t.Error("nothing is left for calls that come in")
+		t.Error("a knock goes with no attempt left for its call")
 	}
 	if !p.goes(testRelay, false, now.Add(time.Minute+time.Second)) {
 		t.Error("the next minute counts the last one's attempts")
@@ -237,7 +241,7 @@ func TestTheWorkerSaysHowManyStayInLine(t *testing.T) {
 	r := newPoolRun()
 	defer func() { close(r.end); r.pool.wg.Wait() }()
 	var left []int
-	r.pool.left = func(n int) { left = append(left, n) }
+	r.pool.left = func(asked, _ int) { left = append(left, asked) }
 	for _, key := range []string{"a", "b", "c", "d", "e", "f"} {
 		r.pool.ask(r.job(key))
 	}
@@ -313,4 +317,39 @@ func TestACallWithAMessagePassesOneWithout(t *testing.T) {
 	pass := f.h.newCallPass(f.ctx)
 	messageSyncEqual(t, pass.mayThrough(testRelay, "poll", false, now), false)
 	messageSyncEqual(t, pass.mayThrough(testRelay, "message", true, now), true)
+}
+
+// Receipts called in by machines that have the post must not use up the
+// attempts for those that still wait for it.
+func TestCallsNobodyAskedForLeaveAttemptsForMessages(t *testing.T) {
+	p, now := &relayPlaces{}, time.Now()
+	for range relayAttemptsMax - 5 {
+		p.take(testRelay, "")()
+	}
+	messageSyncEqual(t, p.admits(testRelay, "receipt", now), true)
+	p.unsent.Store(2)
+	messageSyncEqual(t, p.admits(testRelay, "receipt", now), true)
+	settle := p.hold(testRelay, "asked")
+	messageSyncEqual(t, p.admits(testRelay, "receipt", now), false)
+	messageSyncEqual(t, p.admits(testRelay, "asked", now), true)
+	settle(false)
+	p.unsent.Store(0)
+	messageSyncEqual(t, p.admits(testRelay, "receipt", now), true)
+}
+
+func TestTheWorkerSaysHowManyWaitForAMessage(t *testing.T) {
+	r := newPoolRun()
+	defer func() { close(r.end); r.pool.wg.Wait() }()
+	r.pool.rank = func(j syncJob) int { return map[string]int{"b": rankRoom, "e": rankDirect, "f": rankRoom}[j.key] }
+	r.pool.pass = func() func(syncJob) bool { return func(j syncJob) bool { return j.key != "f" } }
+	var left []int
+	r.pool.left = func(_, ranked int) { left = append(left, ranked) }
+	for _, key := range []string{"a", "b", "e", "f"} {
+		r.pool.ask(r.job(key))
+	}
+	r.pool.fill()
+	r.take(t, 3)
+	if want := []int{2, 1, 1, 1}; !slices.Equal(left, want) {
+		t.Errorf("said %v, want %v", left, want)
+	}
 }

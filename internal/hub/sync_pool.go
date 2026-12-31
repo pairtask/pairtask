@@ -26,9 +26,11 @@ type syncPool struct {
 	// rank tells which of those that may start go before the others, up to
 	// rankDirect; nil for no difference.
 	rank func(syncJob) int
-	// left hears how many asked sessions stay in line, before one starts; nil
-	// for nobody.
-	left func(asked int)
+	// left hears how many asked sessions stay in line, before one starts, and
+	// how many sessions of any rank above rankNone; nil for nobody.
+	left func(asked, ranked int)
+	// ranked is that number after the last walk.
+	ranked int
 
 	mu      sync.Mutex
 	running map[string]bool
@@ -87,7 +89,7 @@ func (p *syncPool) fill() {
 		p.collect()
 		j, ok := p.next()
 		if p.left != nil {
-			p.left(len(p.asked))
+			p.left(len(p.asked), p.ranked)
 		}
 		if !ok {
 			<-p.slots
@@ -113,8 +115,12 @@ func (p *syncPool) next() (syncJob, bool) {
 	if p.pass != nil {
 		may = p.pass()
 	}
-	for _, j := range p.inOrder() {
+	line, ranks := p.inOrder()
+	p.ranked = len(ranks)
+	for _, j := range line {
 		if may(j) {
+			delete(ranks, j.key)
+			p.ranked = len(ranks)
 			p.asked = slices.DeleteFunc(p.asked, j.same)
 			p.due = slices.DeleteFunc(p.due, j.same)
 			return j, true
@@ -124,18 +130,19 @@ func (p *syncPool) next() (syncJob, bool) {
 }
 
 // inOrder is everything in line, asked sessions before the rest, and those
-// of a higher rank before both.
-func (p *syncPool) inOrder() []syncJob {
-	line := slices.Concat(p.asked, p.due)
+// of a higher rank before both; ranks holds those above rankNone, by key.
+func (p *syncPool) inOrder() (line []syncJob, ranks map[string]int) {
+	line, ranks = slices.Concat(p.asked, p.due), map[string]int{}
 	if p.rank == nil {
-		return line
+		return line, ranks
 	}
-	ranks := map[string]int{}
 	for _, j := range line {
-		ranks[j.key] = p.rank(j)
+		if rank := p.rank(j); rank > rankNone {
+			ranks[j.key] = rank
+		}
 	}
 	slices.SortStableFunc(line, func(a, b syncJob) int { return ranks[b.key] - ranks[a.key] })
-	return line
+	return line, ranks
 }
 
 func (p *syncPool) start(j syncJob) {

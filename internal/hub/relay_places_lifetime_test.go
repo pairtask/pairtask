@@ -87,7 +87,7 @@ func TestRacingClosesFreeOnePlace(t *testing.T) {
 func TestAttemptWindowWakesWaitingWorkerOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := &relayPlaces{}
-		for range relayAttemptsSpent {
+		for range relayAttemptsMax {
 			p.take(testRelay, "")()
 		}
 		var wakes atomic.Int32
