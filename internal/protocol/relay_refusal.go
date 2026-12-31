@@ -7,7 +7,7 @@ const (
 	RelayWorkspaceFull   = "workspace_full"
 	RelayTooManyAttempts = "too_many_attempts"
 	// RelayMachineBusy: the relay passed the connection on, and the other
-	// machine opens as many at once as it takes. It is there.
+	// machine is setting up as many at once as it takes. It is there.
 	RelayMachineBusy = "machine_busy"
 	// RelayNoReason: it refused for want of room without saying which, as
 	// older relays do.
@@ -19,7 +19,7 @@ var relayWords = map[string]string{
 	RelaySpaceFull:       "your space is at its connection limit",
 	RelayWorkspaceFull:   "this machine is at its connection limit",
 	RelayTooManyAttempts: "trying again soon",
-	RelayMachineBusy:     "it is busy with other connections right now",
+	RelayMachineBusy:     "it is getting too many connections at once",
 	RelayNoReason:        "can't connect through the relay right now",
 }
 
