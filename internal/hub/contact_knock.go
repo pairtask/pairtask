@@ -100,14 +100,19 @@ func (d door) knock(ctx context.Context) {
 		return // since it was asked, another knock or a link may have taken it along
 	}
 	d.countKnock()
-	c, routes, err := d.h.noticeRoute(dialCtx, d.contact)
-	if err != nil || len(routes) == 0 {
-		return
-	}
-	err = d.h.controlDial(dialCtx, c, routes, 0)
-	if dialCtx.Err() == nil && clearsSoon(relayRefusal(err)) {
+	if c, refusal := d.dialKnock(dialCtx); dialCtx.Err() == nil && clearsSoon(refusal) {
 		d.retryCapacity(ctx, c, true)
 	}
+}
+
+// dialKnock opens the session that is the knock, and says why a relay
+// refused it, "" when none did.
+func (d door) dialKnock(ctx context.Context) (c peer.Contact, refusal string) {
+	c, routes, err := d.h.noticeRoute(ctx, d.contact)
+	if err != nil || len(routes) == 0 {
+		return c, ""
+	}
+	return c, relayRefusal(d.h.controlDial(ctx, c, routes, 0))
 }
 
 // mayKnock: this side may reach the contact, isn't the one that dials it,

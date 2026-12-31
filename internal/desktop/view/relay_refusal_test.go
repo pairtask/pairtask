@@ -1,6 +1,7 @@
 package view
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -55,8 +56,12 @@ func TestAMachineWithTooManyConnectionsAtOnce(t *testing.T) {
 		t.Errorf("state %q", got.Text)
 	}
 	card := linkCardFor(&c, "studio", Book{})
-	if card.card.Title != "studio is getting too many connections at once" ||
-		card.card.Text != "It can't take another one at the moment. Your messages wait here and go out by themselves." || len(card.actions) != 0 {
-		t.Errorf("card %+v", card)
+	want := LinkCard{Tone: "warn", Title: "studio is getting too many connections at once",
+		Text: "It can't take another one at the moment. Your messages wait here and go out by themselves."}
+	if got := card.card; !reflect.DeepEqual(got, want) {
+		t.Errorf("card %+v", got)
+	}
+	if len(card.actions) != 0 {
+		t.Errorf("%d buttons; nobody has to act", len(card.actions))
 	}
 }

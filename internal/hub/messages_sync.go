@@ -158,13 +158,7 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	h.RoundOver(contact, result)
 	if err != nil {
 		h.logSession("message sync failed", contact, err)
-		failure := failedWith(token, err)
-		if !h.recordDial(contact, failure) || h.retryLive(ctx, contact) {
-			return
-		}
-		if requested && clearsSoon(failure.relay) {
-			h.door(contact).retryCapacity(ctx, c, false)
-		}
+		h.syncFailed(ctx, c, failedWith(token, err), requested)
 		return
 	}
 	if !h.recordDial(contact, syncOutcome{token: token, active: h.messagesWaiting(ctx, contact)}) {
@@ -174,6 +168,17 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	if live != nil {
 		live.link.token = token
 		h.goLive(ctx, live)
+	}
+}
+
+// syncFailed records a failed session with c. A link that dropped is
+// redialed soon; so is a requested round that one machine's limit held up.
+func (h *Hub) syncFailed(ctx context.Context, c peer.Contact, failure syncOutcome, requested bool) {
+	if !h.recordDial(c.IdentityKey, failure) || h.retryLive(ctx, c.IdentityKey) {
+		return
+	}
+	if requested && clearsSoon(failure.relay) {
+		h.door(c.IdentityKey).retryCapacity(ctx, c, false)
 	}
 }
 
