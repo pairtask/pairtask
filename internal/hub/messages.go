@@ -93,21 +93,15 @@ type messageWiring struct {
 	// owedNotice are the contacts a notice found busy: it goes out when their
 	// session ends.
 	owedNotice map[string]bool
-	// owedRound are the contacts that get a round, or a knock, when the
-	// session that claims them ends; knocks is how knocking at them goes, and
-	// empties the control sessions with them that carried nothing (#797).
-	owedRound map[string]bool
-	knocks    map[string]knockTry
-	knocking  map[string]*knockCall
-	empties   map[string]emptyCalls
-	calls     map[string]*controlCall // the control sessions this side is dialing
-	handed    map[string]bool         // contacts whose next inbound one takes a dropped call's place
-	unreached map[string]int64        // the notice last logged as without a route, by contact
-	lookups   map[string]*routeLookup // looking up a contact's route for its notice
-	notices   chan struct{}
-	holds     string   // the holds last announced, as holdsMark writes them (#511)
-	claimed   []string // room messages guests claimed, not announced yet
-	rooms     bool     // a round changed this side's rooms; the Run goroutine announces it (#663)
+	doors      map[string]*doorState   // rounds and knocks per contact (#797)
+	calls      map[string]*controlCall // the control sessions this side is dialing
+	handed     map[string]bool         // contacts whose next inbound one takes a dropped call's place
+	unreached  map[string]int64        // the notice last logged as without a route, by contact
+	lookups    map[string]*routeLookup // looking up a contact's route for its notice
+	notices    chan struct{}
+	holds      string   // the holds last announced, as holdsMark writes them (#511)
+	claimed    []string // room messages guests claimed, not announced yet
+	rooms      bool     // a round changed this side's rooms; the Run goroutine announces it (#663)
 }
 
 // init readies the wiring with the hub's announcement signal; New calls it.
@@ -123,8 +117,7 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 		w.requests.wake, w.pending = make(chan struct{}, 1), map[string]bool{}
 		w.lastControl, w.notices, w.owedNotice = map[string]time.Time{}, make(chan struct{}, 1), map[string]bool{}
 		w.calls, w.handed = map[string]*controlCall{}, map[string]bool{}
-		w.owedRound, w.knocks, w.empties = map[string]bool{}, map[string]knockTry{}, map[string]emptyCalls{}
-		w.knocking = map[string]*knockCall{}
+		w.doors = map[string]*doorState{}
 		w.unreached, w.lookups = map[string]int64{}, map[string]*routeLookup{}
 	}
 }
@@ -211,8 +204,7 @@ func (h *Hub) claimContact(contact string) (end func(moved bool), ok bool) {
 		delete(w.busy, contact)
 		owed := w.owedNotice[contact]
 		delete(w.owedNotice, contact)
-		round := w.owedRound[contact]
-		delete(w.owedRound, contact)
+		round := w.roundOwed(contact)
 		if moved {
 			w.traffic[contact] = h.pair.cfg.Clock()
 		}

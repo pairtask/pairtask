@@ -140,10 +140,10 @@ func (h *Hub) collectMessages(ctx context.Context, last time.Time) time.Time {
 func (h *Hub) syncContact(ctx context.Context, contact string) {
 	c, token, ok := h.dialedContact(ctx, contact)
 	if !ok {
-		h.knock(ctx, contact)
+		h.door(contact).knock(ctx)
 		return
 	}
-	end, free := h.beginRound(contact)
+	end, free := h.door(contact).beginRound()
 	if !free {
 		return // a session with this contact is running already; the round follows it
 	}

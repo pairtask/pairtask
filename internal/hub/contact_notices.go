@@ -105,18 +105,28 @@ func (h *Hub) firstUnreached(n store.NoticeDue) bool {
 	return true
 }
 
-// claimForNotice claims n's contact. One that is busy is owed the notice,
-// which is tried again when the session that runs has ended (#799).
+// claimForNotice claims n's contact, from a knock too: that began before the
+// change the notice tells of, and doesn't carry it (#797).
 func (h *Hub) claimForNotice(n store.NoticeDue) (end func(moved bool), ok bool) {
+	end, ok = h.claimOrOweNotice(n.Contact)
+	if ok || !h.door(n.Contact).knockOver() {
+		return end, ok
+	}
+	return h.claimOrOweNotice(n.Contact)
+}
+
+// claimOrOweNotice claims contact. One that is busy is owed its notice,
+// which is tried again when the session that runs has ended (#799).
+func (h *Hub) claimOrOweNotice(contact string) (end func(moved bool), ok bool) {
 	w := &h.msgs
 	w.init()
 	w.mu.Lock()
-	w.owedNotice[n.Contact] = true // before looking, so no end falls in between
+	w.owedNotice[contact] = true // before looking, so no end falls in between
 	w.mu.Unlock()
-	end, ok = h.claimContact(n.Contact)
+	end, ok = h.claimContact(contact)
 	if ok {
 		w.mu.Lock()
-		delete(w.owedNotice, n.Contact)
+		delete(w.owedNotice, contact)
 		w.mu.Unlock()
 	}
 	return end, ok
@@ -240,8 +250,9 @@ func (h *Hub) controlDial(ctx context.Context, c peer.Contact, routes []string, 
 	if err != nil {
 		h.logSession("control session failed", c.IdentityKey, err)
 	}
-	if run.empty() && (err == nil || ctx.Err() != nil) {
-		h.returnControl(c.IdentityKey) // nothing to say, or dropped for a round
+	tried := scheduled != 0 && err != nil // a notice, in vain
+	if run.empty() && !tried {
+		h.door(c.IdentityKey).returnControl()
 	}
 	h.controlEnded(ctx, run, scheduled)
 }
@@ -414,13 +425,19 @@ func (h *Hub) admitControl(ctx context.Context, contact string) (messaging.Contr
 // side's notice went out. One that ended well and carried nothing is a
 // knock: it asks for a round, which starts when it has released the contact.
 func (h *Hub) controlDone(ctx context.Context, s messaging.ControlStore, r messaging.ControlResult, err error) {
-	if ns, ok := s.(*noticeStore); ok {
-		run := ns.run(r)
-		h.controlEnded(ctx, run, 0)
-		if err == nil && run.empty() {
-			h.returnControl(run.contact)
-			h.msgs.oweRound(run.contact, true)
-		}
+	ns, ok := s.(*noticeStore)
+	if !ok {
+		return
+	}
+	run := ns.run(r)
+	h.controlEnded(ctx, run, 0)
+	if !run.empty() {
+		return
+	}
+	d := h.door(run.contact)
+	d.returnControl()
+	if err == nil {
+		d.oweRound(true)
 	}
 }
 

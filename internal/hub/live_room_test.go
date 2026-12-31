@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
+	"github.com/pairtask/pairtask/internal/store"
 )
 
 var talked = messaging.Result{Received: 1}
@@ -84,13 +85,13 @@ func TestARoundDropsTheKnockItAnswers(t *testing.T) {
 // knockUntilDropped holds contact as a knock does whose session gets no
 // answer.
 func (h *Hub) knockUntilDropped(t *testing.T, contact string) {
-	call, ctx := h.startKnockForTest(contact)
-	end, free := h.claimOrOwe(contact)
+	call, ctx := h.door(contact).startKnock(context.Background())
+	end, free := h.door(contact).claimOrOwe()
 	messageSyncEqual(t, free, true)
 	go func() {
 		<-ctx.Done()
 		end(false)
-		h.endKnock(contact, call)
+		h.door(contact).endKnock(call)
 	}()
 }
 
@@ -105,9 +106,16 @@ func TestALinksRoundDropsAKnockToo(t *testing.T) {
 	messageSyncEqual(t, ok, true)
 }
 
-func (h *Hub) startKnockForTest(contact string) (*knockCall, context.Context) {
-	h.msgs.init()
-	return h.startKnock(context.Background(), contact)
+// An unpair doesn't wait for a knock that began before it.
+func TestANoticeTakesOverFromAKnock(t *testing.T) {
+	h := newAddressFixture(t).h
+	const contact = "sha256:contact"
+	h.knockUntilDropped(t, contact)
+	end, ok := h.claimForNotice(store.NoticeDue{Contact: contact, Gen: 1})
+	messageSyncEqual(t, ok, true)
+	_, ok = h.claimForNotice(store.NoticeDue{Contact: contact, Gen: 1}) // no knock runs: it waits
+	messageSyncEqual(t, ok, false)
+	end(false)
 }
 
 // While a replaced link still closes, more than all places are taken: closing
@@ -131,14 +139,14 @@ func TestNoLinkGivesWayWhileAReplacedOneStillCloses(t *testing.T) {
 func TestOnlyOneKnockAtAContactAtATime(t *testing.T) {
 	h := newAddressFixture(t).h
 	const contact = "sha256:contact"
-	first, ctx := h.startKnockForTest(contact)
-	second, _ := h.startKnock(ctx, contact)
+	first, ctx := h.door(contact).startKnock(context.Background())
+	second, _ := h.door(contact).startKnock(ctx)
 	messageSyncEqual(t, second == nil, true)
-	messageSyncEqual(t, h.msgs.knocking[contact], first)
-	h.endKnock(contact, first)
-	next, _ := h.startKnock(context.Background(), contact)
+	messageSyncEqual(t, h.msgs.doors[contact].running, first)
+	h.door(contact).endKnock(first)
+	next, _ := h.door(contact).startKnock(context.Background())
 	messageSyncEqual(t, next != nil, true)
-	h.endKnock(contact, next)
+	h.door(contact).endKnock(next)
 }
 
 // Empty control sessions give their place back, so a notice after a knock
@@ -151,9 +159,9 @@ func TestKnocksLeaveTheNoticesPlaceUpToABound(t *testing.T) {
 	const contact = "sha256:contact"
 	for range 2 {
 		for n := range emptiesPerMinute {
-			messageSyncEqual(t, h.knockDue(contact), n < knocksPerMinute)
+			messageSyncEqual(t, h.door(contact).knockDue(), n < knocksPerMinute)
 			messageSyncEqual(t, h.takeControl(contact), true)
-			h.returnControl(contact)
+			h.door(contact).returnControl()
 		}
 		messageSyncEqual(t, h.takeControl(contact), true) // a notice still has its place
 		messageSyncEqual(t, h.takeControl(contact), false)
@@ -161,7 +169,7 @@ func TestKnocksLeaveTheNoticesPlaceUpToABound(t *testing.T) {
 	}
 	for range emptiesPerMinute + 1 {
 		messageSyncEqual(t, h.takeControl(contact), true)
-		h.returnControl(contact)
+		h.door(contact).returnControl()
 	}
 	messageSyncEqual(t, h.takeControl(contact), false)
 }

@@ -44,21 +44,21 @@ func (h *Hub) madeRoom(l *liveLink) bool {
 // claimRoom is claimLive for a contact this side talks with: with all
 // places taken, a quiet link gives way.
 func (h *Hub) claimRoom(contact string, serving bool) (*liveLink, bool) {
-	return h.awake(h.registerRoom(contact, serving))
+	return h.awake(h.registerRoom(linkWish{contact, serving}))
 }
 
 // registerRoom closes the quiet link and takes its place in one step.
-func (h *Hub) registerRoom(contact string, serving bool) (*liveLink, bool) {
+func (h *Hub) registerRoom(want linkWish) *liveLink {
 	w := &h.live
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if l := h.mayGiveWay(contact); l != nil {
+	if l := h.mayGiveWay(want.contact); l != nil {
 		l.gaveWay = true
 		w.open--
 		delete(w.links, l.contact)
 		l.halt()
 	}
-	return h.register(contact, serving)
+	return h.register(want)
 }
 
 // mayGiveWay is the link that would make room for contact's, nil if none
@@ -67,17 +67,23 @@ func (h *Hub) registerRoom(contact string, serving bool) (*liveLink, bool) {
 // liveWiring.mu.
 func (h *Hub) mayGiveWay(contact string) *liveLink {
 	w := &h.live
-	if w.open != liveLinks || w.links[contact] != nil || h.paused.Load() {
+	if h.paused.Load() {
+		return nil
+	}
+	if w.open != liveLinks || w.links[contact] != nil {
 		return nil
 	}
 	return w.quietest(h.contactNow().Add(-linkQuiet))
 }
 
+// idle: no round runs on l, and no offer counts on its place.
+func (l *liveLink) idle() bool { return !l.inRound && !l.held }
+
 // quietest is the link that last talked the longest ago, and before since.
 func (w *liveWiring) quietest(since time.Time) *liveLink {
 	var found *liveLink
 	for _, l := range w.links {
-		if !l.inRound && !l.held && l.talked.Before(since) {
+		if l.idle() && l.talked.Before(since) {
 			found, since = l, l.talked
 		}
 	}
