@@ -97,7 +97,6 @@ func (f *routeFixture) restoreSpaceGrant(t *testing.T) {
 	messageSyncEqual(t, found, true)
 	next := previous.SpaceMap
 	next.Version++
-	next.IssuedAt, next.ExpiresAt = time.Now().UnixMilli(), time.Now().Add(time.Hour).UnixMilli()
 	current := pairbook.SignSpaceMap(hubSpaceKey("retire owner"), next)
 	messageWorkerOK(t, f.remote.KeepSpaceMap(f.ctx, hubSpaceID, current))
 	if !f.remote.grants(hubSpaceID, f.remoteKey, f.localKey) {
