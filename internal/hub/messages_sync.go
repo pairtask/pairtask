@@ -143,6 +143,7 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 		h.door(contact).knock(ctx)
 		return
 	}
+	requested := h.asked.has(contact)
 	end, free := h.door(contact).beginRound()
 	if !free {
 		return // a session with this contact is running already; the round follows it
@@ -157,8 +158,12 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	h.RoundOver(contact, result)
 	if err != nil {
 		h.logSession("message sync failed", contact, err)
-		if h.recordDial(contact, failedWith(token, err)) {
-			h.retryLive(ctx, contact)
+		failure := failedWith(token, err)
+		if !h.recordDial(contact, failure) || h.retryLive(ctx, contact) {
+			return
+		}
+		if requested && clearsSoon(failure.relay) {
+			h.door(contact).retryCapacity(ctx, c, false)
 		}
 		return
 	}
@@ -173,8 +178,8 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 }
 
 // retryLive redials soon a contact whose link dropped and whose redial
-// failed, rather than waiting for the poll's backoff.
-func (h *Hub) retryLive(ctx context.Context, contact string) {
+// failed. It reports whether the link's redial policy applies.
+func (h *Hub) retryLive(ctx context.Context, contact string) bool {
 	w := &h.live
 	w.mu.Lock()
 	w.ready()
@@ -183,6 +188,7 @@ func (h *Hub) retryLive(ctx context.Context, contact string) {
 	if linked && ctx.Err() == nil {
 		h.scheduleRedial(contact)
 	}
+	return linked
 }
 
 // dialedContact is the contact when it is confirmed and this side dials

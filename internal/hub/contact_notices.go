@@ -237,15 +237,16 @@ func (w *messageWiring) lookNow(contact string, l *routeLookup) {
 // controlDial runs one dialled control session with c at the first of
 // routes that answers, within the contact's bound, and records the attempt
 // once: on the notice that went out, else on scheduled, the notice it was
-// for (0: none). The caller holds the contact's claim.
-func (h *Hub) controlDial(ctx context.Context, c peer.Contact, routes []string, scheduled int64) {
+// for (0: none). The caller holds the contact's claim. A knock uses
+// the returned error to distinguish a temporary relay refusal.
+func (h *Hub) controlDial(ctx context.Context, c peer.Contact, routes []string, scheduled int64) error {
 	if !h.takeControl(c.IdentityKey) {
-		return
+		return nil
 	}
 	call, callCtx := h.startCall(ctx, c.IdentityKey)
 	run, err := h.dialControl(callCtx, c, routes)
 	if h.endCall(c.IdentityKey, call) && run.empty() {
-		return // the contact's own session takes its place, and carries this side's notice too
+		return nil // the contact's own session takes its place, and carries this side's notice too
 	}
 	if err != nil {
 		h.logSession("control session failed", c.IdentityKey, err)
@@ -255,6 +256,7 @@ func (h *Hub) controlDial(ctx context.Context, c peer.Contact, routes []string, 
 		h.door(c.IdentityKey).returnControl()
 	}
 	h.controlEnded(ctx, run, scheduled)
+	return err
 }
 
 // controlCall is a control session this side is dialing.

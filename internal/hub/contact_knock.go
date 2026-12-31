@@ -31,7 +31,9 @@ type doorState struct {
 	failures int        // knocks since the last round
 	next     time.Time  // no knock before
 	running  *knockCall // the knock under way
-	empties  emptyCalls
+	empties  minuteCount
+	// Retry allowance after a relay refusal (#816).
+	capacity capacityRetries
 }
 
 // knockCall is a knock under way.
@@ -40,17 +42,16 @@ type knockCall struct {
 	over   chan struct{} // closed once it has released the contact
 }
 
-// emptyCalls counts a contact's control sessions that carried nothing, in
-// the minute that began with the first.
-type emptyCalls struct {
+// minuteCount counts events in the minute that began with the first.
+type minuteCount struct {
 	since time.Time
 	n     int
 }
 
 // at is the count as of now: a minute that is over counts no more.
-func (e emptyCalls) at(now time.Time) emptyCalls {
+func (e minuteCount) at(now time.Time) minuteCount {
 	if now.Sub(e.since) >= messageBackoffMin {
-		return emptyCalls{since: now}
+		return minuteCount{since: now}
 	}
 	return e
 }
@@ -85,7 +86,7 @@ func (d door) knock(ctx context.Context) {
 	if !d.mayKnock(ctx) {
 		return
 	}
-	call, ctx := d.startKnock(ctx)
+	call, dialCtx := d.startKnock(ctx)
 	if call == nil {
 		return // one is under way: the round it brings takes everything along
 	}
@@ -95,15 +96,18 @@ func (d door) knock(ctx context.Context) {
 		return // the session that runs may take it along; else its end asks again
 	}
 	defer end(false)
-	if !d.mayKnock(ctx) {
+	if !d.mayKnock(dialCtx) {
 		return // since it was asked, another knock or a link may have taken it along
 	}
 	d.countKnock()
-	c, routes, err := d.h.noticeRoute(ctx, d.contact)
+	c, routes, err := d.h.noticeRoute(dialCtx, d.contact)
 	if err != nil || len(routes) == 0 {
 		return
 	}
-	d.h.controlDial(ctx, c, routes, 0)
+	err = d.h.controlDial(dialCtx, c, routes, 0)
+	if dialCtx.Err() == nil && clearsSoon(relayRefusal(err)) {
+		d.retryCapacity(ctx, c, true)
+	}
 }
 
 // mayKnock: this side may reach the contact, isn't the one that dials it,
@@ -188,7 +192,7 @@ func (d door) countKnock() {
 // needs no wait.
 func (d door) roundTaken() {
 	d.h.asked.set(d.contact, false)
-	d.do(func(s *doorState) { s.failures, s.next = 0, time.Time{} })
+	d.do(func(s *doorState) { s.failures, s.next, s.capacity.pending = 0, time.Time{}, nil })
 }
 
 // answerMessages claims contact for a round it dialed, or one on a live

@@ -87,6 +87,8 @@ type messageWiring struct {
 	pending  map[string]bool // contacts whose change the Run goroutine hasn't announced yet
 	epoch    uint64          // moves on with each pairing change: dials from before read their contact again
 	changed  chan struct{}   // the hub's background announcement signal, shared with pairing
+	// capacityWindow counts retries across all contacts of this workspace (#816).
+	capacityWindow minuteCount
 	// lastControl is when each contact's last control session was admitted,
 	// either role (#276); notices asks the worker for a notice pass.
 	lastControl map[string]time.Time
