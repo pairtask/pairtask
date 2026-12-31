@@ -259,7 +259,7 @@ func (h *Hub) link(open func(context.Context) messaging.Frames, l *liveLink, fir
 			}, true
 		},
 		Confirmed: func() bool { return fenceHolds(first.Store) && !h.spaceHeldNow(contact) },
-		More:      func() bool { return h.hasOutgoing(l) },
+		More:      func() bool { return h.hasOutgoing(l, first.Version) },
 		Timing:    liveTiming(),
 	}
 	if c := first.Carried; c != nil {
@@ -293,10 +293,10 @@ func (h *Hub) dropLive(contact string) {
 }
 
 // hasOutgoing: messages or read receipts still to send over the link.
-func (h *Hub) hasOutgoing(l *liveLink) bool {
+func (h *Hub) hasOutgoing(l *liveLink, version byte) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), PairingGrace)
 	defer cancel()
-	return outbox{h.store.PeerMessages(), l.contact, h.pair.cfg.Clock()}.waiting(ctx)
+	return h.outbox(l.contact, version).waiting(ctx)
 }
 
 // outbox is what this side still has to send one contact.
@@ -304,6 +304,11 @@ type outbox struct {
 	s       *store.PeerMessages
 	contact string
 	now     time.Time
+	version byte // the link's version, zero outside a link
+}
+
+func (h *Hub) outbox(contact string, version byte) outbox {
+	return outbox{h.store.PeerMessages(), contact, h.pair.cfg.Clock(), version}
 }
 
 // waiting: messages, read receipts, file pulls, room leaves and joins,
@@ -328,7 +333,14 @@ func (o outbox) readsWaiting(ctx context.Context) bool {
 		return true
 	}
 	reads, err := o.s.PendingAgentReads(ctx, o.contact, 1)
-	return err == nil && len(reads) > 0
+	if err != nil || len(reads) == 0 {
+		return false
+	}
+	// Knocks and polls go by the last round. A live link knows for sure.
+	if o.version != 0 {
+		return o.version >= messaging.RoutingVersion
+	}
+	return o.s.CheckVersion(ctx, o.contact, messaging.RoutingVersion) == nil
 }
 
 // pullsWaiting: a file still being fetched, of which another round pulls

@@ -128,7 +128,7 @@ func (d door) mayKnock(ctx context.Context) bool {
 	if err != nil || !found {
 		return false
 	}
-	return d.h.answersOnly(c) && (outbox{d.h.store.PeerMessages(), d.contact, d.h.pair.cfg.Clock()}).waiting(ctx)
+	return d.h.answersOnly(c) && d.h.outbox(d.contact, 0).waiting(ctx)
 }
 
 // answersOnly: c is confirmed, and this side never dials it for messages.
