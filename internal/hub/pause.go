@@ -50,10 +50,7 @@ func (h *Hub) dropAllLive() {
 // resume takes relay slots again and makes every contact due now, so
 // messages that waited go out without waiting for the next tick.
 func (h *Hub) resume() {
-	select {
-	case h.relayKick <- struct{}{}:
-	default: // a pass is asked for already
-	}
+	h.kickRelays()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), PairingGrace)
 		defer cancel()

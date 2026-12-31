@@ -17,15 +17,37 @@ type syncPool struct {
 	asked, due []syncJob
 	// posted are the requests made since it was last called; nil for none.
 	posted func() []syncJob
+	// pass begins a walk along the line, and tells of each session whether
+	// it may start now, else it stays in line; nil for any.
+	pass func() (may func(syncJob) bool)
+	// finish gives back a place granted by pass, even if a poll is no
+	// longer due when its turn comes. Called from the session goroutine.
+	finish func(contact string)
+	// rank tells which of those that may start go before the others, up to
+	// rankDirect; nil for no difference.
+	rank func(syncJob) int
+	// left hears how many asked sessions stay in line, before one starts, and
+	// how many sessions of any rank above rankNone; nil for nobody.
+	left func(asked, ranked int)
+	// ranked is that number after the last walk.
+	ranked int
 
 	mu      sync.Mutex
 	running map[string]bool
 }
 
+// Ranks of a session waiting in line.
+const (
+	rankNone = iota
+	rankRoom
+	rankDirect
+)
+
 // syncJob is one session to run; key names it, so it waits only once.
 type syncJob struct {
-	key string
-	run func()
+	key     string
+	contact string // whom it is with
+	run     func()
 }
 
 func newSyncPool() *syncPool {
@@ -65,11 +87,15 @@ func (j syncJob) same(other syncJob) bool { return j.key == other.key }
 func (p *syncPool) fill() {
 	for take(p.slots) {
 		p.collect()
-		if len(p.asked)+len(p.due) == 0 {
+		j, ok := p.next()
+		if p.left != nil {
+			p.left(len(p.asked), p.ranked)
+		}
+		if !ok {
 			<-p.slots
 			return
 		}
-		p.start(p.next())
+		p.start(j)
 	}
 }
 
@@ -83,15 +109,40 @@ func (p *syncPool) collect() {
 	}
 }
 
-// next takes the session whose turn it is; one must be waiting.
-func (p *syncPool) next() syncJob {
-	line := &p.asked
-	if len(p.asked) == 0 {
-		line = &p.due
+// next takes the session whose turn it is, if one may start.
+func (p *syncPool) next() (syncJob, bool) {
+	may := func(syncJob) bool { return true }
+	if p.pass != nil {
+		may = p.pass()
 	}
-	j := (*line)[0]
-	*line = slices.Delete(*line, 0, 1)
-	return j
+	line, ranks := p.inOrder()
+	p.ranked = len(ranks)
+	for _, j := range line {
+		if may(j) {
+			delete(ranks, j.key)
+			p.ranked = len(ranks)
+			p.asked = slices.DeleteFunc(p.asked, j.same)
+			p.due = slices.DeleteFunc(p.due, j.same)
+			return j, true
+		}
+	}
+	return syncJob{}, false
+}
+
+// inOrder is everything in line, asked sessions before the rest, and those
+// of a higher rank before both; ranks holds those above rankNone, by key.
+func (p *syncPool) inOrder() (line []syncJob, ranks map[string]int) {
+	line, ranks = slices.Concat(p.asked, p.due), map[string]int{}
+	if p.rank == nil {
+		return line, ranks
+	}
+	for _, j := range line {
+		if rank := p.rank(j); rank > rankNone {
+			ranks[j.key] = rank
+		}
+	}
+	slices.SortStableFunc(line, func(a, b syncJob) int { return ranks[b.key] - ranks[a.key] })
+	return line, ranks
 }
 
 func (p *syncPool) start(j syncJob) {
@@ -105,6 +156,9 @@ func (p *syncPool) start(j syncJob) {
 		defer p.release()
 		if first {
 			defer p.ended(j)
+		}
+		if p.finish != nil {
+			defer p.finish(j.contact)
 		}
 		j.run()
 	}()
@@ -156,6 +210,11 @@ func (r *syncRequests) add(list *[]string, contact string) {
 		*list = append(*list, contact)
 	}
 	r.mu.Unlock()
+	r.poke()
+}
+
+// poke has the worker look at its line again; it never blocks.
+func (r *syncRequests) poke() {
 	select {
 	case r.wake <- struct{}{}:
 	default: // it is told already, and takes the whole list

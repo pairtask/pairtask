@@ -23,6 +23,12 @@ func relayRefusal(err error) string {
 	return ""
 }
 
+// triesSoon: err says that this call had no chance now, not that the machine
+// can't be reached, so another one follows in seconds.
+func triesSoon(err error) bool {
+	return clearsSoon(relayRefusal(err)) || errors.Is(err, errGaveWay)
+}
+
 // failedWith is the outcome of a session that ended with err.
 func failedWith(token dialToken, err error) syncOutcome {
 	return syncOutcome{token: token, failure: classifySync(err), relay: relayRefusal(err)}

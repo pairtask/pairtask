@@ -40,6 +40,13 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 	watch := recoveryWatch{lastTick: h.contactNow()}
 	pool := newSyncPool()
 	pool.posted = func() []syncJob { return h.askedJobs(ctx) }
+	pool.left = func(asked, ranked int) {
+		h.places.line.Store(int32(asked))
+		h.places.unsent.Store(int32(ranked))
+	}
+	pool.rank = func(j syncJob) int { return h.callRank(ctx, j.contact) }
+	pool.pass = func() func(syncJob) bool { return h.newCallPass(ctx).may }
+	pool.finish = h.places.ended
 	defer pool.wg.Wait()
 	h.syncDue(ctx, pool, true)
 	h.noticePass(ctx, pool) // notices left from before a restart
@@ -64,7 +71,9 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 
 // syncJob is a session with contact.
 func (h *Hub) syncJob(ctx context.Context, contact string) syncJob {
-	return syncJob{key: "sync " + contact, run: func() { h.syncContact(ctx, contact) }}
+	return syncJob{key: "sync " + contact, contact: contact, run: func() {
+		h.syncContact(ctx, contact)
+	}}
 }
 
 // askedJobs are the sessions asked for since the last call.
@@ -158,7 +167,7 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	h.RoundOver(contact, result)
 	if err != nil {
 		h.logSession("message sync failed", contact, err)
-		h.syncFailed(ctx, c, failedWith(token, err), requested)
+		h.syncFailed(ctx, c, failedWith(token, err), h.wantsAnother(ctx, contact, requested) && h.door(contact).triesSoon(ctx, err))
 		return
 	}
 	if !h.recordDial(contact, syncOutcome{token: token, active: h.messagesWaiting(ctx, contact)}) {
@@ -171,14 +180,22 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	}
 }
 
+// wantsAnother: a failed session with contact was asked for, or was a poll
+// that found messages waiting from a try that failed before.
+func (h *Hub) wantsAnother(ctx context.Context, contact string, requested bool) bool {
+	return requested || h.outbox(contact, 0).messagesWaiting(ctx)
+}
+
 // syncFailed records a failed session with c. A link that dropped is
-// redialed soon; so is a requested round that one machine's limit held up.
-func (h *Hub) syncFailed(ctx context.Context, c peer.Contact, failure syncOutcome, requested bool) {
+// redialed soon; so is a round that had no chance now.
+func (h *Hub) syncFailed(ctx context.Context, c peer.Contact, failure syncOutcome, soon bool) {
 	if !h.recordDial(c.IdentityKey, failure) || h.retryLive(ctx, c.IdentityKey) {
 		return
 	}
-	if requested && clearsSoon(failure.relay) {
-		h.door(c.IdentityKey).retryCapacity(ctx, c, false)
+	if soon {
+		d := h.door(c.IdentityKey)
+		d.pollEarlier(ctx, failure)
+		d.retryCapacity(ctx, c, false)
 	}
 }
 

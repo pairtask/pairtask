@@ -100,19 +100,21 @@ func (d door) knock(ctx context.Context) {
 		return // since it was asked, another knock or a link may have taken it along
 	}
 	d.countKnock()
-	if c, refusal := d.dialKnock(dialCtx); dialCtx.Err() == nil && clearsSoon(refusal) {
+	if c, err := d.dialKnock(dialCtx); dialCtx.Err() == nil && d.triesSoon(ctx, err) {
 		d.retryCapacity(ctx, c, true)
 	}
 }
 
-// dialKnock opens the session that is the knock, and says why a relay
-// refused it, "" when none did.
-func (d door) dialKnock(ctx context.Context) (c peer.Contact, refusal string) {
+// dialKnock opens the session that is the knock.
+func (d door) dialKnock(ctx context.Context) (peer.Contact, error) {
 	c, routes, err := d.h.noticeRoute(ctx, d.contact)
 	if err != nil || len(routes) == 0 {
-		return c, ""
+		return c, err
 	}
-	return c, relayRefusal(d.h.controlDial(ctx, c, routes, 0))
+	settle := d.h.holdCallback(d.contact, routes)
+	err = d.h.controlDial(ctx, c, routes, 0)
+	settle(err == nil)
+	return c, err
 }
 
 // mayKnock: this side may reach the contact, isn't the one that dials it,
@@ -192,6 +194,10 @@ func (d door) countKnock() {
 		s.next = d.h.pair.cfg.Clock().Add(min(backoff(s.failures), MessageIdleInterval))
 	})
 }
+
+// knockAnew lets the next knock go without its wait: the last one had no
+// place, and now there is one. The stop on ten empty sessions stays.
+func (d door) knockAnew() { d.do(func(s *doorState) { s.next = time.Time{} }) }
 
 // roundTaken: a round begins, for whoever asked or knocked. The next knock
 // needs no wait.

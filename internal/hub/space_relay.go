@@ -26,7 +26,9 @@ const (
 	relayPassEvery  = 30 * time.Second
 	relayReachValid = 30 * time.Minute // a RelayReach record's validity; renewed at half
 	replacedBackoff = 10 * time.Minute // after another registration took this slot
-	maxRelayAccepts = 8                // connections one slot opens at once
+	slotSteady      = 5 * time.Second  // a slot open that long is worth opening again at once
+	slotAgainAfter  = time.Second
+	maxRelayAccepts = 8 // connections one slot opens at once
 )
 
 var errNoRelays = errors.New("this Pairbook serves no relays")
@@ -80,7 +82,16 @@ func (h *Hub) dialRelay(ctx context.Context, r relayRoute) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return space.DialRelay(ctx, rd.RelayEnd(pin, r.relay), r.target)
+	free := h.places.take(relayLeg{r.relay, r.target})
+	ctx, cancel := h.places.patience(ctx, r.target, time.Now())
+	defer cancel()
+	conn, err := space.DialRelay(ctx, rd.RelayEnd(pin, r.relay), r.target)
+	if err == nil {
+		h.places.answered(r.target)
+	} else if cause := context.Cause(ctx); errors.Is(cause, errGaveWay) {
+		err = cause
+	}
+	return placed(conn, err, free)
 }
 
 // relayDirectory is space's pin and its Pairbook, when that serves relays.
@@ -157,7 +168,7 @@ func (h *Hub) ServeRelays(ctx context.Context, serve func(context.Context, net.C
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-		case <-h.relayKick: // resumed (#492)
+		case <-h.relayKick: // resumed (#492), or a slot was lost
 		}
 	}
 }
@@ -256,15 +267,45 @@ func (s relaySlots) open(ctx context.Context, spaceID string, prev *relaySlot) (
 	if err != nil {
 		return nil, err
 	}
+	free := s.h.places.take(relayLeg{relay: relay})
 	l, err := space.ListenRelay(ctx, rd.RelayEnd(pin, relay))
 	if err != nil {
+		free()
 		return nil, err
 	}
+	opened := time.Now()
+	go func() {
+		<-l.Done()
+		free()
+		s.h.slotLost(ctx, time.Since(opened))
+	}()
 	slot := &relaySlot{relay: relay, l: l}
 	s.h.log.Info("relay slot open", "space", spaceID, "relay", slot.relay)
-	go s.accept(ctx, l)
+	go s.accept(ctx, slot)
 	s.renewReach(ctx, spaceID, slot)
 	return slot, nil
+}
+
+// slotLost asks for a new slot soon after one closed: until then nobody can
+// call this workspace. One that didn't stay open waits for the next pass,
+// so a relay that keeps closing slots isn't asked again and again.
+func (h *Hub) slotLost(ctx context.Context, lived time.Duration) {
+	if lived < slotSteady {
+		return
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(slotAgainAfter):
+		h.kickRelays()
+	}
+}
+
+// kickRelays asks ServeRelays for a pass now.
+func (h *Hub) kickRelays() {
+	select {
+	case h.relayKick <- struct{}{}:
+	default: // a pass is asked for already
+	}
 }
 
 // firstRelay is the Pairbook's first relay: why its list couldn't be read,
@@ -307,26 +348,42 @@ func (s relaySlots) reachPublished(spaceID string, slot *relaySlot, err error) {
 }
 
 // accept takes the slot's offers and opens a bounded number at a time; one
-// over the bound is declined, and the dialer tries again soon. An open
+// over the bound, or without a place at the relay, is declined, and the
+// dialer tries again soon. An open
 // connection counts no more (#797): serve has its own bounds for each step,
 // and a message link may stay for an hour.
-func (s relaySlots) accept(ctx context.Context, l *space.RelayListener) {
+func (s relaySlots) accept(ctx context.Context, slot *relaySlot) {
+	l := slot.l
 	opening := make(chan struct{}, maxRelayAccepts)
 	for offer := range l.Offers() {
-		if !take(opening) {
+		free, ok := s.admit(relayLeg{slot.relay, offer.From}, opening)
+		if !ok {
 			_ = l.Decline(ctx, offer)
 			continue
 		}
 		go func() {
 			conn, err := l.Accept(ctx, offer)
+			conn, err = placed(conn, err, free)
 			<-opening
 			if err != nil {
 				declineIfFull(ctx, l, offer, err)
+				s.h.door(offer.From).makePlace(ctx, err)
 				return
 			}
 			s.serve(ctx, conn)
 		}()
 	}
+}
+
+// admit takes a place for a call that comes in, and one in opening.
+func (s relaySlots) admit(l relayLeg, opening chan struct{}) (free func(), ok bool) {
+	if !take(opening) {
+		return nil, false
+	}
+	if free, ok = s.h.places.accept(l, time.Now()); !ok {
+		<-opening
+	}
+	return free, ok
 }
 
 // declineIfFull tells the dialer at once when this workspace's own places on
