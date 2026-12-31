@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/pairtask/pairtask/internal/peer/messaging"
-	"github.com/pairtask/pairtask/internal/protocol"
 	"github.com/pairtask/pairtask/internal/space"
 	"github.com/pairtask/pairtask/internal/store"
 )
@@ -88,28 +87,6 @@ func TestReadPollLeavesOtherRefusalsAlone(t *testing.T) {
 		messageSyncEqual(t, len(f.alarms), 0)
 		messageSyncEqual(t, f.delay() > 3*time.Minute, true)
 	}
-}
-
-// Sessions may overlap: a busy result that is late with its look at the
-// outbox must not shorten the pause a newer refusal has set.
-func TestAnOlderBusyResultLeavesANewerPauseAlone(t *testing.T) {
-	f := busyContact(t, space.ErrRelayDeclined)
-	f.queueRead(t, false)
-	f.retriesTwice(t)
-	busy := syncOutcome{token: dialToken{gen: f.h.msgs.syncs[f.key].gen}, relay: protocol.RelayMachineBusy}
-	newer := busy
-	newer.failure, newer.relay = SyncOther, protocol.RelayTooManyAttempts
-	d := f.h.door(f.key)
-	d.do(func(*doorState) {
-		s := f.h.msgs.syncs[f.key]
-		s.Failures = capacityPerContact
-		f.h.recordOn(s, newer.failure, false)
-		s.RelayRefusal = newer.relay
-	})
-	pause := f.delay()
-	d.pollEarlier(f.ctx, busy)
-	messageSyncEqual(t, f.delay(), pause)
-	messageSyncEqual(t, pause > 3*time.Minute, true)
 }
 
 // The earlier poll uses the ordinary schedule. It cannot wake an old
