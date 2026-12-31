@@ -81,7 +81,14 @@ func (h *Hub) dialRelay(ctx context.Context, r relayRoute) (net.Conn, error) {
 		return nil, err
 	}
 	free := h.places.take(r.relay)
+	ctx, cancel := h.places.patience(ctx, r.target, time.Now())
+	defer cancel()
 	conn, err := space.DialRelay(ctx, rd.RelayEnd(pin, r.relay), r.target)
+	if err == nil {
+		h.places.answered(r.target)
+	} else if cause := context.Cause(ctx); errors.Is(cause, errGaveWay) {
+		err = cause
+	}
 	return placed(conn, err, free)
 }
 

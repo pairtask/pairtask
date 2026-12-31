@@ -1,9 +1,13 @@
 package hub
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pairtask/pairtask/internal/space"
 )
 
 const testRelay = "00001111222233334444555566667777"
@@ -176,4 +180,60 @@ func TestAHeldPlaceIsNoAttempt(t *testing.T) {
 	messageSyncEqual(t, tries(), 1)
 	p.accept(testRelay, "c")()
 	messageSyncEqual(t, tries(), 2)
+}
+
+// waitsFor is how long p lets a call to contact wait at now; 0 for as long
+// as it likes.
+func waitsFor(t *testing.T, p *relayPlaces, contact string, now time.Time) time.Duration {
+	t.Helper()
+	ctx, cancel := p.patience(context.Background(), contact, now)
+	defer cancel()
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return 0
+	}
+	return time.Until(deadline).Round(time.Second)
+}
+
+func TestACallWaitsShorterWhileOthersAreInLine(t *testing.T) {
+	p, now := &relayPlaces{}, time.Now()
+	messageSyncEqual(t, waitsFor(t, p, "b", now), 0)
+	p.line.Store(1)
+	messageSyncEqual(t, waitsFor(t, p, "b", now), shortAccept)
+	messageSyncEqual(t, waitsFor(t, p, "b", now.Add(time.Minute)), 0) // a slow machine gets its time
+	messageSyncEqual(t, waitsFor(t, p, "c", now), shortAccept)
+	p.answered("b")
+	messageSyncEqual(t, waitsFor(t, p, "b", now), shortAccept)
+	messageSyncEqual(t, waitsFor(t, p, "c", now.Add(fullAcceptAfter)), shortAccept)
+}
+
+func TestACallThatGaveWayIsTriedAgainSoon(t *testing.T) {
+	for err, want := range map[error]bool{
+		errUnreachable{errGaveWay}:             true,
+		errUnreachable{space.ErrRelayDeclined}: true,
+		errUnreachable{space.ErrRelayNoAccept}: false,
+		errUnreachable{space.ErrRelayOffline}:  false,
+	} {
+		if triesSoon(err) != want {
+			t.Errorf("%v: tried again soon is %v", err, !want)
+		}
+	}
+	if o := failedWith(dialToken{}, errUnreachable{errGaveWay}); o.failure != SyncUnreachable || o.relay != "" {
+		t.Errorf("outcome %+v", o)
+	}
+}
+
+func TestTheWorkerSaysHowManyStayInLine(t *testing.T) {
+	r := newPoolRun()
+	defer func() { close(r.end); r.pool.wg.Wait() }()
+	var left []int
+	r.pool.left = func(n int) { left = append(left, n) }
+	for _, key := range []string{"a", "b", "c", "d", "e", "f"} {
+		r.pool.ask(r.job(key))
+	}
+	r.pool.fill()
+	r.take(t, messageSyncs)
+	if want := []int{5, 4, 3, 2}; !slices.Equal(left, want) {
+		t.Errorf("said %v, want %v", left, want)
+	}
 }

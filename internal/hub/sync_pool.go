@@ -23,6 +23,9 @@ type syncPool struct {
 	// first tells which of those that may start go before the others; nil for
 	// none.
 	first func(syncJob) bool
+	// left hears how many asked sessions stay in line, before one starts; nil
+	// for nobody.
+	left func(asked int)
 
 	mu      sync.Mutex
 	running map[string]bool
@@ -73,6 +76,9 @@ func (p *syncPool) fill() {
 	for take(p.slots) {
 		p.collect()
 		j, ok := p.next()
+		if p.left != nil {
+			p.left(len(p.asked))
+		}
 		if !ok {
 			<-p.slots
 			return

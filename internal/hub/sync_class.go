@@ -28,6 +28,8 @@ func SyncFields(err error) []any {
 		fields = append(fields, "relay", refusal) // one of the fixed words, never the relay's text
 	} else if errors.Is(err, space.ErrRelayNoAccept) {
 		fields = append(fields, "relay", "accept_timeout")
+	} else if errors.Is(err, errGaveWay) {
+		fields = append(fields, "relay", "gave_way") // this side's doing, not the relay's
 	}
 	var at *messaging.PhaseError
 	if errors.As(err, &at) {

@@ -2,8 +2,11 @@ package hub
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,16 +27,27 @@ const (
 	// from relayAttemptsSpent on none: the rest is for calls that come in.
 	relayAttemptsScarce = 40
 	relayAttemptsSpent  = 54
+	// shortAccept is how long a call waits for its answer while others are
+	// in line: machines that don't answer would hold up all the rest. Within
+	// fullAcceptAfter the contact's next call waits as long as any.
+	shortAccept     = 4 * time.Second
+	fullAcceptAfter = 10 * time.Minute
 )
+
+// errGaveWay is a call that ended early for the others in line. It says
+// nothing about the machine called.
+var errGaveWay = errors.New("no answer yet, and others are waiting")
 
 // relayPlaces counts this workspace's connections at each relay, by its ID:
 // listen slots, calls and accepted calls, from the attempt to the close.
 // Safe from any goroutine.
 type relayPlaces struct {
-	freed func() // a place became free; called without the lock
+	freed func()       // a place became free; called without the lock
+	line  atomic.Int32 // asked sessions the worker left in line
 
-	mu     sync.Mutex
-	relays map[string]*relayUse
+	mu      sync.Mutex
+	relays  map[string]*relayUse
+	gaveWay map[string]time.Time // when a contact's call last had the short wait
 }
 
 // relayUse is what one relay holds of this workspace.
@@ -212,6 +226,29 @@ func (p *relayPlaces) accept(relay, contact string) (free func()) {
 		held.timer.Stop()
 	}
 	return held.free
+}
+
+// patience bounds the wait for contact's answer when others are in line, by
+// shortAccept with errGaveWay as the cause.
+func (p *relayPlaces) patience(ctx context.Context, contact string, now time.Time) (context.Context, context.CancelFunc) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.line.Load() == 0 || now.Sub(p.gaveWay[contact]) < fullAcceptAfter {
+		return context.WithCancel(ctx)
+	}
+	if p.gaveWay == nil {
+		p.gaveWay = map[string]time.Time{}
+	}
+	maps.DeleteFunc(p.gaveWay, func(_ string, at time.Time) bool { return now.Sub(at) >= fullAcceptAfter })
+	p.gaveWay[contact] = now
+	return context.WithTimeoutCause(ctx, shortAccept, errGaveWay)
+}
+
+// answered: contact took the call, so its next one may be short again.
+func (p *relayPlaces) answered(contact string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.gaveWay, contact)
 }
 
 // placedConn gives its place back when it closes.

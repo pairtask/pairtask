@@ -40,6 +40,7 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 	watch := recoveryWatch{lastTick: h.contactNow()}
 	pool := newSyncPool()
 	pool.posted = func() []syncJob { return h.askedJobs(ctx) }
+	pool.left = func(asked int) { h.places.line.Store(int32(asked)) }
 	pool.first = func(j syncJob) bool { return h.callsFirst(ctx, j.contact) }
 	pool.may = func(j syncJob) bool { return h.mayCall(ctx, j.contact) }
 	defer pool.wg.Wait()
@@ -160,7 +161,7 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 	h.RoundOver(contact, result)
 	if err != nil {
 		h.logSession("message sync failed", contact, err)
-		h.syncFailed(ctx, c, failedWith(token, err), requested)
+		h.syncFailed(ctx, c, failedWith(token, err), requested && triesSoon(err))
 		return
 	}
 	if !h.recordDial(contact, syncOutcome{token: token, active: h.messagesWaiting(ctx, contact)}) {
@@ -174,12 +175,12 @@ func (h *Hub) syncContact(ctx context.Context, contact string) {
 }
 
 // syncFailed records a failed session with c. A link that dropped is
-// redialed soon; so is a requested round that one machine's limit held up.
-func (h *Hub) syncFailed(ctx context.Context, c peer.Contact, failure syncOutcome, requested bool) {
+// redialed soon; so is a round that had no chance now.
+func (h *Hub) syncFailed(ctx context.Context, c peer.Contact, failure syncOutcome, soon bool) {
 	if !h.recordDial(c.IdentityKey, failure) || h.retryLive(ctx, c.IdentityKey) {
 		return
 	}
-	if requested && clearsSoon(failure.relay) {
+	if soon {
 		h.door(c.IdentityKey).retryCapacity(ctx, c, false)
 	}
 }
