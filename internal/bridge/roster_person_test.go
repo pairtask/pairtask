@@ -16,14 +16,19 @@ import (
 
 const rosterSpace = "0123456789abcdef0123456789abcdef"
 
-func rosterBinding(k ed25519.PrivateKey, id pairbook.PersonID, at time.Time) pairbook.Binding {
+func rosterBinding(spaceID string, k ed25519.PrivateKey, id pairbook.PersonID, at time.Time) pairbook.Binding {
 	pub := k.Public().(ed25519.PublicKey)
-	proof := pairbook.SignOrgProof(k, pairbook.OrgProof{Space: rosterSpace, Workspace: pairbook.KeyID(pub), Nonce: [16]byte{4}, At: at.UnixMilli()})
+	proof := pairbook.SignOrgProof(k, pairbook.OrgProof{Space: spaceID, Workspace: pairbook.KeyID(pub), Nonce: [16]byte{4}, At: at.UnixMilli()})
 	return pairbook.Binding{Kind: pairbook.KindOrg, PersonID: id, WorkspaceKey: pub, Proof: proof.Marshal()}
 }
 
 // Both accounts have the same display name, only their signed IDs differ.
 func (f personDelivery) roster(t *testing.T, version uint64, same bool) (space.Pin, pairbook.Mark) {
+	t.Helper()
+	return f.rosterAt(t, rosterSpace, version, same)
+}
+
+func (f personDelivery) rosterAt(t *testing.T, spaceID string, version uint64, same bool) (space.Pin, pairbook.Mark) {
 	t.Helper()
 	owner := bridgeIdentityKey("roster owner")
 	pub := owner.Public().(ed25519.PublicKey)
@@ -38,8 +43,8 @@ func (f personDelivery) roster(t *testing.T, version uint64, same bool) (space.P
 	if same {
 		other = me
 	}
-	bindings := []pairbook.Binding{rosterBinding(bridgeIdentityKey("import-receiver-workspace"), me, at), rosterBinding(f.workspace, other, at)}
-	m := pairbook.SpaceMap{Format: pairbook.MapFormatOrg, Space: rosterSpace, Version: version, IssuedAt: at.UnixMilli(), ExpiresAt: at.Add(time.Hour).UnixMilli(), People: people, Bindings: bindings}
+	bindings := []pairbook.Binding{rosterBinding(spaceID, bridgeIdentityKey("import-receiver-workspace"), me, at), rosterBinding(spaceID, f.workspace, other, at)}
+	m := pairbook.SpaceMap{Format: pairbook.MapFormatOrg, Space: spaceID, Version: version, IssuedAt: at.UnixMilli(), ExpiresAt: at.Add(time.Hour).UnixMilli(), People: people, Bindings: bindings}
 	pin := space.Pin{Space: m.Space, Owner: pairbook.KeyID(pub), Base: "https://book.example", JoinedAt: at}
 	requireNoError(t, f.db.PinSpace(context.Background(), pin))
 	v, err := f.db.KeepSpaceMap(context.Background(), m.Space, pairbook.SignSpaceMap(owner, m), f.now)
@@ -289,5 +294,49 @@ func (f personDelivery) setsTasks(t *testing.T, m protocol.Message, want bool) {
 	t.Helper()
 	if got := f.verdict(t, m).OperatorDelegate; got != want {
 		t.Fatalf("%s may set tasks: %t, want %t", m.MessageID, got, want)
+	}
+}
+
+func TestPausedWithAnotherCurrentSpace(t *testing.T) {
+	const second = "9876543210abcdef0123456789abcdef"
+	f, waiting := rosterDelivery(t)
+	f.expiredRoster(t)
+	original := f.listedKey(t)
+	if !original.TasksPaused || original.PairbookSelf {
+		t.Fatalf("unexpected start: %+v", original)
+	}
+	f.now = time.Now()
+	f.rosterAt(t, second, 1, true)
+	k := f.listedKey(t)
+	both := original
+	both.PairbookSelf = true
+	if k != both || k.Permits(protocol.ContactOpMarkSelf) {
+		t.Fatalf("expected the paused switch %+v recognised by a different space: %+v", both, k)
+	}
+	f.setsTasks(t, waiting, false)
+	ctx := context.Background()
+	id, err := f.db.RecordOperatorAudit(ctx, store.OperatorAudit{Action: "mark_self", Scope: f.contact, Result: store.AuditPending})
+	requireNoError(t, err)
+	_, err = f.db.PersonKeys(ctx, protocol.Message{ContactOp: "mark_self", ContactKey: f.contact, ContactEpoch: 1, ContactText: f.key}, id)
+	if err != store.ErrPersonKeyChanged {
+		t.Fatalf("mark while recognised: %v", err)
+	}
+	if got := f.listedKey(t); got != k {
+		t.Fatalf("refusal changed the switch: %+v", got)
+	}
+	f.change(t, "deny_tasks")
+	off := protocol.PersonKey{KeyID: k.KeyID, Accepted: true, PairbookSelf: true}
+	if got := f.listedKey(t); got != off || !got.Permits(protocol.ContactOpAllowTasks) {
+		t.Fatalf("after switching off: %+v", got)
+	}
+	f.change(t, "allow_tasks")
+	f.setsTasks(t, waiting, false)
+	fresh := f.nextTask(t)
+	f.setsTasks(t, fresh, true)
+	f.rosterAt(t, second, 2, false)
+	f.setsTasks(t, fresh, false)
+	off.PairbookSelf = false
+	if got := f.listedKey(t); got != off {
+		t.Fatalf("after removal from the new list: %+v", got)
 	}
 }
