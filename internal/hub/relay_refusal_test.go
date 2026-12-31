@@ -27,6 +27,7 @@ func TestSyncNamesTheRelaysRefusal(t *testing.T) {
 		space.RelayRefusal{Reason: space.RelaySpaceFull}: protocol.RelaySpaceFull,
 		space.RelayRefusal{Reason: space.RelayIsFull}:    protocol.RelayFull,
 		space.ErrRelayFull:     protocol.RelayNoReason,
+		space.ErrRelayDeclined: protocol.RelayMachineBusy,
 		space.ErrRelayOffline:  "",
 		errors.New("no route"): "",
 	} {

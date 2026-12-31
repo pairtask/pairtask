@@ -36,6 +36,8 @@ type spaceRelayFixture struct {
 	offers     map[string]*relayOfferFixture
 	initiators []string
 	declined   int
+	noAccepts  bool // the accepting workspace's places are all taken
+	joined     []*websocket.Conn
 }
 
 func newSpaceRelayFixture(t *testing.T) *spaceRelayFixture {
@@ -145,6 +147,23 @@ func (f *spaceRelayFixture) listen(ctx context.Context, conn *websocket.Conn, ke
 	}
 }
 
+// takeNoAccepts drops every connection and has each accept refused.
+func (f *spaceRelayFixture) takeNoAccepts() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.noAccepts = true
+	for _, conn := range f.joined {
+		conn.CloseNow()
+	}
+	f.joined = nil
+}
+
+func (f *spaceRelayFixture) takeAccepts() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.noAccepts = false
+}
+
 // decline ends the dial of an offer its target turned down, as the relay does.
 func (f *spaceRelayFixture) decline(id string) {
 	f.mu.Lock()
@@ -158,8 +177,12 @@ func (f *spaceRelayFixture) decline(id string) {
 
 func (f *spaceRelayFixture) accept(ctx context.Context, conn *websocket.Conn, id string) {
 	f.mu.Lock()
-	p := f.offers[id]
+	p, refuse := f.offers[id], f.noAccepts
 	f.mu.Unlock()
+	if refuse {
+		conn.Close(websocket.StatusTryAgainLater, space.RelayWorkspaceFull) // the offer stays, as at the relay
+		return
+	}
 	if p != nil {
 		select {
 		case p.accepted <- conn:
@@ -192,6 +215,9 @@ func (f *spaceRelayFixture) splice(ctx context.Context, dial *websocket.Conn, fr
 	}
 	select {
 	case accept := <-offer.accepted:
+		f.mu.Lock()
+		f.joined = append(f.joined, dial)
+		f.mu.Unlock()
 		joinLegs(ctx, dial, accept)
 	case <-offer.declined:
 		dial.Close(4409, "declined")

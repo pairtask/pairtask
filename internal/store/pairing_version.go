@@ -31,6 +31,14 @@ func (p *PeerMessages) MinVersion() byte {
 	return messaging.PairingVersion
 }
 
+// CheckVersion reports ErrPeerTooOld if the last session with the contact
+// agreed a version before want. An unknown version rules nothing out.
+func (p *PeerMessages) CheckVersion(ctx context.Context, contact string, want byte) error {
+	return p.inTx(ctx, contact, func(tx *sql.Tx) error {
+		return versionCarries(ctx, tx, contact, want)
+	})
+}
+
 // noteVersion applies what a newly agreed version means for the contact:
 // whether seals were ever seen, and that claim states still owed are
 // settled as unshown when the version carries none.

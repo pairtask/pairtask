@@ -307,7 +307,7 @@ func (s relaySlots) reachPublished(spaceID string, slot *relaySlot, err error) {
 }
 
 // accept takes the slot's offers and opens a bounded number at a time; one
-// over the bound is declined, and the dialer tries again later. An open
+// over the bound is declined, and the dialer tries again soon. An open
 // connection counts no more (#797): serve has its own bounds for each step,
 // and a message link may stay for an hour.
 func (s relaySlots) accept(ctx context.Context, l *space.RelayListener) {
@@ -321,10 +321,20 @@ func (s relaySlots) accept(ctx context.Context, l *space.RelayListener) {
 			conn, err := l.Accept(ctx, offer)
 			<-opening
 			if err != nil {
+				declineIfFull(ctx, l, offer, err)
 				return
 			}
 			s.serve(ctx, conn)
 		}()
+	}
+}
+
+// declineIfFull tells the dialer at once when this workspace's own places on
+// the relay are taken (#816): the relay refused the accept, but keeps the
+// offer, and the dialer would wait until it runs out and learn nothing.
+func declineIfFull(ctx context.Context, l *space.RelayListener, offer space.RelayOffer, err error) {
+	if clearsSoon(relayRefusal(err)) {
+		_ = l.Decline(ctx, offer)
 	}
 }
 
