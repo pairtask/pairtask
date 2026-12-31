@@ -20,7 +20,7 @@ import (
 // Messages between paired workspaces (#210). Exactly one side dials each
 // contact: the one holding its address, or, when both do after pairing both
 // ways, the lower fingerprint. It syncs in short sessions; the other side
-// only answers, and its messages leave at the dialer's next session. A
+// only answers, and knocks when it has something to send (contact_knock.go). A
 // contact has at most one session at a time, inbound or outbound.
 
 const (
@@ -93,14 +93,21 @@ type messageWiring struct {
 	// owedNotice are the contacts a notice found busy: it goes out when their
 	// session ends.
 	owedNotice map[string]bool
-	calls      map[string]*controlCall // the control sessions this side is dialing
-	handed     map[string]bool         // contacts whose next inbound one takes a dropped call's place
-	unreached  map[string]int64        // the notice last logged as without a route, by contact
-	lookups    map[string]*routeLookup // looking up a contact's route for its notice
-	notices    chan struct{}
-	holds      string   // the holds last announced, as holdsMark writes them (#511)
-	claimed    []string // room messages guests claimed, not announced yet
-	rooms      bool     // a round changed this side's rooms; the Run goroutine announces it (#663)
+	// owedRound are the contacts that get a round, or a knock, when the
+	// session that claims them ends; knocks is how knocking at them goes, and
+	// lastEmpty when a control session with them last carried nothing (#797).
+	owedRound map[string]bool
+	knocks    map[string]knockTry
+	knocking  map[string]*knockCall
+	lastEmpty map[string]time.Time
+	calls     map[string]*controlCall // the control sessions this side is dialing
+	handed    map[string]bool         // contacts whose next inbound one takes a dropped call's place
+	unreached map[string]int64        // the notice last logged as without a route, by contact
+	lookups   map[string]*routeLookup // looking up a contact's route for its notice
+	notices   chan struct{}
+	holds     string   // the holds last announced, as holdsMark writes them (#511)
+	claimed   []string // room messages guests claimed, not announced yet
+	rooms     bool     // a round changed this side's rooms; the Run goroutine announces it (#663)
 }
 
 // init readies the wiring with the hub's announcement signal; New calls it.
@@ -116,6 +123,8 @@ func (w *messageWiring) init(changed ...chan struct{}) {
 		w.requests.wake, w.pending = make(chan struct{}, 1), map[string]bool{}
 		w.lastControl, w.notices, w.owedNotice = map[string]time.Time{}, make(chan struct{}, 1), map[string]bool{}
 		w.calls, w.handed = map[string]*controlCall{}, map[string]bool{}
+		w.owedRound, w.knocks, w.lastEmpty = map[string]bool{}, map[string]knockTry{}, map[string]time.Time{}
+		w.knocking = map[string]*knockCall{}
 		w.unreached, w.lookups = map[string]int64{}, map[string]*routeLookup{}
 	}
 }
@@ -202,6 +211,8 @@ func (h *Hub) claimContact(contact string) (end func(moved bool), ok bool) {
 		delete(w.busy, contact)
 		owed := w.owedNotice[contact]
 		delete(w.owedNotice, contact)
+		round := w.owedRound[contact]
+		delete(w.owedRound, contact)
 		if moved {
 			w.traffic[contact] = h.pair.cfg.Clock()
 		}
@@ -214,6 +225,9 @@ func (h *Hub) claimContact(contact string) (end func(moved bool), ok bool) {
 		}
 		if owed {
 			h.noticesDue()
+		}
+		if round {
+			h.SyncMessages(contact)
 		}
 		h.checkHolds() // a refusal moves nothing, yet may start a hold (#511)
 	}, true

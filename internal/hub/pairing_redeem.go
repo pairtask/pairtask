@@ -82,13 +82,16 @@ type PairingEndpoint struct {
 	// ControlPins accepts a control session from any contact row this side
 	// retains, paused or unpaired included (#276); AdmitControl binds its
 	// store within the contact's bound on control sessions, and
-	// ControlDone records what the session did.
+	// ControlDone records what the session did, and the error that ended it.
 	ControlPins  func(fingerprint string) bool
 	AdmitControl func(ctx context.Context, contact string) (messaging.ControlStore, error)
-	ControlDone  func(ctx context.Context, s messaging.ControlStore, r messaging.ControlResult)
+	ControlDone  func(ctx context.Context, s messaging.ControlStore, r messaging.ControlResult, err error)
 	// ClaimLink claims a serving live link for contact after a first round
 	// agreed to stay open, replacing one still open for it (#222).
+	// ClaimRoom is the same after a round of conversation, for which a
+	// quiet link gives way (#797).
 	ClaimLink func(contact string) (*LiveClaim, bool)
+	ClaimRoom func(contact string) (*LiveClaim, bool)
 	// SpacePins admits a space connect's handshake: any valid identity,
 	// while spaces are configured; membership is checked after it.
 	SpacePins func(fingerprint string) bool
@@ -182,9 +185,9 @@ func (h *Hub) publishIdentity(id *peer.WorkspaceIdentity) {
 	if inviter, err := peer.NewInviter(cfg.Exchanger, h.pairing, id); err == nil {
 		h.pair.endpoint.Store(&PairingEndpoint{Identity: id, Inviter: inviter, Joiner: h.pair.joiner, Clock: cfg.Clock,
 			ContactPins: h.contactPins, Changed: h.PairingChanged, RequestMark: h.requestMark,
-			MessagePins: h.messagePins, Admit: h.admit, BeginMessages: h.beginMessages, BeginControl: h.beginControl,
+			MessagePins: h.messagePins, Admit: h.admit, BeginMessages: h.answerMessages, BeginControl: h.beginControl,
 			ControlPins: h.controlPins, AdmitControl: h.admitControl, ControlDone: h.controlDone,
-			ClaimLink: h.ClaimLink, SpacePins: spaceResponder{h, id}.pins, SpaceConnect: spaceResponder{h, id}.answer})
+			ClaimLink: h.ClaimLink, ClaimRoom: h.ClaimRoom, SpacePins: spaceResponder{h, id}.pins, SpaceConnect: spaceResponder{h, id}.answer})
 	}
 }
 

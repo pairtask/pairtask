@@ -24,6 +24,12 @@ func (a *askedRounds) set(contact string, asked bool) {
 	delete(a.contacts, contact)
 }
 
+func (a *askedRounds) has(contact string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.contacts[contact]
+}
+
 // wake hands a link that has just been registered what was asked for before
 // it could be found.
 func (a *askedRounds) wake(l *liveLink) {

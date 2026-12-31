@@ -14,7 +14,16 @@ type LiveClaim struct {
 
 // ClaimLink claims a serving link for contact, replacing one still open.
 func (h *Hub) ClaimLink(contact string) (*LiveClaim, bool) {
-	l, ok := h.claimLive(contact, true)
+	return h.serving(h.claimLive(contact, true))
+}
+
+// ClaimRoom is ClaimLink after a round of conversation: with all places
+// taken, a quiet link gives way (#797).
+func (h *Hub) ClaimRoom(contact string) (*LiveClaim, bool) {
+	return h.serving(h.claimRoom(contact, true))
+}
+
+func (h *Hub) serving(l *liveLink, ok bool) (*LiveClaim, bool) {
 	if !ok {
 		return nil, false
 	}

@@ -79,6 +79,15 @@ func (r Result) Moved() bool {
 	return r.peerChanged() || r.counted() > 0
 }
 
+// Talked: the two sides had something to say to each other, or fetched a
+// file. Who they are, what they share and who is around doesn't count, so
+// it keeps nobody connected at another's expense (#797).
+func (r Result) Talked() bool {
+	said := r.Sent + r.Received + r.ReadsSent + r.ReadsStored + r.OutcomesSent + r.OutcomesStored
+	claims := r.ClaimNoticesSent + r.ClaimNoticesStored
+	return said+claims+r.ChunksReceived+r.ChunksSent > 0
+}
+
 // Full: this side sent as much of a kind as a round carries, so more may
 // be left. Only settled items count, so rounds that follow for it end.
 func (r Result) Full() bool {
@@ -229,6 +238,13 @@ func (s Session) OfferLive(want bool) (bool, error) {
 
 // AnswerLive is the dialed side's half: it stays only if both can.
 func (s Session) AnswerLive(can bool) (bool, error) {
+	return s.AnswerLiveWith(func() bool { return can })
+}
+
+// AnswerLiveWith is AnswerLive for a side that takes a place for the
+// connection only when the other wants to stay: take reports whether it has
+// one.
+func (s Session) AnswerLiveWith(take func() bool) (bool, error) {
 	frame, err := s.Frames.Recv()
 	if err != nil {
 		return false, err
@@ -237,7 +253,7 @@ func (s Session) AnswerLive(can bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	on := want && can
+	on := want && take()
 	return on, s.send(EncodeLive(on))
 }
 

@@ -136,10 +136,11 @@ func (h *Hub) collectMessages(ctx context.Context, last time.Time) time.Time {
 }
 
 // syncContact runs one session with a confirmed contact this side dials,
-// and schedules the next.
+// and schedules the next. The side that never dials the contact knocks.
 func (h *Hub) syncContact(ctx context.Context, contact string) {
 	c, token, ok := h.dialedContact(ctx, contact)
 	if !ok {
+		h.knock(ctx, contact)
 		return
 	}
 	end, free := h.beginMessages(contact)
@@ -240,7 +241,7 @@ func (h *Hub) dialSession(ctx context.Context, c peer.Contact) (messaging.Result
 		conn.Close()
 		return r, nil, err
 	}
-	d, err := h.stayOpen(s, conn, c.IdentityKey)
+	d, err := h.stayOpen(s, conn, h.offerLink(c.IdentityKey, r))
 	if d != nil {
 		d.first = FirstRound{Carried: counted, Version: version, Store: admitted}
 	}
@@ -267,17 +268,19 @@ func (h *Hub) openMessages(ctx context.Context, c peer.Contact) (*firstcontact.C
 
 // stayOpen agrees with the peer whether the connection stays open as a live
 // link, and closes it otherwise.
-func (h *Hub) stayOpen(s messaging.Session, conn *firstcontact.Conn, contact string) (*dialedLink, error) {
-	link, claimed := h.claimLive(contact, false)
-	on, err := s.OfferLive(claimed)
-	if err == nil && on {
-		return &dialedLink{conn: conn, link: link}, nil
+func (h *Hub) stayOpen(s messaging.Session, conn *firstcontact.Conn, offer *linkOffer) (*dialedLink, error) {
+	on, err := s.OfferLive(offer.stands())
+	if err != nil || !on {
+		offer.withdraw()
+		conn.Close()
+		return nil, err
 	}
-	if claimed {
-		h.releaseLive(contact, link)
+	link := offer.accepted()
+	if link == nil {
+		conn.Close()
+		return nil, nil
 	}
-	conn.Close()
-	return nil, err
+	return &dialedLink{conn: conn, link: link}, nil
 }
 
 // errUnreachable is a dial that never reached the contact.

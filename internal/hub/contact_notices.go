@@ -234,11 +234,13 @@ func (h *Hub) controlDial(ctx context.Context, c peer.Contact, routes []string, 
 	}
 	call, callCtx := h.startCall(ctx, c.IdentityKey)
 	run, err := h.dialControl(callCtx, c, routes)
-	if h.endCall(c.IdentityKey, call) && run.result == (messaging.ControlResult{}) {
+	if h.endCall(c.IdentityKey, call) && run.empty() {
 		return // the contact's own session takes its place, and carries this side's notice too
 	}
 	if err != nil {
 		h.logSession("control session failed", c.IdentityKey, err)
+	} else if run.empty() {
+		h.returnControl(c.IdentityKey)
 	}
 	h.controlEnded(ctx, run, scheduled)
 }
@@ -408,10 +410,16 @@ func (h *Hub) admitControl(ctx context.Context, contact string) (messaging.Contr
 }
 
 // controlDone records an inbound control session: an attempt only if this
-// side's notice went out.
-func (h *Hub) controlDone(ctx context.Context, s messaging.ControlStore, r messaging.ControlResult) {
+// side's notice went out. One that ended well and carried nothing is a
+// knock: it asks for a round, which starts when it has released the contact.
+func (h *Hub) controlDone(ctx context.Context, s messaging.ControlStore, r messaging.ControlResult, err error) {
 	if ns, ok := s.(*noticeStore); ok {
-		h.controlEnded(ctx, ns.run(r), 0)
+		run := ns.run(r)
+		h.controlEnded(ctx, run, 0)
+		if err == nil && run.empty() {
+			h.returnControl(run.contact)
+			h.msgs.oweRound(run.contact, true)
+		}
 	}
 }
 
@@ -445,6 +453,9 @@ type controlRun struct {
 
 // notice is the generation the run's attempt counts on: the notice that
 // went out, else scheduled.
+// empty: neither side had a notice for the other.
+func (r controlRun) empty() bool { return r.result == (messaging.ControlResult{}) }
+
 func (r controlRun) notice(scheduled int64) int64 {
 	if r.result.Sent {
 		return r.offered
