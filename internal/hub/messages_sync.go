@@ -67,7 +67,10 @@ func (h *Hub) messageLoop(ctx context.Context, tick <-chan time.Time) {
 
 // syncJob is a session with contact.
 func (h *Hub) syncJob(ctx context.Context, contact string) syncJob {
-	return syncJob{key: "sync " + contact, contact: contact, run: func() { h.syncContact(ctx, contact) }}
+	return syncJob{key: "sync " + contact, contact: contact, run: func() {
+		defer h.places.ended(contact)
+		h.syncContact(ctx, contact)
+	}}
 }
 
 // askedJobs are the sessions asked for since the last call.

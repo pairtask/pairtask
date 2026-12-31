@@ -47,7 +47,10 @@ func (h *Hub) noticePass(ctx context.Context, pool *syncPool) {
 }
 
 func (h *Hub) noticeJob(ctx context.Context, contact string) syncJob {
-	return syncJob{key: "notice " + contact, contact: contact, run: func() { h.deliverDueNotice(ctx, contact) }}
+	return syncJob{key: "notice " + contact, contact: contact, run: func() {
+		defer h.places.ended(contact)
+		h.deliverDueNotice(ctx, contact)
+	}}
 }
 
 // deliverDueNotice attempts the notice contact is owed when its turn comes:

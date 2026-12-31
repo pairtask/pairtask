@@ -16,9 +16,16 @@ const testRelay = "00001111222233334444555566667777"
 func filled(n int) *relayPlaces {
 	p := &relayPlaces{}
 	for range n {
-		p.take(testRelay)
+		p.take(testRelay, "")
 	}
 	return p
+}
+
+// goes is room for a caller without the lock.
+func (p *relayPlaces) goes(relay string, message bool, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.room(relay, message, now)
 }
 
 func (p *relayPlaces) openNow() int {
@@ -38,35 +45,35 @@ func TestACallWaitsUntilAPlaceIsFree(t *testing.T) {
 	p := filled(relayPlaceLimit - 1)
 	woken := 0
 	p.freed = func() { woken++ }
-	free := p.take(testRelay)
-	if p.room(testRelay, true, time.Now()) {
+	free := p.take(testRelay, "")
+	if p.goes(testRelay, true, time.Now()) {
 		t.Fatal("a call goes with every place taken")
 	}
 	free()
 	free()
 	wantOpen(t, p, relayPlaceLimit-1, "after a connection closed twice")
-	if woken != 1 || !p.room(testRelay, true, time.Now()) {
-		t.Fatalf("woken %d times, room %v", woken, p.room(testRelay, true, time.Now()))
+	if woken != 1 || !p.goes(testRelay, true, time.Now()) {
+		t.Fatalf("woken %d times, room %v", woken, p.goes(testRelay, true, time.Now()))
 	}
 }
 
 func TestAProbeGoesWhenNothingBecomesFree(t *testing.T) {
 	p := filled(relayPlaceLimit)
 	later := time.Now().Add(placeProbe)
-	if p.room(testRelay, true, later.Add(-time.Second)) {
+	if p.goes(testRelay, true, later.Add(-time.Second)) {
 		t.Error("a probe went too early")
 	}
-	if !p.room(testRelay, true, later) {
+	if !p.goes(testRelay, true, later) {
 		t.Error("no probe went")
 	}
-	if p.room(testRelay, true, later) {
+	if p.goes(testRelay, true, later) {
 		t.Error("two went at once")
 	}
 }
 
 func TestAnotherRelayHasItsOwnPlaces(t *testing.T) {
 	p := filled(relayPlaceLimit)
-	if !p.room("another", true, time.Now()) || !p.scarce(time.Now()) {
+	if !p.goes("another", true, time.Now()) || !p.scarce(time.Now()) {
 		t.Error("the relays share their places")
 	}
 }
@@ -142,19 +149,19 @@ func TestTheLastAttemptsOfAMinuteAreForMessages(t *testing.T) {
 	p := &relayPlaces{}
 	call := func(n int) {
 		for range n {
-			p.take(testRelay)()
+			p.take(testRelay, "")()
 		}
 	}
 	now := time.Now()
 	call(relayAttemptsScarce)
-	if p.room(testRelay, false, now) || !p.room(testRelay, true, now) {
+	if p.goes(testRelay, false, now) || !p.goes(testRelay, true, now) {
 		t.Error("a call without a message goes, or one with a message doesn't")
 	}
 	call(relayAttemptsSpent - relayAttemptsScarce)
-	if p.room(testRelay, true, now) {
+	if p.goes(testRelay, true, now) {
 		t.Error("nothing is left for calls that come in")
 	}
-	if !p.room(testRelay, false, now.Add(time.Minute+time.Second)) {
+	if !p.goes(testRelay, false, now.Add(time.Minute+time.Second)) {
 		t.Error("the next minute counts the last one's attempts")
 	}
 }
@@ -236,4 +243,42 @@ func TestTheWorkerSaysHowManyStayInLine(t *testing.T) {
 	if want := []int{5, 4, 3, 2}; !slices.Equal(left, want) {
 		t.Errorf("said %v, want %v", left, want)
 	}
+}
+
+func TestAPlaceIsGrantedToOneSession(t *testing.T) {
+	p, now := filled(relayPlaceLimit-1), time.Now()
+	if !p.grant(testRelay, "b", true, now) || p.grant(testRelay, "c", true, now) {
+		t.Fatal("one free place, and not exactly one session may start")
+	}
+	free := p.take(testRelay, "b")
+	wantOpen(t, p, relayPlaceLimit, "during the call")
+	p.ended("b")
+	wantOpen(t, p, relayPlaceLimit, "while its link stays")
+	free()
+	wantOpen(t, p, relayPlaceLimit-1, "after it")
+}
+
+func TestASessionThatNeverCallsGivesItsPlaceBack(t *testing.T) {
+	p := filled(relayPlaceLimit - 1)
+	p.grant(testRelay, "b", true, time.Now())
+	p.ended("b")
+	wantOpen(t, p, relayPlaceLimit-1, "after the session")
+	messageSyncEqual(t, p.at(testRelay).tries.n, relayPlaceLimit-1)
+}
+
+func TestACallThatFindsNoPlaceIsDeclined(t *testing.T) {
+	p, now := filled(relayPlaceLimit-1), time.Now()
+	messageSyncEqual(t, p.admits(testRelay, "b", now), true)
+	p.hold(testRelay, "b")(true)
+	messageSyncEqual(t, p.admits(testRelay, "b", now), true) // its place is held
+	messageSyncEqual(t, p.admits(testRelay, "c", now), false)
+}
+
+func TestACallAfterTheLastAttemptIsDeclined(t *testing.T) {
+	p, now := &relayPlaces{}, time.Now()
+	for range relayAttemptsMax {
+		p.take(testRelay, "")()
+	}
+	messageSyncEqual(t, p.admits(testRelay, "b", now), false)
+	messageSyncEqual(t, p.admits(testRelay, "b", now.Add(time.Minute+time.Second)), true)
 }

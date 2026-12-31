@@ -27,6 +27,7 @@ const (
 	// from relayAttemptsSpent on none: the rest is for calls that come in.
 	relayAttemptsScarce = 40
 	relayAttemptsSpent  = 54
+	relayAttemptsMax    = 60
 	// shortAccept is how long a call waits for its answer while others are
 	// in line: machines that don't answer would hold up all the rest. Within
 	// fullAcceptAfter the contact's next call waits as long as any.
@@ -57,6 +58,9 @@ type relayUse struct {
 	again *time.Timer           // wakes the line when that minute is over
 	moved time.Time             // when the last place was taken, one became free, or a probe went
 	holds map[string]*placeHold // by the contact expected to call back
+	// granted are the places of sessions that may start and haven't called
+	// yet, by contact.
+	granted map[string]func()
 }
 
 type placeHold struct {
@@ -68,7 +72,7 @@ type placeHold struct {
 func (p *relayPlaces) at(relay string) *relayUse {
 	u := p.relays[relay]
 	if u == nil {
-		u = &relayUse{holds: map[string]*placeHold{}}
+		u = &relayUse{holds: map[string]*placeHold{}, granted: map[string]func(){}}
 		if p.relays == nil {
 			p.relays = map[string]*relayUse{}
 		}
@@ -78,12 +82,60 @@ func (p *relayPlaces) at(relay string) *relayUse {
 }
 
 // take counts one more connection until free is called; more than once does
-// no harm. It never refuses: what already runs isn't held up here.
-func (p *relayPlaces) take(relay string) (free func()) {
+// no harm. It never refuses: what already runs isn't held up here. A call
+// to contact, "" for none, gets the place granted for it.
+func (p *relayPlaces) take(relay, contact string) (free func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.at(relay).tried(time.Now())
+	u := p.at(relay)
+	u.tried(time.Now())
+	if granted := u.granted[contact]; granted != nil {
+		delete(u.granted, contact)
+		return granted
+	}
 	return p.occupy(relay)
+}
+
+// grant is room for a session with contact, and keeps its place until it
+// calls or ends.
+func (p *relayPlaces) grant(relay, contact string, message bool, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.room(relay, message, now) {
+		return false
+	}
+	if u := p.at(relay); u.granted[contact] == nil {
+		u.granted[contact] = p.occupy(relay)
+	}
+	return true
+}
+
+// ended gives back what a session with contact was granted and never used.
+func (p *relayPlaces) ended(contact string) {
+	var unused []func()
+	p.mu.Lock()
+	for _, u := range p.relays {
+		if free := u.granted[contact]; free != nil {
+			delete(u.granted, contact)
+			unused = append(unused, free)
+		}
+	}
+	p.mu.Unlock()
+	for _, free := range unused {
+		free()
+	}
+}
+
+// admits: a call from contact finds a place. Declining one that doesn't
+// costs no attempt, while the relay's refusal does.
+func (p *relayPlaces) admits(relay, contact string, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.at(relay)
+	if u.tries.at(now).n >= relayAttemptsMax {
+		return false
+	}
+	return u.holds[contact] != nil || u.open < relayPlaceLimit
 }
 
 // tried counts an attempt. A place that is only held is none.
@@ -115,10 +167,8 @@ func (p *relayPlaces) leave(relay string) {
 
 // room: a call through relay may start now; message says that it carries
 // one. With every place taken it may only as a probe: the count could be
-// wrong, and nothing may wait forever.
+// wrong, and nothing may wait forever. The caller holds p.mu.
 func (p *relayPlaces) room(relay string, message bool, now time.Time) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	u := p.at(relay)
 	if !u.triesLeft(message, now) {
 		p.wakeNextMinute(u, now)
@@ -282,7 +332,7 @@ func (h *Hub) mayCall(ctx context.Context, contact string) bool {
 		return true // its session finds out why
 	}
 	route, ok := parseRelayDestination(routes[0])
-	return !ok || h.places.room(route.relay, h.outbox(contact, 0).messagesWaiting(ctx), time.Now())
+	return !ok || h.places.grant(route.relay, contact, h.outbox(contact, 0).messagesWaiting(ctx), time.Now())
 }
 
 // callsFirst: contact waits for a message, and there is no place for all.
