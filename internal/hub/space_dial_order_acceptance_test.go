@@ -218,6 +218,9 @@ func newDialOrderNode(t *testing.T, owner ed25519.PrivateKey, person pairbook.Ma
 	t.Helper()
 	ctx := context.Background()
 	h := newTestHub(t)
+	// Both test machines read the map at its issue time. The wall
+	// clock can move back while the two stores are being created.
+	h.SetSpaceTiming(SpaceTiming{Now: func() time.Time { return now }, After: realSpaceTiming().After})
 	t.Cleanup(h.authority.close)
 	if why := h.loadIdentity(ctx); why != "" {
 		t.Fatal(why)
